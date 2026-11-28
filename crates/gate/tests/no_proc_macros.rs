@@ -12,6 +12,11 @@
 //! feature pulls in is found too. `cargo metadata` lists a package only if it is in
 //! the resolved graph. The JSON is read with `tinyjson`, as in `vectors.rs`.
 //!
+//! This test finds a proc-macro only after it has run: `cargo clippy` and the test
+//! build compile and expand it first, so it stops a merge, not the first run on the
+//! machine or CI runner that runs the checks. `cargo deny` has the same limit for
+//! build scripts.
+//!
 //! Build scripts (`custom-build` targets) are not checked here: `cargo deny --locked
 //! check` already fails on any of them, and a second copy of that rule could drift from
 //! `deny.toml`.
