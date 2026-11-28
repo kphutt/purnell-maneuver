@@ -1,0 +1,4 @@
+# Cargo waits 7 days before it picks a newly published crate version (stable since Rust 1.100).
+# `cargo install` ignores this setting, so the tool installs stay pinned by exact version.
+[registry]
+global-min-publish-age = "7 days"
