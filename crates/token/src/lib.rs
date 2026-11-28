@@ -26,11 +26,16 @@
 //! Most callers use `gate` (observe, check) and `seal` (learn, seal) instead of this
 //! crate directly.
 //!
-//! `no_std` + `alloc`, no `unsafe`, no panics, and no dependencies: see the README's
+//! `no_std` + `alloc`, no `unsafe`, no panics, and one dependency (the Ed25519 signature
+//! library, `ed25519-compact`): see the README's
 //! "Design rules".
 #![no_std]
 
 extern crate alloc;
+
+// The signature library (D-6) is a dependency of this crate before any code here calls it:
+// signing and verifying arrive in later changes, and the Wycheproof test already runs it.
+use ed25519_compact as _;
 
 mod canonical;
 mod caveat;
