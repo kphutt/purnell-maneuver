@@ -29,7 +29,10 @@ half is enforced by `deny.toml`'s `[bans.build]` table: `allow-build-scripts = [
 empty allow-list — no crate anywhere in the graph may have a build script) and
 `executables = "deny"`. `cargo deny --locked check` (part of the pre-push hook) fails the
 moment a build-script dependency, or one that pulls one in transitively, is added.
-Proc-macros are not covered by that check, so `crates/gate/tests/no_proc_macros.rs` reads `cargo metadata --locked` and fails on any proc-macro in the graph, for every platform and target. It runs under `cargo test --locked`, in the hooks and in CI.
+Proc-macros are not covered by that check, so `crates/gate/tests/no_proc_macros.rs` reads
+`cargo metadata --locked --all-features` and fails on any proc-macro in the graph, for
+every platform, target and feature. It runs under `cargo test --locked`, in the hooks and
+in CI.
 
 This is why the shared test vectors are read with `tinyjson` (a JSON parser chosen
 because it has no build script, is not a proc-macro, and pulls in no non-dev
@@ -40,8 +43,9 @@ decoding in `crates/gate/tests/vectors.rs` is a few hand-written lines instead o
 **Bindings added later will need this.** `pyo3` (Python) and `wasm-bindgen`
 (TypeScript/wasm) both use proc-macros, and native-module bindings commonly pull in a
 build script. When a binding needs a build script, add that crate to `deny.toml`'s
-`allow-build-scripts` by name, as its own reviewed change. Proc-macros have an allow-list too (`ALLOWED_PROC_MACROS` in that test, empty
-today): add the crate by name, as its own reviewed change. Never widen the check to "warn"
+`allow-build-scripts` by name, as its own reviewed change. Proc-macros have an allow-list too
+(`ALLOWED_PROC_MACROS` in that test, empty today): add the crate by name, as its own
+reviewed change. Never widen the check to "warn"
 or remove it. Bindings live outside `crates/` and are not held to the rest of this rule
 (no I/O, `no_std`, etc.); only the build-script/proc-macro ban is meant to extend to them.
 

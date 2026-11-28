@@ -6,9 +6,10 @@
 //! proc-macro check, so this test is that half of the "No build scripts, no
 //! proc-macros" rule in AGENTS.md.
 //!
-//! It reads `cargo metadata --locked` for every platform and every target (no
-//! `--filter-platform`), so a proc-macro that only a dev-dependency, a build
-//! dependency or another operating system pulls in is found too. `cargo metadata`
+//! It reads `cargo metadata --locked --all-features` for every platform, every target (no
+//! `--filter-platform`) and every feature, so a proc-macro that only a dev-dependency,
+//! a build dependency, another operating system or an optional feature pulls in is
+//! found too. `cargo metadata`
 //! lists a package only if it is in the resolved graph. The JSON is read with
 //! `tinyjson`, as in `vectors.rs`.
 //!
@@ -97,7 +98,13 @@ fn proc_macro_packages(metadata_json: &str) -> Vec<String> {
 fn no_proc_macro_in_the_dependency_graph() {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
-        .args(["metadata", "--format-version", "1", "--locked"])
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--locked",
+            "--all-features",
+        ])
         .current_dir(workspace_root())
         .output()
         .expect("could not run cargo metadata");
