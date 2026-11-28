@@ -6,12 +6,11 @@
 //! proc-macro check, so this test is that half of the "No build scripts, no
 //! proc-macros" rule in AGENTS.md.
 //!
-//! It reads `cargo metadata --locked --all-features` for every platform, every target (no
-//! `--filter-platform`) and every feature, so a proc-macro that only a dev-dependency,
-//! a build dependency, another operating system or an optional feature pulls in is
-//! found too. `cargo metadata`
-//! lists a package only if it is in the resolved graph. The JSON is read with
-//! `tinyjson`, as in `vectors.rs`.
+//! It reads `cargo metadata --locked --all-features` for every platform, every
+//! target (no `--filter-platform`) and every feature, so a proc-macro that only a
+//! dev-dependency, a build dependency, another operating system or an optional
+//! feature pulls in is found too. `cargo metadata` lists a package only if it is in
+//! the resolved graph. The JSON is read with `tinyjson`, as in `vectors.rs`.
 //!
 //! Build scripts (`custom-build` targets) are not checked here: `cargo deny --locked
 //! check` already fails on any of them, and a second copy of that rule could drift from
