@@ -1,7 +1,7 @@
 # Token signing
 
 Status: requirements and decisions drafted, and the signature library is chosen (D-5). The design
-section is not written yet. Backlog item: [PM-8](../../purnell-maneuver-backlog.md).
+section is not written yet. Backlog item: [PM-27](../../purnell-maneuver-backlog.md).
 
 ## Problem
 
@@ -85,9 +85,9 @@ Each requirement has an ID, so tests and the design can point at it.
   choice in the token, if there is one, only picks among keys the caller supplied, and the
   signature covers it. A key of the wrong type or length is denied before any signature work. A
   public key must be a properly made key of prime order, and the caller supplies only such keys. A
-  small-order or mixed-order key is outside the contract. The reason: speccheck vectors 3, 4 and 5
-  all use mixed-order keys, and all three verify with `ed25519-compact`. Vectors 4 and 5 verify
-  only because its check is cofactored. Only the trusted sealing side, which can sign anyway,
+  small-order or mixed-order key is outside the contract. The reason: of the speccheck vectors with a
+  mixed-order key (2, 3, 4, 5, 8 and 9; see the table in the ed25519-speccheck README), only 3, 4
+  and 5 verify with `ed25519-compact`, and 4 and 5 verify only because its check is cofactored. Only the trusted sealing side, which can sign anyway,
   could supply such a key.
 
   Terms. A key of prime order is a normal key, the kind honest key generation makes. Small-order
@@ -128,8 +128,10 @@ Each requirement has an ID, so tests and the design can point at it.
   second spelling of one. The vectors include the Wycheproof Ed25519 set. A binding in another
   language can then check that it gives the same answers. The 29 vectors Wycheproof marks
   "acceptable" (small-order and mixed-order keys) are recorded with the result this library
-  gives: the 8 small-order keys are rejected and the 21 mixed-order keys verify. The expected
-  answer is this library's result.
+  gives: the 8 small-order keys are rejected and the 21 mixed-order keys verify. SIG-7 puts those
+  keys outside the contract, so these vectors, and speccheck 3 to 5, are informational: each keeps
+  its observed result plus an `outside_contract` flag, and a binding may skip or report them
+  without failing.
 
 ### What changes with it
 
