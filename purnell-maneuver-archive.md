@@ -6,6 +6,8 @@ Closed work, newest first. Open work is in [purnell-maneuver-backlog.md](purnell
 
 | # | Closed | Item | What wrapped up | Commits |
 |---|---|---|---|---|
+| <a id="b-41"></a>B-41 | 2026-11-28 | Path templates | Dropped: nobody plans to build it. The limit stays on the gap list in `docs/what-it-does.md` | None |
+| <a id="b-26"></a>B-26 | 2026-11-28 | Decide how a gate picks a key (Q-3) | Merged into B-25, which now answers Q-2 and Q-3 in one decision row | None |
 | <a id="b-48"></a>B-48 | 2026-11-28 | Give the reviewer's GitHub app access to this repo | No change needed: the app was already installed, as its check suites on this repo's commits show ([notes](purnell-maneuver-notes.md)) | The commit that adds this row |
 | <a id="b-14"></a>B-14 | 2026-11-24 | Run the checks on GitHub | A workflow runs the commit and push checks on every pull request, every push to `main` and once a week, and `main` requires it to pass | [0be24c9](https://github.com/kphutt/purnell-maneuver/commit/0be24c93d12ce782fa47bec3e242814f4e1196a6) |
 | <a id="b-16"></a>B-16 | 2026-11-23 | Limits and wording | Add the missing deployment conditions and known limits, and narrow four claims that said more than was checked | [08bd11d](https://github.com/kphutt/purnell-maneuver/commit/08bd11dfd378c6fc3620f0f06c51dc9713c9d849) |

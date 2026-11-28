@@ -132,6 +132,9 @@ must come *before* `check` (`cargo deny --locked check`, not `cargo deny check
 
 ## Merging
 
-Open a pull request, and squash-merge it once the `Verify` check passes. `main` accepts
-changes only through a pull request. The squash commit takes the pull request's title
+Open a pull request, and squash-merge it only when two things hold on its final head
+commit: the `Verify` check passes, and an automatic review has posted. A pull request with
+no review comments yet is not a reviewed one, so wait for the review itself, and after a
+new push wait for a review of the new head. `main` accepts changes only through a pull
+request. The squash commit takes the pull request's title
 and body, so write them in the commit format from the backlog file.
