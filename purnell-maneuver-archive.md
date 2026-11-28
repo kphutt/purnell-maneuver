@@ -7,6 +7,8 @@ Closed work, newest first. Open work is in [purnell-maneuver-backlog.md](purnell
 
 | # | Closed | Item | What wrapped up | Shipped in |
 |---|---|---|---|---|
+| <a id="pm-24"></a>PM-24 | 2026-11-28 | Choose the signature library (Q-1) | Chose `ed25519-compact`, pinned, with `default-features = false` (D-5), and recorded the library trial and the Wycheproof run under Q-1 | [#8](https://github.com/kphutt/purnell-maneuver/pull/8) ([4026626](https://github.com/kphutt/purnell-maneuver/commit/4026626eacd7bcd71cae6df79d45ce7d3527c1e3)) |
+| <a id="pm-23"></a>PM-23 | 2026-11-28 | Set up the automatic pull request reviewer | The review routine is enabled and a trigger starts it when a pull request opens. A ready pull request ([#11](https://github.com/kphutt/purnell-maneuver/pull/11)) got its review 41 seconds after it opened, with no manual run, and reviews run by hand posted on pull request 8's final head and on pull request 9's last reviewed head | The review routine and its trigger, read back on 2026-11-28 |
 | <a id="pm-41"></a>PM-41 | 2026-11-28 | Path templates | Dropped: nobody plans to build it. The limit stays on the gap list in `docs/what-it-does.md` | None |
 | <a id="pm-26"></a>PM-26 | 2026-11-28 | Decide how a gate picks a key (Q-3) | Merged into PM-25, which now answers Q-2 and Q-3 in one decision row | None |
 | <a id="pm-48"></a>PM-48 | 2026-11-28 | Give the reviewer's GitHub app access to this repo | No change needed: the app was already installed ([notes](purnell-maneuver-notes.md)) | The app's check suites on this repo's commits, read back on 2026-11-28 |
