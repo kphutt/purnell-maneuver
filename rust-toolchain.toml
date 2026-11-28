@@ -1,4 +1,5 @@
-# Pinned toolchain for purnell-maneuver. 1.84+ is required for the `wasm32v1-none` target.
+# Pinned toolchain for purnell-maneuver. 1.84+ is required for the `wasm32v1-none` target, and
+# 1.100+ for `.cargo/config.toml`'s `registry.global-min-publish-age` (older Cargo warns and ignores it).
 [toolchain]
 channel = "1.100.0"
 profile = "minimal"
