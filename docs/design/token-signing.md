@@ -1,7 +1,7 @@
 # Token signing
 
-Status: requirements and decisions drafted, and the signature library is chosen (D-5). The design
-section is not written yet. Backlog item: [PM-27](../../purnell-maneuver-backlog.md).
+Status: requirements and decisions drafted. The signature library is chosen (D-5), and so are the
+crate it goes in (D-6) and how a gate picks a key (D-7). The design section is not written yet. Backlog item: [PM-27](../../purnell-maneuver-backlog.md).
 
 ## Problem
 
@@ -55,6 +55,53 @@ token that the gate accepts.
     build-script exception to `deny.toml` if any of these happens: a Wycheproof or speccheck vector
     fails on a properly made key, a security advisory is filed against the crate, or the crate
     goes unmaintained.
+- **D-6. The signature library goes in `token`, and only there.** `crates/token/Cargo.toml` gets
+  `ed25519-compact = { version = "=2.6.1", default-features = false }`. `seal` and `gate` get no
+  line for it and reach it only through `token`, so the version is pinned in one file. The comment
+  in that file saying `token` has no dependencies changes in the same commit.
+  - **Who does what.** `token` verifies, in `present` (D-3). It also builds the signed bytes, label
+    first (SIG-9), and signs them, because only `token::format` knows the token bytes. `seal` signs
+    by calling `token` and never builds token bytes itself.
+  - **Why not a separate signer crate.** The library has no verify-only build. Its one switch,
+    `disable-signatures`, removes signing and verifying together and leaves only X25519
+    (`Cargo.toml` line 56 and `src/lib.rs` lines 95-96 and 118-123, in 2.6.1). The signing code
+    ships inside `token` either way, so a second crate would add a crate and keep no code out.
+  - **What was checked.** On 2026-11-28, in a scratch copy with the line added to `token` alone:
+    `cargo tree` shows the library has no dependencies of its own, `cargo deny --locked check`
+    passes, the three wasm builds pass, and `cargo metadata` shows no build-script or proc-macro
+    target. Signing is deterministic when `sign` gets `None` for its noise argument (SIG-10).
+    Detail is in the [notes](../../purnell-maneuver-notes.md).
+  - **Left to the design section.** Whether `token` also offers a two-step form (signed bytes out,
+    signature in) for a key held in a key service.
+- **D-7. The token names its key, and the signature covers the name.** The caller gives a gate each
+  public key together with a key id it chooses (SIG-17). The sealing side writes the id of its
+  signing key into the token, inside the signed bytes. `present` reads the id, finds that one key
+  among the caller's keys and verifies once. An id the caller did not supply denies as "unknown
+  key" (SIG-5), before any signature work (SIG-6).
+  - **Why not try each key.** A verify against the wrong key costs as much as one against the
+    right key: 51 to 71 µs either way across the measured runs (1 KiB message, one desktop CPU).
+    Trying each of N keys costs up to N verifies, and a forged token always pays all N, so an
+    attacker gets N verifies per request. A named key costs one verify, or none for an unknown id.
+    Trying each key also cannot tell "unknown key" from "bad signature", which SIG-5 and SIG-6 keep
+    apart.
+  - **How it meets SIG-7.** The version still fixes the algorithm. The id names a key, never an
+    algorithm, and carries no key bytes. It can pick only among keys the caller supplied, and the
+    signature covers it. That cover matters when a caller lists one key under two ids: without it,
+    swapping the id would still verify, which is an edit that is not denied (SIG-1) and a second
+    spelling of one token (SIG-8).
+  - **How it meets SIG-14.** During a switch, a gate holds the old and the new key under different
+    ids, and each token names the one that signed it. The cap on the number of keys stays. It now
+    bounds the key list that `present` checks before any signature work (SIG-12), not the verifies
+    per request, which are at most one.
+  - **Prior art.** Comparable formats name the key: the JWS `kid` header
+    ([RFC 7515 §4.1.4](https://www.rfc-editor.org/rfc/rfc7515#section-4.1.4)), PASETO's footer
+    `kid`, whose ids must be independent of the keys and whose lookup must fail closed
+    ([PASETO, Key-ID Support](https://github.com/paseto-standard/paseto-spec/blob/master/docs/02-Implementation-Guide/01-Payload-Processing.md)),
+    Biscuit's `rootKeyId`
+    ([specification](https://github.com/eclipse-biscuit/biscuit/blob/main/SPECIFICATIONS.md)) and a
+    macaroon's public identifier
+    ([libmacaroons](https://github.com/rescrv/libmacaroons/blob/master/README)). Timings are in the
+    [notes](../../purnell-maneuver-notes.md).
 
 ## Requirements
 
@@ -100,6 +147,13 @@ Each requirement has an ID, so tests and the design can point at it.
   has exactly one token.
 - **SIG-9. A signature cannot be reused elsewhere.** The signed bytes start with a fixed label
   naming this library and the token version, so a signature made for anything else does not verify.
+- **SIG-17. A key id is a label, not a key.** The caller assigns each key an id (D-7). An id is not
+  derived from the key bytes, so reading one is a plain lookup with no hashing, and it is not
+  secret: every token carries it in plain text. It uses the run id's alphabet (`A-Z`, `a-z`, `0-9`,
+  `-` and `_`), so it cannot break the token grammar, and has a byte limit the design section
+  fixes. Both are checked before the id is read, and it is compared as exact bytes, never folded.
+  A key list with two keys under one id is refused when the caller builds it, so a lookup finds at
+  most one key.
 
 ### What it must keep
 
@@ -188,13 +242,16 @@ Each requirement has an ID, so tests and the design can point at it.
    and all 64 invalid ones are rejected. The 29 marked acceptable are all small-order or
    mixed-order public keys: 8 small-order keys are rejected and 21 mixed-order keys verify, which
    matches the SIG-7 contract.
-2. **Q-2. Where does the crypto dependency go?** `token` has no dependencies on purpose, and only
-   `token::format` knows the token bytes. Verifying in `present` gives `token` its first dependency.
-   Signing could stay out of `seal`, with `seal` building the bytes to sign and a separate signer
-   signing them.
-3. **Q-3. How does a gate pick a key?** One way: the gate tries each of its keys, up to the cap in
-   SIG-14. The other: the token names one key, and the signature covers that name. Trying each key keeps the token from
-   choosing anything (SIG-7). Naming one key costs less work per request.
+2. **Q-2. Where does the crypto dependency go?** Answered by D-6. `token` had no dependencies on
+   purpose, and only `token::format` knows the token bytes. Verifying in `present` gives `token`
+   its first dependency. The other option was to keep signing out of `token`, with `seal` building
+   the bytes to sign and a separate signer crate signing them. The library has no verify-only
+   build, so that crate would keep no code out of `token`.
+3. **Q-3. How does a gate pick a key?** Answered by D-7. One way: the gate tries each of its keys,
+   up to the cap in SIG-14. The other: the token names one key, and the signature covers that
+   name. Trying each key keeps the token from choosing anything, but SIG-7 already allows a signed
+   choice among the caller's keys. Naming one key costs one verify per request instead of up to N,
+   and it is the only one of the two that can tell "unknown key" from "bad signature" (SIG-5).
 
 ## Risks
 
