@@ -132,6 +132,45 @@ must come *before* `check` (`cargo deny --locked check`, not `cargo deny check
 
 ## Merging
 
-Open a pull request, and squash-merge it once the `Verify` check passes. `main` accepts
-changes only through a pull request. The squash commit takes the pull request's title
-and body, so write them in the commit format from the backlog file.
+The maintainer is GitHub user `kphutt`. This file is the contributor guide (the repo has no
+`CONTRIBUTING.md`), so the `Closes:` rule below lives here.
+
+Open a pull request, and squash-merge it only when two things hold on its final head
+commit: the `Verify` check passes, and an automatic review has posted. A pull request with
+no review comments yet is not a reviewed one, so wait for the review itself, and after a
+new push wait for a review of the new head. `main` accepts changes only through a pull
+request. The squash commit takes the pull request's title and body, so write them in the
+commit format below.
+
+## Commit format
+
+Commits made before the backlog files existed have a title, a one-line summary and bullets,
+with no trailer. Every commit since uses this shape:
+
+```text
+feat(gate): carry an opaque run id the check cannot read
+
+Let a token carry a caller-supplied label, without letting the check see it.
+
+- Add the `v2` token format, which puts a run id before the caveats
+- Change `gate::check` to take an opaque handle instead of token bytes
+
+Closes: PM-5
+```
+
+- **Title:** `type(scope): summary` in the imperative mood.
+- **One line:** what this is, in plain English.
+- **Bullets:** what the commit does.
+- **`Closes:`** (with a colon): the backlog items it finishes, comma-separated, or `none`.
+  `Closes #NNN` (no colon) closes a GitHub issue, on its own line.
+- A next step never goes in a commit message: it becomes an issue, or a backlog row.
+
+This repo has no tagged releases. To point at an exact state, link to its commit.
+
+## The backlog
+
+Only the maintainer's backlog-sync pull requests (titled `chore(backlog):`) edit
+`purnell-maneuver-backlog.md`, `purnell-maneuver-archive.md` and `purnell-maneuver-notes.md`,
+so a contributor's pull request never does, whatever its title. The rules for the backlog
+step are at the bottom of
+[purnell-maneuver-backlog.md](purnell-maneuver-backlog.md#how-this-file-works).
