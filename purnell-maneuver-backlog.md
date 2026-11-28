@@ -22,9 +22,12 @@ Next ID: PM-50
 | Feature | Outcome a user notices | Done when | Rows |
 |---|---|---|---|
 | Signed tokens | A token only the key holder could have made is the only kind a gate allows | A token signed by a trusted key is allowed, and an edited, expired or hand-written one is denied: the known-gap test (a hand-written canonical token is allowed) flips to a denial, and the signed-token vectors pass | PM-28, PM-29, PM-8, PM-30 |
-| Request reader | A gate in front of Envoy limits where an agent can go, without a caller building the request facts by hand | An external authorization request for a learned destination is allowed, and one with disagreeing copies of a fact, an MCP call with no name, `CONNECT` or `Upgrade` is denied | PM-9, PM-40, PM-42, PM-43, PM-44 |
-| Check service | A deployment runs the gate as a service behind an external authorization check | The service allows a learned destination and denies any other, answering Envoy's protocol | PM-10 |
-| Language bindings | A Python or TypeScript program can use the library | Each binding passes the shared vectors | PM-11, PM-45 |
+| Request reader | A gate in front of Envoy limits where an agent can go, without a caller building the request facts by hand, and a destination learned on one listener is not allowed on another | An external authorization request for a learned destination is allowed. One with disagreeing copies of a fact, an MCP call with no name, `CONNECT` or `Upgrade` is denied, and a destination learned on one listener is denied on the other | PM-9, PM-40 |
+| Check service | A deployment runs the gate as a service behind an external authorization check | An integration test runs Envoy with this service as its ext_authz backend: a request to a learned destination returns allow, and any other returns deny | PM-10 |
+| Query limits | An API that picks its action from the query can be limited per action | For an API with a named query fact, a request with the allowed value is allowed and any other value is denied | PM-42 |
+| Large destination sets | A set too big for one token still limits an agent | A token that names its set allows a destination in the set the caller passes in, denies one outside it, and denies a set that does not match the token | PM-43 |
+| Import from an API specification | A deployment gets its allowed destinations from an API specification instead of learning them | A gate built from a specification allows the specification's destinations, and denies any other | PM-44 |
+| Language bindings | A Python or TypeScript program can use the library | The package installs from a clean environment (pip or npm), a short example program runs a check, and each binding passes the shared vectors | PM-11, PM-45 |
 
 ## In progress
 
