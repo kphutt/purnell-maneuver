@@ -17,6 +17,15 @@ Open work for purnell-maneuver. Closed work is in [purnell-maneuver-archive.md](
 
 Next ID: PM-50
 
+## Features
+
+| Feature | Outcome a user notices | Done when | Rows |
+|---|---|---|---|
+| Signed tokens | A token only the key holder could have made is the only kind a gate allows | A token signed by a trusted key is allowed, and an edited, expired or hand-written one is denied: the known-gap test (a hand-written canonical token is allowed) flips to a denial, and the signed-token vectors pass | PM-28, PM-29, PM-8, PM-30 |
+| Request reader | A gate in front of Envoy limits where an agent can go, without a caller building the request facts by hand | An external authorization request for a learned destination is allowed, and one with disagreeing copies of a fact, an MCP call with no name, `CONNECT` or `Upgrade` is denied | PM-9, PM-40, PM-42, PM-43, PM-44 |
+| Check service | A deployment runs the gate as a service behind an external authorization check | The service allows a learned destination and denies any other, answering Envoy's protocol | PM-10 |
+| Language bindings | A Python or TypeScript program can use the library | Each binding passes the shared vectors | PM-11, PM-45 |
+
 ## In progress
 
 | # | Item | Who | Description | Next step | Done when |
@@ -84,6 +93,7 @@ Ideas to try. Each one ends in tests or a written result, not a feature. Same co
 - IDs. Every item has a permanent ID that is never reused. The `PM-` prefix keeps GitHub from reading it as an issue or PR number. Only the backlog step assigns IDs, from the `Next ID` line near the top of this file, and raises it in the same commit.
 - Order. A row's position is its order. The next item is the top row of In progress, or else the top row of Ready to build.
 - Sections are status. In progress: one of our own open PRs, draft allowed, carries the item's `Closes:` line. Blocked: waiting on something named in Next step, since the date in Since. A row that reads "blocked, then only if X" is a decision, not a wait: it goes in Needs definition with Who set to the person who decides. Ready to build: defined, with a Done when. Needs definition: not yet ready to build. Research: ideas that end in tests or a written result, not a feature.
+- Features. An optional `## Features` section holds one table that says which open rows serve which user-visible feature: a short name, the outcome a user notices in one sentence, a runnable Done when, and the row IDs. A row appears under at most one feature, and the Rows cell is the only place that link is written. An open row no feature lists is hardening (proofs, docs, process), the default, never a named group. A feature is archived when its Done when holds: the backlog step writes one line under a `## Features done` heading in `purnell-maneuver-notes.md`: the date, the feature name, its Rows IDs, and the PR or check that showed the Done when holds. In the same step it removes the feature's row from the Features table. The archive file's format does not change. Row order still decides what is next. For each new or split row, add its ID to its feature's Rows, or leave it out on purpose as hardening.
 - Work with no PR, such as a settings change, stays in Ready to build until the backlog step archives it. A settings row closes only after the setting is read back.
 - Who. Whoever must act now. `agent`: any agent may pick it up. `maintainer`: it needs the maintainer, for example a secret, an account setting or a call on taste. A row set to `maintainer` only for a policy decision goes back to `agent` once that decision is written down, for example in AGENTS.md.
 - Row bar. A Description is at most two sentences: what the item is and why it matters. Detail goes in the linked issue or decision record, or in the notes file when the row has neither. A Next step names the condition to check, not a snapshot of today: "update the branch if it conflicts with main", not "it is behind main".
