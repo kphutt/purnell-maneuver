@@ -155,7 +155,7 @@ Let a token carry a caller-supplied label, without letting the check see it.
 - Add the `v2` token format, which puts a run id before the caveats
 - Change `gate::check` to take an opaque handle instead of token bytes
 
-Closes: PM-12
+Closes: PM-5
 ```
 
 - **Title:** `type(scope): summary` in the imperative mood.
