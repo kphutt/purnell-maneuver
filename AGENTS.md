@@ -132,6 +132,9 @@ must come *before* `check` (`cargo deny --locked check`, not `cargo deny check
 
 ## Merging
 
+The maintainer is GitHub user `kphutt`. This file is the contributor guide (the repo has no
+`CONTRIBUTING.md`), so the `Closes:` rule below lives here.
+
 Open a pull request, and squash-merge it only when two things hold on its final head
 commit: the `Verify` check passes, and an automatic review has posted. A pull request with
 no review comments yet is not a reviewed one, so wait for the review itself, and after a
