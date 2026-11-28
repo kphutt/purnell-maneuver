@@ -77,7 +77,7 @@ These apply to all three crates:
 - Plain data in and out. A failed call returns one of a fixed list of named cases.
 - The secret-comparison helper compares equal-length raw bytes, up to 4,096, in constant time. It does not hide lengths.
 - Every core dependency must build for `wasm32v1-none`.
-- No build scripts anywhere in the dependency graph. Proc-macros are kept out by review.
+- No build scripts anywhere in the dependency graph. No proc-macros either: a test fails on any in the graph (`crates/gate/tests/no_proc_macros.rs`).
 
 ## Build and test
 
