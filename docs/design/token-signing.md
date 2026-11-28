@@ -1,7 +1,8 @@
 # Token signing
 
 Status: requirements and decisions drafted. The signature library is chosen (D-5), and so are the
-crate it goes in (D-6) and how a gate picks a key (D-7). The design section is not written yet. Backlog item: [PM-27](../../purnell-maneuver-backlog.md).
+crate it goes in (D-6) and how a gate picks a key (D-7). The design section is not written yet.
+Backlog item: [PM-27](../../purnell-maneuver-backlog.md).
 
 ## Problem
 
@@ -57,14 +58,18 @@ token that the gate accepts.
     goes unmaintained.
 - **D-6. The signature library goes in `token`, and only there.** `crates/token/Cargo.toml` gets
   `ed25519-compact = { version = "=2.6.1", default-features = false }`. `seal` and `gate` get no
-  line for it and reach it only through `token`, so the version is pinned in one file. The comment
-  in that file saying `token` has no dependencies changes in the same commit.
+  line for it and reach it only through `token`, so the version is pinned in one file. Three places
+  say today that the core has no dependencies, or one, and the commit that adds the line updates
+  all of them: the comment in `crates/token/Cargo.toml`, the crate docs in
+  `crates/token/src/lib.rs` ("no dependencies"), and the build-rules row in `docs/what-it-does.md`
+  ("one runtime dependency", which is `subtle` in `gate` today).
   - **Who does what.** `token` verifies, in `present` (D-3). It also builds the signed bytes, label
     first (SIG-9), and signs them, because only `token::format` knows the token bytes. `seal` signs
     by calling `token` and never builds token bytes itself.
   - **Why not a separate signer crate.** The library has no verify-only build. Its one switch,
     `disable-signatures`, removes signing and verifying together and leaves only X25519
-    (`Cargo.toml` line 56 and `src/lib.rs` lines 95-96 and 118-123, in 2.6.1). The signing code
+    (in the published 2.6.1 crate: line 56 of the packaged `Cargo.toml`, which is line 24 of the
+    author's `Cargo.toml.orig`, and `src/lib.rs` lines 95-96 and 118-123). The signing code
     ships inside `token` either way, so a second crate would add a crate and keep no code out.
   - **What was checked.** On 2026-11-28, in a scratch copy with the line added to `token` alone:
     `cargo tree` shows the library has no dependencies of its own, `cargo deny --locked check`
@@ -150,8 +155,9 @@ Each requirement has an ID, so tests and the design can point at it.
 - **SIG-17. A key id is a label, not a key.** The caller assigns each key an id (D-7). An id is not
   derived from the key bytes, so reading one is a plain lookup with no hashing, and it is not
   secret: every token carries it in plain text. It uses the run id's alphabet (`A-Z`, `a-z`, `0-9`,
-  `-` and `_`), so it cannot break the token grammar, and has a byte limit the design section
-  fixes. Both are checked before the id is read, and it is compared as exact bytes, never folded.
+  `-` and `_`), so it cannot break the token grammar. It is never empty, as a run id is never
+  empty, and it has a byte limit the design section fixes. All three are checked before the id is
+  read, and it is compared as exact bytes, never folded.
   A key list with two keys under one id is refused when the caller builds it, so a lookup finds at
   most one key.
 
