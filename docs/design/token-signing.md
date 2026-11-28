@@ -1,7 +1,7 @@
 # Token signing
 
 Status: requirements and decisions drafted, and the signature library is chosen (D-5). The design
-section is not written yet. Backlog item: [B-8](../../purnell-maneuver-backlog.md).
+section is not written yet. Backlog item: [PM-8](../../purnell-maneuver-backlog.md).
 
 ## Problem
 
