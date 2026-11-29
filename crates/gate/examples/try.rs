@@ -86,8 +86,9 @@ clock: this CLI passes the time in.
 
 --explain prints each step instead of just the final answer: the raw request facts
 as given, the canonical target (or which rule denied it and why), and for `seal` the
-full learned caveat set before it is sealed. For `check`, it says whether the request
-canonicalized, whether the token decoded, and the final verdict -- but it never prints
+full learned caveat set before it is sealed. For `check`, it follows the order the
+library checks in: whether the token was accepted (its signature, key and expiry),
+then whether the request canonicalized, then the final verdict -- but it never prints
 a checked token's caveats, because the library never lets them leave it; use `seal --explain` to review a
 caveat set before you trust it, not `check --explain` on someone else's token.
 
@@ -349,8 +350,8 @@ fn denial_reason(denial: Denial) -> String {
 
 /// Whether a [`Denial`] means the *token* failed to decode, as opposed to the request
 /// itself, or the request simply not being listed. Used only to narrate `check
-/// --explain` in the same order `gate::check` actually works: it canonicalizes the
-/// request first, and only then reads the token.
+/// --explain`: once `present` has accepted the token, `gate::check` canonicalizes the
+/// request first, and only then reads the token's caveats, which can still deny here.
 fn is_token_format_denial(denial: Denial) -> bool {
     matches!(
         denial,
@@ -456,16 +457,28 @@ fn run_check(args: &[String], explain: bool, options: &Options) -> (String, i32)
         };
     }
 
-    // Explain mode narrates the same two steps `gate::check` takes internally:
-    // canonicalize the request, then decode the token and consult it. It calls
-    // `observe` (the same canonicalizer) separately only to describe that first step;
-    // `check` itself still makes the real decision. It never reaches into the token's
-    // decoded caveats -- there is no public way to, on purpose.
+    // Explain mode narrates the steps in the order the library takes them, so it gives
+    // the same denial as plain mode: `present` verifies the token first, then
+    // `gate::check` canonicalizes the request and reads the caveats. It calls `observe`
+    // (the same canonicalizer) separately only to describe the request step; `check`
+    // itself still makes the real decision. It never reaches into the token's decoded
+    // caveats -- there is no public way to, on purpose.
     let mut out = describe_request(&request);
     out.push('\n');
+    let presented = match present(token.as_bytes(), &keys, now) {
+        Ok(presented) => presented,
+        Err(denial) => {
+            out.push_str("-> the token is refused before the request is read: ");
+            out.push_str(&format!("{denial:?}"));
+            out.push_str(" \u{2014} ");
+            out.push_str(&denial_reason(denial));
+            return (out, EXIT_DENIED);
+        }
+    };
+    out.push_str(&run_line(&presented));
     match observe(&request) {
         Err(denial) => {
-            out.push_str("-> the request itself is denied, so the token is never read: ");
+            out.push_str("-> the token is accepted, but the request itself is denied: ");
             out.push_str(&format!("{denial:?}"));
             out.push_str(" \u{2014} ");
             out.push_str(&denial_reason(denial));
@@ -475,24 +488,13 @@ fn run_check(args: &[String], explain: bool, options: &Options) -> (String, i32)
             out.push_str("-> canonical target: ");
             out.push_str(&target_line(&target));
             out.push('\n');
-            let presented = match present(token.as_bytes(), &keys, now) {
-                Ok(presented) => presented,
-                Err(denial) => {
-                    out.push_str("-> the token did not decode: ");
-                    out.push_str(&format!("{denial:?}"));
-                    out.push_str(" \u{2014} ");
-                    out.push_str(&denial_reason(denial));
-                    return (out, EXIT_DENIED);
-                }
-            };
-            out.push_str(&run_line(&presented));
             match check(presented.caveats(), &request) {
                 Ok(_allowed) => {
                     out.push_str("-> the token decoded, and lists this exact target -> Allowed");
                     (out, 0)
                 }
                 Err(denial) if is_token_format_denial(denial) => {
-                    out.push_str("-> the token did not decode: ");
+                    out.push_str("-> the token's caveats did not decode: ");
                     out.push_str(&format!("{denial:?}"));
                     out.push_str(" \u{2014} ");
                     out.push_str(&denial_reason(denial));
@@ -873,19 +875,42 @@ mod tests {
     }
 
     #[test]
-    fn check_explain_stops_at_the_request_when_the_request_itself_is_denied() {
-        let (output, code) = run(&args(&[
-            "check",
-            "--explain",
-            "v1",
-            "GET",
-            "https",
-            "example.com",
-            "/a/../b",
-        ]));
+    fn check_explain_names_the_request_when_only_the_request_is_denied() {
+        let token = seal_token(&["seal", "GET", "https", "example.com", "/orders"]);
+        let (output, code) = check_code(&token, &["--explain"], "/a/../b");
         assert_eq!(code, EXIT_DENIED);
-        assert!(output.contains("the token is never read"));
-        assert!(output.contains("MalformedPath"));
+        assert!(output.contains("the token is accepted"), "{output}");
+        assert!(
+            output.contains("the request itself is denied: MalformedPath"),
+            "{output}"
+        );
+    }
+
+    /// The token is checked before the request in both modes, as the library does: a
+    /// forged token with a malformed request is a forged token, whichever mode asks.
+    #[test]
+    fn check_and_check_explain_give_the_same_denial_for_a_bad_token_and_a_bad_request() {
+        let token = seal_token(&["seal", "GET", "https", "example.com", "/orders"]);
+        let forged = token.replace("/orders", "/admins");
+        for bad_token in [forged.as_str(), "v1", "not-a-real-token"] {
+            let (plain, plain_code) = check_code(bad_token, &[], "/a/../b");
+            let (explained, explained_code) = check_code(bad_token, &["--explain"], "/a/../b");
+            assert_eq!(plain_code, EXIT_DENIED);
+            assert_eq!(explained_code, plain_code);
+            let denial = plain.strip_prefix("Denied: ").expect("a denial");
+            assert_ne!(denial, "MalformedPath", "{bad_token}");
+            assert!(
+                explained.contains(&format!(
+                    "the token is refused before the request is read: {denial}"
+                )),
+                "{bad_token}: {explained}"
+            );
+            assert!(!explained.contains("MalformedPath"), "{explained}");
+        }
+        assert_eq!(
+            check_code(&forged, &[], "/a/../b").0,
+            "Denied: BadSignature"
+        );
     }
 
     #[test]
@@ -900,9 +925,9 @@ mod tests {
             "/",
         ]));
         assert_eq!(code, EXIT_DENIED);
-        assert!(output.contains("canonical target: GET https example.com /"));
-        assert!(output.contains("the token did not decode"));
+        assert!(output.contains("the token is refused before the request is read"));
         assert!(output.contains("UnknownVersion"));
+        assert!(!output.contains("canonical target"), "{output}");
     }
 
     #[test]

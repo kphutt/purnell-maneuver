@@ -6,8 +6,8 @@ An agent's credential often opens far more than its task needs. You pass the lib
 trust. It writes their HTTP and Model Context Protocol (MCP) destinations into a token and signs it. For each later
 request, it checks the signature, then answers allowed or denied, and your server or proxy acts on that answer.
 
-> Use this for research only. A signed token cannot be edited or written by hand, but a copied one works until it
-> expires. See [Known limits](#known-limits).
+> Use this for research only. Without the signing key, a token cannot be edited or written by hand, but a copied one
+> works until it expires. See [Known limits](#known-limits).
 
 ## Try it
 
