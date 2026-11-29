@@ -106,4 +106,5 @@ cargo test --locked
 ## License
 
 Apache-2.0, in [LICENSE](LICENSE). The WHATWG URL test data in `testdata/wpt/` keeps its own license, in
-[testdata/wpt/LICENSE.md](testdata/wpt/LICENSE.md).
+[testdata/wpt/LICENSE.md](testdata/wpt/LICENSE.md), and so do the Wycheproof Ed25519 vectors in
+`testdata/wycheproof/` (Apache-2.0, in [testdata/wycheproof/LICENSE](testdata/wycheproof/LICENSE)).

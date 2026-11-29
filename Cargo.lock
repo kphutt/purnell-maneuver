@@ -3,6 +3,12 @@
 version = 4
 
 [[package]]
+name = "ed25519-compact"
+version = "2.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9547879431a90e352a35863a54416d92898a787b9af09e6ae2e09a96bd78be80"
+
+[[package]]
 name = "gate"
 version = "0.1.0"
 dependencies = [
@@ -34,3 +40,7 @@ checksum = "9ab95735ea2c8fd51154d01e39cf13912a78071c2d89abc49a7ef102a7dd725a"
 [[package]]
 name = "token"
 version = "0.1.0"
+dependencies = [
+ "ed25519-compact",
+ "tinyjson",
+]

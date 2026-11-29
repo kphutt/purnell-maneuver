@@ -9,8 +9,18 @@ description = "purnell-maneuver shared core (no_std): the request canonicalizer,
 [lib]
 name = "token"
 
-# No dependencies at all, on purpose: the canonicalizer and the token format are
-# hand-written so nothing in the security core parses on someone else's terms.
+# One runtime dependency, on purpose: the signature library (D-5, D-6 in
+# docs/design/token-signing.md). The canonicalizer and the token format stay hand-written,
+# so nothing in the security core parses on someone else's terms. `ed25519-compact` has no
+# dependencies, no build script and no proc-macro, and `default-features = false` keeps it
+# `no_std` (no `random`, so the core still has no source of randomness).
+[dependencies]
+ed25519-compact = { version = "=2.6.1", default-features = false }
+
+[dev-dependencies]
+# Test-only: reads the vendored Wycheproof vectors in tests/wycheproof.rs. tinyjson (not
+# serde) because it has no build script and is not a proc-macro -- see AGENTS.md.
+tinyjson = "2"
 
 [lints]
 workspace = true
