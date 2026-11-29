@@ -46,8 +46,9 @@ One line may contain many records. Where each part goes:
 
 The scenario runner writes the root span. The gate service and each test-API write a server span
 for every call they receive. The status code a refused call gets depends on the refusal shape the
-scenario sets for that route (PM-87). A 4xx alone leaves its span status Unset. Each service sets
-Error only for its own failures, such as an error before the gate decides.
+scenario sets for that route (PM-87). Span status follows the HTTP conventions for the code returned.
+A 4xx leaves it Unset. A 5xx sets Error, even when the refusal sent it. So span status never says
+whether a call was refused. The decision-log entry is the one record of that.
 
 ### The run id
 
