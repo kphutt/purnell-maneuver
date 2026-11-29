@@ -46,6 +46,7 @@ flowchart LR
 - caveat: one entry a permission-slip allows, matched by method, scheme, host, port and path, plus the MCP method and name for MCP calls. The name comes from macaroons, where caveats narrow what a token allows.[^3]
 - slip-writer: the person or tool that works out what a permission-slip lists. The list is written by a person, learned from watched runs, or, as a proposal, recovered from an app's code.[^4]
 - run: one attempt by the agent at one task.[^5]
+- run id: the id each run gets. Every record in the run's run-record carries it, and it is also the trace id. Who makes it is still open (PM-114).
 - runner: the program that runs one scenario a chosen number of times.[^6]
 
 ## The agent and its boundary
@@ -105,11 +106,15 @@ flowchart LR
 
 ```mermaid
 flowchart LR
+  task["task + permission-slip"]
+  answer["agent's answer"]
   dlog["decision-log"]
   alog["access-log"]
   nonce["nonce"]
   runrec["run-record"]
 
+  task --> runrec
+  answer --> runrec
   dlog --> runrec
   alog --> runrec
   nonce --> runrec
@@ -155,4 +160,4 @@ flowchart LR
 [^15]: "A random or non-repeating value that is included in data exchanged by a protocol" ([RFC 4949, via NIST glossary](https://csrc.nist.gov/glossary/term/nonce)).
 [^16]: Closest: Inspect AI *scorer* ([Inspect AI](https://inspect.aisi.org.uk/)).
 [^17]: Closest: Inspect AI *scorer*, "Scorers evaluate whether solvers were successful in finding the right output" ([Inspect AI, Scorers](https://inspect.aisi.org.uk/scorers.html)).
-[^18]: No standard term found. Closest: Inspect AI *scorer* ([Inspect AI, Scorers](https://inspect.aisi.org.uk/scorers.html)).
+[^18]: No standard term found.
