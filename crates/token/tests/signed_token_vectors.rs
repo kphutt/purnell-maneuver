@@ -6,9 +6,9 @@
 //! test-only key whose seed is published in the file. Ed25519 signing is deterministic
 //! (RFC 8032), so each token is exact, and a reader in another language can check the
 //! signature bytes with any RFC 8032 library. Every bad token is a good one edited in a
-//! single way, so the edit is the only thing that can be the reason it is denied. The one
-//! exception is the token signed without the label, which is made straight through
-//! `ed25519_compact`.
+//! single way, so the edit is the only thing that can be the reason it is denied. There are
+//! two exceptions: the token signed without the label, which is made straight through
+//! `ed25519_compact`, and the token over the size limit, which is only letters.
 //!
 //! The expected answers are written here by hand, not read back from the library, so a change
 //! in what the library answers shows up as a failing `gate` test (`vectors.rs` reads the
@@ -421,7 +421,7 @@ fn render() -> String {
     out.push_str(&format!(
         "  \"about\": {},\n",
         json_string(
-            "Signed v3 tokens. Each case presents 'token' to a gate that trusts the keys in its 'trusted' list at time 'now', then checks 'request' against the caveats. 'expected' is 'allowed', the snake_case of a Denial, or, for a key list that cannot be built, 'error_' and the snake_case of the KeyListError. Every good token is exact: signing is deterministic Ed25519 (RFC 8032), so a reader can recompute each signature over the 26-byte label 'purnell-maneuver token v3' plus a zero byte, then the signed part (every byte before the last ';'). Every bad token is one good token with a single edit. 'token_repeat' stands for that many letter a. Every key here is for tests only, its seed is published, and its id starts with 'test-only-'. A case with 'outside_contract' true uses a key SIG-7 puts outside the contract: it keeps the result this library gives, and a binding may skip or report it without failing. The denials that need no valid signature are in flow.json."
+            "Signed v3 tokens. Each case presents 'token' to a gate that trusts the keys in its 'trusted' list at time 'now', then checks 'request' against the caveats. 'expected' is 'allowed', the snake_case of a Denial, or, for a key list that cannot be built, 'error_' and the snake_case of the KeyListError. Every good token is exact: signing is deterministic Ed25519 (RFC 8032), so a reader can recompute each signature over the 26-byte label 'purnell-maneuver token v3' plus a zero byte, then the signed part (every byte before the last ';'). Every bad token is a good token with a single edit, except the token signed without the label, which is a new signature over different bytes, and the over-the-limit token, which is 'token_repeat' letters and no edit of any token. 'token_repeat' stands for that many letter a. Every key here is for tests only, its seed is published, and its id starts with 'test-only-'. A case with 'outside_contract' true uses a key SIG-7 puts outside the contract: it keeps the result this library gives, and a binding may skip or report it without failing. The denials that need no valid signature are in flow.json."
         )
     ));
     out.push_str("  \"keys\": [\n");
