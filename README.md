@@ -9,6 +9,21 @@ request, it checks the signature, then answers allowed or denied, and your serve
 > Use this for research only. Without the signing key, a token cannot be edited or written by hand, but a copied one
 > works until it expires. See [Known limits](#known-limits).
 
+## Status
+
+**Works today**, in the three crates on `main`:
+
+- Signed `v3` tokens, using Ed25519 from `ed25519-compact` pinned to one exact version ([token signing](docs/design/token-signing.md)).
+- The gate's check: a request is allowed only if a valid token lists it, and every other answer is one of 21 named refusals ([what it does](docs/what-it-does.md)).
+- The [signed tokens demo](docs/signed-tokens-demo.md), whose commands a test reruns, failing if the output drifts (`crates/gate/tests/signed_tokens_demo.rs`).
+- Shared test vectors in `testdata/vectors/`, and the Wycheproof Ed25519 vectors in `testdata/wycheproof/`.
+- Supply-chain checks: no build scripts or proc-macros in the dependency graph (`deny.toml`, `crates/gate/tests/no_proc_macros.rs`), a pinned Rust 1.100, and Cargo's 7-day wait on new crate versions (`.cargo/config.toml`).
+- A pure core with no files, network, clock or threads ([Design rules](#design-rules)).
+
+**Being built, not yet in this repo:** running AI agents in a sandbox, using [srt](https://github.com/anthropics/sandbox-runtime), with the gate deciding each request at the sandbox's one network door. The plan also logs every request and refusal outside the agent, flags an agent that was refused but still returned an answer, and runs experiments that compare gate designs.
+
+**Results:** none are published here yet. Each experiment's plan will be committed before it runs, and its results will be published in this repo, saying what each count counts.
+
 ## Try it
 
 With Rust installed, run these from the root of a clone. In Git Bash on Windows, first run
@@ -114,7 +129,7 @@ cargo test --locked
 
 - [What it does](docs/what-it-does.md): every capability, every gap, and what it will never do.
 - [Canonicalizer rules](docs/canonicalizer.md): how each part of a request is checked.
-- [Backlog](purnell-maneuver-backlog.md): what comes next, starting with signed tokens.
+- [Backlog](purnell-maneuver-backlog.md): the open work, and what each planned feature is for.
 
 ## License
 
