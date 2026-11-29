@@ -41,7 +41,7 @@ One line may contain many records. Where each part goes:
 - The access-log is the test-APIs' server spans in `traces.jsonl`, which also holds the runner's and
   the gate's spans.
 - The task, the permission-slip and the agent's answer are not OTLP. PM-75 will define their files.
-- The nonce goes in a file only the grader reads. The detector is never handed that file.
+- The nonce goes in a file only the grader reads. The agent-monitor is never handed that file.
 
 ### Spans
 
