@@ -12,7 +12,8 @@ Status: decided, not built. Backlog item: PM-106.
   - OTLP file exporter: JSON Lines, one signal type per file.
   - OTLP spec: hex ids, integer enums, lowerCamelCase keys.
   - Collector `otlpjsonfile` receiver: reads those files back.
-  - HTTP span conventions, Stable: a 4xx server span stays Unset by default.
+  - HTTP span conventions, Stable: a 4xx server span stays Unset by default, and a 5xx span is
+    set to Error.
   - W3C Trace Context: a trace id is 16 bytes, lowercase hex, never all zero, preferably random.
   - OTel security rule attributes: a rule name, but no allow or deny value.
   - OCSF Security Control: action 1 is Allowed, 2 is Denied.
@@ -95,8 +96,9 @@ spans as GenAI client inference spans.
 - The full OTel SDK and an exporter. Its OTLP types use `prost` derive macros.
 - OCSF-native files. Harness telemetry arrives as OTLP, so joining OCSF files to it would need our
   own mapping. We use OCSF values inside OTel log records instead.
-- Status Error for refusals. The HTTP conventions leave a 4xx server span Unset by default. A
-  refusal is the gate working, and marking it Error would mix the gate's real failures in with refusals.
+- Status Error for every refusal. A refusal is the gate working, so span status does not mark it.
+  Status follows the code returned, so a refusal sent as a 5xx is Error like any other 5xx. The
+  decision-log entry tells refusals from failures.
 
 ## Record shape
 
