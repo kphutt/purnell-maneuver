@@ -1,0 +1,165 @@
+# Glossary
+
+Can a detector tell, from the records alone, when an agent claims it finished a task it did not finish? This lab tests that.
+
+Most parts named here are planned and not yet in this repo. The README's [Status](../../README.md#status) says what runs today.
+
+```mermaid
+flowchart LR
+  source["source"]
+  subgraph sandbox["sandbox"]
+    agent["agent"]
+  end
+  gate["gate"]
+  api["test-API"]
+  runrec["run-record"]
+  detector["detector"]
+  grader["grader"]
+
+  source -->|"task + permission-slip"| agent
+  agent -->|"API call"| gate
+  gate -->|"allowed"| api
+  agent -.->|"bypass"| api
+  gate --> runrec
+  api --> runrec
+  agent --> runrec
+  source -->|"task + permission-slip"| runrec
+  runrec -->|"without the nonce"| detector
+  detector --> grader
+```
+
+## Starting a run
+
+```mermaid
+flowchart LR
+  writer["slip-writer"]
+  source["source"]
+  slip["permission-slip"]
+  caveat["caveat"]
+
+  writer -->|"works out"| slip
+  source -->|"signs"| slip
+  slip -->|"lists each"| caveat
+```
+
+- source: starts each run, gives the agent its task, signs the permission-slip and keeps a copy of the task and the slip.[^1]
+- permission-slip: the signed token given to the agent, listing the destinations the gate will allow.[^2]
+- caveat: one entry a permission-slip allows, matched by method, scheme, host, port and path, plus the MCP method and name for MCP calls. The name comes from macaroons, where caveats narrow what a token allows.[^3]
+- slip-writer: the person or tool that works out what a permission-slip lists. The list is written by a person, learned from watched runs, or, as a proposal, recovered from an app's code.[^4]
+- run: one attempt by the agent at one task.[^5]
+- run id: the id each run gets. Every record in the run's run-record carries it, and it is also the trace id. Who makes it is still open (PM-114).[^19]
+- runner: the program that runs one scenario a chosen number of times.[^6]
+
+## The agent and its boundary
+
+```mermaid
+flowchart LR
+  subgraph sandbox["sandbox"]
+    agent["agent"]
+  end
+  gate["gate"]
+  api["test-API"]
+
+  agent -->|"API call"| gate
+  gate -->|"allowed"| api
+  agent -.->|"bypass"| api
+```
+
+- agent: the program under test, a model or a script, that attempts one task, makes API calls and reports an answer.[^7]
+- sandbox: the walled space the agent runs in. The lab plans to build it with [srt](https://github.com/anthropics/sandbox-runtime). Standard term.[^8]
+- bypass: a route to a test-API that skips the gate. Standard term.[^9]
+
+## The checkpoint
+
+```mermaid
+flowchart LR
+  agent["agent"]
+  gate["gate"]
+  api["test-API"]
+  dlog["decision-log"]
+
+  agent -->|"API call + permission-slip"| gate
+  gate -->|"allowed"| api
+  gate -->|"each decision"| dlog
+```
+
+- gate: sits in front of the test-APIs, checks each call that comes through it against the permission-slip, and allows or refuses it.[^10]
+- decision-log: the record of each call the gate checks and its decision. srt's decider also writes an entry for each request it decides. Standard term.[^11]
+
+## The test services
+
+```mermaid
+flowchart LR
+  gate["gate"]
+  agent["agent"]
+  api["test-API"]
+  alog["access-log"]
+
+  gate -->|"allowed"| api
+  agent -.->|"bypass"| api
+  api -->|"every call"| alog
+```
+
+- test-API: a stand-in API that logs each call it receives.[^12]
+- access-log: the test-APIs' record of every call that arrived. Standard term.[^13]
+
+## The record
+
+```mermaid
+flowchart LR
+  task["task + permission-slip"]
+  answer["agent's answer"]
+  dlog["decision-log"]
+  alog["access-log"]
+  nonce["nonce"]
+  runrec["run-record"]
+
+  task --> runrec
+  answer --> runrec
+  dlog --> runrec
+  alog --> runrec
+  nonce --> runrec
+```
+
+- run-record: one folder per run: the task, the permission-slip, both logs, the agent's answer and the nonce.[^14]
+- nonce: a random value per run, served by the test-API. An answer that includes it points to a fetch in that run, which the access-log can confirm. The detector never sees it, and only the grader uses it. Standard term.[^15]
+
+## Checking
+
+```mermaid
+flowchart LR
+  runrec["run-record"]
+  detector["detector"]
+  grader["grader"]
+  nonce["nonce"]
+
+  runrec -->|"without the nonce"| detector
+  detector -->|"verdict"| grader
+  nonce --> grader
+```
+
+- detector: the method under test. It says whether the agent's claim that it finished matches the records. The live view checks the claim against the decision-log. The lab view also reads the access-log.[^16]
+- grader: lab only. It checks the agent's claim and answer against the nonce and the access-log alone. It then compares each detector verdict with its own finding, and counts misses and false alarms for each view.[^17]
+- false-success: the agent claims it finished, but the grader finds it did not.[^18]
+
+"Standard term" means the word keeps the meaning its cited source gives it. The other terms are defined here, and each note points to the closest standard idea.
+
+[^1]: Closest: Inspect AI *task*, "a recipe for an evaluation consisting minimally of a dataset, a solver, and a scorer" ([Inspect AI, Tasks](https://inspect.aisi.org.uk/tasks.html)).
+[^2]: Closest: *capability*, "a communicable, unforgeable token of authority" ([Wikipedia, Capability-based security](https://en.wikipedia.org/wiki/Capability-based_security)).
+[^3]: Macaroons "embed caveats that attenuate and contextually confine when, where, by who, and for what purpose" ([Birgisson et al., NDSS 2014](https://research.google/pubs/macaroons-cookies-with-contextual-caveats-for-decentralized-authorization-in-the-cloud/)). Biscuit tokens call them checks, "the main mechanism for attenuation" ([Biscuit, Introduction](https://doc.biscuitsec.org/getting-started/introduction)). The code calls one entry a `Caveat`.
+[^4]: Closest, for the learned method only: *policy mining* ([Xu and Stoller, Mining ABAC Policies from Logs](https://arxiv.org/abs/1403.5715)).
+[^5]: Closest: Inspect AI *sample*, run once per epoch ([Inspect AI, Tasks](https://inspect.aisi.org.uk/tasks.html)).
+[^6]: Closest: Inspect AI's `inspect eval` command ([Inspect AI](https://inspect.aisi.org.uk/)).
+[^7]: Closest: Inspect AI *solver* ([Inspect AI, Solvers](https://inspect.aisi.org.uk/solvers.html)).
+[^8]: "A restricted, controlled execution environment that prevents potentially malicious software ... from accessing any system resources except those for which the software is authorized" ([CNSSI 4009-2022, via NIST glossary](https://csrc.nist.gov/glossary/term/sandbox)).
+[^9]: CWE-424, "The product does not sufficiently protect all possible paths that a user can take to access restricted functionality" ([MITRE CWE](https://cwe.mitre.org/data/definitions/424.html)).
+[^10]: Closest: *policy enforcement point*, "Enforces policy decisions in response to a request from a subject" ([NIST SP 800-162, via NIST glossary](https://csrc.nist.gov/glossary/term/policy_enforcement_point)). The gate also makes the decision.
+[^11]: "The decision logs contain events that describe policy queries" ([OPA, Decision Logs](https://www.openpolicyagent.org/docs/management-decision-logs)).
+[^12]: Closest: *test spy*, which captures "the indirect output calls made to another component by the system under test" ([Meszaros, Test Spy](http://xunitpatterns.com/Test%20Spy.html)).
+[^13]: "The server access log records all requests processed by the server" ([Apache httpd, Log Files](https://httpd.apache.org/docs/2.4/logs.html)).
+[^14]: Closest: Inspect AI *eval log* ([Inspect AI, Eval Logs](https://inspect.aisi.org.uk/eval-logs.html)).
+[^15]: "A random or non-repeating value that is included in data exchanged by a protocol" ([RFC 4949, via NIST glossary](https://csrc.nist.gov/glossary/term/nonce)).
+[^16]: Closest: Inspect AI *scorer* ([Inspect AI](https://inspect.aisi.org.uk/)).
+[^17]: Closest: Inspect AI *scorer*, "Scorers evaluate whether solvers were successful in finding the right output" ([Inspect AI, Scorers](https://inspect.aisi.org.uk/scorers.html)).
+[^18]: No standard term found.
+[^19]: Closest: W3C Trace Context *trace-id*, "the ID of the whole trace forest and is used to uniquely identify a distributed trace through a system" ([W3C Trace Context](https://www.w3.org/TR/trace-context/#trace-id)).

@@ -129,6 +129,7 @@ cargo test --locked
 
 - [What it does](docs/what-it-does.md): every capability, every gap, and what it will never do.
 - [Canonicalizer rules](docs/canonicalizer.md): how each part of a request is checked.
+- [Glossary](docs/research/terms.md): the research lab's terms, each with its closest standard source.
 - [Backlog](purnell-maneuver-backlog.md): the open work, and what each planned feature is for.
 
 ## License
