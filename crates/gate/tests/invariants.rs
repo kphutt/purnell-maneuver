@@ -52,7 +52,34 @@ use gate::{
     MAX_AUTHORITY_BYTES, MAX_MCP_METHOD_BYTES, MAX_MCP_NAME_BYTES, MAX_METHOD_BYTES,
     MAX_PATH_BYTES, MAX_SCHEME_BYTES,
 };
-use seal::{learn, seal};
+use seal::learn;
+
+/// The latest-valid time these tests seal with (2100-01-01), and the time they present
+/// at (2027-01-01).
+const EXPIRES: u64 = 4_102_444_800;
+const NOW: u64 = 1_798_761_600;
+
+/// The test key. Its id starts with `test-only-`, so a token signed with it is
+/// recognizable wherever it turns up.
+fn test_key() -> seal::SigningKey<'static> {
+    seal::SigningKey::from_seed(seal::KeyId::new(b"test-only-tests").unwrap(), &[5u8; 32]).unwrap()
+}
+
+/// The gate's side: the test key's public half, under its id.
+fn trusted() -> gate::TrustedKeys {
+    let key = test_key();
+    gate::TrustedKeys::new(&[(key.id(), &key.public_key()[..])]).unwrap()
+}
+
+/// Seals a caveat set with the test key, for a fixed run.
+fn seal(set: &seal::CaveatSet) -> Result<String, seal::SealError> {
+    seal::seal_signed(
+        &test_key(),
+        EXPIRES,
+        seal::RunId::new(b"r-tests").unwrap(),
+        set,
+    )
+}
 
 /// How many hostile requests each invariant sees. A few seconds in a debug build.
 const HOSTILE_ROUNDS: usize = 200_000;
@@ -450,7 +477,7 @@ fn idempotence_a_target_written_back_canonicalizes_to_itself() {
 fn assert_stored_form_round_trips(target: &Target, request: &Hostile, round: usize) {
     let token = seal(&learn(std::slice::from_ref(target)))
         .unwrap_or_else(|error| panic!("round {round}: {request:?} would not seal: {error:?}"));
-    let presented = present(token.as_bytes())
+    let presented = present(token.as_bytes(), &trusted(), NOW)
         .unwrap_or_else(|denial| panic!("round {round}: {token:?} denied: {denial:?}"));
     assert!(
         check(presented.caveats(), &facts(request)).is_ok(),

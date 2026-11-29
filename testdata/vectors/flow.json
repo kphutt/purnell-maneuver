@@ -1,6 +1,14 @@
 {
   "format": 1,
-  "about": "End-to-end cases: each case observes some raw requests, learns a caveat set from them, seals it into a token, then checks more raw requests against that token. Every case is run twice, once against a v1 token (which names no run) and once against a v2 token sealed for a run: a run id may change no answer anywhere in this file, so one expectation covers both. No caveat or valid token is ever written here: the only way to a valid token is observe, learn, seal. 'bad_tokens' are hand-written malformed tokens, each checked against the request 'GET https api.example.com /orders'; none may ever be allowed. (A hand-written token that is exactly canonical is allowed today, because tokens are not signed yet; that known gap is pinned by a unit test in gate, never by a vector.) Expected values are 'allowed' or the snake_case of a gate::Denial variant. A request may also carry an optional 'mcp' object with 'method' and 'name', the two mirrored MCP header values; a request that carries it has an mcp target and one that does not has an http target, and the two never stand in for each other.",
+  "about": "End-to-end cases: each case observes some raw requests, learns a caveat set from them, seals it into a signed v3 token with 'test_key', then checks more raw requests against that token, presented with 'test_key' as the one trusted key at time 'test_key.now'. Every case is run twice, with the token sealed for two different runs: a run id may change no answer anywhere in this file, so one expectation covers both. No caveat or valid token is ever written here: the only way to a valid token is observe, learn, seal. 'bad_tokens' are hand-written tokens, used exactly as written, each checked against the request 'GET https api.example.com /orders'; none may ever be allowed, and no hand-written token can be without the signing key. 'signed_parts' give a signed part that a reader signs with 'test_key' (Ed25519 over the 26-byte label 'purnell-maneuver token v3' plus a zero byte, then the signed part), appending ';' and the 128 lowercase hex digits; each is checked against the same request, so a case whose answer comes from after the signature check (the expiry, the run id, the caveats) can be written out. The key in 'test_key' is for tests only, and its id says so. Expected values are 'allowed' or the snake_case of a gate::Denial variant. A request may also carry an optional 'mcp' object with 'method' and 'name', the two mirrored MCP header values; a request that carries it has an mcp target and one that does not has an http target, and the two never stand in for each other.",
+  "test_key": {
+    "note": "A test-only key: its seed is published here, so a token signed with it proves nothing outside tests.",
+    "id": "test-only-flow",
+    "seed_hex": "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+    "public_key_hex": "79b5562e8fe654f94078b112e8a98ba7901f853ae695bed7e0e3910bad049664",
+    "expires": 4102444800,
+    "now": 1798761600
+  },
   "cases": [
     {
       "name": "nothing_observed_allows_nothing",
@@ -1234,12 +1242,6 @@
       "expected": "empty_token"
     },
     {
-      "name": "v2_body_read_as_a_run_id",
-      "token": "v2;http GET https api.example.com /orders",
-      "expected": "malformed_run_id",
-      "note": "v2 names a run before its caveats, so this token's first piece is read as a run id and denied for the space in it -- never as a caveat."
-    },
-    {
       "name": "no_version",
       "token": "http GET https api.example.com /orders",
       "expected": "unknown_version"
@@ -1250,180 +1252,301 @@
       "expected": "unknown_version"
     },
     {
-      "name": "trailing_separator",
-      "token": "v1;",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "missing_kind",
-      "token": "v1;GET https api.example.com /orders",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "old_layout_without_kind",
-      "token": "v1;GET https api.example.com 443 /orders",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "missing_field",
-      "token": "v1;http GET https api.example.com",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "extra_field",
-      "token": "v1;http GET https api.example.com /orders x",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "not_canonical_kind",
-      "token": "v1;HTTP GET https api.example.com /orders",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "not_canonical_scheme",
-      "token": "v1;http GET HTTPS api.example.com /orders",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "not_canonical_host",
-      "token": "v1;http GET https API.example.com /orders",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "not_canonical_port",
-      "token": "v1;http GET https api.example.com:0443 /orders",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "explicit_default_port",
-      "token": "v1;http GET https api.example.com:443 /orders",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "lowercase_percent_hex",
-      "token": "v1;http GET https api.example.com /orders%c3%a9",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "path_with_query",
-      "token": "v1;http GET https api.example.com /orders?x",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "wildcard_is_just_a_bad_path",
-      "token": "v1;http GET https api.example.com *",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "repeated_caveat",
-      "token": "v1;http GET https api.example.com /orders;http GET https api.example.com /orders",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "unsorted_caveats",
-      "token": "v1;http GET https api.example.com /z;http GET https api.example.com /orders",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "unknown_kind",
-      "note": "A well-formed kind tag this build does not know.",
-      "token": "v1;queue orders.created",
-      "expected": "unknown_caveat_kind"
-    },
-    {
-      "name": "unknown_kind_next_to_a_match",
-      "note": "A caveat of an unknown kind is never skipped: the whole token denies, even though the other caveat lists the request.",
-      "token": "v1;http GET https api.example.com /orders;queue orders.created",
-      "expected": "unknown_caveat_kind"
-    },
-    {
-      "name": "mcp_kind_with_an_http_body",
-      "note": "A known kind with the wrong number of fields is malformed, not an unknown kind: the kind tag is read first and it is one this build knows.",
-      "token": "v1;mcp POST https mcp.example.com /mcp",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "mcp_value_with_a_space",
-      "note": "A space is the token's field separator, so a caveat body can never hold one; here it reads as a seventh field. A value carrying a space is stored percent-encoded ('get%20document'), which is what keeps this true.",
-      "token": "v1;mcp POST https mcp.example.com /mcp tools/call get document",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "mcp_value_encoded_when_it_did_not_need_to_be",
-      "note": "'%5F' is '_', which a caveat body may hold as itself, so this is a second stored spelling of 'get_document'. Only the three bytes that have to be encoded may appear encoded -- the same rule the path uses to deny %41 for A.",
-      "token": "v1;mcp POST https mcp.example.com /mcp tools/call get%5Fdocument",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "mcp_value_lowercase_hex",
-      "note": "Lowercase hex is a second spelling of one escape, and it is denied here for the same reason the path denies %c3.",
-      "token": "v1;mcp POST https mcp.example.com /mcp tools/call get%3bdocument",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "mcp_value_truncated_escape",
-      "note": "A % must be followed by two hex digits.",
-      "token": "v1;mcp POST https mcp.example.com /mcp tools/call get%2",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "mcp_value_empty",
-      "note": "An empty value is denied in a caveat body exactly as it is on the wire.",
-      "token": "v1;mcp POST https mcp.example.com /mcp tools/call ",
-      "expected": "malformed_token"
-    },
-    {
-      "name": "unknown_version",
-      "token": "v3;http GET https api.example.com /orders",
-      "expected": "unknown_version"
-    },
-    {
       "name": "uppercase_v2",
       "token": "V2;r-1",
       "expected": "unknown_version"
     },
     {
-      "name": "v2_with_no_run_id",
-      "token": "v2",
-      "expected": "malformed_run_id",
-      "note": "v2 always names a run, so this is a token missing its id, not an empty-set token."
+      "name": "uppercase_v3",
+      "token": "V3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders;00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "unknown_version"
     },
     {
-      "name": "v2_with_an_empty_run_id",
-      "token": "v2;;http GET https api.example.com /orders",
-      "expected": "malformed_run_id"
+      "name": "unknown_version",
+      "token": "v4;test-only-flow;4102444800;r-1;http GET https api.example.com /orders;00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "unknown_version"
     },
     {
-      "name": "v2_run_id_with_a_space",
-      "token": "v2;r 1;http GET https api.example.com /orders",
-      "expected": "malformed_run_id"
+      "name": "unsigned_v1",
+      "note": "The unsigned v1 format of earlier builds. It proves nothing about who wrote it, so it is refused by name, and nothing after the version is read.",
+      "token": "v1;http GET https api.example.com /orders",
+      "expected": "unsigned_token"
     },
     {
-      "name": "v2_run_id_with_a_dot",
-      "token": "v2;r.1;http GET https api.example.com /orders",
-      "expected": "malformed_run_id"
+      "name": "unsigned_v1_empty_set",
+      "token": "v1",
+      "expected": "unsigned_token"
     },
     {
-      "name": "v2_run_id_over_the_limit",
-      "token": "v2;aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;http GET https api.example.com /orders",
-      "expected": "malformed_run_id",
-      "note": "65 bytes; the limit is 64."
+      "name": "unsigned_v2",
+      "token": "v2;r-1;http GET https api.example.com /orders",
+      "expected": "unsigned_token"
     },
     {
-      "name": "v2_gets_no_leniency_from_its_run_id",
-      "token": "v2;r-1;http GET https API.example.com /orders",
-      "expected": "malformed_token",
-      "note": "Every caveat rule holds unchanged under v2: the run id buys a caveat nothing."
+      "name": "unsigned_v2_with_a_malformed_run_id",
+      "note": "Nothing after an unsigned version is read, so the malformed run id is never reached.",
+      "token": "v2;http GET https api.example.com /orders",
+      "expected": "unsigned_token"
     },
     {
-      "name": "v2_repeated_caveat",
-      "token": "v2;r-1;http GET https api.example.com /orders;http GET https api.example.com /orders",
+      "name": "unsigned_v1_with_a_signature_tail",
+      "note": "An unsigned version is refused before any signature is looked at.",
+      "token": "v1;http GET https api.example.com /orders;00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "unsigned_token"
+    },
+    {
+      "name": "v3_with_no_key_id",
+      "token": "v3",
+      "expected": "malformed_key_id"
+    },
+    {
+      "name": "v3_body_read_as_a_key_id",
+      "note": "The field after v3 is a key id, so this token's first piece is read as one and denied for the space in it.",
+      "token": "v3;http GET https api.example.com /orders",
+      "expected": "malformed_key_id"
+    },
+    {
+      "name": "key_id_over_the_limit",
+      "note": "33 bytes; the limit is 32.",
+      "token": "v3;aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;4102444800;r-1;http GET https api.example.com /orders;00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "malformed_key_id"
+    },
+    {
+      "name": "unknown_key",
+      "note": "A well-formed key id the gate does not list. It is refused before any signature work.",
+      "token": "v3;test-only-other;4102444800;r-1;http GET https api.example.com /orders;00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "unknown_key"
+    },
+    {
+      "name": "unknown_key_with_garbage_behind_it",
+      "note": "The key is looked up before the signature is read, so the missing signature is never reached.",
+      "token": "v3;test-only-other;garbage",
+      "expected": "unknown_key"
+    },
+    {
+      "name": "uppercase_signature",
+      "note": "Uppercase hex is a second spelling of a signature, and is refused, not folded.",
+      "token": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders;AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "expected": "malformed_signature"
+    },
+    {
+      "name": "short_signature",
+      "token": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders;0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "malformed_signature"
+    },
+    {
+      "name": "signature_starting_inside_the_key_id",
+      "note": "The key id's ';' is also the token's last ';', so the last 129 bytes would overlap the key id's field.",
+      "token": "v3;test-only-flow;00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "malformed_signature"
+    },
+    {
+      "name": "hand_written_canonical_token",
+      "note": "Every field is canonical and lists the request, but nobody holding the key signed it.",
+      "token": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders;00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "bad_signature"
+    },
+    {
+      "name": "hand_written_and_expired",
+      "note": "The expiry is never read before the signature passes, so a forged token is never told it expired.",
+      "token": "v3;test-only-flow;0;r-1;http GET https api.example.com /orders;00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+      "expected": "bad_signature"
+    }
+  ],
+  "signed_parts": [
+    {
+      "name": "listed",
+      "note": "The one good case here: the same request, listed and signed. It shows a reader signs the way the gate checks.",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders",
+      "expected": "allowed"
+    },
+    {
+      "name": "not_listed",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /other",
+      "expected": "not_listed"
+    },
+    {
+      "name": "expired",
+      "note": "One second before 'now'.",
+      "signed_part": "v3;test-only-flow;1798761599;r-1;http GET https api.example.com /orders",
+      "expected": "expired"
+    },
+    {
+      "name": "valid_until_the_second_it_names",
+      "note": "A token is valid while now <= expires.",
+      "signed_part": "v3;test-only-flow;1798761600;r-1;http GET https api.example.com /orders",
+      "expected": "allowed"
+    },
+    {
+      "name": "expiry_with_a_leading_zero",
+      "signed_part": "v3;test-only-flow;04102444800;r-1;http GET https api.example.com /orders",
       "expected": "malformed_token"
     },
     {
-      "name": "v2_unknown_kind",
-      "token": "v2;r-1;queue orders.created",
+      "name": "expiry_over_u64",
+      "signed_part": "v3;test-only-flow;18446744073709551616;r-1;http GET https api.example.com /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "expiry_not_a_number",
+      "signed_part": "v3;test-only-flow;soon;r-1;http GET https api.example.com /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "no_run_id",
+      "note": "Every v3 token names a run.",
+      "signed_part": "v3;test-only-flow;4102444800",
+      "expected": "malformed_run_id"
+    },
+    {
+      "name": "empty_run_id",
+      "signed_part": "v3;test-only-flow;4102444800;;http GET https api.example.com /orders",
+      "expected": "malformed_run_id"
+    },
+    {
+      "name": "run_id_with_a_space",
+      "signed_part": "v3;test-only-flow;4102444800;r 1;http GET https api.example.com /orders",
+      "expected": "malformed_run_id"
+    },
+    {
+      "name": "run_id_with_a_dot",
+      "signed_part": "v3;test-only-flow;4102444800;r.1;http GET https api.example.com /orders",
+      "expected": "malformed_run_id"
+    },
+    {
+      "name": "run_id_over_the_limit",
+      "note": "65 bytes; the limit is 64.",
+      "signed_part": "v3;test-only-flow;4102444800;aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa;http GET https api.example.com /orders",
+      "expected": "malformed_run_id"
+    },
+    {
+      "name": "caveats_read_as_a_run_id",
+      "note": "The field after the expiry is a run id, so the caveat is read as one and denied for the space in it.",
+      "signed_part": "v3;test-only-flow;4102444800;http GET https api.example.com /orders",
+      "expected": "malformed_run_id"
+    },
+    {
+      "name": "trailing_separator",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "missing_kind",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;GET https api.example.com /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "old_layout_without_kind",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;GET https api.example.com 443 /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "missing_field",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "extra_field",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders x",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "not_canonical_kind",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;HTTP GET https api.example.com /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "not_canonical_scheme",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET HTTPS api.example.com /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "not_canonical_host",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https API.example.com /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "not_canonical_port",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com:0443 /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "explicit_default_port",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com:443 /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "lowercase_percent_hex",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders%c3%a9",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "path_with_query",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders?x",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "wildcard_is_just_a_bad_path",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com *",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "repeated_caveat",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders;http GET https api.example.com /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "unsorted_caveats",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /z;http GET https api.example.com /orders",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "unknown_kind",
+      "note": "A well-formed kind tag this build does not know.",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;queue orders.created",
       "expected": "unknown_caveat_kind"
+    },
+    {
+      "name": "unknown_kind_next_to_a_match",
+      "note": "A caveat of an unknown kind is never skipped: the whole token denies, even though the other caveat lists the request.",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders;queue orders.created",
+      "expected": "unknown_caveat_kind"
+    },
+    {
+      "name": "mcp_kind_with_an_http_body",
+      "note": "A known kind with the wrong number of fields is malformed, not an unknown kind: the kind tag is read first and it is one this build knows.",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;mcp POST https mcp.example.com /mcp",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "mcp_value_with_a_space",
+      "note": "A space is the token's field separator, so a caveat body can never hold one; here it reads as a seventh field. A value carrying a space is stored percent-encoded ('get%20document'), which is what keeps this true.",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;mcp POST https mcp.example.com /mcp tools/call get document",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "mcp_value_encoded_when_it_did_not_need_to_be",
+      "note": "'%5F' is '_', which a caveat body may hold as itself, so this is a second stored spelling of 'get_document'. Only the three bytes that have to be encoded may appear encoded -- the same rule the path uses to deny %41 for A.",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;mcp POST https mcp.example.com /mcp tools/call get%5Fdocument",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "mcp_value_lowercase_hex",
+      "note": "Lowercase hex is a second spelling of one escape, and it is denied here for the same reason the path denies %c3.",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;mcp POST https mcp.example.com /mcp tools/call get%3bdocument",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "mcp_value_truncated_escape",
+      "note": "A % must be followed by two hex digits.",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;mcp POST https mcp.example.com /mcp tools/call get%2",
+      "expected": "malformed_token"
+    },
+    {
+      "name": "mcp_value_empty",
+      "note": "An empty value is denied in a caveat body exactly as it is on the wire.",
+      "signed_part": "v3;test-only-flow;4102444800;r-1;mcp POST https mcp.example.com /mcp tools/call ",
+      "expected": "malformed_token"
     }
   ]
 }

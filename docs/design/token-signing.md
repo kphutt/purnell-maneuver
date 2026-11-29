@@ -1,8 +1,9 @@
 # Token signing
 
-Status: requirements, decisions and design written. The signature library is chosen (D-5), and so
-are the crate it goes in (D-6) and how a gate picks a key (D-7). The design section fixes the token
-layout, the signed bytes and the order of checks.
+Status: built. Signing landed first, then verification and the retirement of `v1` and `v2`
+together (DS-9). The signature library is chosen (D-5), and so are the crate it goes in (D-6) and
+how a gate picks a key (D-7). The design section fixes the token layout, the signed bytes and the
+order of checks.
 Backlog item: [PM-27](../../purnell-maneuver-backlog.md).
 
 ## Problem
@@ -483,6 +484,11 @@ Turned down:
   `MAX_TOKEN_BYTES`: the caveat loop (today `format.rs:276-285`) stops once the signed part is
   longer than `MAX_TOKEN_BYTES - 129`. So it never makes a token that `present` denies for length
   (SIG-12). `seal::seal_signed` calls it and builds no token bytes itself (D-6).
+- **The public half.** `SigningKey::public_key()` returns the key's 32-byte Ed25519 public
+  half, derived from the seed. It is not secret. The sealing side hands those bytes to each
+  gate, which passes them to `TrustedKeys::new` (DS-5) under the key's id, so a gate never
+  holds the seed. It returns plain bytes, not the library's own key type, so the library
+  stays out of the public API.
 - **Deterministic.** With `None` for the noise, the nonce is a hash of the second half of the
   hashed seed and the message (`src/ed25519.rs:384-394`), which is RFC 8032's deterministic
   Ed25519. The same key, expiry, run and set always give the same token (SIG-10), and any RFC 8032

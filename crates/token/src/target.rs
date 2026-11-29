@@ -73,7 +73,7 @@ pub struct McpFacts<'a> {
 /// an MCP call ([`McpTarget`], which is an HTTP target plus the operation the call
 /// names). A later kind (for example a queue topic) is a new variant, and the token
 /// format already tags each caveat with its kind, so adding one does not change how
-/// `v1` tokens are read.
+/// existing caveats are read.
 ///
 /// There is no public way to build one except [`crate::canonicalize`], so every target
 /// in the system came out of the one canonicalizer.

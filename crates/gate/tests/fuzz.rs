@@ -2,8 +2,9 @@
 //! the four HTTP request fields, fed to `gate::check`. It does not set the two MCP values.
 //!
 //! It asserts that `check` never panics and always returns `Allowed` or a named
-//! `Denial`, and that random tokens never allow anything. A fixed seed keeps every run
-//! the same, so a failure reproduces. This is a cheap stand-in for `cargo fuzz` (which
+//! `Denial`, that random tokens never allow anything, and that a signed token with any
+//! edit never allows anything either (SIG-1). A fixed seed keeps every run the same, so
+//! a failure reproduces. This is a cheap stand-in for `cargo fuzz` (which
 //! needs a nightly toolchain and a C toolchain) until one is wired in.
 
 // A test binary: panicking is how a test fails. clippy.toml already exempts `#[test]`
@@ -16,7 +17,17 @@
     clippy::arithmetic_side_effects
 )]
 
-use gate::{check, observe, present, Allowed, Denial, RequestFacts, RunId, Target};
+use gate::{check, observe, present, Allowed, Denial, RequestFacts, RunId, Target, TrustedKeys};
+
+/// The latest-valid time the tokens are sealed with, and the time they are presented at.
+const EXPIRES: u64 = 4_102_444_800;
+const NOW: u64 = 1_798_761_600;
+
+/// The test key. Its id starts with `test-only-`, so a token signed with it is
+/// recognizable wherever it turns up.
+fn test_key() -> seal::SigningKey<'static> {
+    seal::SigningKey::from_seed(seal::KeyId::new(b"test-only-fuzz").unwrap(), &[6u8; 32]).unwrap()
+}
 
 /// xorshift64 (Marsaglia, 2003): tiny, deterministic, good enough to pick test bytes.
 struct Rng(u64);
@@ -120,27 +131,39 @@ fn facts(fields: &[Vec<u8>; 4]) -> RequestFacts<'_> {
     }
 }
 
-/// Present, then check. A token this build cannot read is refused at the first step,
-/// and a caller gets one named answer either way.
-fn check_token(token: &[u8], request: &RequestFacts) -> Result<Allowed, Denial> {
-    check(present(token)?.caveats(), request)
+/// Present with the test key at [`NOW`], then check. A token this build cannot read is
+/// refused at the first step, and a caller gets one named answer either way.
+fn check_token(
+    keys: &TrustedKeys,
+    token: &[u8],
+    request: &RequestFacts,
+) -> Result<Allowed, Denial> {
+    check(present(token, keys, NOW)?.caveats(), request)
 }
 
-/// Seals for a run half the time, so the `v2` grammar gets fuzzed as hard as `v1`.
-fn seal_maybe_for_a_run(rng: &mut Rng, set: &seal::CaveatSet) -> String {
-    if rng.below(2) == 0 {
-        return seal::seal(set).unwrap();
-    }
-    let run = RunId::new(b"r-fuzz-1").unwrap();
-    seal::seal_for(run, set).unwrap()
+/// Seals with the test key, for one of two runs, so the run id varies too.
+fn seal_for_some_run(rng: &mut Rng, set: &seal::CaveatSet) -> String {
+    let run = if rng.below(2) == 0 {
+        "r-fuzz-1"
+    } else {
+        "r-fuzz-2"
+    };
+    seal::seal_signed(
+        &test_key(),
+        EXPIRES,
+        RunId::new(run.as_bytes()).unwrap(),
+        set,
+    )
+    .unwrap()
 }
 
-/// A deliberately dumb, independent re-parser of a `v1` token: the oracle for the
-/// mutated-token branch.
+/// A deliberately dumb, independent re-parser of a signed token: the oracle for the
+/// real-token branch.
 ///
 /// It knows nothing about `format.rs` and calls none of it. It splits the token on
-/// `;`, drops the version, splits each caveat on a space, and takes the four fields
-/// after the kind tag as literal bytes. A request is "spelled out" by the token when
+/// `;`, drops the four fields in front (the version, the key id, the expiry and the run
+/// id) and the signature at the end, splits each caveat on a space, and takes the four
+/// fields after the kind tag as literal bytes. A request is "spelled out" by the token when
 /// its raw method, scheme and authority are byte for byte some caveat's, and its raw
 /// path up to the first `?` is that caveat's path.
 ///
@@ -155,9 +178,11 @@ fn spelled_out(token: &[u8], request: &[Vec<u8>; 4]) -> bool {
         .split(|&byte| byte == b'?')
         .next()
         .unwrap_or_default();
-    // Skip the version, and the run id too when the token names one.
-    let skip = if token.starts_with(b"v2;") { 2 } else { 1 };
-    token.split(|&byte| byte == b';').skip(skip).any(|caveat| {
+    let fields: Vec<&[u8]> = token.split(|&byte| byte == b';').collect();
+    let Some((_signature, front_and_caveats)) = fields.split_last() else {
+        return false;
+    };
+    front_and_caveats.iter().skip(4).any(|caveat| {
         let fields: Vec<&[u8]> = caveat.split(|&byte| byte == b' ').collect();
         matches!(
             fields.as_slice(),
@@ -176,6 +201,12 @@ fn is_named(denial: Denial) -> bool {
         Denial::EmptyToken
             | Denial::TokenTooLong
             | Denial::UnknownVersion
+            | Denial::UnsignedToken
+            | Denial::MalformedKeyId
+            | Denial::UnknownKey
+            | Denial::MalformedSignature
+            | Denial::BadSignature
+            | Denial::Expired
             | Denial::MalformedRunId
             | Denial::MalformedToken
             | Denial::UnknownCaveatKind
@@ -192,8 +223,10 @@ fn is_named(denial: Denial) -> bool {
 #[test]
 fn random_input_never_panics_and_always_gets_a_named_answer() {
     let mut rng = Rng(0x5eed_1234_abcd_0001);
+    let key = test_key();
+    let keys = TrustedKeys::new(&[(key.id(), &key.public_key()[..])]).unwrap();
     let mut allow_hits = 0u32;
-    let mut mutated_allow_hits = 0u32;
+    let mut mutated = 0u32;
     for round in 0..20_000 {
         let request: [Vec<u8>; 4] = if rng.below(2) == 0 {
             plausible(&mut rng)
@@ -209,16 +242,22 @@ fn random_input_never_panics_and_always_gets_a_named_answer() {
             // Random bytes as the token: never allowed.
             0 => {
                 let mut token = random_bytes(&mut rng, gate::MAX_TOKEN_BYTES);
-                // Give it the right version, and sometimes the right kind, so the body
-                // parser gets fuzzed too.
-                match rng.below(5) {
-                    0 => drop(token.splice(0..0, b"v1;".iter().copied())),
-                    1 => drop(token.splice(0..0, b"v1;http ".iter().copied())),
-                    2 => drop(token.splice(0..0, b"v2;".iter().copied())),
-                    3 => drop(token.splice(0..0, b"v2;r-1;http ".iter().copied())),
-                    _ => {}
-                }
-                match check_token(&token, &facts(&request)) {
+                // Give it a version, and sometimes the trusted key's id and the fields
+                // after it, so every step of presenting gets fuzzed. Without the key's
+                // signature none of it may allow anything.
+                let prefixes: [&[u8]; 8] = [
+                    b"v1;",
+                    b"v1;http ",
+                    b"v2;r-1;http ",
+                    b"v3;",
+                    b"v3;test-only-fuzz;",
+                    b"v3;test-only-fuzz;4102444800;r-1;http ",
+                    b"v3;test-only-fuzz;4102444800;r-1;http GET https example.com /;",
+                    b"",
+                ];
+                let prefix = *rng.pick(&prefixes);
+                drop(token.splice(0..0, prefix.iter().copied()));
+                match check_token(&keys, &token, &facts(&request)) {
                     Ok(_) => panic!("round {round}: random token {token:?} allowed a request"),
                     Err(denial) => assert!(is_named(denial), "round {round}: {denial:?}"),
                 }
@@ -254,12 +293,17 @@ fn random_input_never_panics_and_always_gets_a_named_answer() {
                 } else {
                     request
                 };
-                let token = seal_maybe_for_a_run(&mut rng, &seal::learn(&observed));
+                let token = seal_for_some_run(&mut rng, &seal::learn(&observed));
                 let listed = observe(&facts(&request)).is_ok_and(|t| observed.contains(&t));
-                match check_token(token.as_bytes(), &facts(&request)) {
+                match check_token(&keys, token.as_bytes(), &facts(&request)) {
                     Ok(_) => {
                         allow_hits += 1;
                         assert!(listed, "round {round}: allowed an unobserved request");
+                        assert!(
+                            spelled_out(token.as_bytes(), &request),
+                            "round {round}: token {token:?} allowed a request it does not \
+                             spell out: {request:?}"
+                        );
                     }
                     Err(denial) => {
                         assert!(is_named(denial), "round {round}: {denial:?}");
@@ -271,12 +315,10 @@ fn random_input_never_panics_and_always_gets_a_named_answer() {
                 }
             }
             // A real sealed token with a few random edits: never panics, and never
-            // allows a request the edited token does not literally spell out.
+            // allows anything at all (SIG-1), not even a request it was sealed for.
             _ => {
-                // Keep each draw that produced an observation, as branch 1 does. The
-                // outer random request almost never matches what a mutated token
-                // happens to list, so without this the `Ok` arm below -- the only
-                // place the independent re-parser runs -- never executes at all.
+                // Keep each draw that produced an observation, as branch 1 does, so the
+                // checked request is often one the unedited token would allow.
                 let mut observed_draws: Vec<[Vec<u8>; 4]> = Vec::new();
                 let observed: Vec<Target> = (0..1 + rng.below(3))
                     .filter_map(|_| {
@@ -288,8 +330,8 @@ fn random_input_never_panics_and_always_gets_a_named_answer() {
                         target
                     })
                     .collect();
-                let mut token =
-                    seal_maybe_for_a_run(&mut rng, &seal::learn(&observed)).into_bytes();
+                let sealed = seal_for_some_run(&mut rng, &seal::learn(&observed)).into_bytes();
+                let mut token = sealed.clone();
                 for _ in 0..1 + rng.below(3) {
                     let at = rng.below(token.len() + 1);
                     match rng.below(3) {
@@ -305,33 +347,28 @@ fn random_input_never_panics_and_always_gets_a_named_answer() {
                 } else {
                     request
                 };
-                match check_token(&token, &facts(&request)) {
+                // A replacement can pick the byte that was already there, or an insert
+                // can undo a removal: that is the sealed token again, not an edit.
+                if token == sealed {
+                    continue;
+                }
+                mutated += 1;
+                match check_token(&keys, &token, &facts(&request)) {
                     Err(denial) => assert!(is_named(denial), "round {round}: {denial:?}"),
-                    Ok(_) => {
-                        mutated_allow_hits += 1;
-                        assert!(
-                            spelled_out(&token, &request),
-                            "round {round}: mutated token {token:?} allowed a request \
-                             it does not spell out: {request:?}"
-                        );
-                    }
+                    Ok(_) => panic!("round {round}: edited token {token:?} allowed {request:?}"),
                 }
             }
         }
     }
-    println!(
-        "real sealed token: {allow_hits} allow hits; \
-         mutated token: {mutated_allow_hits} allow hits"
-    );
+    println!("real sealed token: {allow_hits} allow hits; edited tokens: {mutated}");
+    // The real-token branch's `Ok` arm is where the independent re-parser runs, so it
+    // must run often for that oracle to mean anything.
     assert!(
         allow_hits > 100,
         "the real-token branch must reach Ok(Allowed) often, not almost never"
     );
-    // The mutated branch's `Ok` arm is where the independent re-parser runs. If a
-    // mutated token never allows anything, that arm never runs and the oracle is
-    // vacuous.
     assert!(
-        mutated_allow_hits > 0,
-        "the mutated-token branch never reached Ok(Allowed), so its oracle never ran"
+        mutated > 1_000,
+        "the edited-token branch must check many edited tokens"
     );
 }

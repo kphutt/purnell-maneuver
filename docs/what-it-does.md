@@ -14,19 +14,15 @@ Nothing here is a schedule. This page says what is true of the code, not when an
 
 ## The whole public surface
 
-Thirteen free functions, in three crates. There are no others.
+Nine free functions, in three crates. There are no others.
 
 ```text
 gate::observe
 gate::check
 gate::compare_secrets
-seal::seal
-seal::seal_for
 seal::seal_signed
 token::canonicalize
 token::learn
-token::encode
-token::encode_for
 token::encode_signed
 token::present
 token::lists
@@ -50,15 +46,15 @@ Everything else the crates export is a type, a method on a type, a named error c
 | Tells an MCP call apart from the plain POST that carries it, by making the two mirrored header values part of the destination. A token allowing one tool does not allow a request whose headers name another, and does not allow the bare POST. The body is not read, so this relies on the destination rejecting a request whose headers and body disagree, as MCP requires. | the `mcp` field on `RequestFacts` | The `mcp_*` cases in the vector file; `one_value_one_spelling_no_two_accepted_mcp_values_stand_for_the_same_thing`; the proof `every_mcp_value_byte_is_classified_the_way_the_rule_says` |
 | Learns a set of destinations from observed ones. Duplicates collapse, the set is ordered, and it believes everything it is given. | `token::learn`, re-exported as `seal::learn` | Unit tests in `crates/token/src/caveat.rs`; the flow vectors `testdata/vectors/flow.json` |
 | Hands a learned set back for a person to read before it is enforced. | `CaveatSet::caveats` | Nothing. It is an accessor with no rule to test. Reviewing the set is a step a deployment performs, not something the library can check. |
-| Seals a learned set into a token. One set has exactly one token: caveats are sorted, with no repeats, and every byte is printable ASCII that fits in an HTTP header. | `seal::seal` | Unit tests in `crates/seal/src/lib.rs`; the flow vectors |
-| Seals the same set with a run id: an opaque label the caller supplies. | `seal::seal_for` | `a_sealed_token_carries_the_run_it_was_sealed_for`; `sealing_for_a_run_lists_exactly_what_sealing_without_one_does` |
-| Signs the same set, with a run id and a latest-valid time, into a `v3` token: deterministic Ed25519 over a fixed label and every token byte before the signature, written as lowercase hex. The key is built from a 32-byte seed under an id the caller chooses, and its `Debug` prints only that id. The same key, expiry, run and set always give the same token, and the signature counts toward the byte limit. **No `present` accepts a `v3` token yet**, so a gate still denies it. | `seal::seal_signed`, which is `token::encode_signed`; `SigningKey::from_seed`; `KeyId::new` | `the_same_key_and_set_always_give_the_same_token`; `the_signed_bytes_are_the_label_then_the_signed_part`; `the_signature_is_ed25519_over_the_label_and_the_signed_part`; `a_signed_token_at_the_limit_is_written_and_one_byte_over_is_refused`; `a_debug_of_a_signing_key_prints_the_id_and_no_seed_byte`; `a_signed_token_is_still_denied_by_present` |
-| Splits a presented token into the run id and the destinations, and keeps the id out of the check. The bytes the check is handed do not contain the id or the version tag, and the handle's field is private to another crate, so no expression inside the check can reach it. | `token::present`, re-exported as `gate::present` | `the_run_is_read_beside_the_check_and_never_inside_it`; the compiler. The exact compile error is written out in `crates/token/src/format.rs` to be run by hand, because automating it would need a dependency the workspace bans |
+| Signs a learned set into a `v3` token, with a key id, a latest-valid time and a run id: an opaque label the caller supplies. The signature is deterministic Ed25519 over a fixed label and every token byte before the signature, written as lowercase hex. One key, expiry, run and set have exactly one token: caveats are sorted, with no repeats, and every byte is printable ASCII that fits in an HTTP header. The signature counts toward the byte limit. The key is built from a 32-byte seed under an id the caller chooses, and its `Debug` prints only that id. | `seal::seal_signed`, which is `token::encode_signed`; `SigningKey::from_seed`; `KeyId::new` | `the_same_key_and_set_always_give_the_same_token`; `the_signed_bytes_are_the_label_then_the_signed_part`; `the_signature_is_ed25519_over_the_label_and_the_signed_part`; `a_signed_token_at_the_limit_is_written_and_one_byte_over_is_refused`; `a_debug_of_a_signing_key_prints_the_id_and_no_seed_byte`; `a_sealed_token_carries_the_run_the_key_and_the_expiry`; the flow vectors |
+| Gives the 32-byte public half of a signing key, which is not secret, for a gate to trust. A gate's key list holds one to four keys, each under an id. It is checked once, when it is built: an empty list, a fifth key, a key that is not 32 bytes, not a canonical point or of small order, and one id used twice are each refused by name. One key under two ids is allowed. | `SigningKey::public_key`; `TrustedKeys::new`, re-exported from `gate` | `the_public_half_is_derived_from_the_seed`; `an_empty_key_list_is_refused`; `more_than_four_keys_are_refused_before_any_key_is_read`; `two_keys_under_one_id_are_refused_and_one_key_under_two_ids_is_not`; `a_malformed_key_is_refused` |
+| Verifies a presented token before anything in it is used, in a fixed order: the length, the version, the key id, the key, the signature's spelling, the signature, the expiry, then the run id. Nothing after the key id is read as a field until the signature passes. The unsigned `v1` and `v2` tokens of earlier builds are refused by name. A token edited in any byte, written by hand, signed by a key the gate does not list, or past its latest-valid time is refused. The caller passes in the current time; the token is valid through the second it names. | `token::present`, re-exported as `gate::present` | `the_checks_run_in_the_documented_order`; `any_edit_to_a_signed_token_denies`; `a_hand_written_canonical_token_is_denied`; `an_expired_token_is_denied`; `v1_and_v2_tokens_deny_as_unsigned`; `the_key_id_only_picks_among_the_callers_keys_and_is_signed`; `a_malformed_signature_is_denied_before_any_signature_work`; the hand-written tokens and signed parts in the flow vectors |
+| Splits a verified token into the run id and the destinations, and keeps the id out of the check. The bytes the check is handed do not contain the version, the key id, the expiry, the run id or the signature, and the handle's field is private to another crate, so no expression inside the check can reach them. A handle exists only for a token whose signature and expiry passed. | `token::present`, re-exported as `gate::present` | `the_run_is_read_beside_the_check_and_never_inside_it`; `the_caveat_region_is_the_caveats_and_nothing_else`; `only_a_verified_current_token_gives_a_caveats_handle`; the compiler. The exact compile error is written out in `crates/token/src/format.rs` to be run by hand, because automating it would need a dependency the workspace bans |
 | Decides one request against a set of destinations: one lookup, exact bytes, no prefixes, no wildcards, no options. An empty set allows nothing. | `gate::check` | `an_empty_caveat_set_allows_nothing`; `every_observed_subset_allows_exactly_what_the_oracle_says`, which checks every subset of a small set of tricky requests against a separate hand-written oracle |
-| Refuses a token that is not in the exact form sealing writes, byte for byte, including a caveat of a kind this build does not know. A caveat is never skipped. One harmless exception: a stored MCP value whose required wire form is over its byte limit reads back, but no request can match it. | `token::present` and `token::lists` | `malformed_v1_bodies_are_denied`; the hand-written malformed tokens in the flow vectors |
-| Names every refusal. Sixteen cases, each with a stable lowercase name an adapter can log. | `Denial::name` | `every_variant_has_a_unique_name`, backed by a match with no catch-all, so a new case cannot be added without being named |
-| Checks every input against a byte limit before reading it, and never counts characters. | every entry point | `each_field_over_its_limit_is_denied_before_any_field_is_read`; `over_long_token_is_denied_before_reading` |
-| Always answers. Random bytes as the token and as the four HTTP request fields give a destination or a named refusal, with no panic in the tested paths, and a random token never allows anything. The loop does not set the two MCP values: random MCP bytes are tested through `gate::observe` only. Allocation failure is left to the host. | `gate::check` | `random_input_never_panics_and_always_gets_a_named_answer`, a fixed-seed random-input loop; `totality_and_bounded_cost_any_bytes_give_a_bounded_target_or_a_named_denial` |
+| Refuses a signed token that is not in the exact form sealing writes, byte for byte, including a caveat of a kind this build does not know. A caveat is never skipped. One harmless exception: a stored MCP value whose required wire form is over its byte limit reads back, but no request can match it. | `token::present` and `token::lists` | `malformed_caveat_bodies_are_denied`; `a_malformed_expiry_is_denied_after_the_signature`; the signed parts in the flow vectors |
+| Names every refusal. Twenty-one cases, each with a stable lowercase name an adapter can log. | `Denial::name` | `every_variant_has_a_unique_name`, backed by a match with no catch-all, so a new case cannot be added without being named |
+| Checks every input against a byte limit before reading it, and never counts characters. | every entry point | `each_field_over_its_limit_is_denied_before_any_field_is_read`; `over_long_token_is_denied_before_reading`; `the_cost_of_presenting_is_bounded_before_any_signature_work` |
+| Always answers. Random bytes as the token and as the four HTTP request fields give a destination or a named refusal, with no panic in the tested paths, a random token never allows anything, and a signed token with random edits never allows anything either. The loop does not set the two MCP values: random MCP bytes are tested through `gate::observe` only. Allocation failure is left to the host. | `gate::check` | `random_input_never_panics_and_always_gets_a_named_answer`, a fixed-seed random-input loop; `totality_and_bounded_cost_any_bytes_give_a_bounded_target_or_a_named_denial` |
 | Compares two secrets as raw bytes in constant time, up to 4096 bytes, and answers with a named case rather than a bare yes or no. It does not hide the lengths of its inputs. | `gate::compare_secrets` | `testdata/vectors/compare_secrets.json`, read by `shared_vectors_pass`. The constant-time property itself has **no behaviour test** — swapping the constant-time comparison for `==` changes no answer. `compare_secrets_still_compares_in_constant_time` is a guard on the source text, which is weaker than a measurement and is written down as such |
 | Builds without the standard library. No `unsafe` in these three crates, no panics, no files, no network, no clock, no threads, and two runtime dependencies (`subtle` in `gate`, `ed25519-compact` in `token`). It builds for three wasm targets, including one with no standard library at all. | — | The compiler enforces `unsafe_code = "forbid"`. Clippy enforces the panic lints. The wasm builds and `cargo deny` run in the optional pre-push hook |
 
@@ -68,8 +64,13 @@ Everything else the crates export is a type, a method on a type, a named error c
 empty_token
 token_too_long
 unknown_version
+unsigned_token
 malformed_run_id
 malformed_key_id
+unknown_key
+malformed_signature
+bad_signature
+expired
 malformed_token
 unknown_caveat_kind
 request_too_long
@@ -99,9 +100,10 @@ Known gaps.
 
 | Gap | What it costs today |
 |---|---|
-| **The gate does not check signatures.** | `seal::seal_signed` writes signed `v3` tokens, but no `present` accepts them yet, and the unsigned `v1` and `v2` tokens it does accept prove nothing about who wrote them. The grammar is published, so anyone who can set the token header can write a canonical destination by hand and it is allowed. The test `known_gap_until_signing_a_hand_written_canonical_token_is_allowed` pins today's behaviour so the gap cannot be forgotten; verifying signatures flips it to a refusal. This is the single largest thing on this page. |
+| **A copied token works until it expires.** | A signature proves who made a token, not who holds it. Anyone who copies one from a log or a hop can use it until its latest-valid time, at any gate that trusts the same key. There are no revocation lists: expiry and retiring the key are the only ways to stop a token, and retiring a key stops every token it signed. |
+| **The library does not wipe a seed.** | The caller's seed bytes, and the copy `SigningKey::from_seed` makes of them, stay in memory until something else overwrites them. The signature library wipes its own secret key on drop. A caller that needs the seed wiped wipes its own buffer. |
 | **Nothing lists the request facts an adapter can see and a caveat cannot express.** | A server adapter holds the whole request head. An HTTP destination is five fields, and an MCP destination is seven. Anything in that gap is a fact the destination may act on and the allowlist never checked. The sharp case is a method-override header: the check approves a `POST`, and a destination that honours the header performs a `DELETE`. The fix is an adapter rule refusing any request carrying a fact in the gap — which needs the facts enumerated by name first, and that list does not exist. |
-| **The gate cannot confirm a run id.** | A run id is whatever the token says, and anyone who can edit the token can change it, so it is not proof of which client sent a request. Confirming it would need an identity the gate gets some other way, which belongs in the layer that deploys the library. |
+| **The gate cannot confirm a run id.** | A run id is whatever the sealing side wrote, and the signature covers it, but a copied token carries it too, so it is not proof of which client sent a request. Confirming it would need an identity the gate gets some other way, which belongs in the layer that deploys the library. |
 | **One gate in front of two listeners can allow a destination learned on the wrong one.** | A destination is built only from what the request says. Nothing in it says which socket the request arrived on, so a process serving a public listener and an admin listener that report the same host cannot tell them apart. A fix would record the socket's local port as its own observed fact, separate from the authority's port. None of it is built. |
 | **Five of the machine-checked proofs do not finish.** | `totality_any_bytes_give_a_bounded_target_or_a_named_denial`, `idempotence_a_target_written_back_canonicalizes_to_itself` and `no_merge_one_target_means_the_same_method_scheme_host_port_and_path` state the three invariants over a whole request, and none of them finishes. Neither do `every_ipv6_address_has_exactly_one_accepted_spelling` or `a_written_mcp_value_reads_back_unchanged`. They are kept in the tree. Until they finish, sampled tests are what pin those invariants. |
 | **Nothing here turns a real platform's request into request facts.** | That layer must never normalize, must prefer the rawest thing the platform offers, and must refuse when two copies of one fact disagree. No code implements it yet. Until it exists, the library cannot be put in front of a real server without somebody writing that layer by hand. |
@@ -153,8 +155,10 @@ something no crate here can check, covered in "Known limits" below and in
 
 ## Known limits
 
-- The gate accepts only unsigned tokens so far. Anyone who can set the token header can write a canonical destination, and it is allowed.
-  The test `known_gap_until_signing_a_hand_written_canonical_token_is_allowed` records this.
+- A copied token works until it expires, at any gate that trusts the key that signed it. Keep latest-valid times short.
+- Any latest-valid time is accepted when sealing, including one already past and the largest a `u64` holds. How long a
+  token lives is the sealing side's choice, because the library reads no clock.
+- The `try` example signs with a seed written in its source. Its tokens prove nothing outside the example.
 - Learning trusts what it observes. Run it only in a window you trust, and have a person approve each learned
   destination before enforcing the set.
 - MCP checks trust the mirrored headers and do not read the body. The destination must reject a request whose

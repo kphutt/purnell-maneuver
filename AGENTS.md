@@ -81,8 +81,14 @@ These hold by the shape of the code; keep it that way:
   No tokens are in use yet, so a rule change is still just a rule change.
 - **One format module.** Only `crates/token/src/format.rs` knows the token bytes. Library
   code elsewhere reads tokens through `token::present` + `token::lists`, or
-  `gate::check`. The `try` example's tests check its printed tokens, and the fuzz test
-  re-parses tokens on purpose as an independent check.
+  `gate::check`. The `try` example's tests check its printed tokens, the fuzz test
+  re-parses tokens on purpose as an independent check, and the flow vectors' signed parts
+  are signed by a test that writes the signed bytes itself, also on purpose.
+- **`present` verifies before it reads.** Its order of checks is fixed (DS-7 in
+  `docs/design/token-signing.md`, and the list on `present` in `format.rs`): nothing after
+  the key id is read as a field until the signature passes, and a `Caveats` handle exists
+  only after the signature and the expiry pass. A change to that order changes what a
+  forged token can learn about the gate, so it is a design change, not a refactor.
 - **`check` never gets the token, only its caveats.** `present` splits a token into the
   run it names and an opaque `Caveats` handle, and only the handle goes to `gate::check`.
   `Caveats` keeps one private field and no public accessor, so `check` cannot reach the
@@ -94,14 +100,15 @@ These hold by the shape of the code; keep it that way:
   `CaveatSet` get no public constructor, and nothing public turns text into a caveat, so
   every sealed destination passed the canonicalizer. That does not prove a real request
   happened: a caller can build `RequestFacts` for any request. It is a type-level
-  property: the tokens `present` accepts are not signed yet, so anyone who can write the
-  token header can list any canonical target by hand, and `check` allows it (a known limit
-  in the README). Don't describe it as more than that. In the library's tests, valid
-  tokens come from `seal(learn(observe(...)))`. Hand-written tokens are for cases that
-  must be denied, for the `try` example's `v1` check, for a bare `v1` or `v2;<run>`
-  header (a valid empty set) where a test needs one, and for the test that pins the
-  unsigned-token gap (`known_gap_until_signing_a_hand_written_canonical_token_is_allowed`),
-  which verifying signatures flips.
+  property. What stops a person writing a token by hand is the signature `present`
+  verifies, not these types, and a copied token still works until it expires (a known
+  limit in the README). Don't describe either as more than that. In the library's tests,
+  valid tokens come from `seal_signed(learn(observe(...)))` with a key whose id starts
+  `test-only-`. Hand-written tokens are for cases that must be denied, such as
+  `a_hand_written_canonical_token_is_denied` and the unsigned `v1` and `v2` tokens. A
+  test that needs a signed token with bytes sealing never writes (a malformed expiry,
+  run id or caveat) signs them itself with a test key: the `sign_by_hand` helper in
+  `format.rs`, and `crates/token/tests/flow_signed_parts.rs` for the vectors.
 - **Allowed is built in one place**, `gate::check`. Every other outcome is a named
   `Denial`.
 - **When `canonical.rs` changes, run the Kani proofs**

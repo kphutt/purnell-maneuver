@@ -3,17 +3,20 @@
 //!
 //! - [`observe`] turns what a server reports about a request ([`RequestFacts`]) into the
 //!   request's [`Target`]. While learning, observed targets go to `seal::learn`.
-//! - [`present`] splits a token into the run it was sealed for ([`RunId`], `v2` only)
-//!   and the destinations it lists ([`Caveats`]).
+//! - [`present`] verifies a signed token against the caller's [`TrustedKeys`] and the
+//!   current time the caller passes in, and splits it into the run it was sealed for
+//!   ([`RunId`]) and the destinations it lists ([`Caveats`]). A token that is unsigned,
+//!   signed by a key the caller did not list, edited, or expired is a named [`Denial`].
 //! - [`check`] decides whether those destinations allow a request. The answer is
 //!   [`Allowed`] or a named [`Denial`], never anything in between.
 //! - [`compare_secrets`] compares two secrets in constant time.
 //!
-//! **`check` takes the caveats, never the token.** A `v2` token carries a run id, an
-//! opaque label the caller supplies. `check` is handed [`Caveats`], an opaque handle
-//! over the caveat region alone: the id is not in those bytes, and the handle's field
-//! is private to the `token` crate, so there is no expression inside `check` that
-//! reaches the id. A caller that wants the id asks [`Presented::run`] for it.
+//! **`check` takes the caveats, never the token.** A token carries a run id, an opaque
+//! label the caller supplies. `check` is handed [`Caveats`], an opaque handle over the
+//! caveat region alone: the id is not in those bytes, and the handle's field is private
+//! to the `token` crate, so there is no expression inside `check` that reaches the id. A
+//! caller that wants the id asks [`Presented::run`] for it. A [`Caveats`] handle comes
+//! only from a token whose signature and expiry passed.
 //!
 //! Both `observe` and `check` use the one canonicalizer in the `token` crate, so a
 //! request observed while learning and the same request checked later always get the
@@ -24,9 +27,10 @@
 #![no_std]
 
 pub use token::{
-    present, Caveats, Denial, HttpTarget, KeyId, McpFacts, McpTarget, Presented, RequestFacts,
-    RunId, Target, MAX_AUTHORITY_BYTES, MAX_KEY_ID_BYTES, MAX_MCP_METHOD_BYTES, MAX_MCP_NAME_BYTES,
-    MAX_METHOD_BYTES, MAX_PATH_BYTES, MAX_RUN_ID_BYTES, MAX_SCHEME_BYTES, MAX_TOKEN_BYTES,
+    present, Caveats, Denial, HttpTarget, KeyId, KeyListError, McpFacts, McpTarget, Presented,
+    RequestFacts, RunId, Target, TrustedKeys, MAX_AUTHORITY_BYTES, MAX_KEY_ID_BYTES,
+    MAX_MCP_METHOD_BYTES, MAX_MCP_NAME_BYTES, MAX_METHOD_BYTES, MAX_PATH_BYTES, MAX_RUN_ID_BYTES,
+    MAX_SCHEME_BYTES, MAX_TOKEN_BYTES, MAX_TRUSTED_KEYS,
 };
 
 use subtle::ConstantTimeEq;
@@ -53,12 +57,12 @@ pub fn observe(request: &RequestFacts) -> Result<Target, Denial> {
 /// Checks whether `caveats` allow `request`.
 ///
 /// - The target comes only from `request`. The caveats only list destinations; there
-///   are no flags, modes, wildcards or options that change how this check runs, and a
-///   `v2` token's run id is not among the bytes this function is given. Get `caveats` from
-///   [`present`].
-/// - The tokens [`present`] accepts are not signed yet, so a token proves nothing about
-///   who wrote it: a hand-written token that lists a target in canonical form allows it.
-///   See the README's "Known limits".
+///   are no flags, modes, wildcards or options that change how this check runs, and the
+///   token's key id, expiry and run id are not among the bytes this function is given.
+///   Get `caveats` from [`present`].
+/// - `caveats` come only from [`present`], which hands them out only for a token signed
+///   by a key the caller trusts and not yet expired. A hand-written token, or one edited
+///   after signing, is denied there and never reaches this function.
 /// - The target must match a listed caveat exactly, byte for byte, after the
 ///   canonicalizer. Targets are not secret, so this is plain equality, not the
 ///   constant-time comparison [`compare_secrets`] uses for secrets.
@@ -144,7 +148,12 @@ pub fn compare_secrets(a: &[u8], b: &[u8]) -> Result<Comparison, GateError> {
 
 #[cfg(test)]
 mod tests {
+    extern crate std;
+
     use super::*;
+
+    const EXPIRES: u64 = 4_102_444_800;
+    const NOW: u64 = 1_798_761_600;
 
     fn get(path: &str) -> RequestFacts<'_> {
         RequestFacts {
@@ -156,10 +165,31 @@ mod tests {
         }
     }
 
+    fn test_key(seed: u8) -> token::SigningKey<'static> {
+        token::SigningKey::from_seed(KeyId::new(b"test-only-gate").unwrap(), &[seed; 32]).unwrap()
+    }
+
+    /// The gate's key list: the public half of `test_key(1)`, under its id.
+    fn trusted() -> TrustedKeys {
+        let key = test_key(1);
+        TrustedKeys::new(&[(key.id(), &key.public_key()[..])]).unwrap()
+    }
+
+    /// Seals through `token` directly: `seal` is not a dependency of `gate`, and this is
+    /// the same learn and sign that `seal::learn` and `seal::seal_signed` call.
+    fn sealed(paths: &[&str], run: &str) -> std::string::String {
+        let observed: std::vec::Vec<Target> = paths
+            .iter()
+            .map(|path| observe(&get(path)).unwrap())
+            .collect();
+        let run = RunId::new(run.as_bytes()).unwrap();
+        token::encode_signed(&test_key(1), EXPIRES, run, &token::learn(&observed)).unwrap()
+    }
+
     /// Present, then check. Every caller does these two steps; this keeps the tests
     /// below reading as "does this token allow this request".
     fn check_token(token: &[u8], request: &RequestFacts) -> Result<Allowed, Denial> {
-        check(present(token)?.caveats(), request)
+        check(present(token, &trusted(), NOW)?.caveats(), request)
     }
 
     #[test]
@@ -171,10 +201,7 @@ mod tests {
 
     #[test]
     fn a_learned_request_is_allowed_and_nothing_else() {
-        // `seal` is not a dependency of `gate`, so seal through `token` directly: the
-        // same learn and encode that `seal::learn` and `seal::seal` call.
-        let observed = [observe(&get("/a")).unwrap()];
-        let token = token::encode(&token::learn(&observed)).unwrap();
+        let token = sealed(&["/a"], "r-1");
         assert_eq!(
             check_token(token.as_bytes(), &get("/a?page=2")),
             Ok(Allowed { _private: () })
@@ -187,8 +214,11 @@ mod tests {
 
     #[test]
     fn an_empty_caveat_set_allows_nothing() {
-        assert_eq!(check_token(b"v1", &get("/")), Err(Denial::NotListed));
-        assert_eq!(check_token(b"v2;r-1", &get("/")), Err(Denial::NotListed));
+        let token = sealed(&[], "r-1");
+        assert_eq!(
+            check_token(token.as_bytes(), &get("/")),
+            Err(Denial::NotListed)
+        );
     }
 
     #[test]
@@ -201,16 +231,20 @@ mod tests {
 
     #[test]
     fn a_bad_request_is_denied_before_the_caveats_are_read() {
-        let caveats = present(b"v1").unwrap().caveats();
+        let token = sealed(&[], "r-1");
+        let caveats = present(token.as_bytes(), &trusted(), NOW)
+            .unwrap()
+            .caveats();
         assert_eq!(check(caveats, &get("/a/../b")), Err(Denial::MalformedPath));
     }
 
-    /// KNOWN GAP, pinned on purpose: flip this test when signatures are verified. The token
-    /// is unsigned and its grammar is public, so a token written by hand, never sealed
-    /// from an observation, allows the target it lists. The types keep code from
-    /// forging a caveat set; nothing yet keeps a person from forging a token.
+    /// SIG-2. This test pinned a known gap until signing landed: a token written by hand,
+    /// never sealed from an observation, allowed the target it listed. Now it is denied
+    /// in every form a person without the signing key can write: as an unsigned `v1` or
+    /// `v2` token, as a `v3` token with a made-up signature, and as a `v3` token signed
+    /// by a key the gate does not list.
     #[test]
-    fn known_gap_until_signing_a_hand_written_canonical_token_is_allowed() {
+    fn a_hand_written_canonical_token_is_denied() {
         let delete_admin = RequestFacts {
             method: b"DELETE",
             path: b"/admin",
@@ -218,34 +252,59 @@ mod tests {
         };
         assert_eq!(
             check_token(b"v1;http DELETE https example.com /admin", &delete_admin),
-            Ok(Allowed { _private: () })
+            Err(Denial::UnsignedToken)
         );
         assert_eq!(
             check_token(
                 b"v2;r-1;http DELETE https example.com /admin",
                 &delete_admin
             ),
-            Ok(Allowed { _private: () })
+            Err(Denial::UnsignedToken)
         );
+        let made_up = std::format!(
+            "v3;test-only-gate;{EXPIRES};r-1;http DELETE https example.com /admin;{}",
+            "0".repeat(128)
+        );
+        assert_eq!(
+            check_token(made_up.as_bytes(), &delete_admin),
+            Err(Denial::BadSignature)
+        );
+        let observed = [observe(&delete_admin).unwrap()];
+        let run = RunId::new(b"r-1").unwrap();
+        let by_another_key =
+            token::encode_signed(&test_key(2), EXPIRES, run, &token::learn(&observed)).unwrap();
+        assert_eq!(
+            check_token(by_another_key.as_bytes(), &delete_admin),
+            Err(Denial::BadSignature)
+        );
+        // The same token, signed by the trusted key, is allowed: the signature is the
+        // whole difference.
+        let by_the_trusted_key =
+            token::encode_signed(&test_key(1), EXPIRES, run, &token::learn(&observed)).unwrap();
+        assert!(check_token(by_the_trusted_key.as_bytes(), &delete_admin).is_ok());
     }
 
     #[test]
     fn a_bad_token_is_denied_for_a_good_request() {
         assert_eq!(check_token(b"", &get("/")), Err(Denial::EmptyToken));
         assert_eq!(check_token(b"v9", &get("/")), Err(Denial::UnknownVersion));
+        assert_eq!(check_token(b"v1", &get("/")), Err(Denial::UnsignedToken));
         assert_eq!(
-            check_token(b"v1;NOPE", &get("/")),
-            Err(Denial::MalformedToken)
+            check_token(b"v2;r-1", &get("/")),
+            Err(Denial::UnsignedToken)
+        );
+        assert_eq!(check_token(b"v3", &get("/")), Err(Denial::MalformedKeyId));
+        assert_eq!(
+            check_token(b"v3;test-only-other;", &get("/")),
+            Err(Denial::UnknownKey)
         );
         assert_eq!(
-            check_token(b"v1;nope", &get("/")),
-            Err(Denial::UnknownCaveatKind)
+            check_token(b"v3;test-only-gate;0;r-1", &get("/")),
+            Err(Denial::MalformedSignature)
         );
-        assert_eq!(check_token(b"v2", &get("/")), Err(Denial::MalformedRunId));
-        assert_eq!(
-            check_token(b"v2;r 1;http GET https example.com /", &get("/")),
-            Err(Denial::MalformedRunId)
-        );
+        let token = sealed(&["/"], "r-1");
+        let expired = present(token.as_bytes(), &trusted(), EXPIRES + 1);
+        assert_eq!(expired.map(|_| ()), Err(Denial::Expired));
     }
 
     /// The whole point of the split, stated as a test `gate` itself can make: the run id
@@ -253,13 +312,10 @@ mod tests {
     /// same verdict for the same request.
     #[test]
     fn the_run_is_read_beside_the_check_and_never_inside_it() {
-        let observed = [observe(&get("/a")).unwrap()];
-        let set = token::learn(&observed);
         for id in ["r-1", "r-2", "R-1"] {
-            let run = RunId::new(id.as_bytes()).unwrap();
-            let token = token::encode_for(run, &set).unwrap();
-            let presented = present(token.as_bytes()).unwrap();
-            assert_eq!(presented.run().map(|run| run.as_str()), Some(id));
+            let token = sealed(&["/a"], id);
+            let presented = present(token.as_bytes(), &trusted(), NOW).unwrap();
+            assert_eq!(presented.run().as_str(), id);
             assert!(check(presented.caveats(), &get("/a")).is_ok(), "{id}");
             assert_eq!(
                 check(presented.caveats(), &get("/b")),

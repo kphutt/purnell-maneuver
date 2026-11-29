@@ -22,6 +22,33 @@
 
 use gate::{check, observe, present, RequestFacts};
 
+/// The latest-valid time these tests seal with (2100-01-01), and the time they present
+/// at (2027-01-01).
+const EXPIRES: u64 = 4_102_444_800;
+const NOW: u64 = 1_798_761_600;
+
+/// The test key. Its id starts with `test-only-`, so a token signed with it is
+/// recognizable wherever it turns up.
+fn test_key() -> seal::SigningKey<'static> {
+    seal::SigningKey::from_seed(seal::KeyId::new(b"test-only-tests").unwrap(), &[5u8; 32]).unwrap()
+}
+
+/// The gate's side: the test key's public half, under its id.
+fn trusted() -> gate::TrustedKeys {
+    let key = test_key();
+    gate::TrustedKeys::new(&[(key.id(), &key.public_key()[..])]).unwrap()
+}
+
+/// Seals a caveat set with the test key, for a fixed run.
+fn seal(set: &seal::CaveatSet) -> Result<String, seal::SealError> {
+    seal::seal_signed(
+        &test_key(),
+        EXPIRES,
+        seal::RunId::new(b"r-tests").unwrap(),
+        set,
+    )
+}
+
 /// (method, scheme, authority, path, the destination a person says this names).
 type Labelled = (
     &'static str,
@@ -196,12 +223,13 @@ fn every_observed_subset_allows_exactly_what_the_oracle_says() {
             .iter()
             .map(|&i| observe(&facts(i)).unwrap())
             .collect();
-        let token = seal::seal(&seal::learn(&observed)).unwrap();
+        let token = seal(&seal::learn(&observed)).unwrap();
+        let presented = present(token.as_bytes(), &trusted(), NOW).unwrap();
 
         for i in 0..n {
             let oracle =
                 label(i).is_some() && observed_indexes.iter().any(|&j| label(j) == label(i));
-            let actual = check(present(token.as_bytes()).unwrap().caveats(), &facts(i)).is_ok();
+            let actual = check(presented.caveats(), &facts(i)).is_ok();
             assert_eq!(actual, oracle, "subset {subset:#b}, request {i}");
         }
     }

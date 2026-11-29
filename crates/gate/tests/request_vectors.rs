@@ -2,9 +2,11 @@
 //!
 //! - `testdata/vectors/canonical_target.json`: raw request facts in, canonical target
 //!   or named denial out, through `gate::observe`.
-//! - `testdata/vectors/flow.json`: observe some requests, learn, seal, then check more
-//!   requests against the sealed token. Also a list of hand-written malformed tokens,
-//!   none of which may ever be allowed.
+//! - `testdata/vectors/flow.json`: observe some requests, learn, seal with the file's
+//!   test key, then check more requests against the sealed token. Also a list of
+//!   hand-written tokens, none of which may ever be allowed. The file's `signed_parts`
+//!   need a signature over bytes `seal` never writes, which only the `token` crate's
+//!   tests can make, so `crates/token/tests/flow_signed_parts.rs` reads those.
 //!
 //! Fields this reader doesn't use are ignored, so a vector file can gain a field per
 //! case (for example the raw request bytes) without breaking it. Changing what an
@@ -27,7 +29,7 @@
 
 use std::collections::HashMap;
 
-use gate::{check, observe, present, Denial, McpFacts, RequestFacts, RunId};
+use gate::{check, observe, present, Denial, McpFacts, RequestFacts, RunId, TrustedKeys};
 use tinyjson::JsonValue;
 
 type Object = HashMap<String, JsonValue>;
@@ -207,11 +209,50 @@ fn canonical_target_vectors_pass() {
     );
 }
 
+/// Decodes lowercase hex, as the vector file writes it.
+fn hex(text: &str) -> Vec<u8> {
+    assert!(text.len().is_multiple_of(2), "odd-length hex {text:?}");
+    (0..text.len())
+        .step_by(2)
+        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).expect("hex"))
+        .collect()
+}
+
+/// The file's test key, as the sealing side builds it from its seed, and the gate's key
+/// list holding its public half. The file also records the public half, and the two
+/// must agree.
+fn test_key(root: &Object) -> (seal::SigningKey<'_>, TrustedKeys, u64, u64) {
+    let key = object(&root["test_key"]);
+    let id = string(key, "id");
+    assert!(
+        id.starts_with("test-only-"),
+        "the vector key's id must say it is test-only"
+    );
+    let number = |name: &str| {
+        *key.get(name)
+            .and_then(JsonValue::get::<f64>)
+            .unwrap_or_else(|| panic!("test_key: missing numeric {name:?}")) as u64
+    };
+    let signing = seal::SigningKey::from_seed(
+        seal::KeyId::new(id.as_bytes()).expect("a well-formed key id"),
+        &hex(string(key, "seed_hex")),
+    )
+    .expect("a 32-byte seed");
+    assert_eq!(
+        signing.public_key().to_vec(),
+        hex(string(key, "public_key_hex")),
+        "test_key: the public key does not match the seed"
+    );
+    let trusted =
+        TrustedKeys::new(&[(signing.id(), &signing.public_key()[..])]).expect("a valid key list");
+    (signing, trusted, number("expires"), number("now"))
+}
+
 /// Checks `request` against `token` and names the outcome the way the vectors do.
 /// Presenting the token is the first step and can itself deny, which is what a caller
 /// sees; the vectors name that denial the same way they name any other.
-fn outcome(token: &[u8], request: &RawRequest) -> &'static str {
-    let presented = match present(token) {
+fn outcome(token: &[u8], keys: &TrustedKeys, now: u64, request: &RawRequest) -> &'static str {
+    let presented = match present(token, keys, now) {
         Ok(presented) => presented,
         Err(denial) => return denial_name(denial),
     };
@@ -226,6 +267,7 @@ fn flow_vectors_pass() {
     let root = load(FLOW_JSON, "flow.json");
     let cases = array(&root, "cases");
     assert!(!cases.is_empty());
+    let (key, keys, expires, now) = test_key(&root);
 
     let mut failures = Vec::new();
     for case in cases {
@@ -238,27 +280,24 @@ fn flow_vectors_pass() {
             .filter_map(|request| observe(&RawRequest::from_json(request).facts()).ok())
             .collect();
         let set = seal::learn(&observed);
-        // Every case runs twice: once against a `v1` token and once against a `v2` token
-        // sealed for a run. A run id may change no answer anywhere in the file,
-        // so a single expectation covers both.
-        let run = RunId::new(b"r-vectors-1").expect("a well-formed run id");
-        let tokens = [
-            ("v1", seal::seal(&set).expect("a small caveat set seals")),
-            (
-                "v2",
-                seal::seal_for(run, &set).expect("a small caveat set seals"),
-            ),
-        ];
+        // Every case runs twice, sealed for two runs. A run id may change no answer
+        // anywhere in the file, so a single expectation covers both.
+        let tokens = ["r-vectors-1", "r-vectors-2"].map(|run| {
+            let run_id = RunId::new(run.as_bytes()).expect("a well-formed run id");
+            let token =
+                seal::seal_signed(&key, expires, run_id, &set).expect("a small caveat set seals");
+            (run, token)
+        });
 
         for (i, check_case) in array(case, "checks").iter().enumerate() {
             let check_case = object(check_case);
             let request = RawRequest::from_json(&check_case["request"]);
             let expected = string(check_case, "expected");
-            for (version, token) in &tokens {
-                let actual = outcome(token.as_bytes(), &request);
+            for (run, token) in &tokens {
+                let actual = outcome(token.as_bytes(), &keys, now, &request);
                 if actual != expected {
                     failures.push(format!(
-                        "case {name:?} check {i} ({version}): expected {expected}, got {actual}"
+                        "case {name:?} check {i} ({run}): expected {expected}, got {actual}"
                     ));
                 }
             }
@@ -280,7 +319,7 @@ fn flow_vectors_pass() {
             expected, "allowed",
             "bad token {name:?}: a hand-written token may never be expected to allow"
         );
-        let actual = outcome(string(bad, "token").as_bytes(), &request);
+        let actual = outcome(string(bad, "token").as_bytes(), &keys, now, &request);
         if actual != expected {
             failures.push(format!(
                 "bad token {name:?}: expected {expected}, got {actual}"

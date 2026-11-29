@@ -118,7 +118,7 @@ fn the_page_lists_exactly_the_refusals_the_code_can_name() {
             Some(after.split('"').next()?.to_owned())
         })
         .collect();
-    assert_eq!(listed.len(), 16, "found {listed:?}");
+    assert_eq!(listed.len(), 21, "found {listed:?}");
 
     let documented: BTreeSet<String> = block_after(&page(), "### Every refusal it can name")
         .into_iter()
