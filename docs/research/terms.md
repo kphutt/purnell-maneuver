@@ -84,7 +84,7 @@ flowchart LR
 ```
 
 - gate: sits in front of the test-APIs, checks each call that comes through it against the permission-slip, and allows or refuses it.[^10]
-- decision-log: the gate's record of each call it checks and its decision. Standard term.[^11]
+- decision-log: the record of each call the gate checks and its decision. srt's decider also writes an entry for each request it decides. Standard term.[^11]
 
 ## The test services
 
