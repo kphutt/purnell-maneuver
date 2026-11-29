@@ -25,14 +25,17 @@ keep that file and the hooks in step.
   means writing a new scenario, never changing the setup.
 - **Reuse before writing.** Use standard tools that work out of the box. Write something
   custom only when nothing standard fits and the custom thing is tiny.
-- **No containers or cluster tools.** Everything runs as plain programs on Linux and WSL.
-- **The decision core stays tiny and pure.** `token`, `seal` and `gate` do no network,
-  clock or random work, and nothing in them runs code at build time.
+- **No containers or cluster tools.** Everything runs as plain programs.
+  Tests that run a real Envoy need Linux or WSL, since Envoy ships only Linux binaries.
+- **The decision core stays tiny and pure.** `token`, `seal` and `gate` do no I/O (no
+  files, network, clock or threads) and no random work, and nothing in them runs code at
+  build time.
 - **Anything outside the core may reuse libraries.** A library that runs build-time code
   gets added by name, as its own reviewed change (see "No build scripts, no proc-macros"
   below).
-- **Every external setting the gate depends on is committed and tested.** Envoy's config
-  is an example. If a setting is missing or changed, the gate refuses rather than guesses.
+- **Every external setting the gate depends on must be committed and tested.** Envoy's
+  ext_authz config will be the first. If a setting is missing or changed, the request
+  reader refuses rather than guesses.
 - **Don't build for problems we don't have yet.**
 
 ## No build scripts, no proc-macros
