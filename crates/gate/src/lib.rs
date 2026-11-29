@@ -205,8 +205,8 @@ mod tests {
         assert_eq!(check(caveats, &get("/a/../b")), Err(Denial::MalformedPath));
     }
 
-    /// KNOWN GAP, pinned on purpose: flip this test when tokens are signed. The token is
-    /// unsigned and its grammar is public, so a token written by hand, never sealed
+    /// KNOWN GAP, pinned on purpose: flip this test when signatures are verified. The token
+    /// is unsigned and its grammar is public, so a token written by hand, never sealed
     /// from an observation, allows the target it lists. The types keep code from
     /// forging a caveat set; nothing yet keeps a person from forging a token.
     #[test]

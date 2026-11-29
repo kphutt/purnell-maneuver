@@ -485,8 +485,8 @@ fn split_at_separator(bytes: &[u8]) -> (&[u8], Option<&[u8]>) {
 ///
 /// The target comes only from the caller, never from the token. The decoded caveat set
 /// never leaves this module, so a hand-written token can never be turned into a
-/// caveat set and sealed again. It can still be checked, and until tokens are signed
-/// a hand-written token that lists a target in canonical form allows it.
+/// caveat set and sealed again. It can still be checked, and until signatures are
+/// verified a hand-written token that lists a target in canonical form allows it.
 pub fn lists(caveats: Caveats<'_>, target: &Target) -> Result<bool, Denial> {
     Ok(decode(caveats)?.lists(target))
 }

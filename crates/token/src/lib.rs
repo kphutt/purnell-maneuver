@@ -12,8 +12,8 @@
 //! - [`Caveat`] and [`CaveatSet`]: the destinations a token allows. The only public way
 //!   to get a caveat set is [`learn`], from targets that came out of [`canonicalize`],
 //!   and no public function turns text into a caveat. That holds for code; it does not
-//!   stop a person from writing a token by hand, which `gate` honors until tokens
-//!   are signed (see the README's "Known limits").
+//!   stop a person from writing a token by hand, which `gate` honors until
+//!   signatures are verified (see the README's "Known limits").
 //! - [`encode`], [`encode_for`], [`encode_signed`], [`present`] and [`lists`]: the
 //!   token's byte format. They live in one small private module, and nothing else in the
 //!   workspace knows the format.
