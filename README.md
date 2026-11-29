@@ -36,7 +36,8 @@ list `/admin`, so that one is denied. Editing it to list `/admin` breaks the sig
 too. The example signs with a demo key whose seed is in its source, so its tokens prove nothing outside it; a real
 deployment keeps its own seed on the sealing side and gives each gate only the public half.
 Run it with `--help` to see the other commands and options. The example does not send MCP headers, so
-it only shows HTTP checks.
+it only shows HTTP checks. [Signed tokens demo](docs/signed-tokens-demo.md) walks through sealing, checking, a
+changed byte and an expired token, with a diagram.
 
 ## How it works
 
