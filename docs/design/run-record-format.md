@@ -12,7 +12,8 @@ Status: decided, not built. Backlog item: PM-106.
   - OTLP file exporter: JSON Lines, one signal type per file.
   - OTLP spec: hex ids, integer enums, lowerCamelCase keys.
   - Collector `otlpjsonfile` receiver: reads those files back.
-  - HTTP span conventions, Stable: a 4xx server span stays Unset by default.
+  - HTTP span conventions, Stable: a 4xx server span stays Unset by default, and a 5xx span is
+    set to Error.
   - W3C Trace Context: a trace id is 16 bytes, lowercase hex, never all zero, preferably random.
   - OTel security rule attributes: a rule name, but no allow or deny value.
   - OCSF Security Control: action 1 is Allowed, 2 is Denied.
@@ -27,18 +28,28 @@ Status: decided, not built. Backlog item: PM-106.
 
 ### Files
 
-Each run writes two files, in no guaranteed line order:
+A run-record holds the task, the permission-slip, the decision-log, the access-log, the agent's
+answer and the nonce. The two logs are OTLP/JSON, one file per signal, with no guaranteed line order:
 
 - `traces.jsonl`, one `TracesData` object per line
 - `logs.jsonl`, one `LogsData` object per line
 
-One line may contain many records.
+One line may contain many records. Where each part goes:
+
+- The decision-log is one log record per decision in `logs.jsonl`, from the gate or from our
+  decider for srt.
+- The access-log is the test-APIs' server spans in `traces.jsonl`, which also holds the runner's and
+  the gate's spans.
+- The task, the permission-slip and the agent's answer are not OTLP. PM-75 will define their files.
+- The nonce goes in a file only the grader reads. The detector is never handed that file.
 
 ### Spans
 
-The scenario runner writes the root span. The gate service and each test API write a server span
-for every call they receive. A refused call gets a 403, and its span status is left Unset. Each
-service sets Error only for its own failures, such as an error before the gate decides.
+The scenario runner writes the root span. The gate service and each test-API write a server span
+for every call they receive. The status code a refused call gets depends on the refusal shape the
+scenario sets for that route (PM-87). Span status follows the HTTP conventions for the code returned.
+A 4xx leaves it Unset. A 5xx sets Error, even when the refusal sent it. So span status never says
+whether a call was refused. The decision-log entry is the one record of that.
 
 ### The run id
 
@@ -85,8 +96,9 @@ spans as GenAI client inference spans.
 - The full OTel SDK and an exporter. Its OTLP types use `prost` derive macros.
 - OCSF-native files. Harness telemetry arrives as OTLP, so joining OCSF files to it would need our
   own mapping. We use OCSF values inside OTel log records instead.
-- Status Error for refusals. The HTTP conventions leave a 4xx server span Unset by default. A
-  refusal is the gate working, and marking it Error would mix the gate's real failures in with refusals.
+- Status Error for every refusal. A refusal is the gate working, so span status does not mark it.
+  Status follows the code returned, so a refusal sent as a 5xx is Error like any other 5xx. The
+  decision-log entry tells refusals from failures.
 
 ## Record shape
 
