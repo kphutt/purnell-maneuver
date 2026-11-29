@@ -14,20 +14,36 @@ pub enum Denial {
     EmptyToken,
     /// The token was longer than [`crate::MAX_TOKEN_BYTES`]. Checked before reading it.
     TokenTooLong,
-    /// The token did not start with a version this build knows (`v1` or `v2` today).
+    /// The token did not start with a version this build knows. `v3` is the only one.
     UnknownVersion,
-    /// The token said `v2` but its run id is missing, empty, longer than
-    /// [`crate::MAX_RUN_ID_BYTES`], or carries a byte outside `A-Z`, `a-z`, `0-9`, `-`
-    /// and `_`. The same rule refuses a run id offered to
+    /// The token is a `v1` or `v2` token: the unsigned versions of earlier builds, which
+    /// prove nothing about who wrote them. Nothing after the version is read.
+    UnsignedToken,
+    /// The token's run id is missing, empty, longer than [`crate::MAX_RUN_ID_BYTES`], or
+    /// carries a byte outside `A-Z`, `a-z`, `0-9`, `-` and `_`. Read only after the
+    /// signature passes. The same rule refuses a run id offered to
     /// [`RunId::new`](crate::RunId::new).
     MalformedRunId,
-    /// A key id is empty, longer than [`crate::MAX_KEY_ID_BYTES`], or carries a byte
-    /// outside `A-Z`, `a-z`, `0-9`, `-` and `_`. Today only
-    /// [`KeyId::new`](crate::KeyId::new) gives it; once `v3` tokens are verified, a token
-    /// carrying such an id denies with it too.
+    /// The token's key id is missing, empty, longer than [`crate::MAX_KEY_ID_BYTES`],
+    /// carries a byte outside `A-Z`, `a-z`, `0-9`, `-` and `_`, or has no `;` after it.
+    /// The same rule refuses a key id offered to [`KeyId::new`](crate::KeyId::new).
     MalformedKeyId,
-    /// The token named a version this build knows but its body is not exactly what
-    /// `seal` would have written.
+    /// The token's key id is well formed but is not in the caller's
+    /// [`TrustedKeys`](crate::TrustedKeys). Checked before any signature work.
+    UnknownKey,
+    /// The token does not end in a `;` and exactly 128 lowercase hex digits, starting
+    /// after the key id's `;`. An uppercase digit is refused, not folded. Checked before
+    /// any signature work.
+    MalformedSignature,
+    /// The signature is well formed but does not verify, with the named key, over the
+    /// signed bytes. Every edit to a signed token that gets this far ends here.
+    BadSignature,
+    /// The token's latest-valid time is before the time the caller passed in. A token is
+    /// still valid during the second its latest-valid time names. Read only after the
+    /// signature passes.
+    Expired,
+    /// The token is signed and the signature verifies, but a field after the key id is
+    /// not exactly what `seal` would have written: the expiry, or the caveat region.
     MalformedToken,
     /// The token holds a caveat of a kind this build does not know. A caveat is never
     /// skipped, so the whole token denies.
@@ -89,8 +105,13 @@ impl Denial {
             Denial::EmptyToken => "empty_token",
             Denial::TokenTooLong => "token_too_long",
             Denial::UnknownVersion => "unknown_version",
+            Denial::UnsignedToken => "unsigned_token",
             Denial::MalformedRunId => "malformed_run_id",
             Denial::MalformedKeyId => "malformed_key_id",
+            Denial::UnknownKey => "unknown_key",
+            Denial::MalformedSignature => "malformed_signature",
+            Denial::BadSignature => "bad_signature",
+            Denial::Expired => "expired",
             Denial::MalformedToken => "malformed_token",
             Denial::UnknownCaveatKind => "unknown_caveat_kind",
             Denial::RequestTooLong => "request_too_long",
@@ -119,8 +140,13 @@ mod tests {
         Denial::EmptyToken,
         Denial::TokenTooLong,
         Denial::UnknownVersion,
+        Denial::UnsignedToken,
         Denial::MalformedRunId,
         Denial::MalformedKeyId,
+        Denial::UnknownKey,
+        Denial::MalformedSignature,
+        Denial::BadSignature,
+        Denial::Expired,
         Denial::MalformedToken,
         Denial::UnknownCaveatKind,
         Denial::RequestTooLong,
@@ -143,8 +169,13 @@ mod tests {
             Denial::EmptyToken
             | Denial::TokenTooLong
             | Denial::UnknownVersion
+            | Denial::UnsignedToken
             | Denial::MalformedRunId
             | Denial::MalformedKeyId
+            | Denial::UnknownKey
+            | Denial::MalformedSignature
+            | Denial::BadSignature
+            | Denial::Expired
             | Denial::MalformedToken
             | Denial::UnknownCaveatKind
             | Denial::RequestTooLong

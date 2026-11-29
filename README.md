@@ -3,11 +3,11 @@
 Can you limit an AI agent to the endpoints it needs for a task? This Rust library lets you test an allowlist built from a trusted run.
 
 An agent's credential often opens far more than its task needs. You pass the library the requests from a run you
-trust. It writes their HTTP and Model Context Protocol (MCP) destinations into a token. For each later request, it
-answers allowed or denied, and your server or proxy acts on that answer.
+trust. It writes their HTTP and Model Context Protocol (MCP) destinations into a token and signs it. For each later
+request, it checks the signature, then answers allowed or denied, and your server or proxy acts on that answer.
 
-> Use this for research only. The gate does not check signatures yet, so anyone who can edit a token can add a destination
-> to it. Until it does, this does not stop a client that controls its own token. See [Known limits](#known-limits).
+> Use this for research only. Without the signing key, a token cannot be edited or written by hand, but a copied one
+> works until it expires. See [Known limits](#known-limits).
 
 ## Try it
 
@@ -16,26 +16,37 @@ With Rust installed, run these from the root of a clone. In Git Bash on Windows,
 
 ```console
 $ cargo run --quiet --example try -- seal GET https example.com /orders
-token: v1;http GET https example.com /orders
+token: v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207
 learned caveats:
   GET https example.com /orders
 
-$ cargo run --quiet --example try -- check 'v1;http GET https example.com /orders' GET https example.com /orders
+$ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /orders
 Allowed
 
-$ cargo run --quiet --example try -- check 'v1;http GET https example.com /orders' GET https example.com /admin
+$ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /admin
 Denied: NotListed
+
+$ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /admin;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /admin
+Denied: BadSignature
 ```
 
-The token lists `/orders`, so that request is allowed. It does not list `/admin`, so that one is denied.
+The token names its key (`test-only-try`), its latest-valid time in Unix seconds, the run it was sealed for
+(`try`) and the destinations, then ends in a signature. It lists `/orders`, so that request is allowed. It does not
+list `/admin`, so that one is denied. Editing it to list `/admin` breaks the signature, so the edited token is denied
+too. The example signs with a demo key whose seed is in its source, so its tokens prove nothing outside it; a real
+deployment keeps its own seed on the sealing side and gives each gate only the public half.
 Run it with `--help` to see the other commands and options. The example does not send MCP headers, so
 it only shows HTTP checks.
 
 ## How it works
 
 ```text
-observe a request -> learn a set of destinations -> seal it into a token -> check later requests against it
+observe a request -> learn a set of destinations -> seal it into a signed token -> check later requests against it
 ```
+
+The sealing side signs with an Ed25519 key it builds from a 32-byte seed. A gate holds only the public halves of the
+keys it trusts, so it can check tokens but cannot make them. The caller passes in the current time, and a token past its
+latest-valid time is denied. Old unsigned `v1` and `v2` tokens are denied by name.
 
 Each token entry is called a caveat. An HTTP caveat matches the method, scheme, host, port and path. The default port for the scheme is never written out, in a token or a request, so `example.com:443` is denied. Two MCP tools can
 share one HTTP endpoint, so an MCP caveat also matches the `Mcp-Method` and `Mcp-Name` header values.
@@ -57,7 +68,8 @@ EXAMPLE.com    denied: uppercase host
 
 ## Known limits
 
-- The gate accepts only unsigned tokens so far, so anyone who can set the token header can add a destination.
+- A signature proves who made a token, not who holds it. A copied token works until it expires, and nothing revokes it
+  earlier except retiring the key that signed it.
 - Learning trusts what it observes. Learn only from a run you trust, and have a person approve each destination before enforcing it.
 - No request reader is included. Your code must extract each request field and pass its original bytes.
 - The query is dropped, so one entry covers every action an API selects by query string.

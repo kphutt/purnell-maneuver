@@ -19,22 +19,45 @@
 //!
 //! This CLI seals only what the canonicalizer accepted, and has no way to type a caveat and
 //! have it sealed. The request itself is whatever you pass, and `check` takes any token
-//! string, including one typed by hand.
+//! string, including one typed by hand, which it denies: only a token signed by the demo
+//! key is accepted.
+//!
+//! **The demo key is for trying this out only.** The library has no randomness, so this
+//! CLI signs with a fixed seed written below, and anyone who reads this file can sign
+//! with it. Its id, `test-only-try`, says so in every token. A real deployment makes its
+//! own seed, keeps it on the sealing side, and gives each gate only the public half
+//! ([`seal::SigningKey::public_key`]), listed in a [`gate::TrustedKeys`]. `check` here
+//! plays that gate, trusting the demo key's public half alone.
 //!
 //! Pass `--explain` (anywhere in the arguments) to narrate each step instead of just
 //! the final answer. The core crates print nothing themselves -- they only ever return
 //! structured results -- so every word of the narration below is built by this CLI from
 //! those results.
 
-use gate::{check, observe, present, Denial, RequestFacts, RunId, Target};
+use gate::{check, observe, present, Denial, Presented, RequestFacts, RunId, Target, TrustedKeys};
+
+/// The demo key's seed: 32 bytes anyone can read, so a token signed with it proves only
+/// that it came from this example.
+const DEMO_SEED: &[u8; 32] = b"test-only seed for the try demo!";
+
+/// The demo key's id. It starts with `test-only-`, so a token signed with it is
+/// recognizable wherever it turns up.
+const DEMO_KEY_ID: &[u8] = b"test-only-try";
+
+/// The run `seal` names when `--run` is not given. Every token names a run.
+const DEFAULT_RUN: &str = "try";
+
+/// The latest-valid time `seal` writes when `--expires` is not given:
+/// 2100-01-01T00:00:00Z, so the README's tokens keep working.
+const DEFAULT_EXPIRES: u64 = 4_102_444_800;
 
 const USAGE: &str = "\
 try -- a small observe -> learn -> seal -> check walkthrough
 
 USAGE:
     cargo run --example try -- observe [--explain] METHOD SCHEME AUTHORITY PATH
-    cargo run --example try -- seal [--explain] [--run ID] (METHOD SCHEME AUTHORITY PATH)...
-    cargo run --example try -- check [--explain] TOKEN METHOD SCHEME AUTHORITY PATH
+    cargo run --example try -- seal [--explain] [--run ID] [--expires SECONDS] (METHOD SCHEME AUTHORITY PATH)...
+    cargo run --example try -- check [--explain] [--now SECONDS] TOKEN METHOD SCHEME AUTHORITY PATH
 
 A request is four raw fields, one per RequestFacts field -- never a URL string:
 
@@ -43,21 +66,29 @@ A request is four raw fields, one per RequestFacts field -- never a URL string:
 for example: GET https example.com /orders?x=1
 
     observe   prints the request's canonical target, or the denial that rejects it.
-    seal      observes each given request, learns a caveat set, seals it into a
-              token, and prints the token plus the caveats that were learned (for
-              review before you trust it).
-    check     prints \"Allowed\" if TOKEN allows the request, or the denial that
-              rejects it.
+    seal      observes each given request, learns a caveat set, signs it into a
+              token with the demo key, and prints the token plus the caveats that were
+              learned (for review before you trust it).
+    check     prints \"Allowed\" if TOKEN is signed by the demo key, has not expired,
+              and allows the request, or the denial that rejects it.
 
---run ID seals a v2 token naming the run it was sealed for, instead of a v1 token
-that names none. The id is an opaque label the caller supplies. `check --explain` prints
-the id it read but never uses it -- the id is not among the bytes `gate::check` is
-handed at all.
+The demo key's seed is written in this example's source, so its tokens prove nothing
+outside it. Its id, test-only-try, says so in every token.
+
+--run ID names the run the token is sealed for (default: try). The id is an opaque
+label the caller supplies. `check --explain` prints the id it read but never uses it --
+the id is not among the bytes `gate::check` is handed at all.
+
+--expires SECONDS sets the token's latest-valid time, in whole seconds of Unix time
+(default: 4102444800, which is 2100-01-01). --now SECONDS sets the time `check`
+presents the token at (default: this machine's clock). The library itself reads no
+clock: this CLI passes the time in.
 
 --explain prints each step instead of just the final answer: the raw request facts
 as given, the canonical target (or which rule denied it and why), and for `seal` the
-full learned caveat set before it is sealed. For `check`, it says whether the request
-canonicalized, whether the token decoded, and the final verdict -- but it never prints
+full learned caveat set before it is sealed. For `check`, it follows the order the
+library checks in: whether the token was accepted (its signature, key and expiry),
+then whether the request canonicalized, then the final verdict -- but it never prints
 a checked token's caveats, because the library never lets them leave it; use `seal --explain` to review a
 caveat set before you trust it, not `check --explain` on someone else's token.
 
@@ -92,7 +123,7 @@ fn run(args: &[String]) -> (String, i32) {
         .collect();
     let args = &filtered[..];
 
-    let (run, args) = match take_run(args) {
+    let (options, args) = match take_options(args) {
         Ok(split) => split,
         Err(message) => {
             return (
@@ -107,21 +138,28 @@ fn run(args: &[String]) -> (String, i32) {
     };
     let args = &args[..];
 
-    if run.is_some() && args.first().map(String::as_str) != Some("seal") {
-        return (
-            format!(
-                "--run only applies to `seal`
+    let subcommand = args.first().map(String::as_str);
+    for (given, name, applies_to) in [
+        (options.run.is_some(), "--run", "seal"),
+        (options.expires.is_some(), "--expires", "seal"),
+        (options.now.is_some(), "--now", "check"),
+    ] {
+        if given && subcommand != Some(applies_to) {
+            return (
+                format!(
+                    "{name} only applies to `{applies_to}`
 
 {USAGE}"
-            ),
-            EXIT_USAGE,
-        );
+                ),
+                EXIT_USAGE,
+            );
+        }
     }
 
-    match args.first().map(String::as_str) {
+    match subcommand {
         Some("observe") => run_observe(args.get(1..).unwrap_or(&[]), explain),
-        Some("seal") => run_seal(args.get(1..).unwrap_or(&[]), explain, run.as_deref()),
-        Some("check") => run_check(args.get(1..).unwrap_or(&[]), explain),
+        Some("seal") => run_seal(args.get(1..).unwrap_or(&[]), explain, &options),
+        Some("check") => run_check(args.get(1..).unwrap_or(&[]), explain, &options),
         Some("-h") | Some("--help") | Some("help") => (USAGE.to_string(), 0),
         Some(other) => (
             format!("unknown subcommand '{other}'\n\n{USAGE}"),
@@ -131,22 +169,63 @@ fn run(args: &[String]) -> (String, i32) {
     }
 }
 
-/// Pulls `--run ID` out of the arguments, leaving the rest positional.
-fn take_run(args: &[String]) -> Result<(Option<String>, Vec<String>), String> {
+/// The options that take a value: `--run ID` and `--expires SECONDS` for `seal`, and
+/// `--now SECONDS` for `check`.
+#[derive(Default)]
+struct Options {
+    run: Option<String>,
+    expires: Option<u64>,
+    now: Option<u64>,
+}
+
+/// Pulls the options out of the arguments, leaving the rest positional.
+fn take_options(args: &[String]) -> Result<(Options, Vec<String>), String> {
     let mut rest = Vec::new();
-    let mut run = None;
+    let mut options = Options::default();
     let mut remaining = args.iter();
     while let Some(arg) = remaining.next() {
-        if arg == "--run" {
-            match remaining.next() {
-                Some(id) => run = Some(id.clone()),
+        match arg.as_str() {
+            "--run" => match remaining.next() {
+                Some(id) => options.run = Some(id.clone()),
                 None => return Err("--run needs an ID after it".to_string()),
+            },
+            "--expires" | "--now" => {
+                let seconds = remaining
+                    .next()
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .ok_or_else(|| format!("{arg} needs a whole number of seconds after it"))?;
+                if arg == "--expires" {
+                    options.expires = Some(seconds);
+                } else {
+                    options.now = Some(seconds);
+                }
             }
-            continue;
+            _ => rest.push(arg.clone()),
         }
-        rest.push(arg.clone());
     }
-    Ok((run, rest))
+    Ok((options, rest))
+}
+
+/// The demo signing key. Built from a fixed 32-byte seed, which cannot fail; a failure
+/// here would be a bug in this file, so it is reported rather than unwrapped.
+fn demo_key() -> Result<seal::SigningKey<'static>, String> {
+    let id = seal::KeyId::new(DEMO_KEY_ID).map_err(|denial| format!("demo key id: {denial:?}"))?;
+    seal::SigningKey::from_seed(id, DEMO_SEED).map_err(|error| format!("demo key: {error:?}"))
+}
+
+/// The gate's side: a key list trusting the demo key's public half, under its id.
+fn demo_trusted_keys() -> Result<TrustedKeys, String> {
+    let key = demo_key()?;
+    TrustedKeys::new(&[(key.id(), &key.public_key()[..])])
+        .map_err(|error| format!("demo key list: {error:?}"))
+}
+
+/// This machine's clock, in whole seconds of Unix time, for `check` when `--now` is not
+/// given. The library never reads a clock; this CLI does, and passes the time in.
+fn clock_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs())
 }
 
 /// Parses exactly one request's four raw fields. Never indexes or slices: a slice
@@ -204,14 +283,31 @@ fn denial_reason(denial: Denial) -> String {
         Denial::EmptyToken => "the token was zero bytes long".to_string(),
         Denial::TokenTooLong => "the token was longer than the maximum token length".to_string(),
         Denial::UnknownVersion => {
-            "the token's version is not one this build knows (v1 or v2 today)".to_string()
+            "the token's version is not one this build knows (only v3)".to_string()
         }
+        Denial::UnsignedToken => {
+            "the token is an unsigned v1 or v2 token, which proves nothing about who wrote it"
+                .to_string()
+        }
+        Denial::MalformedKeyId => {
+            "the token's key id is missing, empty, too long, or carries a byte outside A-Z, a-z, 0-9, - and _"
+                .to_string()
+        }
+        Denial::UnknownKey => "the token names a key this gate does not trust".to_string(),
+        Denial::MalformedSignature => {
+            "the token does not end in a ';' and 128 lowercase hex digits".to_string()
+        }
+        Denial::BadSignature => {
+            "the signature does not verify: the token was not signed by the key it names, or was edited after signing"
+                .to_string()
+        }
+        Denial::Expired => "the token's latest-valid time has passed".to_string(),
         Denial::MalformedRunId => {
-            "the token said v2 but its run id is missing, empty, too long, or carries a byte outside A-Z, a-z, 0-9, - and _"
+            "the token's run id is missing, empty, too long, or carries a byte outside A-Z, a-z, 0-9, - and _"
                 .to_string()
         }
         Denial::MalformedToken => {
-            "the token named a version this build knows but its body is not exactly what seal would have written"
+            "the token is signed, but its expiry or caveats are not exactly what seal would have written"
                 .to_string()
         }
         Denial::UnknownCaveatKind => {
@@ -254,33 +350,36 @@ fn denial_reason(denial: Denial) -> String {
 
 /// Whether a [`Denial`] means the *token* failed to decode, as opposed to the request
 /// itself, or the request simply not being listed. Used only to narrate `check
-/// --explain` in the same order `gate::check` actually works: it canonicalizes the
-/// request first, and only then reads the token.
+/// --explain`: once `present` has accepted the token, `gate::check` canonicalizes the
+/// request first, and only then reads the token's caveats, which can still deny here.
 fn is_token_format_denial(denial: Denial) -> bool {
     matches!(
         denial,
         Denial::EmptyToken
             | Denial::TokenTooLong
             | Denial::UnknownVersion
+            | Denial::UnsignedToken
+            | Denial::MalformedKeyId
+            | Denial::UnknownKey
+            | Denial::MalformedSignature
+            | Denial::BadSignature
+            | Denial::Expired
             | Denial::MalformedRunId
             | Denial::MalformedToken
             | Denial::UnknownCaveatKind
     )
 }
 
-/// How `--explain` narrates which run a token names. A `v1` token names none, which is
-/// not an error: run ids are optional.
-fn run_line(token: &[u8]) -> String {
-    match present(token).ok().and_then(|presented| presented.run()) {
-        Some(run) => format!(
-            "-> the token names run {} (read here, never inside check)
+/// How `--explain` narrates a verified token: the key that signed it, how long it is
+/// valid, and the run it names.
+fn run_line(presented: &Presented<'_>) -> String {
+    format!(
+        "-> the token is signed by key {}, valid until {}, and names run {} (read here, never inside check)
 ",
-            run.as_str()
-        ),
-        None => "-> the token names no run (v1)
-"
-        .to_string(),
-    }
+        presented.key_id().as_str(),
+        presented.expires_at(),
+        presented.run().as_str()
+    )
 }
 
 /// A short, human reason for a [`seal::SealError`], for `--explain`. See
@@ -325,7 +424,7 @@ fn run_observe(args: &[String], explain: bool) -> (String, i32) {
     }
 }
 
-fn run_check(args: &[String], explain: bool) -> (String, i32) {
+fn run_check(args: &[String], explain: bool, options: &Options) -> (String, i32) {
     let (token, request_fields) = match args.split_first() {
         Some((token, rest)) => (token, rest),
         None => {
@@ -339,11 +438,17 @@ fn run_check(args: &[String], explain: bool) -> (String, i32) {
         Ok(request) => request,
         Err(message) => return (format!("{message}\n\n{USAGE}"), EXIT_USAGE),
     };
+    let keys = match demo_trusted_keys() {
+        Ok(keys) => keys,
+        Err(message) => return (message, EXIT_USAGE),
+    };
+    let now = options.now.unwrap_or_else(clock_now);
 
-    // Presenting splits the token into the run it names and the caveats it lists. Only
-    // the caveats reach `check`; the run is printed by `--explain` and used for nothing.
+    // Presenting verifies the token and splits it into the run it names and the caveats
+    // it lists. Only the caveats reach `check`; the run is printed by `--explain` and
+    // used for nothing.
     if !explain {
-        return match present(token.as_bytes()) {
+        return match present(token.as_bytes(), &keys, now) {
             Err(denial) => (format!("Denied: {denial:?}"), EXIT_DENIED),
             Ok(presented) => match check(presented.caveats(), &request) {
                 Ok(_allowed) => ("Allowed".to_string(), 0),
@@ -352,16 +457,28 @@ fn run_check(args: &[String], explain: bool) -> (String, i32) {
         };
     }
 
-    // Explain mode narrates the same two steps `gate::check` takes internally:
-    // canonicalize the request, then decode the token and consult it. It calls
-    // `observe` (the same canonicalizer) separately only to describe that first step;
-    // `check` itself still makes the real decision. It never reaches into the token's
-    // decoded caveats -- there is no public way to, on purpose.
+    // Explain mode narrates the steps in the order the library takes them, so it gives
+    // the same denial as plain mode: `present` verifies the token first, then
+    // `gate::check` canonicalizes the request and reads the caveats. It calls `observe`
+    // (the same canonicalizer) separately only to describe the request step; `check`
+    // itself still makes the real decision. It never reaches into the token's decoded
+    // caveats -- there is no public way to, on purpose.
     let mut out = describe_request(&request);
     out.push('\n');
+    let presented = match present(token.as_bytes(), &keys, now) {
+        Ok(presented) => presented,
+        Err(denial) => {
+            out.push_str("-> the token is refused before the request is read: ");
+            out.push_str(&format!("{denial:?}"));
+            out.push_str(" \u{2014} ");
+            out.push_str(&denial_reason(denial));
+            return (out, EXIT_DENIED);
+        }
+    };
+    out.push_str(&run_line(&presented));
     match observe(&request) {
         Err(denial) => {
-            out.push_str("-> the request itself is denied, so the token is never read: ");
+            out.push_str("-> the token is accepted, but the request itself is denied: ");
             out.push_str(&format!("{denial:?}"));
             out.push_str(" \u{2014} ");
             out.push_str(&denial_reason(denial));
@@ -371,24 +488,13 @@ fn run_check(args: &[String], explain: bool) -> (String, i32) {
             out.push_str("-> canonical target: ");
             out.push_str(&target_line(&target));
             out.push('\n');
-            let presented = match present(token.as_bytes()) {
-                Ok(presented) => presented,
-                Err(denial) => {
-                    out.push_str("-> the token did not decode: ");
-                    out.push_str(&format!("{denial:?}"));
-                    out.push_str(" \u{2014} ");
-                    out.push_str(&denial_reason(denial));
-                    return (out, EXIT_DENIED);
-                }
-            };
-            out.push_str(&run_line(token.as_bytes()));
             match check(presented.caveats(), &request) {
                 Ok(_allowed) => {
                     out.push_str("-> the token decoded, and lists this exact target -> Allowed");
                     (out, 0)
                 }
                 Err(denial) if is_token_format_denial(denial) => {
-                    out.push_str("-> the token did not decode: ");
+                    out.push_str("-> the token's caveats did not decode: ");
                     out.push_str(&format!("{denial:?}"));
                     out.push_str(" \u{2014} ");
                     out.push_str(&denial_reason(denial));
@@ -408,7 +514,7 @@ fn run_check(args: &[String], explain: bool) -> (String, i32) {
     }
 }
 
-fn run_seal(args: &[String], explain: bool, run: Option<&str>) -> (String, i32) {
+fn run_seal(args: &[String], explain: bool, options: &Options) -> (String, i32) {
     if args.is_empty() || !args.len().is_multiple_of(4) {
         return (
             format!(
@@ -476,18 +582,22 @@ fn run_seal(args: &[String], explain: bool, run: Option<&str>) -> (String, i32) 
         narration.push('\n');
     }
 
-    let sealed = match run {
-        None => seal::seal(&caveat_set),
-        Some(id) => match RunId::new(id.as_bytes()) {
-            Ok(run) => seal::seal_for(run, &caveat_set),
-            Err(denial) => {
-                return (
-                    format!("--run {id:?} is not a run id: {}", denial_reason(denial)),
-                    EXIT_USAGE,
-                )
-            }
-        },
+    let id = options.run.as_deref().unwrap_or(DEFAULT_RUN);
+    let run = match RunId::new(id.as_bytes()) {
+        Ok(run) => run,
+        Err(denial) => {
+            return (
+                format!("--run {id:?} is not a run id: {}", denial_reason(denial)),
+                EXIT_USAGE,
+            )
+        }
     };
+    let key = match demo_key() {
+        Ok(key) => key,
+        Err(message) => return (message, EXIT_USAGE),
+    };
+    let expires = options.expires.unwrap_or(DEFAULT_EXPIRES);
+    let sealed = seal::seal_signed(&key, expires, run, &caveat_set);
     match sealed {
         Ok(token) => {
             if explain {
@@ -696,7 +806,7 @@ mod tests {
         assert!(output.contains("learned 2 caveat(s)"));
         assert!(output.contains("GET https example.com /a"));
         assert!(output.contains("GET https example.com /b"));
-        assert!(output.contains("sealed token: v1;"));
+        assert!(output.contains("sealed token: v3;test-only-try;4102444800;try;"));
     }
 
     #[test]
@@ -765,19 +875,42 @@ mod tests {
     }
 
     #[test]
-    fn check_explain_stops_at_the_request_when_the_request_itself_is_denied() {
-        let (output, code) = run(&args(&[
-            "check",
-            "--explain",
-            "v1",
-            "GET",
-            "https",
-            "example.com",
-            "/a/../b",
-        ]));
+    fn check_explain_names_the_request_when_only_the_request_is_denied() {
+        let token = seal_token(&["seal", "GET", "https", "example.com", "/orders"]);
+        let (output, code) = check_code(&token, &["--explain"], "/a/../b");
         assert_eq!(code, EXIT_DENIED);
-        assert!(output.contains("the token is never read"));
-        assert!(output.contains("MalformedPath"));
+        assert!(output.contains("the token is accepted"), "{output}");
+        assert!(
+            output.contains("the request itself is denied: MalformedPath"),
+            "{output}"
+        );
+    }
+
+    /// The token is checked before the request in both modes, as the library does: a
+    /// forged token with a malformed request is a forged token, whichever mode asks.
+    #[test]
+    fn check_and_check_explain_give_the_same_denial_for_a_bad_token_and_a_bad_request() {
+        let token = seal_token(&["seal", "GET", "https", "example.com", "/orders"]);
+        let forged = token.replace("/orders", "/admins");
+        for bad_token in [forged.as_str(), "v1", "not-a-real-token"] {
+            let (plain, plain_code) = check_code(bad_token, &[], "/a/../b");
+            let (explained, explained_code) = check_code(bad_token, &["--explain"], "/a/../b");
+            assert_eq!(plain_code, EXIT_DENIED);
+            assert_eq!(explained_code, plain_code);
+            let denial = plain.strip_prefix("Denied: ").expect("a denial");
+            assert_ne!(denial, "MalformedPath", "{bad_token}");
+            assert!(
+                explained.contains(&format!(
+                    "the token is refused before the request is read: {denial}"
+                )),
+                "{bad_token}: {explained}"
+            );
+            assert!(!explained.contains("MalformedPath"), "{explained}");
+        }
+        assert_eq!(
+            check_code(&forged, &[], "/a/../b").0,
+            "Denied: BadSignature"
+        );
     }
 
     #[test]
@@ -792,9 +925,9 @@ mod tests {
             "/",
         ]));
         assert_eq!(code, EXIT_DENIED);
-        assert!(output.contains("canonical target: GET https example.com /"));
-        assert!(output.contains("the token did not decode"));
+        assert!(output.contains("the token is refused before the request is read"));
         assert!(output.contains("UnknownVersion"));
+        assert!(!output.contains("canonical target"), "{output}");
     }
 
     #[test]
@@ -814,7 +947,10 @@ mod tests {
             .next()
             .and_then(|line| line.strip_prefix("token: "))
             .expect("seal always prints a token line first");
-        assert!(token.starts_with("v2;run-1;"), "{token}");
+        assert!(
+            token.starts_with("v3;test-only-try;4102444800;run-1;"),
+            "{token}"
+        );
 
         let (output, code) = run(&args(&[
             "check",
@@ -826,7 +962,12 @@ mod tests {
             "/orders?page=2",
         ]));
         assert_eq!(code, 0);
-        assert!(output.contains("the token names run run-1"), "{output}");
+        assert!(
+            output.contains(
+                "signed by key test-only-try, valid until 4102444800, and names run run-1"
+            ),
+            "{output}"
+        );
         assert!(output.contains("Allowed"), "{output}");
     }
 
@@ -866,19 +1007,129 @@ mod tests {
         }
     }
 
+    /// The first line of `seal`'s output, without its `token: ` label.
+    fn seal_token(argv: &[&str]) -> String {
+        let (output, code) = run(&args(argv));
+        assert_eq!(code, 0, "{output}");
+        output
+            .lines()
+            .next()
+            .and_then(|line| line.strip_prefix("token: "))
+            .expect("seal always prints a token line first")
+            .to_string()
+    }
+
+    fn check_code(token: &str, extra: &[&str], path: &str) -> (String, i32) {
+        let mut argv = vec!["check"];
+        argv.extend(extra);
+        argv.extend([token, "GET", "https", "example.com", path]);
+        run(&args(&argv))
+    }
+
     #[test]
-    fn a_v1_token_names_no_run() {
-        let (output, code) = run(&args(&[
-            "check",
-            "--explain",
+    fn an_unsigned_v1_or_v2_token_is_refused() {
+        for token in [
             "v1;http GET https example.com /orders",
+            "v2;r-1;http GET https example.com /orders",
+        ] {
+            let (output, code) = check_code(token, &[], "/orders");
+            assert_eq!(code, EXIT_DENIED);
+            assert_eq!(output, "Denied: UnsignedToken");
+        }
+    }
+
+    #[test]
+    fn a_token_edited_after_sealing_is_refused() {
+        let token = seal_token(&["seal", "GET", "https", "example.com", "/orders"]);
+        let edited = token.replace("/orders", "/admins");
+        let (output, code) = check_code(&edited, &[], "/admins");
+        assert_eq!(code, EXIT_DENIED);
+        assert_eq!(output, "Denied: BadSignature");
+        let (output, _) = check_code(&edited, &["--explain"], "/admins");
+        assert!(output.contains("BadSignature"), "{output}");
+        assert!(output.contains("edited after signing"), "{output}");
+    }
+
+    #[test]
+    fn a_token_is_refused_once_it_expires() {
+        let token = seal_token(&[
+            "seal",
+            "--expires",
+            "1000",
             "GET",
             "https",
             "example.com",
             "/orders",
-        ]));
-        assert_eq!(code, 0);
-        assert!(output.contains("the token names no run"), "{output}");
+        ]);
+        assert!(token.starts_with("v3;test-only-try;1000;try;"), "{token}");
+        assert_eq!(check_code(&token, &["--now", "1000"], "/orders").1, 0);
+        let (output, code) = check_code(&token, &["--now", "1001"], "/orders");
+        assert_eq!(code, EXIT_DENIED);
+        assert_eq!(output, "Denied: Expired");
+        // Without `--now` the machine's clock is used, and 1000 is long past.
+        assert_eq!(check_code(&token, &[], "/orders").0, "Denied: Expired");
+    }
+
+    #[test]
+    fn the_time_options_are_checked() {
+        for argv in [
+            vec![
+                "seal",
+                "--expires",
+                "soon",
+                "GET",
+                "https",
+                "example.com",
+                "/",
+            ],
+            vec!["seal", "--expires"],
+            vec![
+                "check",
+                "--now",
+                "-1",
+                "v3",
+                "GET",
+                "https",
+                "example.com",
+                "/",
+            ],
+            vec!["seal", "--now", "1", "GET", "https", "example.com", "/"],
+            vec![
+                "check",
+                "--expires",
+                "1",
+                "v3",
+                "GET",
+                "https",
+                "example.com",
+                "/",
+            ],
+            vec![
+                "check",
+                "--run",
+                "r-1",
+                "v3",
+                "GET",
+                "https",
+                "example.com",
+                "/",
+            ],
+        ] {
+            let (_output, code) = run(&args(&argv));
+            assert_eq!(code, EXIT_USAGE, "{argv:?}");
+        }
+    }
+
+    /// The demo key's public half is what `check` trusts: a token the demo key signed is
+    /// accepted by a key list built from it, and its signature is the library's.
+    #[test]
+    fn check_trusts_the_demo_keys_public_half() {
+        let token = seal_token(&["seal", "GET", "https", "example.com", "/orders"]);
+        let keys = demo_trusted_keys().unwrap();
+        let presented = present(token.as_bytes(), &keys, 0).unwrap();
+        assert_eq!(presented.key_id().as_str(), "test-only-try");
+        assert_eq!(presented.run().as_str(), "try");
+        assert_eq!(presented.expires_at(), DEFAULT_EXPIRES);
     }
 
     #[test]

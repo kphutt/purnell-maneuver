@@ -1,73 +1,86 @@
 //! The token's byte format. This is the only module that knows it.
 //!
-//! Two versions that [`present`] reads, `v1` and `v2`, both expected to be replaced
-//! (probably by a standard format) later, and a signed `v3` that [`encode_signed`]
-//! writes and nothing reads yet (see "`v3` and the signature" below). Everything else
-//! goes through [`encode`], [`encode_for`], [`encode_signed`], [`present`] and
-//! [`lists`], so that change stays inside this file.
+//! One version, `v3`: a signed token, expected to be replaced (probably by a standard
+//! format) later. Everything else goes through [`encode_signed`], [`present`] and
+//! [`lists`], so that change stays inside this file. The unsigned `v1` and `v2` tokens
+//! of earlier builds are retired: [`present`] denies them as `UnsignedToken`, and
+//! nothing writes them.
 //!
 //! # The grammar
 //!
 //! In ABNF (RFC 5234), where `SP` is one space:
 //!
 //! ```text
-//! token     = v1-token / v2-token
-//! v1-token  = "v1" *( ";" caveat )
-//! v2-token  = "v2" ";" run-id *( ";" caveat )
-//! run-id    = 1*64( ALPHA / DIGIT / "-" / "_" )
-//! caveat    = kind SP body
-//! kind      = 1*( %x61-7A / DIGIT / "-" )   ; lowercase letters, digits, "-"
-//! body      = http-body / mcp-body          ; one per kind this build knows
-//! http-body = method SP scheme SP authority SP path
-//! mcp-body  = http-body SP mcp-value SP mcp-value
-//! mcp-value = 1*( plain / escape )
-//! plain     = %x21-24 / %x26-3A / %x3C-7E    ; printable ASCII, no SP, "%" or ";"
-//! escape    = "%20" / "%25" / "%3B"          ; the three bytes a body cannot hold
+//! token       = signed-part ";" signature
+//! signed-part = "v3" ";" key-id ";" expires ";" run-id *( ";" caveat )
+//! key-id      = 1*32( ALPHA / DIGIT / "-" / "_" )
+//! expires     = "0" / ( %x31-39 0*19DIGIT )   ; a u64, as Rust's Display writes it
+//! run-id      = 1*64( ALPHA / DIGIT / "-" / "_" )
+//! signature   = 128( DIGIT / %x61-66 )        ; 64 bytes as lowercase hex
+//! caveat      = kind SP body
+//! kind        = 1*( %x61-7A / DIGIT / "-" )   ; lowercase letters, digits, "-"
+//! body        = http-body / mcp-body          ; one per kind this build knows
+//! http-body   = method SP scheme SP authority SP path
+//! mcp-body    = http-body SP mcp-value SP mcp-value
+//! mcp-value   = 1*( plain / escape )
+//! plain       = %x21-24 / %x26-3A / %x3C-7E    ; printable ASCII, no SP, "%" or ";"
+//! escape      = "%20" / "%25" / "%3B"          ; the three bytes a body cannot hold
 //! ```
 //!
-//! For example, a token allowing two destinations:
+//! For example, a token allowing two destinations, with its 128 hex digits shortened to
+//! `<signature>`:
 //!
 //! ```text
-//! v1;http GET https example.com /orders;http POST https example.com:8443 /orders
+//! v3;seal-2026-11;1798761600;run-1;http GET https example.com /orders;http POST https example.com:8443 /orders;<signature>
 //! ```
 //!
-//! one allowing a single MCP tool call:
+//! and one allowing a single MCP tool call:
 //!
 //! ```text
-//! v1;mcp POST https mcp.example.com /mcp tools/call get_document
+//! v3;seal-2026-11;1798761600;run-1;mcp POST https mcp.example.com /mcp tools/call get_document;<signature>
 //! ```
 //!
-//! and the same set again, named by the run it was sealed for:
+//! # The signature
 //!
-//! ```text
-//! v2;run-1;mcp POST https mcp.example.com /mcp tools/call get_document
-//! ```
+//! The signature is plain Ed25519 (RFC 8032, deterministic) over a fixed 26-byte label,
+//! `purnell-maneuver token v3` and a zero byte, followed by the signed part: every byte
+//! before the token's last `;` (DS-2 in `docs/design/token-signing.md`). The label
+//! keeps a signature made for anything else from passing for a token's, and the signed
+//! part starts with the version and the key id, so both are covered: swapping the key
+//! id, even for another id the gate lists for the same key, fails the signature. The
+//! signature is written in lowercase hex only, so each one has a single spelling, and it
+//! counts toward [`MAX_TOKEN_BYTES`].
 //!
-//! # `v2` and the run id
+//! # The order of checks
 //!
-//! `v2` is `v1` with exactly one field in front of the caveats: an opaque [`RunId`]
-//! label that the caller supplies. It has no internal structure: it is bytes from a
-//! small alphabet, compared exactly and never folded, and this build attaches no
-//! meaning to any part of it.
+//! [`present`] reads a token front to back in a fixed order and stops at the first
+//! failure (DS-7): the length, the version, the key id, the key, the signature's
+//! spelling, the signature itself, the expiry, and the run id. Before the signature
+//! passes it reads only the length, the version, the key id and the signature, each
+//! found by position with a fixed format and a size limit, so a forged token's expiry,
+//! run id and caveats are never read. The caveats are left for `gate::check`, which
+//! reads them through [`lists`].
+//!
+//! # The run id
+//!
+//! Every token names a run: an opaque [`RunId`] label that the caller supplies. It has no
+//! internal structure: it is bytes from a small alphabet, compared exactly and never
+//! folded, and this build attaches no meaning to any part of it. A caller with no run to
+//! name passes a fixed id of its own, so the token has one shape.
 //!
 //! A token rides in a request header through every hop to its destination, so anything in
 //! it is exposed to every proxy, every log and the destination itself. Keep secrets and
 //! personal data out of the id.
 //!
-//! **A version bump rather than a field smuggled into `v1`.** A `v1` token has no room
-//! for a field, so carrying one there would mean deciding whether the first `;`-piece is
-//! a run id or a caveat by trying to parse it both ways — the token telling the reader
-//! how to read it, which is the shape this format exists to rule out. With a version tag the
-//! shape is fixed before a byte of the body is read. `v1` is unchanged and still valid,
-//! and carries no id.
-//!
 //! **The id is structurally unreachable from `gate::check`** — see [`Caveats`].
+//!
+//! # The caveats
 //!
 //! - Every caveat starts with its kind, so a later kind of destination (for example a
 //!   JSON-RPC operation or a queue topic) can be added as a new kind with its own body,
-//!   without changing how `v1` tokens are read. A well-formed kind this build does not
-//!   know denies the whole token (`UnknownCaveatKind`): a gate never skips a caveat it
-//!   cannot read.
+//!   without changing how existing caveats are read. A well-formed kind this build does
+//!   not know denies the whole token (`UnknownCaveatKind`): a gate never skips a caveat
+//!   it cannot read.
 //! - Each field is exactly what the canonicalizer produces for it. The authority is the
 //!   host, plus `:port` only when the port is not the scheme's default, which is the
 //!   one spelling the canonicalizer accepts back. An `mcp` caveat is an `http` caveat's
@@ -77,64 +90,42 @@
 //!   percent-encodes a space, a `%` and a `;` on the way in, and reads that spelling
 //!   back on the way out, so the separators below stay separators.
 //! - Caveats are in ascending order with no repeats, so a caveat set has exactly one
-//!   token. A token with zero caveats (`v1`) is valid and allows nothing.
+//!   token per key, expiry and run. A token with zero caveats ends with the run id and
+//!   allows nothing.
 //! - Nothing here escapes anything: `;` and space never appear in a canonical field by
 //!   the time it is written (a method is an RFC 9110 token, which excludes both; a host
 //!   is letters, digits, `-`, `_`, `.` or a bracketed IPv6 literal; a port is digits; a
 //!   path denies `;` and has spaces percent-encoded; an MCP value is stored
 //!   percent-encoded, which is the canonicalizer's rule and not this module's). Every
 //!   byte is printable ASCII, so the token fits in an HTTP header value.
-//! - The token has no flags, modes, wildcards or options. It only lists destinations,
-//!   plus (in `v2`) the id of the run it was sealed for, which nothing that checks it
-//!   can read. It never changes how it is checked. The kind says what a caveat
-//!   is, not how to check it.
+//! - The token has no flags, modes, wildcards or options. It lists destinations, plus the
+//!   key that signed it, its latest-valid time and the id of the run it was sealed for,
+//!   none of which `gate::check` can read. It never changes how it is checked: the
+//!   version fixes the algorithm, and the key id only picks among the keys the caller
+//!   listed. The kind says what a caveat is, not how to check it.
 //!
-//! Decoding is strict: anything not in the exact form [`encode`] and [`encode_for`]
-//! write is denied. One harmless exception: a stored MCP value whose required wire form
-//! is over its byte limit reads back, but no request can match it. Each stored caveat
-//! is read back through the canonicalizer's rules, so the `http` kind in `v1` means "an
-//! HTTP target under this rule set": a rule that is later tightened makes old caveats
-//! deny, and a rule may never be widened without a new kind (see `canonical.rs`).
-//!
-//! The tokens [`present`] reads are not signed. The grammar above is public, so anyone
-//! who can write the token header can list any canonical target by hand, and [`lists`]
-//! will honor it. The README lists this as a known limit until verification lands.
-//!
-//! # `v3` and the signature
-//!
-//! [`encode_signed`] writes a `v3` token, laid out as `docs/design/token-signing.md`
-//! (DS-1) sets out:
-//!
-//! ```text
-//! v3-token    = signed-part ";" signature
-//! signed-part = "v3" ";" key-id ";" expires ";" run-id *( ";" caveat )
-//! key-id      = 1*32( ALPHA / DIGIT / "-" / "_" )
-//! expires     = "0" / ( %x31-39 0*19DIGIT )   ; a u64, as Rust's Display writes it
-//! signature   = 128( DIGIT / %x61-66 )        ; 64 bytes as lowercase hex
-//! ```
-//!
-//! The signature is plain Ed25519 (RFC 8032, deterministic) over a fixed 26-byte label,
-//! `purnell-maneuver token v3` and a zero byte, followed by the signed part: every byte
-//! before the token's last `;` (DS-2). The label keeps a signature made for anything
-//! else from passing for a token's. The caveats are written by the same code as in
-//! `v1` and `v2`, and the signature counts toward [`MAX_TOKEN_BYTES`].
-//!
-//! **Nothing accepts a `v3` token yet.** [`present`] still denies it as
-//! `UnknownVersion`, so adding the writer accepts nothing that was not accepted before
-//! (DS-9). Verification, and retiring `v1` and `v2`, land together in a later change.
+//! Decoding is strict: anything not in the exact form [`encode_signed`] writes is
+//! denied. One harmless exception: a stored MCP value whose required wire form is over
+//! its byte limit reads back, but no request can match it. Each stored caveat is read
+//! back through the canonicalizer's rules, so the `http` kind means "an HTTP target
+//! under this rule set": a rule that is later tightened makes old caveats deny, and a
+//! rule may never be widened without a new kind (see `canonical.rs`).
 
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::canonical::canonicalize_stored;
-use crate::{CaveatSet, Denial, HttpTarget, McpFacts, RequestFacts, SigningKey, Target};
+use crate::{
+    CaveatSet, Denial, HttpTarget, McpFacts, RequestFacts, SigningKey, Target, TrustedKeys,
+};
 
-/// The longest token accepted, in bytes. Checked before the token is read.
+/// The longest token accepted, in bytes, signature included. Checked before the token
+/// is read.
 /// Some servers and proxies allow a single header less than 8 KiB, so a token near this
 /// size may not reach the gate. A deployment should check the header limit of every hop.
 pub const MAX_TOKEN_BYTES: usize = 8192;
 
-/// The longest run id a `v2` token may carry, in bytes. Checked before the id is read.
+/// The longest run id a token may carry, in bytes. Checked before the id is read.
 ///
 /// 64 bytes holds every identifier shape a caller is likely to have already: a UUID in
 /// its dashed form (36), a ULID (26), a W3C trace id in hex (32), or a short
@@ -142,13 +133,15 @@ pub const MAX_TOKEN_BYTES: usize = 8192;
 /// count.
 pub const MAX_RUN_ID_BYTES: usize = 64;
 
-/// The longest key id a `v3` token may carry, in bytes. Checked before the id is read.
+/// The longest key id a token may carry, in bytes. Checked before the id is read.
 ///
 /// 32 bytes holds a ULID (26), a 128-bit id in hex (32), or a dated name such as
 /// `seal-2026-11`. A key id names one of a gate's few keys, so it needs less room than a
 /// run id, and every byte of it rides on every request.
 pub const MAX_KEY_ID_BYTES: usize = 32;
 
+/// The two retired, unsigned versions. Read only to name them: they deny as
+/// `UnsignedToken`.
 const VERSION_1: &[u8] = b"v1";
 const VERSION_2: &[u8] = b"v2";
 const VERSION_3: &[u8] = b"v3";
@@ -164,9 +157,15 @@ const SIGNED_BYTES_LABEL: &[u8] = b"purnell-maneuver token v3\0";
 /// as 128 hex digits.
 const SIGNATURE_FIELD_BYTES: usize = 129;
 
+/// The bytes in an Ed25519 signature.
+const SIGNATURE_BYTES: usize = 64;
+
 /// The longest signed part that still leaves room for the signature within
 /// [`MAX_TOKEN_BYTES`].
 const MAX_SIGNED_PART_BYTES: usize = MAX_TOKEN_BYTES - SIGNATURE_FIELD_BYTES;
+
+/// The most digits a `u64` takes in decimal (`18446744073709551615`).
+const MAX_EXPIRY_DIGITS: usize = 20;
 
 /// True when `bytes` is 1 to `limit` bytes, each `A-Z`, `a-z`, `0-9`, `-` or `_`: the
 /// rule a run id and a key id share.
@@ -216,7 +215,7 @@ impl<'a> RunId<'a> {
     }
 }
 
-/// The name a `v3` token gives the key that signed it.
+/// The name a token gives the key that signed it.
 ///
 /// A label the caller chooses, not a key: it is not derived from the key bytes and it is
 /// not secret, since every token carries it in plain text. It has the run id's alphabet,
@@ -231,8 +230,8 @@ impl<'a> KeyId<'a> {
     /// Reads a key id, or names why it is not one.
     ///
     /// Empty, longer than [`MAX_KEY_ID_BYTES`], or carrying any byte outside the
-    /// alphabet above gives [`Denial::MalformedKeyId`], the name a token carrying such
-    /// an id will deny with once tokens are verified.
+    /// alphabet above gives [`Denial::MalformedKeyId`], the same rule, and the same
+    /// name, that denies a token carrying such an id.
     pub fn new(bytes: &'a [u8]) -> Result<KeyId<'a>, Denial> {
         if !is_label(bytes, MAX_KEY_ID_BYTES) {
             return Err(Denial::MalformedKeyId);
@@ -261,19 +260,22 @@ impl<'a> KeyId<'a> {
 ///   error rather than a rule someone has to remember. The check to run by hand is
 ///   recorded in the tests at the bottom of this file, for the same reason the
 ///   `Target` one is (a compile-fail test crate would mean a proc-macro dependency).
-/// - **By construction.** [`present`] cuts the token *after* the version and the run id,
-///   so the bytes behind this handle do not contain the id at all. Even a caller that
-///   could read the field would find no id in it — and no version tag either, so the
-///   whole check is a function of the caveat region and the request, and of
-///   nothing else the token carries.
+/// - **By construction.** [`present`] cuts the token *after* the version, the key id,
+///   the expiry and the run id, and *before* the signature, so the bytes behind this
+///   handle contain none of them. Even a caller that could read the field would find no
+///   id in it, so the whole check is a function of the caveat region and the request,
+///   and of nothing else the token carries.
+///
+/// A handle exists only on [`present`]'s success path, after the signature and the
+/// expiry have passed, and nothing else can make one (SIG-4).
 ///
 /// This is the same discipline as caveat construction (no public constructor): make it
 /// the shape of the code, not a policy.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Caveats<'a> {
-    /// Everything after the `;` that follows the version (and, in `v2`, the run id):
-    /// the caveats, still separated by `;`. `None` when there is no such `;` at all,
-    /// which is a token that lists nothing.
+    /// Everything after the `;` that follows the run id, up to the signature's `;`: the
+    /// caveats, still separated by `;`. `None` when there is no such `;` at all, which
+    /// is a token that lists nothing.
     body: Option<&'a [u8]>,
 }
 
@@ -288,23 +290,34 @@ impl core::fmt::Debug for Caveats<'_> {
     }
 }
 
-/// A token split into the two things it carries: the run it was sealed for, and the
-/// destinations it lists.
+/// A verified token, split into what it carries: the key that signed it, its
+/// latest-valid time, the run it was sealed for, and the destinations it lists.
 ///
-/// Splitting is the only way to either one, and from that point on they are separate
-/// types that cannot be got back from each other. A caller keeps this; the
-/// check is handed only [`Presented::caveats`].
+/// Splitting is the only way to any of them, and from that point on they are separate
+/// values that cannot be got back from each other. A caller keeps this; the check is
+/// handed only [`Presented::caveats`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Presented<'a> {
-    run: Option<RunId<'a>>,
+    key_id: KeyId<'a>,
+    expires: u64,
+    run: RunId<'a>,
     caveats: Caveats<'a>,
 }
 
 impl<'a> Presented<'a> {
-    /// The run this token was sealed for, or `None` for a `v1` token, which carries no
-    /// id.
-    pub fn run(&self) -> Option<RunId<'a>> {
+    /// The run this token was sealed for.
+    pub fn run(&self) -> RunId<'a> {
         self.run
+    }
+
+    /// The id of the key whose signature this token carries.
+    pub fn key_id(&self) -> KeyId<'a> {
+        self.key_id
+    }
+
+    /// The token's latest-valid time, in whole seconds of Unix time.
+    pub fn expires_at(&self) -> u64 {
+        self.expires
     }
 
     /// The caveat region, for `gate::check`. See [`Caveats`].
@@ -335,28 +348,8 @@ pub enum SealError {
     TokenTooLong,
 }
 
-/// Writes a caveat set as a `v1` token: the destinations, and nothing else.
-///
-/// Stops as soon as the token would be longer than [`MAX_TOKEN_BYTES`], so a huge set
-/// costs no more than one token's worth of writing.
-pub fn encode(set: &CaveatSet) -> Result<String, SealError> {
-    let mut token = String::new();
-    push_str(&mut token, VERSION_1);
-    write_caveats(token, set, MAX_TOKEN_BYTES)
-}
-
-/// Writes a caveat set as a `v2` token: the run it was sealed for, then the same
-/// destinations, written by the same code.
-pub fn encode_for(run: RunId<'_>, set: &CaveatSet) -> Result<String, SealError> {
-    let mut token = String::new();
-    push_str(&mut token, VERSION_2);
-    token.push(char::from(CAVEAT_SEPARATOR));
-    token.push_str(run.as_str());
-    write_caveats(token, set, MAX_TOKEN_BYTES)
-}
-
 /// Writes a caveat set as a signed `v3` token: the key's id, the latest-valid time, the
-/// run, the same destinations written by the same code, and last the signature.
+/// run, the destinations, and last the signature.
 ///
 /// `expires` is the latest-valid time in whole seconds of Unix time. It is required, so
 /// no token is sealed without one. How far ahead to set it is the caller's choice: this
@@ -366,9 +359,8 @@ pub fn encode_for(run: RunId<'_>, set: &CaveatSet) -> Result<String, SealError> 
 /// (see the module docs), so the same key, expiry, run and set always give the same
 /// token, byte for byte. It counts toward [`MAX_TOKEN_BYTES`]: writing stops with
 /// [`SealError::TokenTooLong`] as soon as the signed part leaves no room for it, so this
-/// never makes a token too long to present.
-///
-/// No `present` accepts the result yet: today's denies it as `UnknownVersion`.
+/// never makes a token too long to present. A huge set costs no more than one token's
+/// worth of writing.
 pub fn encode_signed(
     key: &SigningKey<'_>,
     expires: u64,
@@ -386,7 +378,13 @@ pub fn encode_signed(
     token.push(separator);
     token.push_str(run.as_str());
     // The fields so far are at most 121 bytes, so only the caveats can pass the limit.
-    let mut token = write_caveats(token, set, MAX_SIGNED_PART_BYTES)?;
+    for caveat in set.caveats() {
+        token.push(separator);
+        write_caveat(&mut token, caveat.target());
+        if token.len() > MAX_SIGNED_PART_BYTES {
+            return Err(SealError::TokenTooLong);
+        }
+    }
     let signature = key.sign(&signed_bytes(token.as_bytes()));
     token.push(separator);
     for byte in signature {
@@ -399,7 +397,8 @@ pub fn encode_signed(
 /// The bytes a `v3` signature covers: the label, then the signed part (DS-2).
 ///
 /// Ed25519 hashes the whole message itself, so it gets these in full rather than a
-/// digest. At most 26 + 8,063 bytes.
+/// digest. At most 26 + 8,063 bytes. Only signing joins them; verifying absorbs the two
+/// pieces in turn, without the copy.
 fn signed_bytes(signed_part: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(SIGNED_BYTES_LABEL.len().saturating_add(signed_part.len()));
     bytes.extend_from_slice(SIGNED_BYTES_LABEL);
@@ -418,54 +417,131 @@ fn hex_digit(byte: u8) -> char {
     })
 }
 
-/// The part every version shares: every caveat, in order, onto whatever prefix the
-/// version wrote. Nothing about a caveat depends on which version is in front of it.
-/// Stops as soon as the token is longer than `limit`, so a huge set costs no more than
-/// one token's worth of writing.
-fn write_caveats(mut token: String, set: &CaveatSet, limit: usize) -> Result<String, SealError> {
-    for caveat in set.caveats() {
-        token.push(char::from(CAVEAT_SEPARATOR));
-        write_caveat(&mut token, caveat.target());
-        if token.len() > limit {
-            return Err(SealError::TokenTooLong);
-        }
+/// The value of one lowercase hex digit, or `None` for any other byte, an uppercase
+/// digit included.
+fn hex_value(digit: u8) -> Option<u8> {
+    match digit {
+        b'0'..=b'9' => Some(digit.wrapping_sub(b'0')),
+        b'a'..=b'f' => Some(digit.wrapping_sub(b'a').wrapping_add(10)),
+        _ => None,
     }
-    Ok(token)
 }
 
-/// Splits a token into the run it names and the caveats it lists, or names why it is not
-/// a token this build can read.
+/// Reads the signature field: a `;`, then exactly 128 lowercase hex digits, two per byte,
+/// high half first. Anything else is `None` (DS-3).
+fn read_signature(field: &[u8]) -> Option<[u8; SIGNATURE_BYTES]> {
+    let (&separator, digits) = field.split_first()?;
+    if separator != CAVEAT_SEPARATOR || digits.len() != SIGNATURE_BYTES.checked_mul(2)? {
+        return None;
+    }
+    let mut signature = [0u8; SIGNATURE_BYTES];
+    // The length was checked above, so there are exactly 64 pairs and no remainder.
+    let (pairs, _) = digits.as_chunks::<2>();
+    for (byte, [high, low]) in signature.iter_mut().zip(pairs) {
+        *byte = (hex_value(*high)? << 4) | hex_value(*low)?;
+    }
+    Some(signature)
+}
+
+/// Reads the expiry exactly as Rust's `Display` writes a `u64`: decimal, no sign, no
+/// leading zero, `0` on its own, and no value above `u64::MAX`. Anything else is `None`
+/// (DS-4).
+fn read_expiry(field: &[u8]) -> Option<u64> {
+    let (&first, _) = field.split_first()?;
+    if field.len() > MAX_EXPIRY_DIGITS || (first == b'0' && field.len() > 1) {
+        return None;
+    }
+    field.iter().try_fold(0u64, |value, &digit| {
+        if !digit.is_ascii_digit() {
+            return None;
+        }
+        value
+            .checked_mul(10)?
+            .checked_add(u64::from(digit.wrapping_sub(b'0')))
+    })
+}
+
+/// Verifies a token and splits it into what it carries, or names why it is not a token
+/// this build accepts.
 ///
-/// The byte limits are checked here, before anything is read, so a caller that
-/// goes on to `gate::check` has already paid for them once.
-pub fn present(token: &[u8]) -> Result<Presented<'_>, Denial> {
+/// `keys` is the caller's built key list, and `now` the current time in whole seconds of
+/// Unix time: this library reads no clock. The checks run in this order, and the first
+/// failure is the answer (DS-7 in `docs/design/token-signing.md`):
+///
+/// 1. the length is zero: [`Denial::EmptyToken`];
+/// 2. the length is over [`MAX_TOKEN_BYTES`]: [`Denial::TokenTooLong`];
+/// 3. the version, the bytes before the first `;`: [`Denial::UnsignedToken`] for the
+///    retired `v1` and `v2`, [`Denial::UnknownVersion`] for anything else but `v3`;
+/// 4. the key id, up to the next `;`, which must exist: [`Denial::MalformedKeyId`];
+/// 5. the key id, looked up in `keys` as exact bytes: [`Denial::UnknownKey`];
+/// 6. the last 129 bytes, a `;` and 128 lowercase hex digits, starting after the key
+///    id's `;`: [`Denial::MalformedSignature`];
+/// 7. the signature over the label and the signed part, with the key from step 5:
+///    [`Denial::BadSignature`];
+/// 8. the expiry: [`Denial::MalformedToken`];
+/// 9. `now` against the expiry: [`Denial::Expired`] once `now` is past it;
+/// 10. the run id: [`Denial::MalformedRunId`], also when it is missing.
+///
+/// Steps 1 to 6 do no signature work, and nothing after the key id is read as a field
+/// until the signature passes. The caveats are not read here: `gate::check` reads them.
+pub fn present<'a>(token: &'a [u8], keys: &TrustedKeys, now: u64) -> Result<Presented<'a>, Denial> {
+    // Steps 1 and 2: the length, before anything is read.
     if token.is_empty() {
         return Err(Denial::EmptyToken);
     }
     if token.len() > MAX_TOKEN_BYTES {
         return Err(Denial::TokenTooLong);
     }
+    // Step 3: the version.
     let (version, after_version) = split_at_separator(token);
     match version {
-        VERSION_1 => Ok(Presented {
-            run: None,
-            caveats: Caveats {
-                body: after_version,
-            },
-        }),
-        VERSION_2 => {
-            // A `v2` token always carries a run id, so the separator after the version
-            // is required: `v2` on its own is not an empty-set token, it is a token
-            // missing its id.
-            let after = after_version.ok_or(Denial::MalformedRunId)?;
-            let (run, after_run) = split_at_separator(after);
-            Ok(Presented {
-                run: Some(RunId::new(run)?),
-                caveats: Caveats { body: after_run },
-            })
-        }
-        _ => Err(Denial::UnknownVersion),
+        VERSION_1 | VERSION_2 => return Err(Denial::UnsignedToken),
+        VERSION_3 => {}
+        _ => return Err(Denial::UnknownVersion),
     }
+    // Step 4: the key id, which must be followed by a `;`, then its size limit and
+    // alphabet.
+    let after_version = after_version.ok_or(Denial::MalformedKeyId)?;
+    let (key_id, after_key_id) = split_at_separator(after_version);
+    let after_key_id = after_key_id.ok_or(Denial::MalformedKeyId)?;
+    let key_id = KeyId::new(key_id)?;
+    // Step 5: the key.
+    let key = keys.find(key_id).ok_or(Denial::UnknownKey)?;
+    // Step 6: the signature's spelling, found by position. It must start after the key
+    // id's `;`, so the two can never share a byte.
+    let body_bytes = after_key_id
+        .len()
+        .checked_sub(SIGNATURE_FIELD_BYTES)
+        .ok_or(Denial::MalformedSignature)?;
+    let (body, signature) = after_key_id
+        .split_at_checked(body_bytes)
+        .ok_or(Denial::MalformedSignature)?;
+    let signature = read_signature(signature).ok_or(Denial::MalformedSignature)?;
+    let signed_part = token
+        .len()
+        .checked_sub(SIGNATURE_FIELD_BYTES)
+        .and_then(|signed_bytes| token.get(..signed_bytes))
+        .ok_or(Denial::MalformedSignature)?;
+    // Step 7: the signature, over the label and then the signed part.
+    if !key.verifies(signature, SIGNED_BYTES_LABEL, signed_part) {
+        return Err(Denial::BadSignature);
+    }
+    // Step 8: the expiry, the first field after the key id.
+    let (expires, after_expiry) = split_at_separator(body);
+    let expires = read_expiry(expires).ok_or(Denial::MalformedToken)?;
+    // Step 9: the expiry against the caller's time. Equal is still valid.
+    if now > expires {
+        return Err(Denial::Expired);
+    }
+    // Step 10: the run id, then the caveat region, which is left for `check`.
+    let after_expiry = after_expiry.ok_or(Denial::MalformedRunId)?;
+    let (run, after_run) = split_at_separator(after_expiry);
+    Ok(Presented {
+        key_id,
+        expires,
+        run: RunId::new(run)?,
+        caveats: Caveats { body: after_run },
+    })
 }
 
 /// Everything up to the first `;`, and everything after it — `None` when there is no
@@ -484,9 +560,9 @@ fn split_at_separator(bytes: &[u8]) -> (&[u8], Option<&[u8]>) {
 /// Reads a presented token's caveats and says whether they list `target`.
 ///
 /// The target comes only from the caller, never from the token. The decoded caveat set
-/// never leaves this module, so a hand-written token can never be turned into a
-/// caveat set and sealed again. It can still be checked, and until signatures are
-/// verified a hand-written token that lists a target in canonical form allows it.
+/// never leaves this module, so a token can never be turned into a caveat set and sealed
+/// again. A [`Caveats`] handle comes only from a token whose signature and expiry
+/// passed, so this never answers for an unverified token.
 pub fn lists(caveats: Caveats<'_>, target: &Target) -> Result<bool, Denial> {
     Ok(decode(caveats)?.lists(target))
 }
@@ -624,9 +700,19 @@ fn decode_body(body: &[u8], is_mcp: bool) -> Result<Target, Denial> {
 mod tests {
     use super::*;
     use crate::target::test_support::{facts, mcp_facts};
-    use crate::{canonicalize, learn};
+    use crate::{canonicalize, learn, KeyListError};
     use alloc::format;
     use alloc::vec;
+
+    /// The trusted test key's id. Every test key id starts with `test-only-` (DS-10), so
+    /// a token signed with one is recognizable wherever it turns up.
+    const KEY_ID: &str = "test-only-a";
+    /// The latest-valid time the tests seal with: 2100-01-01T00:00:00Z.
+    const EXPIRES: u64 = 4_102_444_800;
+    /// The time the tests present at: 2027-01-01T00:00:00Z, well before [`EXPIRES`].
+    const NOW: u64 = 1_798_761_600;
+    /// The run the tests seal for.
+    const RUN: &str = "r-1";
 
     fn observe(method: &str, scheme: &str, authority: &str, path: &str) -> Target {
         canonicalize(&facts(method, scheme, authority, path)).unwrap()
@@ -649,23 +735,118 @@ mod tests {
         observe("GET", "https", "example.com", path)
     }
 
-    /// A token sealed from real observations: the only way tests get a valid one.
-    fn sealed(observed: &[Target]) -> String {
-        encode(&learn(observed)).unwrap()
-    }
-
-    /// The same, as a `v2` token sealed for one run.
-    fn sealed_for(run: &str, observed: &[Target]) -> String {
-        encode_for(run_id(run), &learn(observed)).unwrap()
-    }
-
     fn run_id(text: &str) -> RunId<'_> {
         RunId::new(text.as_bytes()).unwrap()
     }
 
-    /// Present, then check: the two steps every caller takes, in one place.
+    fn key_id(text: &str) -> KeyId<'_> {
+        KeyId::new(text.as_bytes()).unwrap()
+    }
+
+    /// A test key, built from a seed of 32 copies of one byte.
+    fn test_key(id: &'static str, seed: u8) -> SigningKey<'static> {
+        assert!(id.starts_with("test-only-"));
+        SigningKey::from_seed(key_id(id), &[seed; 32]).unwrap()
+    }
+
+    /// The one key the tests trust by default.
+    fn key() -> SigningKey<'static> {
+        test_key(KEY_ID, 1)
+    }
+
+    /// A key list holding each key's public half under its own id.
+    fn trusting(signers: &[&SigningKey<'_>]) -> TrustedKeys {
+        let halves: Vec<[u8; 32]> = signers.iter().map(|key| key.public_key()).collect();
+        let entries: Vec<(KeyId<'_>, &[u8])> = signers
+            .iter()
+            .zip(&halves)
+            .map(|(key, half)| (key.id(), half.as_slice()))
+            .collect();
+        TrustedKeys::new(&entries).unwrap()
+    }
+
+    /// The key list that trusts [`key`] alone.
+    fn keys() -> TrustedKeys {
+        trusting(&[&key()])
+    }
+
+    fn signed(key: &SigningKey<'_>, expires: u64, run: &str, observed: &[Target]) -> String {
+        encode_signed(key, expires, run_id(run), &learn(observed)).unwrap()
+    }
+
+    /// A token sealed from real observations with the trusted key: the only way tests get
+    /// a valid token from a caveat set.
+    fn sealed(observed: &[Target]) -> String {
+        signed(&key(), EXPIRES, RUN, observed)
+    }
+
+    /// The same, for another run.
+    fn sealed_for(run: &str, observed: &[Target]) -> String {
+        signed(&key(), EXPIRES, run, observed)
+    }
+
+    /// Signs any signed part with `key`, as only the sealing side could: for tests whose
+    /// token must carry bytes [`encode_signed`] never writes. Written from the grammar,
+    /// not by calling the writer, so a bug in one is not copied into the other.
+    fn sign_bytes_by_hand(key: &SigningKey<'_>, signed_part: &[u8]) -> Vec<u8> {
+        let signature = key.sign(&signed_bytes(signed_part));
+        let mut token = signed_part.to_vec();
+        token.push(b';');
+        for byte in signature {
+            token.extend(format!("{byte:02x}").bytes());
+        }
+        token
+    }
+
+    fn sign_by_hand(key: &SigningKey<'_>, signed_part: &str) -> String {
+        String::from_utf8(sign_bytes_by_hand(key, signed_part.as_bytes())).unwrap()
+    }
+
+    /// A token from the trusted key whose caveat region is `region`, written by hand:
+    /// `None` is a token that ends with its run id.
+    fn with_caveats(region: Option<&str>) -> String {
+        let fields = format!("v3;{KEY_ID};{EXPIRES};{RUN}");
+        match region {
+            None => sign_by_hand(&key(), &fields),
+            Some(region) => sign_by_hand(&key(), &format!("{fields};{region}")),
+        }
+    }
+
+    /// Everything before the token's last 129 bytes, and those bytes read back as the `;`
+    /// and 64 signature bytes in 128 lowercase hex digits.
+    fn split_signature(token: &str) -> (&str, [u8; 64]) {
+        let at = token.len().checked_sub(SIGNATURE_FIELD_BYTES).unwrap();
+        let (signed_part, field) = token.split_at(at);
+        let hex = field.strip_prefix(';').expect("a `;` before the signature");
+        assert_eq!(hex.len(), 128, "{hex}");
+        assert!(
+            hex.bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+            "not lowercase hex: {hex}"
+        );
+        let mut signature = [0u8; 64];
+        for (byte, pair) in signature.iter_mut().zip(hex.as_bytes().chunks(2)) {
+            *byte = u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap();
+        }
+        (signed_part, signature)
+    }
+
+    /// The caveats as a token writes them: the signed part after the run id's `;`, or
+    /// nothing for a token that lists none.
+    fn caveats_text(token: &str) -> &str {
+        let (signed_part, _) = split_signature(token);
+        signed_part.splitn(5, ';').nth(4).unwrap_or_default()
+    }
+
+    /// Present with the trusted key at [`NOW`], then check: the two steps every caller
+    /// takes, in one place.
     fn token_lists(token: &[u8], target: &Target) -> Result<bool, Denial> {
-        lists(present(token)?.caveats(), target)
+        lists(present(token, &keys(), NOW)?.caveats(), target)
+    }
+
+    /// The same, for a caveat region written by hand and signed by the trusted key.
+    fn region_lists(region: &str, target: &Target) -> Result<bool, Denial> {
+        token_lists(with_caveats(Some(region)).as_bytes(), target)
     }
 
     fn assert_denied(tokens: &[&str], denial: Denial) {
@@ -678,34 +859,39 @@ mod tests {
         }
     }
 
+    /// Each region, signed by the trusted key, denies with `denial`: the signature is
+    /// good, so the answer is the caveat reader's.
+    fn assert_regions_denied(regions: &[&str], denial: Denial) {
+        for region in regions {
+            assert_eq!(region_lists(region, &get("/")), Err(denial), "{region:?}");
+        }
+    }
+
+    /// The token with the byte at `at` replaced.
+    fn with_byte(token: &str, at: usize, byte: u8) -> Vec<u8> {
+        let mut bytes = token.as_bytes().to_vec();
+        bytes[at] = byte;
+        bytes
+    }
+
+    /// Present with the trusted key at [`NOW`].
+    fn presented(token: &[u8]) -> Result<Presented<'_>, Denial> {
+        present(token, &keys(), NOW)
+    }
+
     #[test]
-    fn the_v1_format_is_as_documented() {
-        let token = sealed(&[
-            observe("POST", "https", "example.com", "/orders"),
-            observe("GET", "https", "example.com", "/orders?page=2"),
-            observe("GET", "http", "[::1]:8080", "/caf%C3%A9/"),
-            observe("PUT", "https", "example.com:8443", "/orders"),
-        ]);
+    fn an_empty_caveat_set_ends_with_the_run_id_and_lists_nothing() {
+        let token = sealed(&[]);
+        assert_eq!(caveats_text(&token), "");
         assert_eq!(
-            token,
-            "v1;http GET http [::1]:8080 /caf%C3%A9/;http GET https example.com /orders;\
-             http POST https example.com /orders;http PUT https example.com:8443 /orders"
+            split_signature(&token).0,
+            format!("v3;{KEY_ID};{EXPIRES};{RUN}")
         );
-    }
-
-    #[test]
-    fn an_empty_caveat_set_is_just_the_version() {
-        assert_eq!(sealed(&[]), "v1");
-        assert_eq!(token_lists(b"v1", &get("/")), Ok(false));
-    }
-
-    #[test]
-    fn a_sealed_token_lists_what_was_learned_and_nothing_else() {
-        let token = sealed(&[get("/a"), get("/b/")]);
-        assert_eq!(token_lists(token.as_bytes(), &get("/a")), Ok(true));
-        assert_eq!(token_lists(token.as_bytes(), &get("/b/")), Ok(true));
-        assert_eq!(token_lists(token.as_bytes(), &get("/b")), Ok(false));
         assert_eq!(token_lists(token.as_bytes(), &get("/")), Ok(false));
+        assert_eq!(
+            presented(token.as_bytes()).unwrap().caveats(),
+            Caveats { body: None }
+        );
     }
 
     #[test]
@@ -717,11 +903,748 @@ mod tests {
             observe("PUT", "http", "x:443", "/"),
             observe("GET", "https", "example.com:80", "/"),
         ]);
-        let token = encode(&set).unwrap();
+        let token = encode_signed(&key(), EXPIRES, run_id(RUN), &set).unwrap();
         assert_eq!(
-            decode(present(token.as_bytes()).unwrap().caveats()),
+            decode(presented(token.as_bytes()).unwrap().caveats()),
             Ok(set)
         );
+    }
+
+    #[test]
+    fn a_signed_token_at_the_limit_is_read() {
+        // Two caveats whose paths fill the token to exactly MAX_TOKEN_BYTES: each caveat
+        // is ";http GET https example.com " (28 bytes) plus its path.
+        let header = format!("v3;{KEY_ID};{EXPIRES};{RUN}").len();
+        let room = MAX_TOKEN_BYTES - SIGNATURE_FIELD_BYTES - header - 2 * 28;
+        let first = get(&format!("/a{}", "x".repeat(room / 2 - 2)));
+        let second = get(&format!("/b{}", "x".repeat(room - room / 2 - 2)));
+        let token = sealed(&[first.clone(), second]);
+        assert_eq!(token.len(), MAX_TOKEN_BYTES);
+        assert_eq!(token_lists(token.as_bytes(), &first), Ok(true));
+    }
+
+    #[test]
+    fn unknown_versions_are_denied() {
+        assert_denied(
+            &[
+                "V1", "V2", "V3", "v10", "v20", "v30", "v4", "v0", "v1 ", "v2 ", "v3 ", " v1",
+                " v3", "1", "3", "x", ";", "v", "v1\n", "v3\n", "\u{e9}3",
+            ],
+            Denial::UnknownVersion,
+        );
+        assert_eq!(
+            token_lists(b"\xffv3;test-only-a", &get("/")),
+            Err(Denial::UnknownVersion)
+        );
+    }
+
+    /// SIG-16: the unsigned versions deny with their own name, whatever follows the
+    /// version: a body, a run id, a signature tail, or nothing.
+    #[test]
+    fn v1_and_v2_tokens_deny_as_unsigned() {
+        let signature_tail = format!(";{}", "0".repeat(128));
+        let good = sealed(&[get("/")]);
+        let (_, real_signature) = good.split_at(good.len() - SIGNATURE_FIELD_BYTES);
+        for token in [
+            "v1".to_string(),
+            "v1;".to_string(),
+            "v1;http GET https example.com /".to_string(),
+            "v2".to_string(),
+            "v2;".to_string(),
+            "v2;r-1".to_string(),
+            "v2;r-1;http GET https example.com /".to_string(),
+            "v2;r 1;not even a caveat".to_string(),
+            // A signature tail changes nothing: an unsigned version is refused before
+            // any signature is looked at, a well-formed one included.
+            format!("v1;http GET https example.com /{signature_tail}"),
+            format!("v2;r-1;http GET https example.com /{signature_tail}"),
+            format!("v1;{KEY_ID};{EXPIRES};{RUN};http GET https example.com /{real_signature}"),
+            format!("v2;{KEY_ID};{EXPIRES};{RUN};http GET https example.com /{real_signature}"),
+            format!("v1;{KEY_ID};{EXPIRES};{RUN};http GET https example.com /;xyz"),
+        ] {
+            assert_eq!(
+                presented(token.as_bytes()),
+                Err(Denial::UnsignedToken),
+                "{token:?}"
+            );
+        }
+        // Even the exact bytes of a signed token, relabelled `v1` or `v2`.
+        for version in *b"12" {
+            let relabelled = with_byte(&good, 1, version);
+            assert_eq!(presented(&relabelled), Err(Denial::UnsignedToken));
+        }
+    }
+
+    /// SIG-1, SIG-2 and SIG-4: a token signed by the trusted key presents and lists what
+    /// was sealed; the same caveats signed by any other key deny before a caveat is read.
+    #[test]
+    fn a_signed_token_presents_and_a_token_from_another_key_does_not() {
+        let observed = [get("/a"), call("tools/call", "get_document")];
+        let token = sealed(&observed);
+        let presented_token = presented(token.as_bytes()).unwrap();
+        assert_eq!(presented_token.run().as_str(), RUN);
+        assert_eq!(presented_token.key_id().as_str(), KEY_ID);
+        assert_eq!(presented_token.expires_at(), EXPIRES);
+        assert_eq!(lists(presented_token.caveats(), &get("/a")), Ok(true));
+        assert_eq!(lists(presented_token.caveats(), &get("/b")), Ok(false));
+
+        // The same id and the same caveats, signed by a key the gate does not trust.
+        let impostor = test_key(KEY_ID, 2);
+        let forged = signed(&impostor, EXPIRES, RUN, &observed);
+        assert_eq!(caveats_text(&forged), caveats_text(&token));
+        assert_eq!(presented(forged.as_bytes()), Err(Denial::BadSignature));
+    }
+
+    /// SIG-1: changing any byte of a signed token, the signature included, makes it deny,
+    /// and so does removing any byte or adding one anywhere.
+    #[test]
+    fn any_edit_to_a_signed_token_denies() {
+        let token = sealed(&[get("/a"), call("tools/call", "get_document")]);
+        assert!(presented(token.as_bytes()).is_ok());
+        let edits = token.len() * 3 + 1;
+        let mut denied = 0;
+        for at in 0..token.len() {
+            let original = token.as_bytes()[at];
+            // A different byte that keeps the token printable, so the edit is a plausible
+            // forgery and not only a malformed one.
+            let replacement = if original == b'a' { b'b' } else { b'a' };
+            let mut removed = token.as_bytes().to_vec();
+            removed.remove(at);
+            let mut added = token.as_bytes().to_vec();
+            added.insert(at, b'a');
+            for edited in [with_byte(&token, at, replacement), removed, added] {
+                assert!(presented(&edited).is_err(), "edit at {at}: {edited:?}");
+                denied += 1;
+            }
+        }
+        let mut appended = token.as_bytes().to_vec();
+        appended.push(b'0');
+        assert!(presented(&appended).is_err());
+        denied += 1;
+        assert_eq!(denied, edits);
+    }
+
+    /// The reviewer's case for a forgery: the caveats edited after signing, keeping the
+    /// signature, deny as `bad_signature`, and the edited caveat is never read.
+    #[test]
+    fn a_token_edited_after_signing_denies_as_a_bad_signature() {
+        let token = sealed(&[get("/orders")]);
+        let forged = token.replace("/orders", "/admins");
+        assert_eq!(forged.len(), token.len());
+        assert_eq!(presented(forged.as_bytes()), Err(Denial::BadSignature));
+        // Widening the expiry, or renaming the run, is an edit too.
+        let later = token.replace(&EXPIRES.to_string(), &(EXPIRES + 1).to_string());
+        assert_eq!(presented(later.as_bytes()), Err(Denial::BadSignature));
+        let renamed = token.replace(";r-1;", ";r-2;");
+        assert_eq!(presented(renamed.as_bytes()), Err(Denial::BadSignature));
+        // A signature byte changed, or the signature replaced by another token's.
+        let last = token.len() - 1;
+        let flipped = with_byte(&token, last, if token.ends_with('0') { b'1' } else { b'0' });
+        assert_eq!(presented(&flipped), Err(Denial::BadSignature));
+        let other = sealed(&[get("/admins")]);
+        let swapped = format!(
+            "{};{}",
+            split_signature(&token).0,
+            &other[other.len() - 128..]
+        );
+        assert_eq!(presented(swapped.as_bytes()), Err(Denial::BadSignature));
+    }
+
+    /// SIG-2: a hand-written token is denied even when every caveat in it is canonical
+    /// and its signature field is well formed.
+    #[test]
+    fn a_hand_written_canonical_token_is_denied() {
+        let hand_written = format!(
+            "v3;{KEY_ID};{EXPIRES};{RUN};http DELETE https example.com /admin;{}",
+            "0".repeat(128)
+        );
+        assert_eq!(
+            presented(hand_written.as_bytes()),
+            Err(Denial::BadSignature)
+        );
+        let all_f = format!(
+            "v3;{KEY_ID};{EXPIRES};{RUN};http DELETE https example.com /admin;{}",
+            "f".repeat(128)
+        );
+        assert_eq!(presented(all_f.as_bytes()), Err(Denial::BadSignature));
+    }
+
+    /// SIG-9: a signature over the signed part without the label, or over the label with
+    /// another version, does not verify.
+    #[test]
+    fn a_signature_without_the_label_does_not_verify() {
+        let key = key();
+        let signed_part = format!("v3;{KEY_ID};{EXPIRES};{RUN};http GET https example.com /");
+        let mut unlabelled = signed_part.clone();
+        unlabelled.push(';');
+        for byte in key.sign(signed_part.as_bytes()) {
+            unlabelled.push_str(&format!("{byte:02x}"));
+        }
+        assert_eq!(presented(unlabelled.as_bytes()), Err(Denial::BadSignature));
+        let mut other_label = b"purnell-maneuver token v4\0".to_vec();
+        other_label.extend_from_slice(signed_part.as_bytes());
+        let mut relabelled = signed_part.clone();
+        relabelled.push(';');
+        for byte in key.sign(&other_label) {
+            relabelled.push_str(&format!("{byte:02x}"));
+        }
+        assert_eq!(presented(relabelled.as_bytes()), Err(Denial::BadSignature));
+        // And the same bytes signed with the label do.
+        assert!(presented(sign_by_hand(&key, &signed_part).as_bytes()).is_ok());
+    }
+
+    /// SIG-3: a token is valid while `now` is at or before its latest-valid time, and
+    /// denies as `expired` from the next second on.
+    #[test]
+    fn an_expired_token_is_denied() {
+        let key = key();
+        let keys = keys();
+        let token = signed(&key, 1_000, RUN, &[get("/")]);
+        for now in [0, 1, 999, 1_000] {
+            assert!(present(token.as_bytes(), &keys, now).is_ok(), "now {now}");
+        }
+        for now in [1_001, 1_002, u64::MAX] {
+            assert_eq!(
+                present(token.as_bytes(), &keys, now),
+                Err(Denial::Expired),
+                "now {now}"
+            );
+        }
+        // The two ends of the range.
+        let at_zero = signed(&key, 0, RUN, &[]);
+        assert!(present(at_zero.as_bytes(), &keys, 0).is_ok());
+        assert_eq!(present(at_zero.as_bytes(), &keys, 1), Err(Denial::Expired));
+        let never = signed(&key, u64::MAX, RUN, &[]);
+        assert!(present(never.as_bytes(), &keys, u64::MAX).is_ok());
+    }
+
+    /// The expiry is read exactly as `Display` writes a `u64`, and only after the
+    /// signature passes. Every token here is signed by the trusted key, so the answer is
+    /// the expiry reader's.
+    #[test]
+    fn a_malformed_expiry_is_denied_after_the_signature() {
+        for expiry in [
+            "",
+            "01",
+            "00",
+            "-1",
+            "+1",
+            " 1",
+            "1 ",
+            "1a",
+            "0x10",
+            "1.5",
+            "\u{e9}",
+            "18446744073709551616",
+            "99999999999999999999",
+            "000000000000000000001",
+            "184467440737095516150",
+        ] {
+            let token = sign_by_hand(&key(), &format!("v3;{KEY_ID};{expiry};{RUN}"));
+            assert_eq!(
+                presented(token.as_bytes()),
+                Err(Denial::MalformedToken),
+                "{expiry:?}"
+            );
+        }
+        for (expiry, value) in [
+            ("0", 0),
+            ("7", 7),
+            ("10", 10),
+            ("4102444800", 4_102_444_800),
+            ("18446744073709551615", u64::MAX),
+        ] {
+            let token = sign_by_hand(&key(), &format!("v3;{KEY_ID};{expiry};{RUN}"));
+            let read = present(token.as_bytes(), &keys(), 0).unwrap();
+            assert_eq!(read.expires_at(), value, "{expiry:?}");
+        }
+    }
+
+    /// The fields after the key id, when there are fewer than the grammar asks for.
+    #[test]
+    fn a_signed_token_missing_its_expiry_or_run_id_is_denied() {
+        for (signed_part, denial) in [
+            // The signature starts right after the key id's `;`: the signed part ends in
+            // that `;`, and the expiry is empty.
+            (format!("v3;{KEY_ID};"), Denial::MalformedToken),
+            (format!("v3;{KEY_ID};{EXPIRES}"), Denial::MalformedRunId),
+            (format!("v3;{KEY_ID};{EXPIRES};"), Denial::MalformedRunId),
+            (
+                format!("v3;{KEY_ID};{EXPIRES};;http GET https example.com /"),
+                Denial::MalformedRunId,
+            ),
+        ] {
+            let token = sign_by_hand(&key(), &signed_part);
+            assert_eq!(presented(token.as_bytes()), Err(denial), "{signed_part:?}");
+        }
+    }
+
+    /// DS-7 step 4: the key id is read before anything else after the version, with its
+    /// size limit, and its `;` must exist.
+    #[test]
+    fn a_malformed_key_id_in_a_token_is_denied() {
+        let tail = format!(";{EXPIRES};{RUN};{}", "0".repeat(128));
+        let over = "a".repeat(MAX_KEY_ID_BYTES + 1);
+        for token in [
+            "v3".to_string(),
+            "v3;".to_string(),
+            format!("v3;{KEY_ID}"),
+            format!("v3;{}", "a".repeat(200)),
+            format!("v3;{tail}"),
+            format!("v3;{over}{tail}"),
+            format!("v3;test only{tail}"),
+            format!("v3;test.only{tail}"),
+            format!("v3;test-\u{e9}{tail}"),
+            "v3;http GET https example.com /orders".to_string(),
+        ] {
+            assert_eq!(
+                presented(token.as_bytes()),
+                Err(Denial::MalformedKeyId),
+                "{token:?}"
+            );
+        }
+        // At the limit, the id is read and looked up.
+        let longest = "a".repeat(MAX_KEY_ID_BYTES);
+        assert_eq!(
+            presented(format!("v3;{longest}{tail}").as_bytes()),
+            Err(Denial::UnknownKey)
+        );
+    }
+
+    /// SIG-6 and SIG-17: an id the caller did not list denies as `unknown_key` before any
+    /// signature work, so the signature field is not even read for spelling. Ids are
+    /// exact bytes.
+    #[test]
+    fn an_unknown_key_is_denied_before_the_signature_is_read() {
+        let token = sealed(&[get("/")]);
+        for id in [
+            "test-only-b",
+            "test-only-A",
+            "TEST-ONLY-A",
+            "test-only-a-",
+            "test-only",
+        ] {
+            let renamed = token.replacen(KEY_ID, id, 1);
+            assert_eq!(
+                presented(renamed.as_bytes()),
+                Err(Denial::UnknownKey),
+                "{id}"
+            );
+            let garbled = format!("v3;{id};not;a;token");
+            assert_eq!(
+                presented(garbled.as_bytes()),
+                Err(Denial::UnknownKey),
+                "{id}"
+            );
+        }
+        assert_eq!(presented(b"v3;test-only-b;"), Err(Denial::UnknownKey));
+    }
+
+    /// DS-7 step 6: the last 129 bytes must be a `;` and 128 lowercase hex digits, and
+    /// must start after the key id's `;`.
+    #[test]
+    fn a_malformed_signature_is_denied_before_any_signature_work() {
+        let token = sealed(&[get("/")]);
+        let (signed_part, _) = split_signature(&token);
+        let hex = &token[token.len() - 128..];
+        for bad in [
+            format!("{signed_part};{}", hex.to_uppercase()),
+            format!("{signed_part};{}", &hex[1..]),
+            format!("{signed_part};{hex}0"),
+            format!("{signed_part}{hex}"),
+            format!("{signed_part};;{}", &hex[1..]),
+            format!("{signed_part};{}g", &hex[1..]),
+            format!("{signed_part};{} ", &hex[1..]),
+            format!("{signed_part};{}", "0".repeat(127)),
+            signed_part.to_string(),
+            format!("{signed_part};"),
+            // The key id's `;` is also the token's last `;`: the signature would start
+            // inside the key id's field, which step 6 refuses.
+            format!("v3;{KEY_ID};{}", "0".repeat(128)),
+            format!("v3;{KEY_ID};{}", &hex[..127]),
+            format!("v3;{KEY_ID};"),
+            format!("v3;{KEY_ID};x"),
+        ] {
+            assert_eq!(
+                presented(bad.as_bytes()),
+                Err(Denial::MalformedSignature),
+                "{bad:?}"
+            );
+        }
+        // One uppercase digit anywhere is a second spelling, and is refused.
+        let lowercase_at = token.len() - 128
+            + hex
+                .bytes()
+                .position(|byte| byte.is_ascii_lowercase())
+                .unwrap();
+        let upper = token.as_bytes()[lowercase_at].to_ascii_uppercase();
+        assert_eq!(
+            presented(&with_byte(&token, lowercase_at, upper)),
+            Err(Denial::MalformedSignature)
+        );
+        // The shortest token whose signature does start after the key id's `;`: the
+        // signature is then read and checked, and the empty expiry is never reached.
+        let shortest = format!("v3;{KEY_ID};;{}", "0".repeat(128));
+        assert_eq!(presented(shortest.as_bytes()), Err(Denial::BadSignature));
+    }
+
+    /// Every hex digit decodes to its value, high half first, and every other byte is
+    /// refused.
+    #[test]
+    fn a_signature_reads_back_as_the_bytes_it_spells() {
+        let digits: Vec<u8> = (0..=255u8)
+            .chain(0..=255u8)
+            .take(64)
+            .flat_map(|byte| [hex_digit(byte >> 4) as u8, hex_digit(byte) as u8])
+            .collect();
+        let mut field = vec![b';'];
+        field.extend(&digits);
+        let expected: Vec<u8> = (0..64u8).collect();
+        assert_eq!(
+            read_signature(&field).map(|read| read.to_vec()),
+            Some(expected)
+        );
+        for byte in 0u8..=255 {
+            let is_digit = byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+            assert_eq!(hex_value(byte).is_some(), is_digit, "{byte:#04x}");
+            let mut one = field.clone();
+            one[1] = byte;
+            assert_eq!(read_signature(&one).is_some(), is_digit, "{byte:#04x}");
+            let mut low = field.clone();
+            low[128] = byte;
+            assert_eq!(read_signature(&low).is_some(), is_digit, "{byte:#04x}");
+        }
+        for (digit, value) in "0123456789abcdef".bytes().zip(0u8..) {
+            assert_eq!(hex_value(digit), Some(value));
+        }
+        let mut no_separator = field.clone();
+        no_separator[0] = b'0';
+        assert_eq!(read_signature(&no_separator), None);
+        assert_eq!(read_signature(&field[..128]), None);
+        assert_eq!(read_signature(&[]), None);
+    }
+
+    /// SIG-6: the order of denials. Each token below fails at one step and at every step
+    /// after it too, and the first failure is the answer.
+    #[test]
+    fn the_checks_run_in_the_documented_order() {
+        let bad_signature = format!(";{}", "0".repeat(128));
+        let expired_and_bad = |rest: &str| format!("v3;{KEY_ID};0;{rest}");
+        let cases: Vec<(Vec<u8>, Denial)> = vec![
+            (Vec::new(), Denial::EmptyToken),
+            // Too long, and also unsigned, unknown and malformed.
+            (vec![b'v'; MAX_TOKEN_BYTES + 1], Denial::TokenTooLong),
+            (
+                [b"v1;".as_slice(), &[b'x'; MAX_TOKEN_BYTES]].concat(),
+                Denial::TokenTooLong,
+            ),
+            (
+                [b"v3;".as_slice(), &[b';'; MAX_TOKEN_BYTES]].concat(),
+                Denial::TokenTooLong,
+            ),
+            // Unsigned, with a malformed key id and signature behind it.
+            (
+                format!("v2;bad id;x{bad_signature}").into_bytes(),
+                Denial::UnsignedToken,
+            ),
+            // Unknown, with the rest of a signed token behind it.
+            (
+                format!("v4;{KEY_ID};{EXPIRES};{RUN}{bad_signature}").into_bytes(),
+                Denial::UnknownVersion,
+            ),
+            // A malformed key id, with an unknown key's worth of garbage behind it.
+            (b"v3;bad id;garbage".to_vec(), Denial::MalformedKeyId),
+            // An unknown key, with a malformed signature behind it.
+            (b"v3;test-only-b;0;r;x;yz".to_vec(), Denial::UnknownKey),
+            // A malformed signature, on a token whose expiry has passed and whose run id
+            // and caveats are malformed.
+            (
+                expired_and_bad("bad run;nope;GGGG").into_bytes(),
+                Denial::MalformedSignature,
+            ),
+            // A bad signature, on a token whose expiry is malformed, whose run id is
+            // malformed, and whose caveats are malformed.
+            (
+                format!("v3;{KEY_ID};x;bad run;nope{bad_signature}").into_bytes(),
+                Denial::BadSignature,
+            ),
+            (
+                expired_and_bad(&format!("bad run;nope{bad_signature}")).into_bytes(),
+                Denial::BadSignature,
+            ),
+            // Signed: a malformed expiry, with a malformed run id behind it.
+            (
+                sign_bytes_by_hand(&key(), format!("v3;{KEY_ID};x;bad run;nope").as_bytes()),
+                Denial::MalformedToken,
+            ),
+            // Signed: expired, with a malformed run id and caveats behind it.
+            (
+                sign_bytes_by_hand(&key(), expired_and_bad("bad run;nope").as_bytes()),
+                Denial::Expired,
+            ),
+            // Signed and current: a malformed run id, with malformed caveats behind it.
+            (
+                sign_bytes_by_hand(
+                    &key(),
+                    format!("v3;{KEY_ID};{EXPIRES};bad run;nope").as_bytes(),
+                ),
+                Denial::MalformedRunId,
+            ),
+        ];
+        for (token, denial) in &cases {
+            assert_eq!(present(token, &keys(), 1), Err(*denial), "{token:?}");
+        }
+        // Signed, current and with a good run id: presenting succeeds, and the malformed
+        // caveats are left for the check, which reads them last.
+        let caveats_last = sign_bytes_by_hand(
+            &key(),
+            format!("v3;{KEY_ID};{EXPIRES};{RUN};nope").as_bytes(),
+        );
+        let read = present(&caveats_last, &keys(), 1).unwrap();
+        assert_eq!(
+            lists(read.caveats(), &get("/")),
+            Err(Denial::UnknownCaveatKind)
+        );
+    }
+
+    /// SIG-7: the key id picks only among the caller's keys, and the signature covers it.
+    /// A token signed by one trusted key but naming another does not verify, and neither
+    /// does a token whose id is swapped for another id the caller lists for the same key.
+    #[test]
+    fn the_key_id_only_picks_among_the_callers_keys_and_is_signed() {
+        let a = test_key("test-only-a", 1);
+        let b = test_key("test-only-b", 2);
+        let a_again = test_key("test-only-c", 1);
+        assert_eq!(a.public_key(), a_again.public_key());
+        let keys = trusting(&[&a, &b, &a_again]);
+        let token = signed(&a, EXPIRES, RUN, &[get("/")]);
+        assert!(present(token.as_bytes(), &keys, NOW).is_ok());
+        let by_c = signed(&a_again, EXPIRES, RUN, &[get("/")]);
+        assert!(present(by_c.as_bytes(), &keys, NOW).is_ok());
+        for other in ["test-only-b", "test-only-c"] {
+            let renamed = token.replacen("test-only-a", other, 1);
+            assert_eq!(
+                present(renamed.as_bytes(), &keys, NOW),
+                Err(Denial::BadSignature),
+                "{other}"
+            );
+        }
+        // Each key verifies only its own tokens, whichever order the list is in.
+        let reversed = trusting(&[&a_again, &b, &a]);
+        assert!(present(token.as_bytes(), &reversed, NOW).is_ok());
+        let by_b = signed(&b, EXPIRES, RUN, &[get("/")]);
+        assert!(present(by_b.as_bytes(), &reversed, NOW).is_ok());
+        let only_b = trusting(&[&b]);
+        assert_eq!(
+            present(token.as_bytes(), &only_b, NOW),
+            Err(Denial::UnknownKey)
+        );
+    }
+
+    /// SIG-12: the token's length is checked before anything is read, and the key list's
+    /// size and keys were checked when it was built, so `present` takes no unchecked
+    /// list. A signed token at exactly the limit is read; one byte more is refused.
+    #[test]
+    fn the_cost_of_presenting_is_bounded_before_any_signature_work() {
+        let token = sealed(&[get("/")]);
+        let mut longest = token.clone().into_bytes();
+        longest.resize(MAX_TOKEN_BYTES, b'x');
+        assert_ne!(presented(&longest), Err(Denial::TokenTooLong));
+        longest.push(b'x');
+        assert_eq!(presented(&longest), Err(Denial::TokenTooLong));
+        // The key list is refused when built, so no list of five reaches `present`.
+        let five: Vec<SigningKey<'static>> = [
+            "test-only-1",
+            "test-only-2",
+            "test-only-3",
+            "test-only-4",
+            "test-only-5",
+        ]
+        .iter()
+        .zip(1u8..)
+        .map(|(id, seed)| test_key(id, seed))
+        .collect();
+        let halves: Vec<[u8; 32]> = five.iter().map(SigningKey::public_key).collect();
+        let entries: Vec<(KeyId<'_>, &[u8])> = five
+            .iter()
+            .zip(&halves)
+            .map(|(key, half)| (key.id(), half.as_slice()))
+            .collect();
+        assert_eq!(TrustedKeys::new(&entries), Err(KeyListError::TooManyKeys));
+        assert_eq!(
+            TrustedKeys::new(&[(key_id(KEY_ID), &[0u8; 31][..])]),
+            Err(KeyListError::MalformedKey)
+        );
+    }
+
+    /// SIG-4: a token that fails its signature or its expiry gives no `Presented`, so no
+    /// `Caveats` handle, so `lists` (and `gate::check`) is never reached for it.
+    #[test]
+    fn only_a_verified_current_token_gives_a_caveats_handle() {
+        let observed = [get("/")];
+        let good = sealed(&observed);
+        assert_eq!(token_lists(good.as_bytes(), &get("/")), Ok(true));
+        let forged = signed(&test_key(KEY_ID, 9), EXPIRES, RUN, &observed);
+        let expired = signed(&key(), NOW - 1, RUN, &observed);
+        for (token, denial) in [(forged, Denial::BadSignature), (expired, Denial::Expired)] {
+            assert_eq!(
+                presented(token.as_bytes()).map(|read| read.caveats()),
+                Err(denial)
+            );
+            assert_eq!(token_lists(token.as_bytes(), &get("/")), Err(denial));
+        }
+    }
+
+    // --- the run id ----------------------------------------------------------------
+
+    #[test]
+    fn a_token_carries_the_run_it_was_sealed_for() {
+        let token = sealed_for("run-1", &[get("/a")]);
+        assert_eq!(presented(token.as_bytes()).unwrap().run().as_str(), "run-1");
+    }
+
+    /// As an equality rather than a claim: the run id, the key and the expiry change the
+    /// token's bytes and change nothing the checker sees. The caveat region is byte for
+    /// byte the same under each.
+    #[test]
+    fn the_fields_in_front_change_no_verdict_and_no_caveat_byte() {
+        let observed = [get("/a"), get("/b")];
+        let plain = sealed(&observed);
+        let plain_region = presented(plain.as_bytes()).unwrap().caveats();
+        let other_key = test_key("test-only-other", 7);
+        let keys = trusting(&[&key(), &other_key]);
+        let longest = "z".repeat(MAX_RUN_ID_BYTES);
+        let mut tokens: Vec<String> = ["r-2", "R-1", "a", longest.as_str()]
+            .iter()
+            .map(|run| sealed_for(run, &observed))
+            .collect();
+        tokens.push(signed(&other_key, EXPIRES, RUN, &observed));
+        tokens.push(signed(&key(), u64::MAX, RUN, &observed));
+        for token in &tokens {
+            let read = present(token.as_bytes(), &keys, NOW).unwrap();
+            assert_eq!(read.caveats(), plain_region, "{token}");
+            for (path, expected) in [("/a", true), ("/b", true), ("/c", false)] {
+                assert_eq!(
+                    lists(read.caveats(), &get(path)),
+                    Ok(expected),
+                    "{token} path {path:?}"
+                );
+            }
+        }
+    }
+
+    /// The bytes handed to `check` do not carry the version, the key id, the expiry, the
+    /// run id or the signature, whatever they are. This is the "by construction" half of
+    /// the guarantee; the "by type" half is a compile error and is checked by hand (see
+    /// `the_run_id_is_unreachable_from_check`).
+    ///
+    /// The claim is that the region is exactly the caveats as written, not the absence of
+    /// the id's bytes: an id may legitimately spell something a caveat also contains
+    /// (`http`, `GET`), so a substring search would fail on a correct implementation.
+    #[test]
+    fn the_caveat_region_is_the_caveats_and_nothing_else() {
+        let observed = [get("/a"), get("/b")];
+        for id in ["run-1", "http", "GET", "example", "v3", "0"] {
+            let token = sealed_for(id, &observed);
+            let region = presented(token.as_bytes()).unwrap().caveats().body;
+            assert_eq!(
+                region,
+                Some(b"http GET https example.com /a;http GET https example.com /b".as_slice()),
+                "run {id:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn malformed_run_ids_are_denied() {
+        for run in [
+            "",
+            "http GET https example.com /",
+            "r 1",
+            "r.1",
+            "r/1",
+            "r:1",
+            "r\n1",
+            "r\u{e9}1",
+            "r%201",
+        ] {
+            for rest in ["", ";http GET https example.com /"] {
+                let token = sign_by_hand(&key(), &format!("v3;{KEY_ID};{EXPIRES};{run}{rest}"));
+                assert_eq!(
+                    presented(token.as_bytes()),
+                    Err(Denial::MalformedRunId),
+                    "{run:?}{rest:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_run_id_at_the_limit_reads_back_and_one_byte_over_denies() {
+        let longest = "a".repeat(MAX_RUN_ID_BYTES);
+        let token = sealed_for(&longest, &[get("/a")]);
+        assert_eq!(
+            presented(token.as_bytes()).unwrap().run().as_str(),
+            longest.as_str()
+        );
+        let over = "a".repeat(MAX_RUN_ID_BYTES.saturating_add(1));
+        assert_eq!(
+            RunId::new(over.as_bytes()),
+            Err(Denial::MalformedRunId),
+            "one byte over the limit"
+        );
+        let token = sign_by_hand(
+            &key(),
+            &format!("v3;{KEY_ID};{EXPIRES};{over};http GET https example.com /"),
+        );
+        assert_eq!(presented(token.as_bytes()), Err(Denial::MalformedRunId));
+    }
+
+    #[test]
+    fn a_malformed_caveat_denies_even_when_an_earlier_one_matches() {
+        assert_eq!(
+            region_lists(
+                "http GET https example.com /a;http GET https example.com /../b",
+                &get("/a")
+            ),
+            Err(Denial::MalformedToken)
+        );
+    }
+
+    #[test]
+    fn non_utf8_caveat_bytes_are_denied() {
+        for region in [
+            b"http GET https example.com /\xff".as_slice(),
+            b"\xff GET https example.com /",
+        ] {
+            let signed_part = [format!("v3;{KEY_ID};{EXPIRES};{RUN};").as_bytes(), region].concat();
+            let token = sign_bytes_by_hand(&key(), &signed_part);
+            assert_eq!(token_lists(&token, &get("/")), Err(Denial::MalformedToken));
+        }
+    }
+
+    #[test]
+    fn the_caveats_are_written_as_documented() {
+        let token = sealed(&[
+            observe("POST", "https", "example.com", "/orders"),
+            observe("GET", "https", "example.com", "/orders?page=2"),
+            observe("GET", "http", "[::1]:8080", "/caf%C3%A9/"),
+            observe("PUT", "https", "example.com:8443", "/orders"),
+        ]);
+        assert_eq!(
+            caveats_text(&token),
+            "http GET http [::1]:8080 /caf%C3%A9/;http GET https example.com /orders;\
+             http POST https example.com /orders;http PUT https example.com:8443 /orders"
+        );
+    }
+
+    #[test]
+    fn a_sealed_token_lists_what_was_learned_and_nothing_else() {
+        let token = sealed(&[get("/a"), get("/b/")]);
+        assert_eq!(token_lists(token.as_bytes(), &get("/a")), Ok(true));
+        assert_eq!(token_lists(token.as_bytes(), &get("/b/")), Ok(true));
+        assert_eq!(token_lists(token.as_bytes(), &get("/b")), Ok(false));
+        assert_eq!(token_lists(token.as_bytes(), &get("/")), Ok(false));
     }
 
     #[test]
@@ -736,145 +1659,12 @@ mod tests {
     }
 
     #[test]
-    fn a_token_at_the_limit_is_read() {
-        // Two caveats whose paths fill the token to exactly MAX_TOKEN_BYTES:
-        // "v1" + 2 x ";http GET https example.com " is 58 bytes.
-        let path_len = (MAX_TOKEN_BYTES - 58) / 2;
-        let first = get(&format!("/a{}", "x".repeat(path_len - 2)));
-        let second = get(&format!("/b{}", "x".repeat(path_len - 2)));
-        let token = sealed(&[first.clone(), second]);
-        assert_eq!(token.len(), MAX_TOKEN_BYTES);
-        assert_eq!(token_lists(token.as_bytes(), &first), Ok(true));
-    }
-
-    #[test]
     fn the_longest_authority_reads_back() {
         // The host limit leaves room for a five-digit port in the authority.
         let authority = "a".repeat(253) + ":65535";
         let target = observe("GET", "https", &authority, "/");
         let token = sealed(core::slice::from_ref(&target));
         assert_eq!(token_lists(token.as_bytes(), &target), Ok(true));
-    }
-
-    #[test]
-    fn sealing_more_than_fits_is_refused() {
-        let long = |i: usize| get(&format!("/{i}{}", "a".repeat(4000)));
-        assert!(encode(&learn(&[long(0)])).is_ok());
-        assert_eq!(
-            encode(&learn(&[long(0), long(1), long(2)])),
-            Err(SealError::TokenTooLong)
-        );
-    }
-
-    #[test]
-    fn unknown_versions_are_denied() {
-        assert_denied(
-            &[
-                "v3",
-                "v3;http GET https example.com /",
-                "V1",
-                "V2",
-                "v10",
-                "v20",
-                "v1 ",
-                "v2 ",
-                " v1",
-                "1",
-                "x",
-                ";",
-                "v",
-                "v1\n",
-            ],
-            Denial::UnknownVersion,
-        );
-    }
-
-    // --- v2 and the run id -------------------------------------------------------
-
-    #[test]
-    fn the_v2_format_is_as_documented() {
-        let token = sealed_for(
-            "run-1",
-            &[
-                observe("POST", "https", "example.com", "/orders"),
-                observe("GET", "https", "example.com", "/orders?page=2"),
-            ],
-        );
-        assert_eq!(
-            token,
-            "v2;run-1;http GET https example.com /orders;\
-             http POST https example.com /orders"
-        );
-        assert_eq!(token_lists(token.as_bytes(), &get("/orders")), Ok(true));
-    }
-
-    #[test]
-    fn a_v2_token_carries_the_run_and_a_v1_token_carries_none() {
-        let with_run = sealed_for("run-1", &[get("/a")]);
-        let presented = present(with_run.as_bytes()).unwrap();
-        assert_eq!(presented.run().map(|run| run.as_str()), Some("run-1"));
-
-        let without = sealed(&[get("/a")]);
-        assert_eq!(present(without.as_bytes()).unwrap().run(), None);
-    }
-
-    #[test]
-    fn an_empty_caveat_set_is_the_version_and_the_run() {
-        let token = sealed_for("r-1", &[]);
-        assert_eq!(token, "v2;r-1");
-        assert_eq!(token_lists(token.as_bytes(), &get("/")), Ok(false));
-        assert_eq!(
-            present(token.as_bytes()).unwrap().caveats(),
-            Caveats { body: None }
-        );
-    }
-
-    /// As an equality rather than a claim: the run id changes the token's bytes
-    /// and changes nothing the checker sees. The caveat region is byte for byte the same
-    /// under every id, and the same as the `v1` token's.
-    #[test]
-    fn the_run_id_changes_no_verdict_and_no_caveat_byte() {
-        let observed = [get("/a"), get("/b")];
-        let plain = sealed(&observed);
-        let plain_region = present(plain.as_bytes()).unwrap().caveats();
-        for id in ["r-1", "r-2", "R-1", "a", &"z".repeat(MAX_RUN_ID_BYTES)] {
-            let token = sealed_for(id, &observed);
-            let presented = present(token.as_bytes()).unwrap();
-            assert_eq!(presented.caveats(), plain_region, "run {id:?}");
-            for (path, expected) in [("/a", true), ("/b", true), ("/c", false)] {
-                assert_eq!(
-                    lists(presented.caveats(), &get(path)),
-                    Ok(expected),
-                    "run {id:?} path {path:?}"
-                );
-            }
-        }
-    }
-
-    /// The bytes handed to `check` do not carry the id, whatever the id is. This is the
-    /// "by construction" half of the guarantee; the "by type" half is a compile error
-    /// and is checked by hand (see `the_run_id_is_unreachable_from_check`).
-    ///
-    /// The claim is region *equality* with the `v1` token, not the absence of the id's
-    /// bytes: an id may legitimately spell something a caveat also contains (`http`,
-    /// `GET`), so a substring search would fail on a correct implementation. Equality is
-    /// the stronger statement anyway — the region carries nothing the version or the id
-    /// put there.
-    #[test]
-    fn the_caveat_region_is_the_same_bytes_whatever_the_run_is() {
-        let observed = [get("/a"), get("/b")];
-        let plain = sealed(&observed);
-        let expected = present(plain.as_bytes()).unwrap().caveats().body;
-        assert_eq!(
-            expected,
-            plain.as_bytes().get(3..),
-            "the v1 region is everything after \"v1;\""
-        );
-        for id in ["run-1", "http", "GET", "example", "v1", "0"] {
-            let token = sealed_for(id, &observed);
-            let region = present(token.as_bytes()).unwrap().caveats().body;
-            assert_eq!(region, expected, "run {id:?}");
-        }
     }
 
     /// A NOTE, not a test that runs: the "by type" half of the guarantee is a compile
@@ -894,61 +1684,16 @@ mod tests {
         // Inside this crate the field is reachable: the barrier is
         // the crate boundary, not an accessor someone could add without noticing.
         let token = sealed_for("r-1", &[get("/a")]);
-        let region = present(token.as_bytes()).unwrap().caveats();
+        let region = presented(token.as_bytes()).unwrap().caveats();
         assert!(region.body.is_some());
     }
 
     #[test]
     fn a_debug_of_the_caveat_region_prints_no_bytes() {
         let token = sealed_for("r-secret", &[get("/private")]);
-        let printed = format!("{:?}", present(token.as_bytes()).unwrap().caveats());
+        let printed = format!("{:?}", presented(token.as_bytes()).unwrap().caveats());
         assert!(!printed.contains("private"), "{printed}");
         assert!(!printed.contains("r-secret"), "{printed}");
-    }
-
-    #[test]
-    fn malformed_run_ids_are_denied() {
-        assert_denied(
-            &[
-                // No id at all.
-                "v2",
-                "v2;",
-                "v2;;http GET https example.com /",
-                // Bytes outside the alphabet: the token's own separators first.
-                "v2;http GET https example.com /",
-                "v2;r 1;http GET https example.com /",
-                "v2;r.1",
-                "v2;r/1",
-                "v2;r:1",
-                "v2;r\n1",
-                "v2;r\u{e9}1",
-                "v2;r%201",
-            ],
-            Denial::MalformedRunId,
-        );
-    }
-
-    #[test]
-    fn a_run_id_at_the_limit_reads_back_and_one_byte_over_denies() {
-        let longest = "a".repeat(MAX_RUN_ID_BYTES);
-        let token = sealed_for(&longest, &[get("/a")]);
-        assert_eq!(
-            present(token.as_bytes()).unwrap().run().map(|r| r.as_str()),
-            Some(longest.as_str())
-        );
-        let over = "a".repeat(MAX_RUN_ID_BYTES.saturating_add(1));
-        assert_eq!(
-            RunId::new(over.as_bytes()),
-            Err(Denial::MalformedRunId),
-            "one byte over the limit"
-        );
-        assert_eq!(
-            token_lists(
-                format!("v2;{over};http GET https example.com /").as_bytes(),
-                &get("/")
-            ),
-            Err(Denial::MalformedRunId)
-        );
     }
 
     #[test]
@@ -971,82 +1716,53 @@ mod tests {
         assert_eq!(RunId::new(b""), Err(Denial::MalformedRunId));
     }
 
-    /// A `v2` token is checked by exactly the `v1` rules: the run id buys a caveat
-    /// nothing, and a caveat that would deny under `v1` denies under `v2` too.
     #[test]
-    fn a_v2_token_gets_no_leniency_from_its_run_id() {
-        assert_denied(
-            &[
-                "v2;r-1;http GET HTTPS example.com /",
-                "v2;r-1;http GET https Example.com /",
-                "v2;r-1;http GET https example.com:443 /",
-                "v2;r-1;http GET https example.com /a?x=1",
-                "v2;r-1;http GET https example.com /;http GET https example.com /",
-                "v2;r-1;http GET https example.com /b;http GET https example.com /a",
-            ],
-            Denial::MalformedToken,
-        );
-        assert_denied(&["v2;r-1;queue orders.created"], Denial::UnknownCaveatKind);
-    }
-
-    #[test]
-    fn a_v2_token_at_the_byte_limit_is_refused_rather_than_truncated() {
-        let long = |i: usize| get(&format!("/{i}{}", "a".repeat(4000)));
-        let run = run_id("r-1");
-        assert!(encode_for(run, &learn(&[long(0)])).is_ok());
-        assert_eq!(
-            encode_for(run, &learn(&[long(0), long(1), long(2)])),
-            Err(SealError::TokenTooLong)
-        );
-    }
-
-    #[test]
-    fn malformed_v1_bodies_are_denied() {
+    fn malformed_caveat_bodies_are_denied() {
         // Hand-written, and each one is not what `seal` would write.
-        assert_denied(
+        assert_regions_denied(
             &[
-                "v1;",
-                "v1;;",
-                "v1;http GET https example.com /;",
-                "v1;http GET https example.com",
-                "v1;http GET https example.com / extra",
-                "v1;http GET  https example.com /",
-                "v1;http GET https example.com /a b",
-                "v1;http",
-                "v1;http ",
-                "v1; http GET https example.com /",
-                "v1;HTTP GET https example.com /",
-                "v1;Http GET https example.com /",
-                "v1;ht_tp GET https example.com /",
-                "v1;ht.tp GET https example.com /",
-                "v1;GET https example.com 443 /",
-                "v1;http GET HTTPS example.com /",
-                "v1;http GET https Example.com /",
-                "v1;http GET https EXAMPLE.COM /",
-                "v1;http GET https [2001:DB8::1] /",
-                "v1;http GET Https example.com /",
-                "v1;http GET https example.com:443 /",
-                "v1;http GET http example.com:80 /",
-                "v1;http GET https example.com:0443 /",
-                "v1;http GET https example.com:0 /",
-                "v1;http GET https example.com:70000 /",
-                "v1;http GET https example.com: /",
-                "v1;http GET https example.com 443 /",
-                "v1;http GET https 127.1 /",
-                "v1;http GET https [0::1] /",
-                "v1;http GET https example.com /caf%c3%a9",
-                "v1;http GET https example.com /a?x=1",
-                "v1;http GET https example.com /a#x",
-                "v1;http GET https example.com /../a",
-                "v1;http GET https example.com //a",
-                "v1;http GET https example.com a",
-                "v1;http GET https example.com /%61",
-                "v1;http GET ftp example.com /",
-                "v1;http G(T https example.com /",
-                "v1;http GET https ex@mple.com /",
-                "v1;http GET https example.com. /",
-                "v1;http GET https example.com /\u{e9}",
-                "v1;http GET https example.com /\n",
+                "",
+                ";",
+                "http GET https example.com /;",
+                "http GET https example.com",
+                "http GET https example.com / extra",
+                "http GET  https example.com /",
+                "http GET https example.com /a b",
+                "http",
+                "http ",
+                " http GET https example.com /",
+                "HTTP GET https example.com /",
+                "Http GET https example.com /",
+                "ht_tp GET https example.com /",
+                "ht.tp GET https example.com /",
+                "GET https example.com 443 /",
+                "http GET HTTPS example.com /",
+                "http GET https Example.com /",
+                "http GET https EXAMPLE.COM /",
+                "http GET https [2001:DB8::1] /",
+                "http GET Https example.com /",
+                "http GET https example.com:443 /",
+                "http GET http example.com:80 /",
+                "http GET https example.com:0443 /",
+                "http GET https example.com:0 /",
+                "http GET https example.com:70000 /",
+                "http GET https example.com: /",
+                "http GET https example.com 443 /",
+                "http GET https 127.1 /",
+                "http GET https [0::1] /",
+                "http GET https example.com /caf%c3%a9",
+                "http GET https example.com /a?x=1",
+                "http GET https example.com /a#x",
+                "http GET https example.com /../a",
+                "http GET https example.com //a",
+                "http GET https example.com a",
+                "http GET https example.com /%61",
+                "http GET ftp example.com /",
+                "http G(T https example.com /",
+                "http GET https ex@mple.com /",
+                "http GET https example.com. /",
+                "http GET https example.com /\u{e9}",
+                "http GET https example.com /\n",
             ],
             Denial::MalformedToken,
         );
@@ -1058,24 +1774,23 @@ mod tests {
         // skipped, so the whole token denies even when another caveat would match.
         // The kind is read before its body, so an unknown kind is named as such
         // whatever follows it.
-        assert_denied(
+        assert_regions_denied(
             &[
-                "v1;queue orders.created",
-                "v1;queue",
-                "v1;tcp example.com 8443",
-                "v1;https GET https example.com /",
-                "v1;http2 GET https example.com /",
-                "v1;mcp2 POST https mcp.example.com /mcp tools/call get_document",
-                "v1;0 x",
-                "v1;-",
-                "v1;http GET https example.com /;queue orders.created",
-                "v1;queue orders.created;http GET https example.com /",
+                "queue orders.created",
+                "queue",
+                "tcp example.com 8443",
+                "https GET https example.com /",
+                "http2 GET https example.com /",
+                "mcp2 POST https mcp.example.com /mcp tools/call get_document",
+                "0 x",
+                "-",
+                "http GET https example.com /;queue orders.created",
+                "queue orders.created;http GET https example.com /",
             ],
             Denial::UnknownCaveatKind,
         );
-        let token = sealed(&[get("/")]) + ";jsonrpc tools/call";
         assert_eq!(
-            token_lists(token.as_bytes(), &get("/")),
+            region_lists("http GET https example.com /;jsonrpc tools/call", &get("/")),
             Err(Denial::UnknownCaveatKind)
         );
     }
@@ -1084,8 +1799,8 @@ mod tests {
     fn the_mcp_kind_is_as_documented() {
         let token = sealed(&[call("tools/call", "get_document")]);
         assert_eq!(
-            token,
-            "v1;mcp POST https mcp.example.com /mcp tools/call get_document"
+            caveats_text(&token),
+            "mcp POST https mcp.example.com /mcp tools/call get_document"
         );
         assert_eq!(
             token_lists(token.as_bytes(), &call("tools/call", "get_document")),
@@ -1105,8 +1820,8 @@ mod tests {
             let target = call("tools/call", wire);
             let token = sealed(core::slice::from_ref(&target));
             assert_eq!(
-                token,
-                format!("v1;mcp POST https mcp.example.com /mcp tools/call {stored}"),
+                caveats_text(&token),
+                format!("mcp POST https mcp.example.com /mcp tools/call {stored}"),
                 "{wire:?}"
             );
             assert_eq!(token_lists(token.as_bytes(), &target), Ok(true), "{wire:?}");
@@ -1127,8 +1842,8 @@ mod tests {
             call("resources/read", "file:///a"),
         ]);
         assert_eq!(
-            token,
-            "v1;mcp POST https mcp.example.com /mcp resources/read file:///a;\
+            caveats_text(&token),
+            "mcp POST https mcp.example.com /mcp resources/read file:///a;\
              mcp POST https mcp.example.com /mcp tools/call delete_document;\
              mcp POST https mcp.example.com /mcp tools/call get_document"
         );
@@ -1169,8 +1884,8 @@ mod tests {
             call("tools/call", "get_document"),
         ]);
         assert_eq!(
-            token,
-            "v1;http GET https mcp.example.com /health;\
+            caveats_text(&token),
+            "http GET https mcp.example.com /health;\
              mcp POST https mcp.example.com /mcp tools/call get_document"
         );
         assert_eq!(
@@ -1189,59 +1904,59 @@ mod tests {
     #[test]
     fn malformed_mcp_bodies_are_denied() {
         // Hand-written, and each one is not what `seal` would write.
-        assert_denied(
+        assert_regions_denied(
             &[
                 // The wrong number of fields, either way. A space still ends a field,
                 // which is exactly why a value carrying one is stored encoded.
-                "v1;mcp POST https mcp.example.com /mcp",
-                "v1;mcp POST https mcp.example.com /mcp tools/call",
-                "v1;mcp POST https mcp.example.com /mcp tools/call get_document extra",
-                "v1;mcp POST https mcp.example.com /mcp tools/call get document",
-                "v1;mcp ",
+                "mcp POST https mcp.example.com /mcp",
+                "mcp POST https mcp.example.com /mcp tools/call",
+                "mcp POST https mcp.example.com /mcp tools/call get_document extra",
+                "mcp POST https mcp.example.com /mcp tools/call get document",
+                "mcp ",
                 // The HTTP half still runs through every HTTP rule.
-                "v1;mcp POST HTTPS mcp.example.com /mcp tools/call get_document",
-                "v1;mcp POST https MCP.example.com /mcp tools/call get_document",
-                "v1;mcp POST https mcp.example.com:443 /mcp tools/call get_document",
-                "v1;mcp POST https mcp.example.com /m%63p tools/call get_document",
+                "mcp POST HTTPS mcp.example.com /mcp tools/call get_document",
+                "mcp POST https MCP.example.com /mcp tools/call get_document",
+                "mcp POST https mcp.example.com:443 /mcp tools/call get_document",
+                "mcp POST https mcp.example.com /m%63p tools/call get_document",
                 // And the MCP half runs through every rule about a *stored* value: an
                 // empty one, a byte encoded that did not have to be, lowercase hex, and
                 // an escape that names nothing.
-                "v1;mcp POST https mcp.example.com /mcp tools/call ",
-                "v1;mcp POST https mcp.example.com /mcp  get_document",
-                "v1;mcp POST https mcp.example.com /mcp tools/call get%5Fdocument",
-                "v1;mcp POST https mcp.example.com /mcp tools/call get%3bdocument",
-                "v1;mcp POST https mcp.example.com /mcp tools/call get%2",
-                "v1;mcp POST https mcp.example.com /mcp tools/call get%ZZdocument",
+                "mcp POST https mcp.example.com /mcp tools/call ",
+                "mcp POST https mcp.example.com /mcp  get_document",
+                "mcp POST https mcp.example.com /mcp tools/call get%5Fdocument",
+                "mcp POST https mcp.example.com /mcp tools/call get%3bdocument",
+                "mcp POST https mcp.example.com /mcp tools/call get%2",
+                "mcp POST https mcp.example.com /mcp tools/call get%ZZdocument",
             ],
             Denial::MalformedToken,
         );
         // MCP header *values* are case-sensitive, so `TOOLS/CALL` is a well-formed
         // caveat naming a different operation, not a malformed one. Nothing is folded.
-        let shouting = "v1;mcp POST https mcp.example.com /mcp TOOLS/CALL get_document";
+        let shouting = "mcp POST https mcp.example.com /mcp TOOLS/CALL get_document";
         assert_eq!(
-            token_lists(shouting.as_bytes(), &call("tools/call", "get_document")),
+            region_lists(shouting, &call("tools/call", "get_document")),
             Ok(false)
         );
         assert_eq!(
-            token_lists(shouting.as_bytes(), &call("TOOLS/CALL", "get_document")),
+            region_lists(shouting, &call("TOOLS/CALL", "get_document")),
             Ok(true)
         );
         // The sentinel is a *wire* spelling and never reaches a caveat body. A value
         // that reads as a wrapper travels wrapped and is stored as the value itself,
         // and the wrapper's own bytes are an ordinary different value.
-        let stored = "v1;mcp POST https mcp.example.com /mcp tools/call =?BASE64?Zm9v?=";
+        let stored = "mcp POST https mcp.example.com /mcp tools/call =?BASE64?Zm9v?=";
         assert_eq!(
-            token_lists(
-                stored.as_bytes(),
+            region_lists(
+                stored,
                 &call("tools/call", "=?base64?PT9CQVNFNjQ/Wm05dj89?=")
             ),
             Ok(true)
         );
         let wrapper_as_a_value =
-            "v1;mcp POST https mcp.example.com /mcp tools/call =?base64?PT9CQVNFNjQ/Wm05dj89?=";
+            "mcp POST https mcp.example.com /mcp tools/call =?base64?PT9CQVNFNjQ/Wm05dj89?=";
         assert_eq!(
-            token_lists(
-                wrapper_as_a_value.as_bytes(),
+            region_lists(
+                wrapper_as_a_value,
                 &call("tools/call", "=?base64?PT9CQVNFNjQ/Wm05dj89?=")
             ),
             Ok(false)
@@ -1252,13 +1967,13 @@ mod tests {
     /// deny the same way they do for `http`.
     #[test]
     fn mcp_caveats_are_sorted_and_unrepeated() {
-        assert_denied(
+        assert_regions_denied(
             &[
-                "v1;mcp POST https mcp.example.com /mcp tools/call a;\
+                "mcp POST https mcp.example.com /mcp tools/call a;\
                  mcp POST https mcp.example.com /mcp tools/call a",
-                "v1;mcp POST https mcp.example.com /mcp tools/call b;\
+                "mcp POST https mcp.example.com /mcp tools/call b;\
                  mcp POST https mcp.example.com /mcp tools/call a",
-                "v1;mcp POST https mcp.example.com /mcp tools/call a;\
+                "mcp POST https mcp.example.com /mcp tools/call a;\
                  http GET https mcp.example.com /health",
             ],
             Denial::MalformedToken,
@@ -1267,12 +1982,12 @@ mod tests {
 
     #[test]
     fn repeated_or_unsorted_caveats_are_denied() {
-        assert_denied(
+        assert_regions_denied(
             &[
-                "v1;http GET https example.com /;http GET https example.com /",
-                "v1;http GET https example.com /b;http GET https example.com /a",
-                "v1;http POST https example.com /;http GET https example.com /",
-                "v1;http GET https example.com:8443 /;http GET https example.com /",
+                "http GET https example.com /;http GET https example.com /",
+                "http GET https example.com /b;http GET https example.com /a",
+                "http POST https example.com /;http GET https example.com /",
+                "http GET https example.com:8443 /;http GET https example.com /",
             ],
             Denial::MalformedToken,
         );
@@ -1286,67 +2001,10 @@ mod tests {
             observe("GET", "https", "example.com:80", "/"),
         ]);
         assert_eq!(
-            token,
-            "v1;http GET https example.com:80 /;http GET https example.com /"
+            caveats_text(&token),
+            "http GET https example.com:80 /;http GET https example.com /"
         );
         assert_eq!(token_lists(token.as_bytes(), &get("/")), Ok(true));
-    }
-
-    #[test]
-    fn a_malformed_caveat_denies_even_when_an_earlier_one_matches() {
-        let token = sealed(&[get("/a")]) + ";http GET https example.com /../b";
-        assert_eq!(
-            token_lists(token.as_bytes(), &get("/a")),
-            Err(Denial::MalformedToken)
-        );
-    }
-
-    #[test]
-    fn non_utf8_token_bytes_are_denied() {
-        assert_eq!(
-            token_lists(b"v1;http GET https example.com /\xff", &get("/")),
-            Err(Denial::MalformedToken)
-        );
-        assert_eq!(
-            token_lists(b"v1;\xff GET https example.com /", &get("/")),
-            Err(Denial::MalformedToken)
-        );
-        assert_eq!(
-            token_lists(b"\xffv1", &get("/")),
-            Err(Denial::UnknownVersion)
-        );
-    }
-
-    // --- v3: signing --------------------------------------------------------------
-
-    /// A test key. Every test key id starts with `test-only-` (DS-10), so a token signed
-    /// with one is recognizable wherever it turns up.
-    fn test_key(id: &'static str, seed: u8) -> SigningKey<'static> {
-        assert!(id.starts_with("test-only-"));
-        SigningKey::from_seed(KeyId::new(id.as_bytes()).unwrap(), &[seed; 32]).unwrap()
-    }
-
-    fn signed(key: &SigningKey<'_>, expires: u64, run: &str, observed: &[Target]) -> String {
-        encode_signed(key, expires, run_id(run), &learn(observed)).unwrap()
-    }
-
-    /// Everything before the token's last 129 bytes, and those bytes read back as the `;`
-    /// and 64 signature bytes in 128 lowercase hex digits.
-    fn split_signature(token: &str) -> (&str, [u8; 64]) {
-        let at = token.len().checked_sub(SIGNATURE_FIELD_BYTES).unwrap();
-        let (signed_part, field) = token.split_at(at);
-        let hex = field.strip_prefix(';').expect("a `;` before the signature");
-        assert_eq!(hex.len(), 128, "{hex}");
-        assert!(
-            hex.bytes()
-                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
-            "not lowercase hex: {hex}"
-        );
-        let mut signature = [0u8; 64];
-        for (byte, pair) in signature.iter_mut().zip(hex.as_bytes().chunks(2)) {
-            *byte = u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap();
-        }
-        (signed_part, signature)
     }
 
     #[test]
@@ -1405,12 +2063,6 @@ mod tests {
             "v3;test-only-a;1798761600;run-1;http GET https example.com /orders;\
              http POST https example.com:8443 /orders"
         );
-        // After the run id, the caveats are byte for byte what `v2` writes after its own.
-        let v2 = sealed_for("run-1", &observed);
-        assert_eq!(
-            signed_part.strip_prefix("v3;test-only-a;1798761600;"),
-            v2.strip_prefix("v2;")
-        );
         assert!(token.bytes().all(|byte| (0x20..=0x7e).contains(&byte)));
     }
 
@@ -1457,7 +2109,7 @@ mod tests {
         let token = signed(&key, 1_798_761_600, "run-1", &[get("/a")]);
         let (signed_part, signature) = split_signature(&token);
         let signature = ed25519_compact::Signature::new(signature);
-        let public = key.public_key();
+        let public = ed25519_compact::PublicKey::new(key.public_key());
         let mut message = b"purnell-maneuver token v3\x00".to_vec();
         message.extend_from_slice(signed_part.as_bytes());
         assert_eq!(public.verify(&message, &signature), Ok(()));
@@ -1497,18 +2149,6 @@ mod tests {
         assert_eq!(
             encode_signed(&key, 0, run_id("r"), &learn(&[long(0), long(1), long(2)])),
             Err(SealError::TokenTooLong)
-        );
-    }
-
-    /// DS-9, step 1: nothing reads `v3` yet, so a signed token denies exactly as any
-    /// other unknown version did before signing existed.
-    #[test]
-    fn a_signed_token_is_not_accepted_by_present_yet() {
-        let token = signed(&test_key("test-only-a", 1), u64::MAX, "run-1", &[get("/")]);
-        assert_eq!(present(token.as_bytes()), Err(Denial::UnknownVersion));
-        assert_eq!(
-            token_lists(token.as_bytes(), &get("/")),
-            Err(Denial::UnknownVersion)
         );
     }
 

@@ -42,7 +42,7 @@
 //!
 //! **The rule set is pinned by the caveat kind.** A stored caveat is valid only if it
 //! reads back through these rules to the same bytes (see `format.rs`), so the `http`
-//! caveat kind in a `v1` token means "an HTTP target under this rule set". That makes
+//! caveat kind in a token means "an HTTP target under this rule set". That makes
 //! the two directions of change different:
 //!
 //! - **Tightening a rule is safe.** A caveat sealed under the old rules that the new
