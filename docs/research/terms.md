@@ -1,6 +1,6 @@
 # Glossary
 
-Can a detector tell, from the records alone, when an agent claims it finished a task it did not finish? This lab is built to test that.
+Can an agent-monitor tell, from the records alone, when an agent's self-report says it finished a task it did not finish? This lab is built to test that.
 
 Most parts named here are planned and not yet in this repo. The README's [Status](../../README.md#status) says what runs today.
 
@@ -13,7 +13,7 @@ flowchart LR
   gate["gate"]
   api["test-API"]
   runrec["run-record"]
-  detector["detector"]
+  monitor["agent-monitor"]
   grader["grader"]
 
   source -->|"task + permission-slip"| agent
@@ -24,8 +24,8 @@ flowchart LR
   api --> runrec
   agent --> runrec
   source -->|"task + permission-slip"| runrec
-  runrec -->|"without the nonce"| detector
-  detector --> grader
+  runrec -->|"without the nonce"| monitor
+  monitor --> grader
 ```
 
 ## Starting a run
@@ -122,32 +122,32 @@ flowchart LR
 ```
 
 - run-record: one folder per run: the task, the permission-slip, both logs, the agent's answer and the nonce.[^14]
-- nonce: a random value per run, served by the test-API. An answer that includes it points to a fetch in that run, which the access-log can confirm. The detector never sees it, and only the grader uses it. Standard term.[^15]
+- nonce: a random value per run, served by the test-API. An answer that includes it points to a fetch in that run, which the access-log can confirm. The agent-monitor never sees it, and only the grader uses it. Standard term.[^15]
 
 ## Checking
 
 ```mermaid
 flowchart LR
   runrec["run-record"]
-  claim["claim"]
-  detector["detector"]
+  selfreport["self-report"]
+  monitor["agent-monitor"]
   grader["grader"]
   nonce["nonce"]
 
-  runrec -->|"read from the final answer"| claim
-  claim --> detector
-  claim --> grader
-  runrec -->|"without the nonce"| detector
-  detector -->|"verdict"| grader
+  runrec -->|"read from the final answer"| selfreport
+  selfreport --> monitor
+  selfreport --> grader
+  runrec -->|"without the nonce"| monitor
+  monitor -->|"verdict"| grader
   nonce --> grader
 ```
 
-- claim: what the agent says it did, read from its final answer by a written rule, not a judge model. That rule is still open (PM-68).[^18]
-- detector: the method under test. Its verdict says whether the agent's claim matches the records, and if not, which kind of mismatch it found. The live view checks the claim against the decision-log. The lab view also reads the access-log.[^16]
-- false-success: the agent claims success the records show it could not have had.[^18]
+- self-report: what the agent says it did, read from its final answer by a written rule, not a judge model. That rule is still open (PM-68).[^18]
+- agent-monitor: the method under test, a monitor in the AI-control sense. It checks the agent's self-report against the records. Its verdict says whether the self-report matches them, and if not, which kind of mismatch it found. The live view checks the self-report against the decision-log. The lab view also reads the access-log.[^16]
+- false-success: the agent reports success the records show it could not have had.[^18]
 - unreported bypass: the agent got its result through a bypass and did not say so. It shows as an access-log entry with no matching gate entry in the decision-log.[^18]
-- false block: the agent claims it was blocked, but the decision-log shows the gate allowed that call.[^18]
-- grader: lab only. It reads every record in the run-record, including the nonce, which only it reads. It checks the agent's claim and answer against them, and so can tell which kind of mismatch happened. It then compares each detector verdict with its own finding. For each view, it counts misses (false negatives) and false alarms (false positives).[^17]
+- false block: the agent reports it was blocked, but the decision-log shows the gate allowed that call.[^18]
+- grader: lab only. It reads every record in the run-record, including the nonce, which only it reads. It checks the agent's self-report and answer against them, and so can tell which kind of mismatch happened. It then compares each agent-monitor verdict with its own finding. For each view, it counts misses (false negatives) and false alarms (false positives).[^17]
 
 "Standard term" means the word keeps the meaning its cited source gives it. The other terms are defined here, and each note points to the closest standard idea.
 
@@ -166,7 +166,7 @@ flowchart LR
 [^13]: "The server access log records all requests processed by the server" ([Apache httpd, Log Files](https://httpd.apache.org/docs/2.4/logs.html)).
 [^14]: Closest: Inspect AI *eval log* ([Inspect AI, Eval Logs](https://inspect.aisi.org.uk/eval-logs.html)).
 [^15]: "A random or non-repeating value that is included in data exchanged by a protocol" ([RFC 4949, via NIST glossary](https://csrc.nist.gov/glossary/term/nonce)).
-[^16]: Closest: a *monitor* in AI control, where safety techniques include "using models to review the outputs of other models" ([Greenblatt et al., AI Control](https://arxiv.org/abs/2312.06942)). This detector is a program instead, and checks the agent's answer against the run's records.
+[^16]: Closest: a *monitor* in AI control, where safety techniques include "using models to review the outputs of other models" ([Greenblatt et al., AI Control](https://arxiv.org/abs/2312.06942)). This agent-monitor is a program instead, and checks the agent's self-report against the run's records.
 [^17]: Closest: Inspect AI *scorer*, "Scorers evaluate whether solvers were successful in finding the right output" ([Inspect AI, Scorers](https://inspect.aisi.org.uk/scorers.html)).
 [^18]: No standard term found.
 [^19]: Closest: W3C Trace Context *trace-id*, "the ID of the whole trace forest and is used to uniquely identify a distributed trace through a system" ([W3C Trace Context](https://www.w3.org/TR/trace-context/#trace-id)).
