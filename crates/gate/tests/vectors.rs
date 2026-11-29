@@ -1,5 +1,14 @@
 //! Runs every case in `testdata/vectors/compare_secrets.json` against
-//! `gate::compare_secrets`.
+//! `gate::compare_secrets`, and every case in `testdata/vectors/signed_tokens.json`
+//! against `gate::present` and `gate::check`.
+//!
+//! The signed-token file (SIG-15, DS-10 in `docs/design/token-signing.md`) holds exact
+//! tokens, so this reader signs nothing: it builds the gate's key list, presents the token
+//! at the case's `now`, and checks the case's request. A case with `outside_contract` set
+//! uses a key SIG-7 puts outside the contract. A binding in another language may skip or
+//! report such a case without failing; this reader runs it like any other, since it records
+//! what this library gives. The file is made by
+//! `crates/token/tests/signed_token_vectors.rs`.
 //!
 //! This is a plain-Rust integration test (a file under `tests/`), which cargo always
 //! compiles as its own, ordinary `std` binary — separate from the `no_std` `gate`
@@ -32,7 +41,10 @@
     clippy::arithmetic_side_effects
 )]
 
-use gate::{compare_secrets, Comparison, GateError};
+use gate::{
+    check, compare_secrets, present, Comparison, GateError, KeyId, KeyListError, McpFacts,
+    RequestFacts, TrustedKeys,
+};
 use std::collections::HashMap;
 use tinyjson::JsonValue;
 
@@ -42,6 +54,10 @@ use tinyjson::JsonValue;
 /// shape without bumping the number. A reader given a format it doesn't know fails
 /// loudly instead of silently misreading the new shape.
 const KNOWN_FORMAT: f64 = 1.0;
+
+/// The `"format"` of `signed_tokens.json` this reader knows, kept apart from the one above
+/// because the two files change shape on their own.
+const SIGNED_KNOWN_FORMAT: f64 = 1.0;
 
 /// Mirrors the JSON `"expected"` string as a real enum instead of matching a string by
 /// hand every time it's used.
@@ -238,3 +254,159 @@ fn shared_vectors_pass() {
 }
 
 const VECTORS_JSON: &str = include_str!("../../../testdata/vectors/compare_secrets.json");
+
+const SIGNED_TOKENS_JSON: &str = include_str!("../../../testdata/vectors/signed_tokens.json");
+
+type Object = HashMap<String, JsonValue>;
+
+fn object_of(value: &JsonValue) -> &Object {
+    value
+        .get::<Object>()
+        .unwrap_or_else(|| panic!("expected a JSON object, got {value:?}"))
+}
+
+fn required_str<'a>(object: &'a Object, key: &str) -> &'a str {
+    object
+        .get(key)
+        .and_then(JsonValue::get::<String>)
+        .unwrap_or_else(|| panic!("missing string {key:?} in {object:?}"))
+}
+
+fn required_array<'a>(object: &'a Object, key: &str) -> &'a Vec<JsonValue> {
+    object
+        .get(key)
+        .and_then(JsonValue::get::<Vec<JsonValue>>)
+        .unwrap_or_else(|| panic!("missing array {key:?}"))
+}
+
+fn required_number(object: &Object, key: &str) -> u64 {
+    *object
+        .get(key)
+        .and_then(JsonValue::get::<f64>)
+        .unwrap_or_else(|| panic!("missing number {key:?}")) as u64
+}
+
+/// The snake_case name `signed_tokens.json` gives a refused key list: `error_` and the
+/// snake_case of the `KeyListError` variant.
+fn key_list_error_name(error: KeyListError) -> &'static str {
+    match error {
+        KeyListError::NoKeys => "error_no_keys",
+        KeyListError::TooManyKeys => "error_too_many_keys",
+        KeyListError::DuplicateKeyId => "error_duplicate_key_id",
+        KeyListError::MalformedKey => "error_malformed_key",
+        // `KeyListError` is non-exhaustive: a new case must be named here to be recorded.
+        other => panic!("{other:?} has no name in signed_tokens.json yet"),
+    }
+}
+
+/// Builds the gate's key list from one `trusted_lists` entry.
+fn trusted_keys(entries: &[JsonValue], context: &str) -> Result<TrustedKeys, KeyListError> {
+    let decoded: Vec<(String, Vec<u8>)> = entries
+        .iter()
+        .map(|entry| {
+            let entry = object_of(entry);
+            let id = required_str(entry, "id").to_owned();
+            let key = decode_hex(required_str(entry, "public_key_hex"), context)
+                .unwrap_or_else(|message| panic!("{message}"));
+            (id, key)
+        })
+        .collect();
+    let borrowed: Vec<(KeyId<'_>, &[u8])> = decoded
+        .iter()
+        .map(|(id, key)| (KeyId::new(id.as_bytes()).expect("a valid key id"), &key[..]))
+        .collect();
+    TrustedKeys::new(&borrowed)
+}
+
+fn request_bytes(request: &Object, key: &str) -> Vec<u8> {
+    required_str(request, key).as_bytes().to_vec()
+}
+
+#[test]
+fn signed_token_vectors_pass() {
+    let value: JsonValue = SIGNED_TOKENS_JSON
+        .parse()
+        .expect("testdata/vectors/signed_tokens.json must be valid JSON");
+    let root = object_of(&value);
+    let format = required_number(root, "format");
+    assert_eq!(
+        format as f64, SIGNED_KNOWN_FORMAT,
+        "testdata/vectors/signed_tokens.json has \"format\": {format}, but this reader only \
+         knows format {SIGNED_KNOWN_FORMAT}; update crates/gate/tests/vectors.rs first"
+    );
+
+    // Every key the file lists is for tests only (SIG-15), and says so in its id.
+    let keys = required_array(root, "keys");
+    assert!(!keys.is_empty(), "expected at least one test key");
+    for key in keys {
+        let id = required_str(object_of(key), "id");
+        assert!(
+            id.starts_with("test-only-"),
+            "key id {id:?} is not test-only"
+        );
+    }
+    let lists = object_of(
+        root.get("trusted_lists")
+            .expect("a \"trusted_lists\" object"),
+    );
+
+    let cases = required_array(root, "cases");
+    assert!(cases.len() > 20, "expected the signed-token cases");
+    let mut failures = Vec::new();
+    let mut outside_contract = 0usize;
+    for case in cases {
+        let case = object_of(case);
+        let name = required_str(case, "name");
+        let expected = required_str(case, "expected");
+        if matches!(case.get("outside_contract"), Some(JsonValue::Boolean(true))) {
+            outside_contract += 1;
+        }
+        let token: Vec<u8> = match (case.get("token"), case.get("token_repeat")) {
+            (Some(token), None) => token
+                .get::<String>()
+                .unwrap_or_else(|| panic!("case {name:?}: \"token\" must be a string"))
+                .as_bytes()
+                .to_vec(),
+            (None, Some(_)) => vec![b'a'; required_number(case, "token_repeat") as usize],
+            _ => panic!("case {name:?}: set exactly one of \"token\" and \"token_repeat\""),
+        };
+        let list = required_array(lists, required_str(case, "trusted"));
+        let request = object_of(case.get("request").expect("a \"request\" object"));
+        let mcp = request.get("mcp").map(|mcp| {
+            let mcp = object_of(mcp);
+            (request_bytes(mcp, "method"), request_bytes(mcp, "name"))
+        });
+        let method = request_bytes(request, "method");
+        let scheme = request_bytes(request, "scheme");
+        let authority = request_bytes(request, "authority");
+        let path = request_bytes(request, "path");
+        let facts = RequestFacts {
+            method: &method,
+            scheme: &scheme,
+            authority: &authority,
+            path: &path,
+            mcp: mcp.as_ref().map(|(method, name)| McpFacts { method, name }),
+        };
+
+        let actual = match trusted_keys(list, &format!("case {name:?}")) {
+            Err(error) => key_list_error_name(error),
+            Ok(keys) => match present(&token, &keys, required_number(case, "now")) {
+                Err(denial) => denial.name(),
+                Ok(presented) => match check(presented.caveats(), &facts) {
+                    Ok(_) => "allowed",
+                    Err(denial) => denial.name(),
+                },
+            },
+        };
+        if actual != expected {
+            failures.push(format!("case {name:?}: expected {expected}, got {actual}"));
+        }
+    }
+    assert!(outside_contract > 0, "expected the outside_contract cases");
+    assert!(
+        failures.is_empty(),
+        "{} of the signed-token cases failed:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
