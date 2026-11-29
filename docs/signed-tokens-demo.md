@@ -38,10 +38,10 @@ flowchart LR
 ```
 
 The gate checks the signature before it reads the expiry, the run or the list. Before that it reads only the
-token's length, version, key id and the shape of the signature, so an edit to the version or the key id is refused
-as `UnknownVersion` or `UnknownKey`, and any other edit as `BadSignature`. The diagram leaves those earlier
-refusals out. The library never reads a clock: the caller passes in the current time, and `--now` does that for
-the example.
+token's length, version, key id and the shape of the signature, so an edit that breaks one of those is refused
+first under its own name, such as `UnknownVersion`, `UnknownKey` or `MalformedSignature`. An edit to the expiry,
+the run or the destinations is refused as `BadSignature`. The diagram leaves those earlier refusals out. The
+library never reads a clock: the caller passes in the current time, and `--now` does that for the example.
 
 ## Before you start
 
@@ -77,7 +77,7 @@ The request is on the token's list, the signature is good and the token has not 
 
 ## 3. Change one byte
 
-This is the same token with the last character of the signature changed from `7` to `8`.
+This is the same token with the last character of the signature changed from `7` to `8`, another hex digit, so its shape stays valid.
 
 ```console
 $ cargo run --quiet --locked --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505208' GET https example.com /orders
@@ -86,7 +86,8 @@ Denied: BadSignature
 
 The request is the same one that was allowed a moment ago. Only the signature differs, so the gate refuses.
 A change to the expiry, the run or the destinations does the same, because the signature covers them. A change to
-the version or the key id is refused before any signature work, as `UnknownVersion` or `UnknownKey`.
+the version, the key id or the signature's shape is refused before any signature work, under its own name, such as
+`UnknownVersion`, `UnknownKey` or `MalformedSignature`.
 
 ## 4. Change the key id
 
