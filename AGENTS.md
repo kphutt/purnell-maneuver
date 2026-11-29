@@ -19,6 +19,25 @@ Without that step this clone runs no checks before a push, and nothing will warn
 GitHub runs the same commands on every pull request (`.github/workflows/ci.yml`), so
 keep that file and the hooks in step.
 
+## How this project builds infrastructure
+
+- **The goal.** The simplest setup that can test AI agents in any scenario. A new test
+  means writing a new scenario, never changing the setup.
+- **Reuse before writing.** Use standard tools that work out of the box. Write something
+  custom only when nothing standard fits and the custom thing is tiny.
+- **No containers or cluster tools.** Everything runs as plain programs.
+  Tests that run a real Envoy need Linux or WSL, since Envoy ships only Linux binaries.
+- **The decision core stays tiny and pure.** `token`, `seal` and `gate` do no I/O (no
+  files, network, clock or threads) and no random work, and nothing in them runs code at
+  build time.
+- **Anything outside the core may reuse libraries.** A library that runs build-time code
+  gets added by name, as its own reviewed change (see "No build scripts, no proc-macros"
+  below).
+- **Every external setting the gate depends on must be committed and tested.** Envoy's
+  ext_authz config will be the first. If a setting is missing or changed, the request
+  reader refuses rather than guesses.
+- **Don't build for problems we don't have yet.**
+
 ## No build scripts, no proc-macros
 
 Cargo has no `--ignore-scripts` switch: any dependency with a `build.rs` (or any
