@@ -94,14 +94,14 @@ These hold by the shape of the code; keep it that way:
   `CaveatSet` get no public constructor, and nothing public turns text into a caveat, so
   every sealed destination passed the canonicalizer. That does not prove a real request
   happened: a caller can build `RequestFacts` for any request. It is a type-level
-  property: tokens are not signed yet, so anyone who can write the token header can list
-  any canonical target by hand, and `check` allows it (a known limit in the README). Don't
-  describe it as more than that. In the library's tests, valid tokens come from
-  `seal(learn(observe(...)))`. Hand-written tokens are for cases that must be denied, for
-  the `try` example's `v1` check, for a bare `v1` or `v2;<run>` header (a valid empty set)
-  where a test needs one, and for the test that pins the unsigned-token gap
-  (`known_gap_until_signing_a_hand_written_canonical_token_is_allowed`), which signing
-  flips.
+  property: the tokens `present` accepts are not signed yet, so anyone who can write the
+  token header can list any canonical target by hand, and `check` allows it (a known limit
+  in the README). Don't describe it as more than that. In the library's tests, valid
+  tokens come from `seal(learn(observe(...)))`. Hand-written tokens are for cases that
+  must be denied, for the `try` example's `v1` check, for a bare `v1` or `v2;<run>`
+  header (a valid empty set) where a test needs one, and for the test that pins the
+  unsigned-token gap (`known_gap_until_signing_a_hand_written_canonical_token_is_allowed`),
+  which verifying signatures flips.
 - **Allowed is built in one place**, `gate::check`. Every other outcome is a named
   `Denial`.
 - **When `canonical.rs` changes, run the Kani proofs**

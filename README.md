@@ -6,8 +6,8 @@ An agent's credential often opens far more than its task needs. You pass the lib
 trust. It writes their HTTP and Model Context Protocol (MCP) destinations into a token. For each later request, it
 answers allowed or denied, and your server or proxy acts on that answer.
 
-> Use this for research only. Tokens are not signed yet, so anyone who can edit a token can add a destination to it.
-> Until signing exists, this does not stop a client that controls its own token. See [Known limits](#known-limits).
+> Use this for research only. The gate does not check signatures yet, so anyone who can edit a token can add a destination
+> to it. Until it does, this does not stop a client that controls its own token. See [Known limits](#known-limits).
 
 ## Try it
 
@@ -57,7 +57,7 @@ EXAMPLE.com    denied: uppercase host
 
 ## Known limits
 
-- Tokens are not signed, so anyone who can set the token header can add a destination.
+- The gate accepts only unsigned tokens so far, so anyone who can set the token header can add a destination.
 - Learning trusts what it observes. Learn only from a run you trust, and have a person approve each destination before enforcing it.
 - No request reader is included. Your code must extract each request field and pass its original bytes.
 - The query is dropped, so one entry covers every action an API selects by query string.
