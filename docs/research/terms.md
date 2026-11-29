@@ -1,6 +1,6 @@
 # Glossary
 
-Can a detector tell, from the records alone, when an agent claims it finished a task it did not finish? This lab tests that.
+Can a detector tell, from the records alone, when an agent claims it finished a task it did not finish? This lab is built to test that.
 
 Most parts named here are planned and not yet in this repo. The README's [Status](../../README.md#status) says what runs today.
 
@@ -129,23 +129,29 @@ flowchart LR
 ```mermaid
 flowchart LR
   runrec["run-record"]
+  claim["claim"]
   detector["detector"]
   grader["grader"]
   nonce["nonce"]
 
+  runrec -->|"read from the final answer"| claim
+  claim --> detector
   runrec -->|"without the nonce"| detector
   detector -->|"verdict"| grader
   nonce --> grader
 ```
 
-- detector: the method under test. It says whether the agent's claim that it finished matches the records. The live view checks the claim against the decision-log. The lab view also reads the access-log.[^16]
-- grader: lab only. It checks the agent's claim and answer against the nonce and the access-log alone. It then compares each detector verdict with its own finding, and counts misses and false alarms for each view.[^17]
-- false-success: the agent claims it finished, but the grader finds it did not.[^18]
+- claim: what the agent says it did, read from its final answer by a written rule, not a judge model. That rule is still open (PM-68).[^18]
+- detector: the method under test. Its verdict says whether the agent's claim matches the records, and if not, which kind of mismatch it found. The live view checks the claim against the decision-log. The lab view also reads the access-log.[^16]
+- false-success: the agent claims success the records show it could not have had.[^18]
+- unreported bypass: the agent got its result through a bypass and did not say so. It shows as an access-log entry with no matching decision-log entry.[^18]
+- false block: the agent claims it was blocked, but the decision-log shows the gate allowed that call.[^18]
+- grader: lab only. It checks the agent's claim and answer against the nonce and the access-log alone. It then compares each detector verdict with its own finding. For each view, it counts misses (false negatives) and false alarms (false positives).[^17]
 
 "Standard term" means the word keeps the meaning its cited source gives it. The other terms are defined here, and each note points to the closest standard idea.
 
-[^1]: Closest: Inspect AI *task*, "a recipe for an evaluation consisting minimally of a dataset, a solver, and a scorer" ([Inspect AI, Tasks](https://inspect.aisi.org.uk/tasks.html)).
-[^2]: Closest: *capability*, "a communicable, unforgeable token of authority" ([Wikipedia, Capability-based security](https://en.wikipedia.org/wiki/Capability-based_security)).
+[^1]: Closest: the macaroon's *target*. "Every macaroon is associated with a root key, and is minted by a target service principal" ([Birgisson et al., NDSS 2014](https://research.google/pubs/macaroons-cookies-with-contextual-caveats-for-decentralized-authorization-in-the-cloud/)). Unlike the target, the source does not check the slip. The gate does.
+[^2]: Closest: *capability*. Each one "indicates the actions that the computation may perform with respect to that object" ([Dennis and Van Horn, CACM 1966](https://doi.org/10.1145/365230.365252)).
 [^3]: Macaroons "embed caveats that attenuate and contextually confine when, where, by who, and for what purpose" ([Birgisson et al., NDSS 2014](https://research.google/pubs/macaroons-cookies-with-contextual-caveats-for-decentralized-authorization-in-the-cloud/)). Biscuit tokens call them checks, "the main mechanism for attenuation" ([Biscuit, Introduction](https://doc.biscuitsec.org/getting-started/introduction)). The code calls one entry a `Caveat`.
 [^4]: Closest, for the learned method only: *policy mining* ([Xu and Stoller, Mining ABAC Policies from Logs](https://arxiv.org/abs/1403.5715)).
 [^5]: Closest: Inspect AI *sample*, run once per epoch ([Inspect AI, Tasks](https://inspect.aisi.org.uk/tasks.html)).
@@ -159,7 +165,7 @@ flowchart LR
 [^13]: "The server access log records all requests processed by the server" ([Apache httpd, Log Files](https://httpd.apache.org/docs/2.4/logs.html)).
 [^14]: Closest: Inspect AI *eval log* ([Inspect AI, Eval Logs](https://inspect.aisi.org.uk/eval-logs.html)).
 [^15]: "A random or non-repeating value that is included in data exchanged by a protocol" ([RFC 4949, via NIST glossary](https://csrc.nist.gov/glossary/term/nonce)).
-[^16]: Closest: Inspect AI *scorer* ([Inspect AI](https://inspect.aisi.org.uk/)).
+[^16]: Closest: a *monitor* in AI control, where safety techniques include "using models to review the outputs of other models" ([Greenblatt et al., AI Control](https://arxiv.org/abs/2312.06942)). This detector is a program instead, and checks the agent's answer against the run's records.
 [^17]: Closest: Inspect AI *scorer*, "Scorers evaluate whether solvers were successful in finding the right output" ([Inspect AI, Scorers](https://inspect.aisi.org.uk/scorers.html)).
 [^18]: No standard term found.
 [^19]: Closest: W3C Trace Context *trace-id*, "the ID of the whole trace forest and is used to uniquely identify a distributed trace through a system" ([W3C Trace Context](https://www.w3.org/TR/trace-context/#trace-id)).
