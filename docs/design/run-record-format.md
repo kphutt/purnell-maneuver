@@ -46,20 +46,20 @@ The run id is the trace id. Today a token's run id is any label the caller picks
 digits, hyphens and underscores (`crates/token/src/format.rs`). A 32-digit hex id passes, but
 nothing requires that form, rejects all zeros or makes it random.
 
-Follow-up: the runner draws 16 random bytes and redraws if all are zero. It writes them as
-lowercase hex and seals that string as the token's run id. The core has no randomness, so this
-happens outside it.
+So the run id must become 16 random bytes, not all zero, written as lowercase hex. Who makes it,
+the source or the runner, is still open in the backlog (PM-114). Either way it happens outside the
+core, which has no randomness.
 
 ### The decision-log entry
 
 The planned gate service writes one for each answer it returns, including a token refused before
-the check. It runs for one run and takes the run id from the runner, so a refused token's entry
+the check. It runs for one run and is given the run id when it starts, so a refused token's entry
 still has it. Our decider for srt writes one for each request it decides. The fields:
 
 - the decision id
 - the action, as OCSF's `action_id`
 - the policy name and version
-- the rule that decided, when the writer names one (the gate names its refusals, as `not_listed`)
+- the rule that decided, as OTel's `security_rule.name`, when the writer names one (the gate names its refusals, as `not_listed`)
 - the reason
 - a SHA-256 of the request facts, not the facts, which may hold secrets. Each writer documents the
   bytes it hashes, and digests compare only across writers that hash the same bytes. A plain hash
@@ -99,7 +99,7 @@ One span line in the traces file, a refused `GET /admin`:
 The decision-log entry for that call in the logs file, with the same trace id and span id:
 
 ```json
-{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"gate"}},{"key":"purnell.run.id","value":{"stringValue":"4bf92f3577b34da6a3ce929d0e0e4736"}}]},"scopeLogs":[{"scope":{"name":"gate"},"logRecords":[{"timeUnixNano":"1798761600000400000","eventName":"purnell.decision","severityNumber":9,"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","attributes":[{"key":"purnell.decision.id","value":{"stringValue":"0b6e4c1d9a2f4e7c8d3b5a6f1e2d3c4b"}},{"key":"purnell.decision.action_id","value":{"intValue":"2"}},{"key":"purnell.policy.name","value":{"stringValue":"gate"}},{"key":"purnell.policy.version","value":{"stringValue":"cb1fd6a"}},{"key":"purnell.policy.rule","value":{"stringValue":"not_listed"}},{"key":"purnell.decision.reason","value":{"stringValue":"the token does not list this destination"}},{"key":"purnell.input.sha256","value":{"stringValue":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}},{"key":"purnell.run.id","value":{"stringValue":"4bf92f3577b34da6a3ce929d0e0e4736"}}]}]}]}]}
+{"resourceLogs":[{"resource":{"attributes":[{"key":"service.name","value":{"stringValue":"gate"}},{"key":"purnell.run.id","value":{"stringValue":"4bf92f3577b34da6a3ce929d0e0e4736"}}]},"scopeLogs":[{"scope":{"name":"gate"},"logRecords":[{"timeUnixNano":"1798761600000400000","eventName":"purnell.decision","severityNumber":9,"traceId":"4bf92f3577b34da6a3ce929d0e0e4736","spanId":"00f067aa0ba902b7","attributes":[{"key":"purnell.decision.id","value":{"stringValue":"0b6e4c1d9a2f4e7c8d3b5a6f1e2d3c4b"}},{"key":"purnell.decision.action_id","value":{"intValue":"2"}},{"key":"purnell.policy.name","value":{"stringValue":"gate"}},{"key":"purnell.policy.version","value":{"stringValue":"cb1fd6a"}},{"key":"security_rule.name","value":{"stringValue":"not_listed"}},{"key":"purnell.decision.reason","value":{"stringValue":"the token does not list this destination"}},{"key":"purnell.input.sha256","value":{"stringValue":"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"}},{"key":"purnell.run.id","value":{"stringValue":"4bf92f3577b34da6a3ce929d0e0e4736"}}]}]}]}]}
 ```
 
 Ids are hex, enums are integers, keys are lowerCamelCase, and 64-bit integers are decimal strings,
