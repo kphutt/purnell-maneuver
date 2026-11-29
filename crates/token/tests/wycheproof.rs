@@ -43,6 +43,10 @@ const fn acc(tc_id: u32, verifies: bool) -> Acceptable {
     }
 }
 
+/// The only two reasons Wycheproof marks an Ed25519 vector `acceptable` that SIG-7 puts outside
+/// the contract. An acceptable vector with any other flag has not been reviewed.
+const OUTSIDE_CONTRACT_FLAGS: [&str; 2] = ["SmallOrderPublicKey", "MixedOrderPublicKey"];
+
 /// The recorded result for every `acceptable` vector. 152 is the identity key and 153 to 159
 /// are the seven other small-order points: 8 keys, all rejected. 160 to 180 add a torsion
 /// point to a prime-order key (mixed order): 21 keys, all verify.
@@ -145,6 +149,14 @@ fn every_wycheproof_ed25519_vector_gives_its_recorded_result() {
                         .find(|a| a.tc_id == tc_id)
                         .unwrap_or_else(|| panic!("tcId {tc_id}: acceptable but not recorded"));
                     assert!(rec.outside_contract, "tcId {tc_id}: not flagged");
+                    let flags = t["flags"].get::<Vec<JsonValue>>().expect("flags");
+                    assert!(
+                        flags.iter().any(|f| {
+                            f.get::<String>()
+                                .is_some_and(|f| OUTSIDE_CONTRACT_FLAGS.contains(&f.as_str()))
+                        }),
+                        "tcId {tc_id}: acceptable, but its flags name neither a small-order nor a mixed-order key"
+                    );
                     if rec.verifies {
                         acc_verified += 1;
                     } else {
