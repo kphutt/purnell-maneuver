@@ -155,7 +155,7 @@ fn every_wycheproof_ed25519_vector_gives_its_recorded_result() {
                             f.get::<String>()
                                 .is_some_and(|f| OUTSIDE_CONTRACT_FLAGS.contains(&f.as_str()))
                         }),
-                        "tcId {tc_id}: acceptable, but its flags name neither a small-order nor a mixed-order key"
+                        "tcId {tc_id}: acceptable, but not a small-order or mixed-order key"
                     );
                     if rec.verifies {
                         acc_verified += 1;

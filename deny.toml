@@ -22,8 +22,8 @@ yanked = "deny"
 include-dev = true
 # Allow-list derived from the actual dependency tree (see
 # `cargo tree -e normal,build,dev --format "{p} {l}"`): subtle is BSD-3-Clause,
-# ed25519-compact is MIT, and tinyjson (test-only) is MIT. Add a license here only alongside the dependency that actually
-# needs it, as a reviewed change.
+# ed25519-compact is MIT, and tinyjson (test-only) is MIT. Add a license here only
+# alongside the dependency that actually needs it, as a reviewed change.
 allow = ["MIT", "BSD-3-Clause"]
 
 [licenses.private]
