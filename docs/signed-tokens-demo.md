@@ -37,9 +37,11 @@ flowchart LR
     end
 ```
 
-The gate checks the signature first. It reads nothing else from the token until the signature passes, so an
-edited token is refused as `BadSignature` before its expiry or its list is looked at. The library never reads a
-clock: the caller passes in the current time, and `--now` does that for the example.
+The gate checks the signature before it reads the expiry, the run or the list. Before that it reads only the
+token's length, version, key id and the shape of the signature, so an edit to the version or the key id is refused
+as `UnknownVersion` or `UnknownKey`, and any other edit as `BadSignature`. The diagram leaves those earlier
+refusals out. The library never reads a clock: the caller passes in the current time, and `--now` does that for
+the example.
 
 ## Before you start
 
@@ -83,9 +85,23 @@ Denied: BadSignature
 ```
 
 The request is the same one that was allowed a moment ago. Only the signature differs, so the gate refuses.
-A change anywhere before the signature does the same, because the signature covers every byte before it.
+A change to the expiry, the run or the destinations does the same, because the signature covers them. A change to
+the version or the key id is refused before any signature work, as `UnknownVersion` or `UnknownKey`.
 
-## 4. Check it past its expiry
+## 4. Change the key id
+
+The gate trusts a list of keys, and the key id picks one. Here the id `test-only-try` is changed to `test-only-trz`,
+which the gate does not trust.
+
+```console
+$ cargo run --quiet --locked --example try -- check 'v3;test-only-trz;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /orders
+Denied: UnknownKey
+```
+
+There is no key to check the signature with, so the gate stops there. This is the order of checks in
+[token signing](design/token-signing.md).
+
+## 5. Check it past its expiry
 
 Seal a token that is valid only until second 1000 (`--expires`), then check it at second 1000 and at second 1001
 (`--now`). Without `--now`, `check` uses this machine's clock.

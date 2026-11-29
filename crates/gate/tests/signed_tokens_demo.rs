@@ -143,8 +143,8 @@ fn the_page_shows_what_each_command_prints() {
     let page = fs::read_to_string(workspace_root().join(PAGE))
         .unwrap_or_else(|why| panic!("cannot read {PAGE}: {why}"));
     let shown = shown_commands(&page);
-    // Seal, check, one byte changed, then seal, check and check again for the expiry.
-    assert_eq!(shown.len(), 6, "{PAGE} should show six commands");
+    // Seal, check, one byte changed, a key id changed, then seal, check and check again for the expiry.
+    assert_eq!(shown.len(), 7, "{PAGE} should show seven commands");
 
     for command in &shown {
         let printed = run(&command.args);
@@ -165,7 +165,12 @@ fn the_page_shows_the_outcomes_it_promises() {
         .into_iter()
         .map(|command| command.output)
         .collect();
-    for needed in ["Allowed", "Denied: BadSignature", "Denied: Expired"] {
+    for needed in [
+        "Allowed",
+        "Denied: BadSignature",
+        "Denied: UnknownKey",
+        "Denied: Expired",
+    ] {
         assert!(
             outputs.iter().any(|output| output == needed),
             "{PAGE} shows no command that prints {needed:?}"
