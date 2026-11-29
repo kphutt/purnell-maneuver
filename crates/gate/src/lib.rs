@@ -24,9 +24,9 @@
 #![no_std]
 
 pub use token::{
-    present, Caveats, Denial, HttpTarget, McpFacts, McpTarget, Presented, RequestFacts, RunId,
-    Target, MAX_AUTHORITY_BYTES, MAX_MCP_METHOD_BYTES, MAX_MCP_NAME_BYTES, MAX_METHOD_BYTES,
-    MAX_PATH_BYTES, MAX_RUN_ID_BYTES, MAX_SCHEME_BYTES, MAX_TOKEN_BYTES,
+    present, Caveats, Denial, HttpTarget, KeyId, McpFacts, McpTarget, Presented, RequestFacts,
+    RunId, Target, MAX_AUTHORITY_BYTES, MAX_KEY_ID_BYTES, MAX_MCP_METHOD_BYTES, MAX_MCP_NAME_BYTES,
+    MAX_METHOD_BYTES, MAX_PATH_BYTES, MAX_RUN_ID_BYTES, MAX_SCHEME_BYTES, MAX_TOKEN_BYTES,
 };
 
 use subtle::ConstantTimeEq;
@@ -56,9 +56,9 @@ pub fn observe(request: &RequestFacts) -> Result<Target, Denial> {
 ///   are no flags, modes, wildcards or options that change how this check runs, and a
 ///   `v2` token's run id is not among the bytes this function is given. Get `caveats` from
 ///   [`present`].
-/// - The token is not signed yet, so it proves nothing about who wrote it: a
-///   hand-written token that lists a target in canonical form allows it. See the README's
-///   "Known limits".
+/// - The tokens [`present`] accepts are not signed yet, so a token proves nothing about
+///   who wrote it: a hand-written token that lists a target in canonical form allows it.
+///   See the README's "Known limits".
 /// - The target must match a listed caveat exactly, byte for byte, after the
 ///   canonicalizer. Targets are not secret, so this is plain equality, not the
 ///   constant-time comparison [`compare_secrets`] uses for secrets.
@@ -205,8 +205,8 @@ mod tests {
         assert_eq!(check(caveats, &get("/a/../b")), Err(Denial::MalformedPath));
     }
 
-    /// KNOWN GAP, pinned on purpose: flip this test when tokens are signed. The token is
-    /// unsigned and its grammar is public, so a token written by hand, never sealed
+    /// KNOWN GAP, pinned on purpose: flip this test when signatures are verified. The token
+    /// is unsigned and its grammar is public, so a token written by hand, never sealed
     /// from an observation, allows the target it lists. The types keep code from
     /// forging a caveat set; nothing yet keeps a person from forging a token.
     #[test]

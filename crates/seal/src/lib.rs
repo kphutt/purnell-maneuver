@@ -7,10 +7,13 @@
 //! - [`seal`] writes a caveat set as a `v1` token for `gate::check`.
 //! - [`seal_for`] writes the same set as a `v2` token, naming the run it was sealed for.
 //!   The id is an opaque label the caller supplies; see the `token` crate's format module.
+//! - [`seal_signed`] writes the same set as a signed `v3` token, with a [`SigningKey`]
+//!   the caller builds from a seed, and a latest-valid time. No `present` accepts a `v3`
+//!   token yet, so a gate still denies it.
 //!
-//! This crate does no signing and talks to no outside system; a token is only the listed
-//! destinations. The format lives in the `token` crate, in one module, and `seal` never
-//! writes token bytes itself.
+//! This crate talks to no outside system. `seal` and `seal_for` sign nothing, so their
+//! tokens are only the listed destinations. The format and the signing live in the
+//! `token` crate, and `seal` never writes token bytes itself.
 //!
 //! `no_std`, no `unsafe`, and no panics outside tests: see the README's "Design rules".
 #![no_std]
@@ -20,8 +23,8 @@ extern crate alloc;
 use alloc::string::String;
 
 pub use token::{
-    learn, Caveat, CaveatSet, HttpTarget, RunId, SealError, Target, MAX_RUN_ID_BYTES,
-    MAX_TOKEN_BYTES,
+    learn, Caveat, CaveatSet, HttpTarget, KeyId, RunId, SealError, SigningKey, SigningKeyError,
+    Target, MAX_KEY_ID_BYTES, MAX_RUN_ID_BYTES, MAX_TOKEN_BYTES,
 };
 
 /// Seals a caveat set into a `v1` token, which names no run.
@@ -40,6 +43,27 @@ pub fn seal(caveat_set: &CaveatSet) -> Result<String, SealError> {
 /// Fails only for the same reason [`seal`] does.
 pub fn seal_for(run: RunId<'_>, caveat_set: &CaveatSet) -> Result<String, SealError> {
     token::encode_for(run, caveat_set)
+}
+
+/// Seals a caveat set into a signed `v3` token, naming the key that signed it, the
+/// latest-valid time and the run.
+///
+/// `expires` is the latest-valid time in whole seconds of Unix time, and it is
+/// required: no token is sealed without one. This function reads no clock, so the caller
+/// chooses it. Signing is deterministic, so the same key, expiry, run and set always give
+/// the same token.
+///
+/// No `present` accepts a `v3` token yet, so a gate denies this token today.
+///
+/// Fails only if the token, signature included, would be longer than
+/// [`MAX_TOKEN_BYTES`].
+pub fn seal_signed(
+    key: &SigningKey<'_>,
+    expires: u64,
+    run: RunId<'_>,
+    caveat_set: &CaveatSet,
+) -> Result<String, SealError> {
+    token::encode_signed(key, expires, run, caveat_set)
 }
 
 #[cfg(test)]
@@ -112,6 +136,39 @@ mod tests {
                 .unwrap()
                 .run(),
             None
+        );
+    }
+
+    fn test_key() -> SigningKey<'static> {
+        SigningKey::from_seed(KeyId::new(b"test-only-seal").unwrap(), &[3u8; 32]).unwrap()
+    }
+
+    #[test]
+    fn a_signed_token_is_what_the_token_crate_writes() {
+        let set = learn(&[observe("/b"), observe("/a")]);
+        let key = test_key();
+        assert_eq!(
+            seal_signed(&key, 1_798_761_600, run("run-1"), &set),
+            token::encode_signed(&key, 1_798_761_600, run("run-1"), &set)
+        );
+    }
+
+    /// DS-9, step 1: signing lands before verification, so a `v3` token is denied
+    /// exactly as before, and adding the writer allows nothing new.
+    #[test]
+    fn a_signed_token_is_still_denied_by_present() {
+        let token = seal_signed(
+            &test_key(),
+            u64::MAX,
+            run("run-1"),
+            &learn(&[observe("/a")]),
+        )
+        .unwrap();
+        assert!(token.starts_with("v3;"), "{token}");
+        assert_eq!(present(token.as_bytes()), Err(Denial::UnknownVersion));
+        assert_eq!(
+            token_lists(token.as_bytes(), &observe("/a")),
+            Err(Denial::UnknownVersion)
         );
     }
 }

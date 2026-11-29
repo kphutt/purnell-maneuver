@@ -7,8 +7,8 @@
 //! targets the canonicalizer accepted. That does not prove a real request happened: a
 //! caller can build `RequestFacts` for any request.
 //!
-//! That is a property of the types, not of tokens. Until tokens are signed, anyone who
-//! can write the token header can write a canonical caveat by hand, and `gate`
+//! That is a property of the types, not of tokens. Until signatures are verified, anyone
+//! who can write the token header can write a canonical caveat by hand, and `gate`
 //! will honor it: see the README's "Known limits".
 
 use alloc::collections::BTreeSet;

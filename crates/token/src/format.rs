@@ -1,8 +1,10 @@
 //! The token's byte format. This is the only module that knows it.
 //!
-//! Two versions, `v1` and `v2`, both expected to be replaced (probably by a standard
-//! format) later. Everything else goes through [`encode`], [`encode_for`], [`present`]
-//! and [`lists`], so that change stays inside this file.
+//! Two versions that [`present`] reads, `v1` and `v2`, both expected to be replaced
+//! (probably by a standard format) later, and a signed `v3` that [`encode_signed`]
+//! writes and nothing reads yet (see "`v3` and the signature" below). Everything else
+//! goes through [`encode`], [`encode_for`], [`encode_signed`], [`present`] and
+//! [`lists`], so that change stays inside this file.
 //!
 //! # The grammar
 //!
@@ -94,15 +96,38 @@
 //! HTTP target under this rule set": a rule that is later tightened makes old caveats
 //! deny, and a rule may never be widened without a new kind (see `canonical.rs`).
 //!
-//! The token is not signed yet. The grammar above is public, so anyone who can write
-//! the token header can list any canonical target by hand, and [`lists`] will
-//! honor it. The README lists this as a known limit until signing lands.
+//! The tokens [`present`] reads are not signed. The grammar above is public, so anyone
+//! who can write the token header can list any canonical target by hand, and [`lists`]
+//! will honor it. The README lists this as a known limit until verification lands.
+//!
+//! # `v3` and the signature
+//!
+//! [`encode_signed`] writes a `v3` token, laid out as `docs/design/token-signing.md`
+//! (DS-1) sets out:
+//!
+//! ```text
+//! v3-token    = signed-part ";" signature
+//! signed-part = "v3" ";" key-id ";" expires ";" run-id *( ";" caveat )
+//! key-id      = 1*32( ALPHA / DIGIT / "-" / "_" )
+//! expires     = "0" / ( %x31-39 0*19DIGIT )   ; a u64, as Rust's Display writes it
+//! signature   = 128( DIGIT / %x61-66 )        ; 64 bytes as lowercase hex
+//! ```
+//!
+//! The signature is plain Ed25519 (RFC 8032, deterministic) over a fixed 26-byte label,
+//! `purnell-maneuver token v3` and a zero byte, followed by the signed part: every byte
+//! before the token's last `;` (DS-2). The label keeps a signature made for anything
+//! else from passing for a token's. The caveats are written by the same code as in
+//! `v1` and `v2`, and the signature counts toward [`MAX_TOKEN_BYTES`].
+//!
+//! **Nothing accepts a `v3` token yet.** [`present`] still denies it as
+//! `UnknownVersion`, so adding the writer accepts nothing that was not accepted before
+//! (DS-9). Verification, and retiring `v1` and `v2`, land together in a later change.
 
-use alloc::string::String;
+use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::canonical::canonicalize_stored;
-use crate::{CaveatSet, Denial, HttpTarget, McpFacts, RequestFacts, Target};
+use crate::{CaveatSet, Denial, HttpTarget, McpFacts, RequestFacts, SigningKey, Target};
 
 /// The longest token accepted, in bytes. Checked before the token is read.
 /// Some servers and proxies allow a single header less than 8 KiB, so a token near this
@@ -117,10 +142,41 @@ pub const MAX_TOKEN_BYTES: usize = 8192;
 /// count.
 pub const MAX_RUN_ID_BYTES: usize = 64;
 
+/// The longest key id a `v3` token may carry, in bytes. Checked before the id is read.
+///
+/// 32 bytes holds a ULID (26), a 128-bit id in hex (32), or a dated name such as
+/// `seal-2026-11`. A key id names one of a gate's few keys, so it needs less room than a
+/// run id, and every byte of it rides on every request.
+pub const MAX_KEY_ID_BYTES: usize = 32;
+
 const VERSION_1: &[u8] = b"v1";
 const VERSION_2: &[u8] = b"v2";
+const VERSION_3: &[u8] = b"v3";
 const CAVEAT_SEPARATOR: u8 = b';';
 const FIELD_SEPARATOR: u8 = b' ';
+
+/// What a `v3` signature is made over, in front of the signed part (DS-2): this library's
+/// name and the token version, ending in a zero byte that no token byte can be, so no
+/// token text can pass for the label. A later version gets its own label.
+const SIGNED_BYTES_LABEL: &[u8] = b"purnell-maneuver token v3\0";
+
+/// The bytes a `v3` token spends on its signature: the `;` in front of it, then 64 bytes
+/// as 128 hex digits.
+const SIGNATURE_FIELD_BYTES: usize = 129;
+
+/// The longest signed part that still leaves room for the signature within
+/// [`MAX_TOKEN_BYTES`].
+const MAX_SIGNED_PART_BYTES: usize = MAX_TOKEN_BYTES - SIGNATURE_FIELD_BYTES;
+
+/// True when `bytes` is 1 to `limit` bytes, each `A-Z`, `a-z`, `0-9`, `-` or `_`: the
+/// rule a run id and a key id share.
+fn is_label(bytes: &[u8], limit: usize) -> bool {
+    !bytes.is_empty()
+        && bytes.len() <= limit
+        && bytes
+            .iter()
+            .all(|&byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
 
 /// An opaque label the caller supplies for a token.
 ///
@@ -144,13 +200,7 @@ impl<'a> RunId<'a> {
     /// alphabet above gives [`Denial::MalformedRunId`] — the same rule, and the same
     /// name, that denies a token carrying one.
     pub fn new(bytes: &'a [u8]) -> Result<RunId<'a>, Denial> {
-        if bytes.is_empty() || bytes.len() > MAX_RUN_ID_BYTES {
-            return Err(Denial::MalformedRunId);
-        }
-        if !bytes
-            .iter()
-            .all(|&byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
-        {
+        if !is_label(bytes, MAX_RUN_ID_BYTES) {
             return Err(Denial::MalformedRunId);
         }
         // Every accepted byte is ASCII, so this cannot fail; it is written as a
@@ -161,6 +211,40 @@ impl<'a> RunId<'a> {
     }
 
     /// The id as text, for writing it into a record.
+    pub fn as_str(&self) -> &'a str {
+        self.text
+    }
+}
+
+/// The name a `v3` token gives the key that signed it.
+///
+/// A label the caller chooses, not a key: it is not derived from the key bytes and it is
+/// not secret, since every token carries it in plain text. It has the run id's alphabet,
+/// `A-Z`, `a-z`, `0-9`, `-` and `_`, so it cannot break the grammar around it, and it is
+/// compared as exact bytes and never folded, so `K-1` and `k-1` are two ids.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct KeyId<'a> {
+    text: &'a str,
+}
+
+impl<'a> KeyId<'a> {
+    /// Reads a key id, or names why it is not one.
+    ///
+    /// Empty, longer than [`MAX_KEY_ID_BYTES`], or carrying any byte outside the
+    /// alphabet above gives [`Denial::MalformedKeyId`], the name a token carrying such
+    /// an id will deny with once tokens are verified.
+    pub fn new(bytes: &'a [u8]) -> Result<KeyId<'a>, Denial> {
+        if !is_label(bytes, MAX_KEY_ID_BYTES) {
+            return Err(Denial::MalformedKeyId);
+        }
+        // Every accepted byte is ASCII, so this cannot fail; it is written as a
+        // conversion rather than an assumption so there is no unwrap here.
+        core::str::from_utf8(bytes)
+            .map(|text| KeyId { text })
+            .map_err(|_| Denial::MalformedKeyId)
+    }
+
+    /// The id as text, for writing it into a token or a record.
     pub fn as_str(&self) -> &'a str {
         self.text
     }
@@ -258,7 +342,7 @@ pub enum SealError {
 pub fn encode(set: &CaveatSet) -> Result<String, SealError> {
     let mut token = String::new();
     push_str(&mut token, VERSION_1);
-    write_caveats(token, set)
+    write_caveats(token, set, MAX_TOKEN_BYTES)
 }
 
 /// Writes a caveat set as a `v2` token: the run it was sealed for, then the same
@@ -268,16 +352,81 @@ pub fn encode_for(run: RunId<'_>, set: &CaveatSet) -> Result<String, SealError> 
     push_str(&mut token, VERSION_2);
     token.push(char::from(CAVEAT_SEPARATOR));
     token.push_str(run.as_str());
-    write_caveats(token, set)
+    write_caveats(token, set, MAX_TOKEN_BYTES)
 }
 
-/// The half both versions share: every caveat, in order, onto whatever prefix the
+/// Writes a caveat set as a signed `v3` token: the key's id, the latest-valid time, the
+/// run, the same destinations written by the same code, and last the signature.
+///
+/// `expires` is the latest-valid time in whole seconds of Unix time. It is required, so
+/// no token is sealed without one. How far ahead to set it is the caller's choice: this
+/// library reads no clock.
+///
+/// The signature is deterministic Ed25519 (RFC 8032) over the label and the signed part
+/// (see the module docs), so the same key, expiry, run and set always give the same
+/// token, byte for byte. It counts toward [`MAX_TOKEN_BYTES`]: writing stops with
+/// [`SealError::TokenTooLong`] as soon as the signed part leaves no room for it, so this
+/// never makes a token too long to present.
+///
+/// No `present` accepts the result yet: today's denies it as `UnknownVersion`.
+pub fn encode_signed(
+    key: &SigningKey<'_>,
+    expires: u64,
+    run: RunId<'_>,
+    set: &CaveatSet,
+) -> Result<String, SealError> {
+    let separator = char::from(CAVEAT_SEPARATOR);
+    let mut token = String::new();
+    push_str(&mut token, VERSION_3);
+    token.push(separator);
+    token.push_str(key.id().as_str());
+    token.push(separator);
+    // `Display` for a `u64`: decimal, no sign, no leading zero, `0` on its own (DS-4).
+    token.push_str(&expires.to_string());
+    token.push(separator);
+    token.push_str(run.as_str());
+    // The fields so far are at most 121 bytes, so only the caveats can pass the limit.
+    let mut token = write_caveats(token, set, MAX_SIGNED_PART_BYTES)?;
+    let signature = key.sign(&signed_bytes(token.as_bytes()));
+    token.push(separator);
+    for byte in signature {
+        token.push(hex_digit(byte >> 4));
+        token.push(hex_digit(byte));
+    }
+    Ok(token)
+}
+
+/// The bytes a `v3` signature covers: the label, then the signed part (DS-2).
+///
+/// Ed25519 hashes the whole message itself, so it gets these in full rather than a
+/// digest. At most 26 + 8,063 bytes.
+fn signed_bytes(signed_part: &[u8]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(SIGNED_BYTES_LABEL.len().saturating_add(signed_part.len()));
+    bytes.extend_from_slice(SIGNED_BYTES_LABEL);
+    bytes.extend_from_slice(signed_part);
+    bytes
+}
+
+/// The lowercase hex digit for the low four bits of `byte`. Lowercase only, so each
+/// signature byte has exactly one spelling (DS-3).
+fn hex_digit(byte: u8) -> char {
+    let nibble = byte & 0x0f;
+    char::from(if nibble < 10 {
+        b'0'.wrapping_add(nibble)
+    } else {
+        b'a'.wrapping_add(nibble.wrapping_sub(10))
+    })
+}
+
+/// The part every version shares: every caveat, in order, onto whatever prefix the
 /// version wrote. Nothing about a caveat depends on which version is in front of it.
-fn write_caveats(mut token: String, set: &CaveatSet) -> Result<String, SealError> {
+/// Stops as soon as the token is longer than `limit`, so a huge set costs no more than
+/// one token's worth of writing.
+fn write_caveats(mut token: String, set: &CaveatSet, limit: usize) -> Result<String, SealError> {
     for caveat in set.caveats() {
         token.push(char::from(CAVEAT_SEPARATOR));
         write_caveat(&mut token, caveat.target());
-        if token.len() > MAX_TOKEN_BYTES {
+        if token.len() > limit {
             return Err(SealError::TokenTooLong);
         }
     }
@@ -336,8 +485,8 @@ fn split_at_separator(bytes: &[u8]) -> (&[u8], Option<&[u8]>) {
 ///
 /// The target comes only from the caller, never from the token. The decoded caveat set
 /// never leaves this module, so a hand-written token can never be turned into a
-/// caveat set and sealed again. It can still be checked, and until tokens are signed
-/// a hand-written token that lists a target in canonical form allows it.
+/// caveat set and sealed again. It can still be checked, and until signatures are
+/// verified a hand-written token that lists a target in canonical form allows it.
 pub fn lists(caveats: Caveats<'_>, target: &Target) -> Result<bool, Denial> {
     Ok(decode(caveats)?.lists(target))
 }
@@ -1166,5 +1315,254 @@ mod tests {
             token_lists(b"\xffv1", &get("/")),
             Err(Denial::UnknownVersion)
         );
+    }
+
+    // --- v3: signing --------------------------------------------------------------
+
+    /// A test key. Every test key id starts with `test-only-` (DS-10), so a token signed
+    /// with one is recognizable wherever it turns up.
+    fn test_key(id: &'static str, seed: u8) -> SigningKey<'static> {
+        assert!(id.starts_with("test-only-"));
+        SigningKey::from_seed(KeyId::new(id.as_bytes()).unwrap(), &[seed; 32]).unwrap()
+    }
+
+    fn signed(key: &SigningKey<'_>, expires: u64, run: &str, observed: &[Target]) -> String {
+        encode_signed(key, expires, run_id(run), &learn(observed)).unwrap()
+    }
+
+    /// Everything before the token's last 129 bytes, and those bytes read back as the `;`
+    /// and 64 signature bytes in 128 lowercase hex digits.
+    fn split_signature(token: &str) -> (&str, [u8; 64]) {
+        let at = token.len().checked_sub(SIGNATURE_FIELD_BYTES).unwrap();
+        let (signed_part, field) = token.split_at(at);
+        let hex = field.strip_prefix(';').expect("a `;` before the signature");
+        assert_eq!(hex.len(), 128, "{hex}");
+        assert!(
+            hex.bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)),
+            "not lowercase hex: {hex}"
+        );
+        let mut signature = [0u8; 64];
+        for (byte, pair) in signature.iter_mut().zip(hex.as_bytes().chunks(2)) {
+            *byte = u8::from_str_radix(core::str::from_utf8(pair).unwrap(), 16).unwrap();
+        }
+        (signed_part, signature)
+    }
+
+    #[test]
+    fn the_same_key_and_set_always_give_the_same_token() {
+        let observed = [get("/b"), call("tools/call", "get_document"), get("/a")];
+        let key = test_key("test-only-a", 1);
+        let first = signed(&key, 1_798_761_600, "run-1", &observed);
+        let second = signed(&key, 1_798_761_600, "run-1", &observed);
+        assert_eq!(first, second);
+        // A key rebuilt from the same seed, and the set learned in another order, too.
+        let rebuilt = test_key("test-only-a", 1);
+        let reordered = [get("/a"), get("/b"), call("tools/call", "get_document")];
+        assert_eq!(signed(&rebuilt, 1_798_761_600, "run-1", &reordered), first);
+        // Anything else changes the signature.
+        let others = [
+            signed(
+                &test_key("test-only-a", 2),
+                1_798_761_600,
+                "run-1",
+                &observed,
+            ),
+            signed(
+                &test_key("test-only-b", 1),
+                1_798_761_600,
+                "run-1",
+                &observed,
+            ),
+            signed(&key, 1_798_761_601, "run-1", &observed),
+            signed(&key, 1_798_761_600, "run-2", &observed),
+            signed(&key, 1_798_761_600, "run-1", &observed[..2]),
+        ];
+        for other in &others {
+            assert_ne!(
+                split_signature(other).1,
+                split_signature(&first).1,
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_v3_format_is_as_documented() {
+        let observed = [
+            get("/orders"),
+            observe("POST", "https", "example.com:8443", "/orders"),
+        ];
+        let token = signed(
+            &test_key("test-only-a", 1),
+            1_798_761_600,
+            "run-1",
+            &observed,
+        );
+        let (signed_part, _) = split_signature(&token);
+        assert_eq!(
+            signed_part,
+            "v3;test-only-a;1798761600;run-1;http GET https example.com /orders;\
+             http POST https example.com:8443 /orders"
+        );
+        // After the run id, the caveats are byte for byte what `v2` writes after its own.
+        let v2 = sealed_for("run-1", &observed);
+        assert_eq!(
+            signed_part.strip_prefix("v3;test-only-a;1798761600;"),
+            v2.strip_prefix("v2;")
+        );
+        assert!(token.bytes().all(|byte| (0x20..=0x7e).contains(&byte)));
+    }
+
+    #[test]
+    fn an_empty_set_is_the_fields_then_the_signature() {
+        let token = signed(&test_key("test-only-a", 1), 0, "r", &[]);
+        let (signed_part, _) = split_signature(&token);
+        assert_eq!(signed_part, "v3;test-only-a;0;r");
+        assert_eq!(token.len(), signed_part.len() + SIGNATURE_FIELD_BYTES);
+    }
+
+    #[test]
+    fn the_expiry_is_written_as_display_writes_a_u64() {
+        let key = test_key("test-only-a", 1);
+        for (expires, written) in [
+            (0, "0"),
+            (1, "1"),
+            (10, "10"),
+            (u64::MAX, "18446744073709551615"),
+        ] {
+            let token = signed(&key, expires, "r", &[]);
+            assert_eq!(
+                split_signature(&token).0,
+                format!("v3;test-only-a;{written};r")
+            );
+        }
+    }
+
+    #[test]
+    fn the_signed_bytes_are_the_label_then_the_signed_part() {
+        // The label is written out here, not read from the constant, so a change to it
+        // fails this test.
+        let label: &[u8] = b"purnell-maneuver token v3\x00";
+        assert_eq!(label.len(), 26);
+        let bytes = signed_bytes(b"v3;test-only-a;0;r");
+        assert!(bytes.starts_with(label), "{bytes:?}");
+        assert_eq!(bytes.get(26..), Some(&b"v3;test-only-a;0;r"[..]));
+        assert_eq!(bytes.len(), 26 + 18);
+    }
+
+    #[test]
+    fn the_signature_is_ed25519_over_the_label_and_the_signed_part() {
+        let key = test_key("test-only-a", 1);
+        let token = signed(&key, 1_798_761_600, "run-1", &[get("/a")]);
+        let (signed_part, signature) = split_signature(&token);
+        let signature = ed25519_compact::Signature::new(signature);
+        let public = key.public_key();
+        let mut message = b"purnell-maneuver token v3\x00".to_vec();
+        message.extend_from_slice(signed_part.as_bytes());
+        assert_eq!(public.verify(&message, &signature), Ok(()));
+        // Without the label, or over the whole token text, it does not verify (SIG-9).
+        assert!(public.verify(signed_part.as_bytes(), &signature).is_err());
+        assert!(public.verify(token.as_bytes(), &signature).is_err());
+    }
+
+    #[test]
+    fn a_signed_token_at_the_limit_is_written_and_one_byte_over_is_refused() {
+        let key = test_key("test-only-a", 1);
+        // The fields in front of the caveats, then two caveats whose paths make up the
+        // rest: each caveat is ";http GET https example.com " (28 bytes) plus its path.
+        let header = "v3;test-only-a;1798761600;run-1".len();
+        let room = MAX_TOKEN_BYTES - SIGNATURE_FIELD_BYTES - header - 2 * 28;
+        let first = get(&format!("/a{}", "x".repeat(room / 2 - 2)));
+        let fits = get(&format!("/b{}", "x".repeat(room - room / 2 - 2)));
+        let over = get(&format!("/b{}", "x".repeat(room - room / 2 - 1)));
+
+        let token = signed(&key, 1_798_761_600, "run-1", &[first.clone(), fits]);
+        assert_eq!(token.len(), MAX_TOKEN_BYTES);
+        assert!(split_signature(&token).0.ends_with('x'));
+
+        // One byte more. The signed part alone (8,064 bytes) is under the limit, so this
+        // is refused only because the signature counts toward it.
+        assert_eq!(
+            encode_signed(&key, 1_798_761_600, run_id("run-1"), &learn(&[first, over])),
+            Err(SealError::TokenTooLong)
+        );
+    }
+
+    #[test]
+    fn sealing_more_than_fits_with_a_signature_is_refused() {
+        let key = test_key("test-only-a", 1);
+        let long = |i: usize| get(&format!("/{i}{}", "a".repeat(4000)));
+        assert!(encode_signed(&key, 0, run_id("r"), &learn(&[long(0)])).is_ok());
+        assert_eq!(
+            encode_signed(&key, 0, run_id("r"), &learn(&[long(0), long(1), long(2)])),
+            Err(SealError::TokenTooLong)
+        );
+    }
+
+    /// DS-9, step 1: nothing reads `v3` yet, so a signed token denies exactly as any
+    /// other unknown version did before signing existed.
+    #[test]
+    fn a_signed_token_is_not_accepted_by_present_yet() {
+        let token = signed(&test_key("test-only-a", 1), u64::MAX, "run-1", &[get("/")]);
+        assert_eq!(present(token.as_bytes()), Err(Denial::UnknownVersion));
+        assert_eq!(
+            token_lists(token.as_bytes(), &get("/")),
+            Err(Denial::UnknownVersion)
+        );
+    }
+
+    #[test]
+    fn malformed_key_ids_are_refused() {
+        let over = "a".repeat(MAX_KEY_ID_BYTES + 1);
+        for bad in [
+            "",
+            over.as_str(),
+            "seal 1",
+            "seal;1",
+            "seal.1",
+            "seal/1",
+            "s\u{e9}al",
+        ] {
+            assert_eq!(
+                KeyId::new(bad.as_bytes()),
+                Err(Denial::MalformedKeyId),
+                "{bad:?}"
+            );
+        }
+        let longest = "a".repeat(MAX_KEY_ID_BYTES);
+        assert_eq!(
+            KeyId::new(longest.as_bytes()).map(|id| id.as_str()),
+            Ok(longest.as_str())
+        );
+    }
+
+    #[test]
+    fn the_key_id_alphabet_is_exactly_the_run_ids() {
+        for byte in 0u8..=255 {
+            let allowed = byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+            assert_eq!(
+                KeyId::new(&[byte]).is_ok(),
+                allowed,
+                "byte {byte:#04x} ({:?})",
+                char::from(byte)
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_id_is_never_folded() {
+        let lower = KeyId::new(b"k-1").unwrap();
+        let upper = KeyId::new(b"K-1").unwrap();
+        assert_ne!(lower, upper);
+        assert_eq!(upper.as_str(), "K-1");
+    }
+
+    #[test]
+    fn every_hex_digit_is_lowercase_and_in_order() {
+        let digits: String = (0u8..16).map(hex_digit).collect();
+        assert_eq!(digits, "0123456789abcdef");
+        // Only the low four bits count, so the high half of a byte is shifted down first.
+        assert_eq!(hex_digit(0xf3), '3');
     }
 }

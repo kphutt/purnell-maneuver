@@ -13,7 +13,8 @@ name = "token"
 # docs/design/token-signing.md). The canonicalizer and the token format stay hand-written,
 # so nothing in the security core parses on someone else's terms. `ed25519-compact` has no
 # dependencies, no build script and no proc-macro, and `default-features = false` keeps it
-# `no_std` (no `random`, so the core still has no source of randomness).
+# `no_std` (no `random`, so the core still has no source of randomness). Never turn on
+# `self-verify`: it adds an `expect` inside `sign`, which is a panic path (DS-6).
 [dependencies]
 ed25519-compact = { version = "=2.6.1", default-features = false }
 

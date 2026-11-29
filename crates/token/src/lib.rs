@@ -12,11 +12,14 @@
 //! - [`Caveat`] and [`CaveatSet`]: the destinations a token allows. The only public way
 //!   to get a caveat set is [`learn`], from targets that came out of [`canonicalize`],
 //!   and no public function turns text into a caveat. That holds for code; it does not
-//!   stop a person from writing a token by hand, which `gate` honors until tokens
-//!   are signed (see the README's "Known limits").
-//! - [`encode`], [`encode_for`], [`present`] and [`lists`]: the token's byte format.
-//!   They live in one small private module, and nothing else in the workspace knows the
-//!   format.
+//!   stop a person from writing a token by hand, which `gate` honors until
+//!   signatures are verified (see the README's "Known limits").
+//! - [`encode`], [`encode_for`], [`encode_signed`], [`present`] and [`lists`]: the
+//!   token's byte format. They live in one small private module, and nothing else in the
+//!   workspace knows the format.
+//! - [`SigningKey`] and [`KeyId`]: the Ed25519 key [`encode_signed`] signs a `v3` token
+//!   with, built from a 32-byte seed, and the id the token names it by. No [`present`]
+//!   accepts a `v3` token yet, so signing accepts nothing that was not accepted before.
 //! - [`RunId`]: the opaque id a `v2` token carries, naming the run it was sealed for.
 //!   [`present`] splits a token into that id and a [`Caveats`] handle, and the handle is
 //!   the only thing `gate::check` is ever given, so what checks a request can never read
@@ -32,14 +35,11 @@
 
 extern crate alloc;
 
-// The signature library (D-6) is a dependency of this crate before any code here calls it:
-// signing and verifying arrive in later changes, and the Wycheproof test already runs it.
-use ed25519_compact as _;
-
 mod canonical;
 mod caveat;
 mod denial;
 mod format;
+mod key;
 mod target;
 
 pub use canonical::{
@@ -49,7 +49,8 @@ pub use canonical::{
 pub use caveat::{learn, Caveat, CaveatSet};
 pub use denial::Denial;
 pub use format::{
-    encode, encode_for, lists, present, Caveats, Presented, RunId, SealError, MAX_RUN_ID_BYTES,
-    MAX_TOKEN_BYTES,
+    encode, encode_for, encode_signed, lists, present, Caveats, KeyId, Presented, RunId, SealError,
+    MAX_KEY_ID_BYTES, MAX_RUN_ID_BYTES, MAX_TOKEN_BYTES,
 };
+pub use key::{SigningKey, SigningKeyError};
 pub use target::{HttpTarget, McpFacts, McpTarget, RequestFacts, Target};

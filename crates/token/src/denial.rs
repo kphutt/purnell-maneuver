@@ -21,6 +21,11 @@ pub enum Denial {
     /// and `_`. The same rule refuses a run id offered to
     /// [`RunId::new`](crate::RunId::new).
     MalformedRunId,
+    /// A key id is empty, longer than [`crate::MAX_KEY_ID_BYTES`], or carries a byte
+    /// outside `A-Z`, `a-z`, `0-9`, `-` and `_`. Today only
+    /// [`KeyId::new`](crate::KeyId::new) gives it; once `v3` tokens are verified, a token
+    /// carrying such an id denies with it too.
+    MalformedKeyId,
     /// The token named a version this build knows but its body is not exactly what
     /// `seal` would have written.
     MalformedToken,
@@ -85,6 +90,7 @@ impl Denial {
             Denial::TokenTooLong => "token_too_long",
             Denial::UnknownVersion => "unknown_version",
             Denial::MalformedRunId => "malformed_run_id",
+            Denial::MalformedKeyId => "malformed_key_id",
             Denial::MalformedToken => "malformed_token",
             Denial::UnknownCaveatKind => "unknown_caveat_kind",
             Denial::RequestTooLong => "request_too_long",
@@ -114,6 +120,7 @@ mod tests {
         Denial::TokenTooLong,
         Denial::UnknownVersion,
         Denial::MalformedRunId,
+        Denial::MalformedKeyId,
         Denial::MalformedToken,
         Denial::UnknownCaveatKind,
         Denial::RequestTooLong,
@@ -137,6 +144,7 @@ mod tests {
             | Denial::TokenTooLong
             | Denial::UnknownVersion
             | Denial::MalformedRunId
+            | Denial::MalformedKeyId
             | Denial::MalformedToken
             | Denial::UnknownCaveatKind
             | Denial::RequestTooLong
