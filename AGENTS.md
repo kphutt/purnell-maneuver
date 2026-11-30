@@ -210,4 +210,5 @@ Only the maintainer's backlog-sync pull requests (titled `chore(backlog):`) edit
 `purnell-maneuver-backlog.md`, `purnell-maneuver-archive.md` and `purnell-maneuver-notes.md`,
 so a contributor's pull request never does, whatever its title. The rules for the backlog
 step are at the bottom of
-[purnell-maneuver-backlog.md](purnell-maneuver-backlog.md#how-this-file-works).
+[purnell-maneuver-backlog.md](purnell-maneuver-backlog.md#how-this-file-works). The backlog step adds
+each new row to exactly one feature's Rows cell and drops archived IDs from Rows.
