@@ -76,12 +76,29 @@ IDLE_SECONDS = 660  # no bytes either way this long cuts a connection; longer th
 HEAD_LIMIT = 8192  # the longest request head the relay accepts
 
 
+def strict_head(head: bytes) -> bool:
+    """True only if every line ends in CRLF, no line is folded, and nothing else hides a line end.
+
+    The relay and the model's HTTP server must split a head the same way, or a second request
+    can hide inside the first. Go's server, which Ollama uses, also ends a line at a bare LF and
+    joins a line that starts with a space or tab onto the one before. So both are refused, as is
+    a bare CR or a NUL.
+    """
+    if head.count(b"\n") != head.count(b"\r\n") or head.count(b"\r") != head.count(b"\r\n"):
+        return False
+    if b"\x00" in head:
+        return False
+    return not any(line[:1] in (b" ", b"\t") for line in head.split(b"\r\n")[1:])
+
+
 def body_length(head: bytes) -> int | None:
     """The body length a request head declares, or None if the relay won't forward it.
 
     The relay forwards one request per connection, so it must know where that request ends.
     A chunked body, or a missing, repeated or malformed Content-Length on a body, is refused.
     """
+    if not strict_head(head):
+        return None
     lengths = []
     for line in head.split(b"\r\n")[1:]:
         name, sep, value = line.partition(b":")
@@ -236,9 +253,10 @@ class Relay:
                 conn.last = time.monotonic()
                 if left is None:
                     buf += chunk
-                    end = buf.find(b"\r\n\r\n")
+                    end = buf.find(b"\r\n\r\n", 0, HEAD_LIMIT)
                     if end < 0:
-                        if len(buf) >= HEAD_LIMIT:
+                        # A read can end between a CR and its LF, so a trailing CR waits.
+                        if len(buf) >= HEAD_LIMIT or not strict_head(buf.removesuffix(b"\r")):
                             break
                         continue
                     head, chunk = buf[: end + 4], buf[end + 4 :]

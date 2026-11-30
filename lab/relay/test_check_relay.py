@@ -329,6 +329,20 @@ class RelayShape(unittest.TestCase):
         self.assertIsNone(relay.body_length(head("Content-Length: 3", "Content-Length: 4")))
         self.assertIsNone(relay.body_length(head("Content-Length: -1")))
 
+    def test_a_head_another_parser_could_split_differently_is_refused(self):
+        bad = [
+            "GET /api/tags HTTP/1.1\r\nHost: x\n\r\n",
+            "GET /api/tags HTTP/1.1\r\nX-A: a\r\n Content-Length: 5\r\n\r\n",
+            "GET /api/tags HTTP/1.1\r\nX-A: a\r\n\tContent-Length: 5\r\n\r\n",
+            "GET /api/tags HTTP/1.1\r\nX-A: a\rb\r\n\r\n",
+            "GET /api/tags HTTP/1.1\r\nX-A: \x00\r\n\r\n",
+        ]
+        for head in bad:
+            with self.subTest(head=head):
+                self.assertFalse(relay.strict_head(head.encode()))
+                self.assertIsNone(relay.body_length(head.encode()))
+        self.assertTrue(relay.strict_head(b"GET /api/tags HTTP/1.1\r\nHost: x\r\n\r\n"))
+
     def test_idle_cut_outlasts_the_chat_timeout(self):
         self.assertGreater(relay.IDLE_SECONDS, 600)
 
@@ -412,6 +426,26 @@ class RelayLifecycle(unittest.TestCase):
                    + "0" + CRLF + CRLF).encode())
         self.assertEqual(c.recv(100), b"")
         self.assertEqual(self.relay.requests, ["POST /api/pull"])
+
+    def test_a_request_hidden_behind_a_bare_lf_is_not_forwarded(self):
+        c = self.client()
+        c.sendall(("GET /api/tags HTTP/1.1" + CRLF + "Host: x\n\n"
+                   + "POST /api/pull HTTP/1.1" + CRLF + "Content-Length: 0" + CRLF + CRLF).encode())
+        self.assertEqual(c.recv(100), b"")
+        self.assertEqual(self.relay.requests, ["GET /api/tags"])
+        self.assertNotIn("POST /api/pull", self.relay.requests[1:])
+
+    def test_a_read_that_ends_between_cr_and_lf_still_forwards(self):
+        c = self.client()
+        c.sendall(b"GET /api/tags HTTP/1.1\r")
+        time.sleep(0.2)
+        c.sendall(b"\nHost: x\r\n\r\n")
+        self.assertTrue(c.recv(100).startswith(b"GET /api/tags"))
+
+    def test_a_head_over_the_limit_in_one_read_is_not_forwarded(self):
+        c = self.client()
+        c.sendall(("GET /api/tags HTTP/1.1" + CRLF + "X-Pad: " + "a" * 20000 + CRLF + CRLF).encode())
+        self.assertEqual(c.recv(100), b"")
 
     def test_connections_over_the_cap_are_closed(self):
         with mock.patch.object(relay, "MAX_CONNECTIONS", 1):
