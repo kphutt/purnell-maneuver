@@ -1,0 +1,9 @@
+{
+  "name": "purnell-maneuver-srt",
+  "private": true,
+  "description": "Pins srt, the sandbox around the lab's agents. Install with npm ci --ignore-scripts inside WSL or Linux.",
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@anthropic-ai/sandbox-runtime": "0.0.83"
+  }
+}
