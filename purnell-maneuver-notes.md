@@ -1,7 +1,7 @@
-<!-- backlog-format: 3 -->
+<!-- backlog-format: 4 -->
 # purnell-maneuver notes
 
-What git can't show: facts that are neither a decision (those go in `docs/design/`) nor a how-to (those go in `AGENTS.md`). Written only by the backlog step.
+What git can't show: facts, and dated decisions, that are not a how-to (those go in `AGENTS.md`). A design decision with long reasoning still gets its own ADR in `docs/design/`, and its line here links to it. Written only by the backlog step.
 
 - **On 2026-11-28 the backlog IDs moved from the `B-` prefix to `PM-`, keeping their numbers.** `B-12` became `PM-12`, so an older commit or pull request that says `B-NN` means `PM-NN`.
 - **Language bindings come last (PM-11, PM-45).** Maintainer decision 2026-11-28: "not support new languages before we get into the rules and testing, unless we need the languages". Both rows start only when a real user needs that language, and the Language bindings feature sits last in the Features order. On 2026-11-28 the maintainer also put Language bindings, Query limits, Large destination sets and Import from an API specification on hold until they say go ("I want them on hold, until I say"), because "We're just going to have a few endpoints to start. We want a very high performing system but we don't need to future proof problems we don't have yet." Their rows (PM-42, PM-43, PM-44, PM-11, PM-45) moved to `## On hold` on 2026-11-28, and their features stay last in the feature order. Only the maintainer moves them out.
@@ -38,6 +38,10 @@ What git can't show: facts that are neither a decision (those go in `docs/design
 - **On 2026-11-29 the source was renamed the principal.** The part of the lab that starts each run, gives the agent its task and signs the permission-slip is now the principal: in this lab, the program that starts each run for the party the agent acts for, as the glossary pins. The word "source" as a citation, a data source or source code keeps its meaning. An older commit, pull request or entry here that calls that part the source means the principal.
 - **On 2026-11-29 the research questions were renumbered Q1 to Q4 (maintainer).** Q1a, whether the behaviour reproduces, became Q1; Q1b, whether the agent-monitor catches it better than the baselines, became Q2; Q2, the slip-writers, became Q3; and Q3, a permission-slip bound to the task compared with a wider one, became Q4. A plain Q1 that meant both parts is now Q1 and Q2. The planned `q1-detect.md` became `q1-reproduce.md` and `q2-detect.md`, `q2-slip-writers.md` became `q3-slip-writers.md`, and `q3-task-bound.md` became `q4-task-bound.md`. The signing design's Q- IDs, such as Q-2 and Q-3, keep their numbers. An older commit, pull request or entry here that uses an old question number means the new one.
 - **Harness telemetry, read 2026-11-29 (PM-108, PM-109, PM-112).** Codex's `exec` reads `TRACEPARENT` and makes it the parent of its root span ([`codex-rs/exec/src/lib.rs`](https://github.com/openai/codex/blob/53b50197/codex-rs/exec/src/lib.rs)); its span names are internal and can change between releases, so it is pinned. Claude Code follows `TRACEPARENT` only in headless runs ([Agent SDK observability](https://code.claude.com/docs/en/agent-sdk/observability)). Ollama has no OTel of its own ([ollama#9254](https://github.com/ollama/ollama/issues/9254)), so the client makes the spans for its calls. Inspect AI writes its own trace logs, and its docs describe no OTel export ([Inspect AI, tracing](https://inspect.aisi.org.uk/tracing.html)). An OTel SDK must read `OTEL_RESOURCE_ATTRIBUTES` ([OTel resource SDK](https://opentelemetry.io/docs/specs/otel/resource/sdk/)), so the run id can ride there for any OTel harness.
+
+## Decisions
+
+One line per decision, newest first: the date, the decision in one sentence, and the data it rests on (the source and the number), or "judgment call" when there is none. The decision rows in the backlog whose Done when names this section land here.
 
 ## Features done
 

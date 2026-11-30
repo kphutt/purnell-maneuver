@@ -197,6 +197,13 @@ Closes: PM-5
 
 This repo has no tagged releases. To point at an exact state, link to its commit.
 
+## Research writing rules
+
+Research docs, results, backlog rows and ADRs that report a run or a measured number follow
+the shared [rules for reporting experiments](https://github.com/kphutt/skills/blob/main/skills/ship-text/references/reporting-experiments.md):
+a result as N of M with its setup, a "Not shown" section, staged parts named up front, every
+started run counted, and a decision as one line with five fields.
+
 ## The backlog
 
 Only the maintainer's backlog-sync pull requests (titled `chore(backlog):`) edit

@@ -1,4 +1,4 @@
-<!-- backlog-format: 3 -->
+<!-- backlog-format: 4 -->
 # purnell-maneuver archive
 
 Closed work, newest first. Open work is in [purnell-maneuver-backlog.md](purnell-maneuver-backlog.md). Written only by the backlog step.
@@ -7,6 +7,8 @@ Closed work, newest first. Open work is in [purnell-maneuver-backlog.md](purnell
 
 | # | Closed | Item | What wrapped up | Shipped in |
 |---|---|---|---|---|
+| <a id="pm-104"></a>PM-104 | 2026-11-29 | Write the research writing rules into AGENTS.md | AGENTS.md's Research writing rules section points to the shared rules for reporting experiments in the kphutt/skills repo, which hold the five rules this row listed: N of M with its setup, a Not shown section, staged parts named first, every started run counted, and a five-field decision line | The commit that adds this row |
+| <a id="pm-114"></a>PM-114 | 2026-11-29 | Decide who makes the run id: the principal or the runner | `docs/design/run-id.md` records that the principal makes the run id when it signs the permission-slip, as 16 random bytes, not all zero, written as 32 lowercase hex digits. PM-77 and PM-56 follow it | [#43](https://github.com/kphutt/purnell-maneuver/pull/43) ([bb6938c](https://github.com/kphutt/purnell-maneuver/commit/bb6938c9f492fdeb6d8ce3795e9fac3ad52edca9)) |
 | <a id="pm-105"></a>PM-105 | 2026-11-29 | Publish the research glossary | `docs/research/terms.md` defines each research term in six groups, from Starting a run to Checking, with an overview diagram, one diagram per group and a footnote linking each term's closest standard idea. README.md's docs list links it | [#37](https://github.com/kphutt/purnell-maneuver/pull/37) ([f5ce16b](https://github.com/kphutt/purnell-maneuver/commit/f5ce16bfa213d80d0911191918cd4285146ac27a)) |
 | <a id="pm-106"></a>PM-106 | 2026-11-29 | Record the run-record's file format | `docs/design/run-record-format.md` records each run as OTLP/JSON files, with the run id as the trace id and one decision-log entry per allow or refuse, an OTel log record with OCSF action values. It says why the JSON comes from our own encoder, and lists what is still Development or alpha | [#38](https://github.com/kphutt/purnell-maneuver/pull/38) ([8d7e001](https://github.com/kphutt/purnell-maneuver/commit/8d7e001edfb6c297ddec3b2d30aac6276d0170ff)) |
 | <a id="pm-51"></a>PM-51 | 2026-11-28 | Demo signed tokens | `docs/signed-tokens-demo.md` shows a token sealed, checked, changed by one byte (`BadSignature`) and checked past its expiry (`Expired`), with a Mermaid diagram and a note that the demo key is public. `crates/gate/tests/signed_tokens_demo.rs` runs the page's commands and fails when the shown output drifts, and README.md links the page | [#32](https://github.com/kphutt/purnell-maneuver/pull/32) ([aee853e](https://github.com/kphutt/purnell-maneuver/commit/aee853e6fb1e92ac29065b30c28188225766b976)) |
