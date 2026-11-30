@@ -28,13 +28,21 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
-      # Standard-library Python, so no dependencies. Runs only when a backlog file or the
-      # checker itself changes; CI runs the same command on every pull request.
+      # Standard-library Python, so no dependencies. Both run on every commit, as CI runs
+      # them on every pull request: the check, then a copy with a broken row it must refuse.
       - id: check-backlog
         name: check the backlog files
         entry: python scripts/check_backlog.py purnell-maneuver PM .
         language: python
-        files: ^(purnell-maneuver-(backlog|archive|notes)\.md|scripts/check_backlog\.py)$
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: check-backlog-bites
+        name: the backlog check refuses a broken row
+        entry: python scripts/check_backlog_bites.py
+        language: python
+        always_run: true
         pass_filenames: false
         stages: [pre-commit]
 
