@@ -20,6 +20,7 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -69,20 +70,69 @@ def write_all(fd: int, data: bytes) -> None:
         view = view[os.write(fd, view):]
 
 
-class Relay:
-    """Listens on LISTEN and pipes each connection through its own winpipe.py."""
+MAX_CONNECTIONS = 8  # more at once are closed on arrival
+IDLE_SECONDS = 300  # a connection with no bytes either way for this long is cut
+HEAD_LIMIT = 8192  # how much of a request the relay reads to find its first line
 
-    def __init__(self, windows_python: str, winpipe_path: str) -> None:
+
+def request_line(head: bytes) -> str:
+    """The method and path of a request's first line, nothing else. "?" if it has none."""
+    parts = head.split(b"\r\n", 1)[0].decode("latin-1").split(" ")
+    if len(parts) != 3 or not parts[0].isalpha() or not parts[0].isupper():
+        return "?"
+    path = parts[1]
+    if path.startswith(("http://", "https://")):
+        path = "/" + path.split("://", 1)[1].partition("/")[2]
+    if not path.startswith("/"):
+        return "?"
+    return f"{parts[0]} {path.split('?', 1)[0]}"
+
+
+class Conn:
+    """One accepted connection and the winpipe.py serving it."""
+
+    def __init__(self, sock: socket.socket, now: float) -> None:
+        self.sock = sock
+        self.child: subprocess.Popen | None = None
+        self.last = now
+        self.thread: threading.Thread | None = None
+
+
+def idle(conns: list[Conn], now: float, limit: float) -> list[Conn]:
+    """The connections with no traffic either way for longer than the limit."""
+    return [c for c in conns if now - c.last > limit]
+
+
+def end(conn: Conn) -> None:
+    """Cut a connection both ways and stop its winpipe.py, if it has one."""
+    try:
+        conn.sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    if conn.child is not None and conn.child.poll() is None:
+        conn.child.kill()
+
+
+class Relay:
+    """Listens on 127.0.0.1 and pipes each connection through its own winpipe.py.
+
+    `port` is for the tests, which pass 0. The host is always 127.0.0.1.
+    """
+
+    def __init__(self, windows_python: str, winpipe_path: str, port: int = LISTEN[1]) -> None:
         self.command = pipe_command(windows_python, winpipe_path)
         self.lock = threading.Lock()
-        self.children: set[subprocess.Popen] = set()
+        self.active: list[Conn] = []
         self.connections = 0
-        self.stopping = threading.Event()
+        self.turned_away = 0
+        self.requests: list[str] = []
+        self.stopping = False
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind(LISTEN)  # raises if anything else holds the port
+        self.sock.bind((LISTEN[0], port))  # raises if anything else holds the port
         self.sock.listen()
         self.sock.settimeout(0.5)
+        self.port = self.sock.getsockname()[1]
         self.thread = threading.Thread(target=self._accept_loop, daemon=True)
 
     def start(self) -> Relay:
@@ -90,73 +140,106 @@ class Relay:
         return self
 
     def _accept_loop(self) -> None:
-        while not self.stopping.is_set():
+        while True:
+            with self.lock:
+                for c in idle(self.active, time.monotonic(), IDLE_SECONDS):
+                    end(c)
             try:
-                conn, _ = self.sock.accept()
+                sock, _ = self.sock.accept()
             except socket.timeout:
                 continue
             except OSError:
                 return
             with self.lock:
+                if self.stopping or len(self.active) >= MAX_CONNECTIONS:
+                    self.turned_away += 1
+                    sock.close()
+                    continue
                 self.connections += 1
-            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+                conn = Conn(sock, time.monotonic())
+                conn.thread = threading.Thread(target=self._serve, args=(conn,), daemon=True)
+                self.active.append(conn)
+            conn.thread.start()
 
-    def _serve(self, conn: socket.socket) -> None:
-        conn.settimeout(None)
+    def _serve(self, conn: Conn) -> None:
         try:
-            child = subprocess.Popen(self.command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     bufsize=0)
-        except OSError:
-            conn.close()
-            return
-        with self.lock:
-            self.children.add(child)
-
-        def upstream() -> None:
+            with self.lock:
+                if self.stopping:
+                    return
             try:
-                while chunk := conn.recv(CHUNK):
-                    write_all(child.stdin.fileno(), chunk)
+                child = subprocess.Popen(self.command, stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, bufsize=0)
+            except OSError:
+                return
+            with self.lock:
+                conn.child = child
+                if self.stopping:
+                    child.kill()
+            threading.Thread(target=self._upstream, args=(conn, child), daemon=True).start()
+            try:
+                while chunk := os.read(child.stdout.fileno(), CHUNK):
+                    conn.last = time.monotonic()
+                    conn.sock.sendall(chunk)
             except OSError:
                 pass
-            try:
-                child.stdin.close()
-            except OSError:
-                pass
+        finally:
+            end(conn)
+            conn.sock.close()
+            if conn.child is not None:
+                try:
+                    conn.child.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    conn.child.kill()
+                    conn.child.wait()
+                for pipe in (conn.child.stdin, conn.child.stdout):
+                    try:
+                        pipe.close()
+                    except OSError:
+                        pass
+            with self.lock:
+                if conn in self.active:
+                    self.active.remove(conn)
 
-        threading.Thread(target=upstream, daemon=True).start()
+    def _upstream(self, conn: Conn, child: subprocess.Popen) -> None:
+        head, recorded = b"", False
         try:
-            while chunk := os.read(child.stdout.fileno(), CHUNK):
-                conn.sendall(chunk)
+            while chunk := conn.sock.recv(CHUNK):
+                conn.last = time.monotonic()
+                if not recorded:
+                    head += chunk
+                    if b"\r\n" in head or len(head) >= HEAD_LIMIT:
+                        recorded = self._record(head)
+                write_all(child.stdin.fileno(), chunk)
         except OSError:
             pass
-        finally:
-            conn.close()
-            self._reap(child)
-
-    def _reap(self, child: subprocess.Popen) -> None:
+        if not recorded:
+            self._record(head)
         try:
-            child.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait()
+            child.stdin.close()
+        except OSError:
+            pass
+
+    def _record(self, head: bytes) -> bool:
         with self.lock:
-            self.children.discard(child)
+            self.requests.append(request_line(head))
+        return True
 
     def stop(self) -> None:
-        """Stop listening, then end every winpipe.py still running."""
-        self.stopping.set()
+        """Stop listening, cut every connection and end every winpipe.py."""
+        with self.lock:
+            self.stopping = True
         self.sock.close()
         self.thread.join(timeout=5)
         with self.lock:
-            live = list(self.children)
-        for child in live:
-            child.terminate()
-        for child in live:
-            try:
-                child.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait()
+            conns = list(self.active)
+            for c in conns:
+                end(c)
+        for c in conns:
+            if c.thread is not None:
+                c.thread.join(timeout=10)
+            if c.child is not None and c.child.poll() is None:
+                c.child.kill()
+                c.child.wait()
 
 
 def main() -> int:

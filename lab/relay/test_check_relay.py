@@ -11,7 +11,11 @@ import argparse
 import contextlib
 import io
 import json
+import socket
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,6 +26,8 @@ import relay  # noqa: E402
 import winpipe  # noqa: E402
 
 GW = "192.0.2.254"
+CRLF = chr(13) + chr(10)
+ECHO = chr(10).join(["import os", "while d := os.read(0, 65536):", "    os.write(1, d)", ""])
 TARGETS = cr.refusal_targets([GW])
 PINNED = cr.WEIGHTS_DIGEST
 MODELFILE = (
@@ -55,9 +61,13 @@ def decisions() -> dict:
     return {"allowed": [cr.OLLAMA] * 3, "denied": list(TARGETS)}
 
 
-def run_judge(result=None, dec=None, conns=3, hits=0, srt_exit=0) -> dict:
+RELAYED = ["GET /api/tags", "POST /api/show", "POST /api/chat"]
+
+
+def run_judge(result=None, dec=None, conns=3, requests=None, hits=0, srt_exit=0) -> dict:
     rows = cr.judge(result if result is not None else passing_result(), TARGETS,
-                    dec if dec is not None else decisions(), conns, hits, srt_exit)
+                    dec if dec is not None else decisions(), conns,
+                    requests if requests is not None else list(RELAYED), hits, srt_exit)
     return {cid: held for cid, held, _ in rows}
 
 
@@ -154,7 +164,7 @@ class Judge(unittest.TestCase):
         self.assertFalse(run_judge(srt_exit=None)["srt-exit"])
 
     def test_an_empty_run_fails_everything(self):
-        rows = run_judge(result={}, dec={}, conns=0)
+        rows = run_judge(result={}, dec={}, conns=0, requests=[])
         self.assertFalse(any(v for k, v in rows.items() if k not in ("srt-exit",) and
                              not k.startswith("sentinel")))
 
@@ -173,6 +183,16 @@ class Judge(unittest.TestCase):
         r["refusals"][1]["proxy_error"] = " "
         self.assertFalse(run_judge(result=r)[f"refused {TARGETS[1]}"])
 
+    def test_a_403_with_another_srt_header_is_not_a_refusal(self):
+        r = passing_result()
+        r["refusals"][0]["proxy_error"] = "unrelated-error"
+        self.assertFalse(run_judge(result=r)[f"refused {TARGETS[0]}"])
+
+    def test_a_502_with_srt_header_is_not_a_refusal(self):
+        r = passing_result()
+        r["refusals"][0]["status"] = 502
+        self.assertFalse(run_judge(result=r)[f"refused {TARGETS[0]}"])
+
     def test_a_refusal_srt_did_not_log_fails(self):
         dec = decisions()
         dec["denied"].remove(TARGETS[2])
@@ -184,8 +204,20 @@ class Judge(unittest.TestCase):
         self.assertFalse(run_judge(result=r)[f"refused {TARGETS[2]}"])
 
     def test_the_relay_must_carry_every_model_call(self):
-        self.assertFalse(run_judge(conns=0)["through-relay"])
-        self.assertFalse(run_judge(conns=2)["through-relay"])
+        self.assertFalse(run_judge(conns=0, requests=[])["through-relay"])
+        self.assertFalse(run_judge(conns=2, requests=RELAYED[:2])["through-relay"])
+
+    def test_an_unrelated_third_connection_is_not_the_chat(self):
+        rows = run_judge(requests=["GET /api/tags", "POST /api/show", "GET /"])
+        self.assertFalse(rows["through-relay"])
+
+    def test_an_extra_connection_fails(self):
+        self.assertFalse(run_judge(conns=4, requests=RELAYED + ["GET /"])["through-relay"])
+        self.assertFalse(run_judge(conns=4)["through-relay"])
+
+    def test_a_repeated_call_is_not_another(self):
+        rows = run_judge(requests=["GET /api/tags", "POST /api/chat", "POST /api/chat"])
+        self.assertFalse(rows["through-relay"])
 
     def test_srt_must_log_allowing_ollama(self):
         dec = decisions()
@@ -195,7 +227,7 @@ class Judge(unittest.TestCase):
     def test_a_skipped_chat_fails(self):
         r = passing_result()
         r["chat"] = {"status": None, "detail": "skipped: pinned weights not confirmed"}
-        rows = run_judge(result=r)
+        rows = run_judge(result=r, conns=2, requests=RELAYED[:2])
         self.assertFalse(rows["model-reply"])
         self.assertFalse(rows["through-relay"])
 
@@ -206,11 +238,14 @@ class Judge(unittest.TestCase):
 class Inside(unittest.TestCase):
     """The client inside srt asks for a reply only after the weights match, and never pulls."""
 
-    def run_inside(self, modelfile: str, listed: str = cr.MODEL) -> tuple[dict, list[str]]:
+    def run_inside(self, modelfile: str, listed: str = cr.MODEL,
+                   broken: str = "") -> tuple[dict, list[str]]:
         urls = []
 
         def fake_call(url, body=None, timeout=10):
             urls.append(url)
+            if broken and url.endswith(broken):
+                return {"status": 200, "body": "<html>not json</html>"}
             if url.endswith("/api/tags"):
                 return {"status": 200, "body": json.dumps({"models": [{"name": listed}]})}
             if url.endswith("/api/show"):
@@ -244,17 +279,51 @@ class Inside(unittest.TestCase):
                          [f"http://{cr.OLLAMA}/api/tags"])
         self.assertFalse(res["tags"]["has_model"])
 
+    def test_a_malformed_answer_still_runs_the_refusals(self):
+        for broken in ("/api/tags", "/api/show", "/api/chat"):
+            with self.subTest(broken=broken):
+                res, _ = self.run_inside(MODELFILE, broken=broken)
+                self.assertEqual([r["target"] for r in res["refusals"]], TARGETS)
+                self.assertFalse(run_judge(result=res)["model-reply"])
+
     def test_never_pulls(self):
         _, urls = self.run_inside(MODELFILE)
         self.assertFalse(any("pull" in u for u in urls))
 
 
 class RelayShape(unittest.TestCase):
-    def test_listens_only_on_loopback(self):
-        self.assertEqual(relay.LISTEN, ("127.0.0.1", 11434))
+    def test_binds_only_loopback(self):
+        with mock.patch.object(relay.socket, "socket") as sock:
+            relay.Relay("py.exe", "C:/w.py")
+        sock.return_value.bind.assert_called_once_with(("127.0.0.1", 11434))
 
     def test_winpipe_dials_only_windows_loopback(self):
-        self.assertEqual(winpipe.TARGET, ("127.0.0.1", 11434))
+        conn = mock.MagicMock()
+        conn.recv.return_value = b""
+        with mock.patch.object(sys, "argv", ["winpipe.py"]), \
+                mock.patch.object(sys, "platform", "linux"), \
+                mock.patch.object(winpipe.os, "read", return_value=b""), \
+                mock.patch.object(winpipe.socket, "create_connection", return_value=conn) as dial:
+            self.assertEqual(winpipe.main(), 0)
+        dial.assert_called_once_with(("127.0.0.1", 11434), timeout=10)
+
+    def test_request_line_keeps_only_method_and_path(self):
+        cases = {
+            "POST /api/chat HTTP/1.1" + CRLF + "Host: x": "POST /api/chat",
+            "GET http://127.0.0.1:11434/api/tags?x=1 HTTP/1.1" + CRLF: "GET /api/tags",
+            "GET /api/tags": "?",
+            "get /api/tags HTTP/1.1" + CRLF: "?",
+            "GET api HTTP/1.1" + CRLF: "?",
+            "": "?",
+        }
+        for head, want in cases.items():
+            with self.subTest(head=head):
+                self.assertEqual(relay.request_line(head.encode()), want)
+
+    def test_idle_picks_only_quiet_connections(self):
+        quiet, busy = relay.Conn(mock.MagicMock(), 0.0), relay.Conn(mock.MagicMock(), 9.0)
+        self.assertEqual(relay.idle([quiet, busy], 10.0, 5.0), [quiet])
+        self.assertEqual(relay.idle([quiet], 5.0, 5.0), [])
 
     def test_winpipe_gets_no_target(self):
         self.assertEqual(relay.pipe_command("py.exe", "C:\\w.py"), ["py.exe", "-I", "C:\\w.py"])
@@ -271,6 +340,127 @@ class RelayShape(unittest.TestCase):
             "/mnt/c/Users/u/AppData/Local/Microsoft/WindowsApps/python.exe"))
         self.assertFalse(relay.usable_windows_python("/usr/bin/python3"))
         self.assertTrue(relay.usable_windows_python("/mnt/c/Python313/python.exe"))
+
+
+class RelayLifecycle(unittest.TestCase):
+    """The relay on a free loopback port, with an echo child standing in for winpipe.py."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.echo = str(Path(self.tmp.name) / "echo.py")
+        Path(self.echo).write_text(ECHO)
+        self.relay = relay.Relay(sys.executable, self.echo, port=0).start()
+        self.addCleanup(self.relay.stop)
+
+    def client(self) -> socket.socket:
+        c = socket.create_connection(("127.0.0.1", self.relay.port), timeout=10)
+        self.addCleanup(c.close)
+        return c
+
+    def wait_for(self, cond, seconds=10.0):
+        deadline = time.monotonic() + seconds
+        while not cond():
+            if time.monotonic() > deadline:
+                self.fail("timed out waiting")
+            time.sleep(0.05)
+
+    def children(self):
+        with self.relay.lock:
+            return [c.child for c in self.relay.active if c.child is not None]
+
+    def test_stop_ends_children_and_cuts_clients(self):
+        c = self.client()
+        c.sendall(("GET /api/tags HTTP/1.1" + CRLF + CRLF).encode())
+        self.assertTrue(c.recv(100).startswith(b"GET /api/tags"))
+        kids = self.children()
+        self.assertEqual(len(kids), 1)
+        started = time.monotonic()
+        self.relay.stop()
+        self.assertLess(time.monotonic() - started, 5)
+        self.assertEqual(c.recv(100), b"")
+        self.assertIsNotNone(kids[0].poll())
+        self.assertEqual(self.relay.active, [])
+        self.assertEqual(self.relay.requests, ["GET /api/tags"])
+
+    def test_connections_over_the_cap_are_closed(self):
+        with mock.patch.object(relay, "MAX_CONNECTIONS", 1):
+            first = self.client()
+            first.sendall(b"x")
+            self.assertEqual(first.recv(10), b"x")
+            second = self.client()
+            self.assertEqual(second.recv(10), b"")
+        self.assertEqual(self.relay.turned_away, 1)
+
+    def test_an_idle_connection_is_cut(self):
+        with mock.patch.object(relay, "IDLE_SECONDS", 0.3):
+            c = self.client()
+            self.wait_for(lambda: len(self.children()) == 1)
+            kid = self.children()[0]
+            self.assertEqual(c.recv(10), b"")
+            self.wait_for(lambda: kid.poll() is not None)
+
+
+class RelayStopRace(unittest.TestCase):
+    """A worker that starts while the relay stops never leaves a child running."""
+
+    def make(self):
+        with mock.patch.object(relay.socket, "socket"):
+            r = relay.Relay("py.exe", "C:/w.py")
+        sock = mock.MagicMock()
+        sock.recv.return_value = b""
+        return r, relay.Conn(sock, 0.0)
+
+    def test_no_child_after_stop(self):
+        r, conn = self.make()
+        r.stopping = True
+        with mock.patch.object(relay.subprocess, "Popen") as popen:
+            r._serve(conn)
+        popen.assert_not_called()
+        conn.sock.shutdown.assert_called()
+
+    def test_a_child_started_during_stop_is_killed(self):
+        r, conn = self.make()
+        child = mock.MagicMock()
+        child.poll.return_value = None
+
+        def start(*args, **kwargs):
+            r.stopping = True
+            return child
+
+        killed_before_reading = []
+
+        def read(fd, n):
+            killed_before_reading.append(child.kill.called)
+            return b""
+
+        with mock.patch.object(relay.subprocess, "Popen", side_effect=start), \
+                mock.patch.object(relay.os, "read", side_effect=read):
+            r._serve(conn)
+        self.assertEqual(killed_before_reading, [True])
+
+
+class RunSrt(unittest.TestCase):
+    def test_a_timeout_kills_the_whole_group(self):
+        proc = mock.MagicMock(pid=4321)
+        proc.communicate.side_effect = [subprocess.TimeoutExpired("srt", 1), ("", "")]
+        with mock.patch.object(cr.os, "killpg", create=True) as killpg, \
+                mock.patch.object(cr.signal, "SIGKILL", 9, create=True):
+            code, _, _ = cr.run_srt(["srt"], 1, popen=lambda *a, **k: proc)
+        killpg.assert_called_once_with(4321, 9)
+        self.assertIsNone(code)
+
+    def test_srt_runs_in_its_own_group(self):
+        seen = {}
+        proc = mock.MagicMock(returncode=0)
+        proc.communicate.return_value = ("out", "err")
+
+        def popen(cmd, **kwargs):
+            seen.update(kwargs)
+            return proc
+
+        self.assertEqual(cr.run_srt(["srt"], 1, popen=popen), (0, "out", "err"))
+        self.assertTrue(seen["start_new_session"])
 
 
 if __name__ == "__main__":

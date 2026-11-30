@@ -30,7 +30,12 @@ each connection it starts `winpipe.py` with the Windows Python, through WSL inte
 
 The relay binds only `127.0.0.1`. `winpipe.py` has its one target built in and refuses
 any argument. Neither half opens a port on Windows or changes a Windows setting. Stopping
-the relay closes its port and ends every `winpipe.py` still running.
+the relay closes its port, cuts every open connection and ends every `winpipe.py`. It
+takes at most 8 connections at once and closes any more on arrival. It cuts a
+connection that carries no bytes either way for 300 s.
+
+For each connection, the relay records the method and path of the request's first line,
+and nothing else. The check uses that record to show which calls crossed the relay.
 
 Inside srt, the client calls `http://127.0.0.1:11434` through srt's proxy. srt checks
 the destination against the settings, then dials WSL loopback, where the relay listens.
@@ -44,15 +49,21 @@ outside srt. Then a client inside srt, under `srt-settings.json`, must:
   `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926` in
   `/api/show`. It asks for a reply only after that digest matches, and it never pulls.
 - get a finished, non-empty reply from that model through the relay. The relay must
-  count a connection for each model call, and srt's log must show it allowed the call.
-- be refused with srt's own 403, carrying an `X-Proxy-Error` header, on
+  carry exactly three connections, whose first lines are `GET /api/tags`,
+  `POST /api/show` and `POST /api/chat`, once each. srt's log must show it allowed
+  `127.0.0.1:11434`.
+- be refused with srt's own 403, carrying `X-Proxy-Error: blocked-by-allowlist`, on
   `127.0.0.1:11435`, on the Windows host's port 11434, and on its port 11435. srt's log
   must also deny each one. The Windows host is the WSL default gateway.
 - send nothing that arrives at the sentinel.
 
 The settings file must allow `127.0.0.1:11434` and nothing else. A check that did not
-run, or got no clear answer, fails. A timeout or a proxy 502 is not a refusal. The
-script exits 0 only when every check holds.
+run, or got no clear answer, fails. A timeout, a proxy 502 or a 403 with any other
+`X-Proxy-Error` value is not a refusal. A malformed model answer fails its own step, and
+the refusal probes still run. The script exits 0 only when every check holds.
+
+srt runs in its own process group. If it runs past 900 s, the check kills that whole
+group. A process that left the group would be out of reach.
 
 ## Each way tried
 
@@ -78,16 +89,28 @@ reach the model does not fail the run.
 
 ## Results
 
-On 2026-11-30, the committed check ran 3 times in a row. It held all 8 checks each
-time, and exited 0 each time. The first of those runs used `--all-tries`, and tries 1
-to 3 gave the results in the table. The model was already loaded, so each reply took
-under half a second. A cold load took about 20 s.
+On 2026-11-30, the current check ran 3 times in a row. It held all 8 checks each time,
+and exited 0 each time. Each time, the relay carried exactly the three model calls. The
+first of those runs used `--all-tries`, and tries 1 to 3 gave the results in the table.
+Its reply took 5.7 s, and the next two took under half a second. A cold load took about
+20 s in an earlier run.
 
-In all, the check was started 12 times while it was written. 8 runs had a working relay
-and held every check. 3 of those 8 are the runs above. The other 5 ran earlier drafts,
-or had their exit status read wrongly by the shell that launched them. 4 runs used a
-relay that could not start `winpipe.py`, on purpose. The 2 whose output was kept failed
-the three model checks. The 2 whose exit status was read correctly returned 1.
+In all, the check was started 15 times while it was written. 11 runs had a working
+relay and held every check. 3 of those 11 are the runs above. The other 8 ran earlier
+drafts, or had their exit status read wrongly by the shell that launched them. 4 runs
+used a relay that could not start `winpipe.py`, on purpose. The 2 whose output was kept
+failed the three model checks. The 2 whose exit status was read correctly returned 1.
+
+## Limits
+
+- The relay passes the whole Ollama API through. A client inside srt could call any
+  endpoint, such as pull or delete. A later change will limit the relay to the
+  endpoints an agent run needs, before any agent runs through it.
+- The weights digest is read from `/api/show` before the chat call. If someone retagged
+  the model between the two calls, the reply could come from other weights. That needs
+  a change made at the same moment, outside the run.
+- The process running the check picks the Windows Python. The check trusts that choice.
+  A client inside srt cannot change it.
 
 ## Not shown
 

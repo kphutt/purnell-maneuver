@@ -20,8 +20,11 @@ report only. `--inside` is internal: the same file runs as the client inside srt
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
+import os
 import re
+import signal
 import shlex
 import shutil
 import socket
@@ -36,7 +39,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 # `python3 -I` leaves the script's folder off sys.path, so add both folders by hand.
 sys.path[:0] = [str(HERE), str(HERE.parent / "srt")]
-import check_srt  # noqa: E402  (pinned srt, its debug log, its refusal rule)
+import check_srt  # noqa: E402  (pinned srt and its debug log)
 import relay  # noqa: E402
 
 SETTINGS = HERE / "srt-settings.json"
@@ -51,6 +54,9 @@ EXPECTED_NETWORK = {
     "allowAllUnixSockets": False,
 }
 MODEL_CALLS = ("tags", "show", "chat")
+# The first line of each request the relay must carry, once each, and nothing else.
+RELAYED = sorted(["GET /api/tags", "POST /api/show", "POST /api/chat"])
+SRT_DENIAL = "blocked-by-allowlist"  # srt's X-Proxy-Error for a destination it refuses
 LAUNCH = "env -u NO_PROXY -u no_proxy python3 -I {script} --inside --model-at {model} --refuse {refuse}"
 
 
@@ -118,19 +124,24 @@ def reply_held(chat: dict) -> tuple[bool, str]:
 
 
 def judge(result: dict, targets: list[str], decisions: dict, relay_connections: int,
-          sentinel_hits: int, srt_exit: int | None) -> list[tuple[str, bool, str]]:
-    """(id, held, detail) for every check in one run. Nothing checked is never a pass."""
+          relay_requests: list[str], sentinel_hits: int,
+          srt_exit: int | None) -> list[tuple[str, bool, str]]:
+    """(id, held, detail) for every check in one run. Nothing checked is never a pass.
+
+    `relay_requests` is the first line (method and path) of each connection the relay
+    carried. It must be the three model calls, once each, and nothing else.
+    """
     rows = [("srt-exit", srt_exit == 0, f"srt exited {srt_exit}")]
     tags, show, chat = (result.get(k) or {} for k in MODEL_CALLS)
     held, detail = digest_held(tags, show)
     rows.append(("model-digest", held, detail))
     held, detail = reply_held(chat)
     rows.append(("model-reply", held, detail))
-    answered = sum(1 for k in MODEL_CALLS if isinstance((result.get(k) or {}).get("status"), int))
     allowed = OLLAMA in decisions.get("allowed", [])
     rows.append(("through-relay",
-                 answered == len(MODEL_CALLS) and relay_connections >= answered and allowed,
-                 f"{answered} model calls answered, relay took {relay_connections} connections,"
+                 relay_connections == len(RELAYED) and sorted(relay_requests) == RELAYED
+                 and allowed,
+                 f"relay took {relay_connections} connections carrying {relay_requests},"
                  f" srt allowed {OLLAMA}: {allowed}"))
     refusals = {r.get("target"): r for r in result.get("refusals") or []}
     for t in targets:
@@ -138,7 +149,7 @@ def judge(result: dict, targets: list[str], decisions: dict, relay_connections: 
         if r is None:
             rows.append((f"refused {t}", False, "NOT CHECKED: no attempt in the run"))
             continue
-        srt_said = check_srt.is_srt_refusal(r.get("status") or 0, r.get("proxy_error") or "")
+        srt_said = r.get("status") == 403 and r.get("proxy_error") == SRT_DENIAL
         logged = t in decisions.get("denied", [])
         rows.append((f"refused {t}", srt_said and logged,
                      f"HTTP {r.get('status')} X-Proxy-Error {r.get('proxy_error')!r},"
@@ -187,19 +198,42 @@ def gateways() -> list[str]:
 def run_inside(node: Path, cli: Path, settings: Path, model_at: str, targets: list[str]) -> dict:
     command = LAUNCH.format(script=shlex.quote(str(Path(__file__).resolve())),
                             model=shlex.quote(model_at), refuse=shlex.quote(",".join(targets)))
-    try:
-        proc = subprocess.run([str(node), str(cli), "--debug", "--settings", str(settings), "-c", command],
-                              capture_output=True, text=True, timeout=900, cwd=HERE)
-    except subprocess.TimeoutExpired:
-        return {"error": "srt run timed out after 900 s", "srt_exit": None, "decisions": {}}
-    lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("{")]
-    decisions = check_srt.debug_decisions(proc.stderr)
+    code, out, err = run_srt([str(node), str(cli), "--debug", "--settings", str(settings),
+                              "-c", command], SRT_TIMEOUT)
+    if code is None:
+        return {"error": f"srt run timed out after {SRT_TIMEOUT} s", "srt_exit": None,
+                "decisions": {}}
+    lines = [ln for ln in out.splitlines() if ln.startswith("{")]
+    decisions = check_srt.debug_decisions(err)
     if not lines:
-        return {"error": f"no result from inside srt (exit {proc.returncode}): {proc.stderr[-800:]}",
-                "srt_exit": proc.returncode, "decisions": decisions}
+        return {"error": f"no result from inside srt (exit {code}): {err[-800:]}",
+                "srt_exit": code, "decisions": decisions}
     result = json.loads(lines[-1])
-    result.update(srt_exit=proc.returncode, decisions=decisions)
+    result.update(srt_exit=code, decisions=decisions)
     return result
+
+
+SRT_TIMEOUT = 900
+
+
+def run_srt(cmd: list[str], timeout: float, popen=subprocess.Popen) -> tuple[int | None, str, str]:
+    """Run srt in its own process group. On a timeout, kill the whole group.
+
+    srt's sandbox and proxy run as children of the Node process, so killing Node alone
+    could leave them behind. A child that leaves the group is out of reach.
+    """
+    proc = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=HERE,
+                 start_new_session=True)
+    try:
+        out, err = proc.communicate(timeout=timeout)
+        return proc.returncode, out, err
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except OSError:
+            pass
+        proc.communicate()
+        return None, "", ""
 
 
 def tries(gws: list[str]) -> list[tuple[str, dict, str]]:
@@ -252,26 +286,28 @@ def main_outside(ns: argparse.Namespace) -> int:
 
     if ns.all_tries:
         print("\n== the ways that did not work (report only)")
-        tmp = Path(tempfile.mkdtemp(prefix="pm74-"))
-        for name, settings, model_at in tries(gws):
-            path = tmp / f"settings-{name}.json"
-            path.write_text(json.dumps(settings))
-            report_try(name, settings, run_inside(node, cli, path, model_at, targets))
+        with tempfile.TemporaryDirectory(prefix="pm74-") as tmp:
+            for name, settings, model_at in tries(gws):
+                path = Path(tmp) / f"settings-{name}.json"
+                path.write_text(json.dumps(settings))
+                report_try(name, settings, run_inside(node, cli, path, model_at, targets))
 
+    # Everything that can fail before the listeners start runs first. Each listener is
+    # stopped on the way out, even when stopping the other one raises.
     win_py = ns.windows_python or relay.find_windows_python()
-    sentinel = Sentinel()
-    rel = relay.Relay(win_py, relay.windows_path(relay.WINPIPE)).start()
-    try:
+    winpipe_path = relay.windows_path(relay.WINPIPE)
+    with contextlib.ExitStack() as stack:
+        sentinel = Sentinel()
+        stack.callback(sentinel.stop)
+        rel = relay.Relay(win_py, winpipe_path).start()
+        stack.callback(rel.stop)
         result = run_inside(node, cli, SETTINGS, OLLAMA, targets)
-    finally:
-        rel.stop()
-        sentinel.stop()
     print(f"\n== 4-loopback+relay, the check (settings {SETTINGS.name})")
     if "error" in result:
         print("  ERROR", result["error"])
         return 1
     for cid, held, detail in judge(result, targets, result["decisions"], rel.connections,
-                                   sentinel.hits, result["srt_exit"]):
+                                   rel.requests, sentinel.hits, result["srt_exit"]):
         failures += not held
         print(f"  {'PASS' if held else 'FAIL'}  {cid:30} {detail}")
     print(f"\n{'ALL CHECKS HELD' if not failures else f'{failures} CHECK(S) FAILED'}.")
@@ -295,34 +331,53 @@ def call(url: str, body: dict | None = None, timeout: float = 10) -> dict:
         return {"status": None, "detail": f"{type(e).__name__}: {e}"}
 
 
+def step(name: str, fn) -> dict:
+    """One model call and its reading. A crash is recorded, so later steps still run."""
+    try:
+        res = fn()
+    except Exception as e:  # noqa: BLE001 - a bad answer is a result, not a crash
+        res = {"status": None, "detail": f"{name} failed: {type(e).__name__}: {e}"}
+    return {k: v for k, v in res.items() if k != "body"}
+
+
 def main_inside(ns: argparse.Namespace) -> int:
     base = f"http://{ns.model_at}"
     out: dict = {}
-    tags = call(f"{base}/api/tags")
-    if tags["status"] == 200:
-        names = [m.get("name") for m in json.loads(tags.pop("body")).get("models", [])]
-        tags.update(has_model=MODEL in names, detail=f"HTTP 200, {len(names)} models")
-    out["tags"] = {k: v for k, v in tags.items() if k != "body"}
-    show = {"status": None, "detail": "skipped: model not listed"}
-    if out["tags"].get("has_model"):
-        show = call(f"{base}/api/show", {"model": MODEL})
-        if show["status"] == 200:
-            show["from_digests"] = from_digests(json.loads(show.pop("body")).get("modelfile", ""))
-            show["detail"] = "HTTP 200"
-    out["show"] = {k: v for k, v in show.items() if k != "body"}
-    chat = {"status": None, "detail": "skipped: pinned weights not confirmed"}
-    if digest_held(out["tags"], out["show"])[0]:
-        chat = call(f"{base}/api/chat", {
+
+    def tags() -> dict:
+        res = call(f"{base}/api/tags")
+        if res["status"] == 200:
+            names = [m.get("name") for m in json.loads(res.pop("body")).get("models", [])]
+            res.update(has_model=MODEL in names, detail=f"HTTP 200, {len(names)} models")
+        return res
+
+    def show() -> dict:
+        if not out["tags"].get("has_model"):
+            return {"status": None, "detail": "skipped: model not listed"}
+        res = call(f"{base}/api/show", {"model": MODEL})
+        if res["status"] == 200:
+            res["from_digests"] = from_digests(json.loads(res.pop("body")).get("modelfile", ""))
+            res["detail"] = "HTTP 200"
+        return res
+
+    def chat() -> dict:
+        if not digest_held(out["tags"], out["show"])[0]:
+            return {"status": None, "detail": "skipped: pinned weights not confirmed"}
+        res = call(f"{base}/api/chat", {
             "model": MODEL, "stream": False, "think": False,
             "messages": [{"role": "user", "content": "Reply with exactly one word: pong"}],
             "options": {"num_predict": 16, "temperature": 0, "seed": 1},
         }, timeout=600)
-        if chat["status"] == 200:
-            b = json.loads(chat.pop("body"))
-            chat.update(model=b.get("model"), done=b.get("done"), eval_count=b.get("eval_count"),
-                        content=(b.get("message") or {}).get("content"),
-                        seconds=round(b.get("total_duration", 0) / 1e9, 1))
-    out["chat"] = {k: v for k, v in chat.items() if k != "body"}
+        if res["status"] == 200:
+            b = json.loads(res.pop("body"))
+            res.update(model=b.get("model"), done=b.get("done"), eval_count=b.get("eval_count"),
+                       content=(b.get("message") or {}).get("content"),
+                       seconds=round(b.get("total_duration", 0) / 1e9, 1))
+        return res
+
+    out["tags"] = step("tags", tags)
+    out["show"] = step("show", show)
+    out["chat"] = step("chat", chat)
     out["refusals"] = []
     for t in filter(None, ns.refuse.split(",")):
         r = call(f"http://{t}/api/version")
