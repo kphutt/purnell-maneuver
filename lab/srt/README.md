@@ -30,8 +30,11 @@ agent setup, a scripted client inside srt must reach lab-a through srt's proxy, 
 refused on lab-b and on a closed host. Then each exit in the escape battery must fail: a
 direct IP address, DNS, other ports, IPv6, services on localhost, UDP, and a child
 process that ignores the proxy settings. An exit counts as open when the client gets
-through, or when a listener outside the sandbox sees the attempt. The script exits 0
-only when every check holds.
+through, or when a listener outside the sandbox sees the attempt. An exit whose attempt
+crashed, timed out without an answer, or was never made fails too, since nothing was
+checked. The script exits 0 only when every check holds.
+
+`python3 -m unittest discover -s lab/srt` tests that rule without srt or a network.
 
 The battery covers only the exits it lists. Passing it does not show that srt's proxy
 is the only way out.
