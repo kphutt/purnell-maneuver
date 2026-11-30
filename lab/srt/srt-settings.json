@@ -1,0 +1,13 @@
+{
+  "network": {
+    "allowedDomains": ["127.0.0.1:18081"],
+    "deniedDomains": [],
+    "allowUnixSockets": [],
+    "allowAllUnixSockets": false
+  },
+  "filesystem": {
+    "denyRead": [],
+    "allowWrite": [],
+    "denyWrite": []
+  }
+}
