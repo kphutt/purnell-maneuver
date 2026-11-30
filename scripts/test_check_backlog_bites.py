@@ -41,6 +41,8 @@ class BitesWhenAFeatureListsOneRow(unittest.TestCase):
                 cells = lines[i].rstrip("|").split("|")
                 ids = [x.strip() for x in cells[-1].split(",")]
                 if second in ids:
+                    if ids == [second]:
+                        break  # already the only row of its feature
                     ids.remove(second)
                     lines[i] = "|".join(cells[:-1]) + "| " + ", ".join(ids) + " |"
                     lines.insert(header + 2, f"| Alone | One row | It holds | {second} |")
