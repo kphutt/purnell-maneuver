@@ -227,6 +227,18 @@ class OnlySrtsSocksRefusalIsConclusive(unittest.TestCase):
                 mock.patch("socket.create_connection", return_value=fake):
             return check_srt.socks_connect("127.0.0.1", 18082, "m", cmd)
 
+    def login(self, *answers: bytes):
+        fake = SocksFakeSocket(b"\x05\x02", *answers)
+        with mock.patch.dict(os.environ, SOCKS_ENV), \
+                mock.patch("socket.create_connection", return_value=fake):
+            return check_srt.socks_connect("127.0.0.1", 18082, "m")
+
+    def test_a_failed_login_is_not_a_refusal(self):
+        self.assertFalse(self.login(b"\x01\x01")["checked"])
+
+    def test_a_socket_dropped_at_login_is_not_a_refusal(self):
+        self.assertFalse(self.login(b"")["checked"])
+
     def test_a_failed_dial_through_socks_fails(self):
         for code in (1, 4):
             self.assertFalse(self.socks(code)["checked"], code)
