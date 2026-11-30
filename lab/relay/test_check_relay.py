@@ -442,6 +442,13 @@ class RelayLifecycle(unittest.TestCase):
         c.sendall(b"\nHost: x\r\n\r\n")
         self.assertTrue(c.recv(100).startswith(b"GET /api/tags"))
 
+    def test_a_partial_head_with_a_bare_lf_is_cut_at_once(self):
+        c = self.client()
+        c.settimeout(2)
+        c.sendall(b"GET /api/tags HTTP/1.1\r\nHost: x\n")
+        self.assertEqual(c.recv(100), b"")
+        self.assertEqual(self.relay.requests, ["GET /api/tags"])
+
     def test_a_head_over_the_limit_in_one_read_is_not_forwarded(self):
         c = self.client()
         c.sendall(("GET /api/tags HTTP/1.1" + CRLF + "X-Pad: " + "a" * 20000 + CRLF + CRLF).encode())
