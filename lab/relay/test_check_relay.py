@@ -315,6 +315,15 @@ class RelayShape(unittest.TestCase):
             "get /api/tags HTTP/1.1" + CRLF: "?",
             "GET api HTTP/1.1" + CRLF: "?",
             "": "?",
+            "POST /api/%70ull HTTP/1.1" + CRLF: "?",
+            "POST /api/../api/pull HTTP/1.1" + CRLF: "?",
+            "POST /api/./chat HTTP/1.1" + CRLF: "?",
+            "POST /api/chat#x HTTP/1.1" + CRLF: "?",
+            "POST http://x?/api/chat HTTP/1.1" + CRLF: "?",
+            "POST http://x#/api/pull HTTP/1.1" + CRLF: "?",
+            "POST http://u@x/api/chat HTTP/1.1" + CRLF: "?",
+            "POST http://x HTTP/1.1" + CRLF: "?",
+            "POST /api/chat?x=%41 HTTP/1.1" + CRLF: "POST /api/chat",
         }
         for head, want in cases.items():
             with self.subTest(head=head):

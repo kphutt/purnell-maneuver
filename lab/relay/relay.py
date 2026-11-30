@@ -116,17 +116,31 @@ def body_length(head: bytes) -> int | None:
     return int(lengths[0])
 
 
+PATH_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_-.")
+
+
 def request_line(head: bytes) -> str:
-    """The method and path of a request's first line, nothing else. "?" if it has none."""
+    """The method and path of a request's first line, nothing else. "?" if it has none.
+
+    The path must read the same to the relay and to the model's server. So a path with a
+    percent escape, a dot segment or any other character outside letters, digits and
+    `/_-.` is "?", and so is an absolute-form target whose authority holds `?`, `#` or `@`.
+    """
     parts = head.split(b"\r\n", 1)[0].decode("latin-1").split(" ")
     if len(parts) != 3 or not parts[0].isalpha() or not parts[0].isupper():
         return "?"
     path = parts[1]
     if path.startswith(("http://", "https://")):
-        path = "/" + path.split("://", 1)[1].partition("/")[2]
-    if not path.startswith("/"):
+        authority, slash, rest = path.split("://", 1)[1].partition("/")
+        if not slash or any(c in authority for c in "?#@"):
+            return "?"
+        path = "/" + rest
+    path = path.split("?", 1)[0]
+    if not path.startswith("/") or not set(path) <= PATH_CHARS:
         return "?"
-    return f"{parts[0]} {path.split('?', 1)[0]}"
+    if any(seg in (".", "..") for seg in path.split("/")):
+        return "?"
+    return f"{parts[0]} {path}"
 
 
 class Conn:

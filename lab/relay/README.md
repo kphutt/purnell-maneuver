@@ -37,8 +37,11 @@ chat timeout.
 
 The relay forwards one request per connection: its head and the body its Content-Length
 declares. It records the method and path of that request, and nothing else. A second
-request on the same connection, or a chunked one, is recorded but never forwarded. The
-check uses that record to show which calls crossed the relay.
+request on the same connection, a chunked one, a head over 8192 bytes, or a head that is
+not strictly CRLF (a bare LF or CR, a folded line, or a NUL) is recorded but never
+forwarded. A path the model's server could read differently, such as one with a percent
+escape or a dot segment, is recorded as `?`, which fails the check. The check uses that
+record to show which calls crossed the relay.
 
 Inside srt, the client calls `http://127.0.0.1:11434` through srt's proxy. srt checks
 the destination against the settings, then dials WSL loopback, where the relay listens.
