@@ -41,7 +41,7 @@ What git can't show: facts, and dated decisions, that are not a how-to (those go
 
 ## Decisions
 
-One line per decision, newest first: the date, the decision in one sentence, and the data it rests on (the source and the number), or "judgment call" when there is none. The decision rows in the backlog whose Done when names this section land here.
+One line per decision, newest first: the date, the decision in one sentence, the data it rests on (the source and the number, or "judgment call" when there is none), the cost accepted, and when to revisit. The decision rows in the backlog whose Done when names this section land here.
 
 ## Features done
 
