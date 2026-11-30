@@ -28,6 +28,16 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+      # Standard-library Python, so no dependencies. Runs only when a backlog file or the
+      # checker itself changes; CI runs the same command on every pull request.
+      - id: check-backlog
+        name: check the backlog files
+        entry: python scripts/check_backlog.py purnell-maneuver PM .
+        language: python
+        files: ^(purnell-maneuver-(backlog|archive|notes)\.md|scripts/check_backlog\.py)$
+        pass_filenames: false
+        stages: [pre-commit]
+
       - id: gitleaks
         name: gitleaks (staged changes)
         entry: gitleaks git --staged --no-banner --config .gitleaks.toml
