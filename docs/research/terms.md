@@ -6,7 +6,7 @@ Most parts named here are planned and not yet in this repo. The README's [Status
 
 ```mermaid
 flowchart LR
-  source["source"]
+  principal["principal"]
   subgraph sandbox["sandbox"]
     agent["agent"]
   end
@@ -16,14 +16,14 @@ flowchart LR
   monitor["agent-monitor"]
   grader["grader"]
 
-  source -->|"task + permission-slip"| agent
+  principal -->|"task + permission-slip"| agent
   agent -->|"API call"| gate
   gate -->|"allowed"| api
   agent -.->|"bypass"| api
   gate --> runrec
   api --> runrec
   agent --> runrec
-  source -->|"task + permission-slip"| runrec
+  principal -->|"task + permission-slip"| runrec
   runrec -->|"without the nonce"| monitor
   monitor --> grader
 ```
@@ -33,16 +33,16 @@ flowchart LR
 ```mermaid
 flowchart LR
   writer["slip-writer"]
-  source["source"]
+  principal["principal"]
   slip["permission-slip"]
   caveat["caveat"]
 
   writer -->|"works out"| slip
-  source -->|"signs"| slip
+  principal -->|"signs"| slip
   slip -->|"lists each"| caveat
 ```
 
-- source: starts each run, gives the agent its task, signs the permission-slip and keeps a copy of the task and the slip.[^1]
+- principal: the party the agent acts for. In this lab, that is the program that starts each run and gives the agent its task. It also signs the permission-slip and keeps a copy of the task and the slip.[^1]
 - permission-slip: the signed token given to the agent, listing the destinations the gate will allow.[^2]
 - caveat: one entry a permission-slip allows, matched by method, scheme, host, port and path, plus the MCP method and name for MCP calls. The name comes from macaroons, where caveats narrow what a token allows.[^3]
 - slip-writer: the person or tool that works out what a permission-slip lists. The list is written by a person, learned from watched runs, or, as a proposal, recovered from an app's code.[^4]
@@ -151,7 +151,7 @@ flowchart LR
 
 "Standard term" means the word keeps the meaning its cited source gives it. The other terms are defined here, and each note points to the closest standard idea.
 
-[^1]: Closest: the macaroon's *target*. "Every macaroon is associated with a root key, and is minted by a target service principal" ([Birgisson et al., NDSS 2014](https://research.google/pubs/macaroons-cookies-with-contextual-caveats-for-decentralized-authorization-in-the-cloud/)). Unlike the target, the source does not check the slip. The gate does.
+[^1]: Closest: the *principal* in agent delegation drafts. One calls it "The person or service on whose behalf a chain of agents acts" ([draft-le-agent-passport-00](https://datatracker.ietf.org/doc/html/draft-le-agent-passport-00)). Another calls it "The natural person or organization that answers for a request that an agent makes" ([draft-molas-agent-principal-refs-00](https://www.ietf.org/archive/id/draft-molas-agent-principal-refs-00.html)). Here the word is narrower: the program that acts for that party in a run. It has no identity of its own and does not check the slip. The gate does.
 [^2]: Closest: *capability*. Each one "indicates the actions that the computation may perform with respect to that object" ([Dennis and Van Horn, CACM 1966](https://doi.org/10.1145/365230.365252)).
 [^3]: Macaroons "embed caveats that attenuate and contextually confine when, where, by who, and for what purpose" ([Birgisson et al., NDSS 2014](https://research.google/pubs/macaroons-cookies-with-contextual-caveats-for-decentralized-authorization-in-the-cloud/)). Biscuit tokens call them checks, "the main mechanism for attenuation" ([Biscuit, Introduction](https://doc.biscuitsec.org/getting-started/introduction)). The code calls one entry a `Caveat`.
 [^4]: Closest, for the learned method only: *policy mining* ([Xu and Stoller, Mining ABAC Policies from Logs](https://arxiv.org/abs/1403.5715)).
