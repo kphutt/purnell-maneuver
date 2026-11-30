@@ -34,8 +34,8 @@ keep that file and the hooks in step.
   gets added by name, as its own reviewed change (see "No build scripts, no proc-macros"
   below).
 - **Every external setting the gate depends on must be committed and tested.** The first will
-  be the config of srt's network door. If a setting is missing or changed, the request
-  reader refuses rather than guesses.
+  be srt's settings for the sandbox around the agent. If a setting is missing or changed, the
+  request reader refuses rather than guesses.
 - **Don't build for problems we don't have yet.**
 
 ## No build scripts, no proc-macros
