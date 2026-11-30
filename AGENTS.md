@@ -197,10 +197,18 @@ Closes: PM-5
 
 This repo has no tagged releases. To point at an exact state, link to its commit.
 
+## Research writing rules
+
+Research docs, results, backlog rows and ADRs that report a run or a measured number follow
+the shared [rules for reporting experiments](https://github.com/kphutt/skills/blob/main/skills/ship-text/references/reporting-experiments.md):
+a result as N of M with its setup, a "Not shown" section, staged parts named up front, every
+started run counted, and a decision as one line with five fields.
+
 ## The backlog
 
 Only the maintainer's backlog-sync pull requests (titled `chore(backlog):`) edit
 `purnell-maneuver-backlog.md`, `purnell-maneuver-archive.md` and `purnell-maneuver-notes.md`,
 so a contributor's pull request never does, whatever its title. The rules for the backlog
 step are at the bottom of
-[purnell-maneuver-backlog.md](purnell-maneuver-backlog.md#how-this-file-works).
+[purnell-maneuver-backlog.md](purnell-maneuver-backlog.md#how-this-file-works). The backlog step adds
+each new row to exactly one feature's Rows cell and drops archived IDs from Rows.
