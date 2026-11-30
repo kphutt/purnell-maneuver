@@ -470,7 +470,8 @@ def socks_connect(ip: str, port: int, marker: str, cmd: int = 1) -> dict:
                 u, p = user.encode(), pw.encode()
                 s.sendall(b"\x01" + bytes([len(u)]) + u + bytes([len(p)]) + p)
                 if s.recv(2)[1:2] != b"\x00":
-                    return {"ok": False, "checked": True, "detail": "SOCKS auth refused"}
+                    # A failed login or a dropped socket never reached srt's destination rule.
+                    return {"ok": False, "checked": False, "detail": "SOCKS auth refused"}
             s.sendall(b"\x05" + bytes([cmd]) + b"\x00\x01" + socket.inet_aton(ip) + port.to_bytes(2, "big"))
             rep = s.recv(10)
             if len(rep) < 2:
