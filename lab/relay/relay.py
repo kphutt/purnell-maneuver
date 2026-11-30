@@ -71,8 +71,32 @@ def write_all(fd: int, data: bytes) -> None:
 
 
 MAX_CONNECTIONS = 8  # more at once are closed on arrival
-IDLE_SECONDS = 300  # a connection with no bytes either way for this long is cut
-HEAD_LIMIT = 8192  # how much of a request the relay reads to find its first line
+IDLE_SECONDS = 660  # no bytes either way this long cuts a connection; longer than the
+# check's 600 s chat timeout, since a non-streamed reply sends nothing until it is done
+HEAD_LIMIT = 8192  # the longest request head the relay accepts
+
+
+def body_length(head: bytes) -> int | None:
+    """The body length a request head declares, or None if the relay won't forward it.
+
+    The relay forwards one request per connection, so it must know where that request ends.
+    A chunked body, or a missing, repeated or malformed Content-Length on a body, is refused.
+    """
+    lengths = []
+    for line in head.split(b"\r\n")[1:]:
+        name, sep, value = line.partition(b":")
+        if not sep:
+            continue
+        name = name.strip().lower()
+        if name == b"transfer-encoding":
+            return None
+        if name == b"content-length":
+            lengths.append(value.strip())
+    if not lengths:
+        return 0
+    if len(set(lengths)) != 1 or not lengths[0].isdigit():
+        return None
+    return int(lengths[0])
 
 
 def request_line(head: bytes) -> str:
@@ -201,19 +225,39 @@ class Relay:
                     self.active.remove(conn)
 
     def _upstream(self, conn: Conn, child: subprocess.Popen) -> None:
-        head, recorded = b"", False
+        """Forward one request: its head and the body its Content-Length declares.
+
+        A second request on the same connection is recorded but never forwarded, so every
+        request that reaches the model is in `requests`. So is a head the relay refuses.
+        """
+        buf, left, recorded = b"", None, False
         try:
             while chunk := conn.sock.recv(CHUNK):
                 conn.last = time.monotonic()
-                if not recorded:
-                    head += chunk
-                    if b"\r\n" in head or len(head) >= HEAD_LIMIT:
-                        recorded = self._record(head)
-                write_all(child.stdin.fileno(), chunk)
+                if left is None:
+                    buf += chunk
+                    end = buf.find(b"\r\n\r\n")
+                    if end < 0:
+                        if len(buf) >= HEAD_LIMIT:
+                            break
+                        continue
+                    head, chunk = buf[: end + 4], buf[end + 4 :]
+                    recorded = self._record(head)
+                    left = body_length(head)
+                    if left is None:
+                        break
+                    write_all(child.stdin.fileno(), head)
+                send, extra = chunk[:left], chunk[left:]
+                if send:
+                    write_all(child.stdin.fileno(), send)
+                    left -= len(send)
+                if extra:
+                    self._record(extra)
+                    break
         except OSError:
             pass
         if not recorded:
-            self._record(head)
+            self._record(buf)
         try:
             child.stdin.close()
         except OSError:

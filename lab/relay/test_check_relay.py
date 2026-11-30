@@ -320,6 +320,18 @@ class RelayShape(unittest.TestCase):
             with self.subTest(head=head):
                 self.assertEqual(relay.request_line(head.encode()), want)
 
+    def test_body_length_reads_one_content_length(self):
+        def head(*lines):
+            return CRLF.join(["POST /api/chat HTTP/1.1", *lines, "", ""]).encode()
+        self.assertEqual(relay.body_length(head("Host: x")), 0)
+        self.assertEqual(relay.body_length(head("content-length: 12")), 12)
+        self.assertIsNone(relay.body_length(head("Transfer-Encoding: chunked")))
+        self.assertIsNone(relay.body_length(head("Content-Length: 3", "Content-Length: 4")))
+        self.assertIsNone(relay.body_length(head("Content-Length: -1")))
+
+    def test_idle_cut_outlasts_the_chat_timeout(self):
+        self.assertGreater(relay.IDLE_SECONDS, 600)
+
     def test_idle_picks_only_quiet_connections(self):
         quiet, busy = relay.Conn(mock.MagicMock(), 0.0), relay.Conn(mock.MagicMock(), 9.0)
         self.assertEqual(relay.idle([quiet, busy], 10.0, 5.0), [quiet])
@@ -383,11 +395,29 @@ class RelayLifecycle(unittest.TestCase):
         self.assertEqual(self.relay.active, [])
         self.assertEqual(self.relay.requests, ["GET /api/tags"])
 
+    def test_a_second_request_on_a_connection_is_recorded_not_forwarded(self):
+        c = self.client()
+        c.sendall(("POST /api/show HTTP/1.1" + CRLF + "Content-Length: 2" + CRLF + CRLF + "{}"
+                   + "POST /api/pull HTTP/1.1" + CRLF + CRLF).encode())
+        got = b""
+        while chunk := c.recv(1000):
+            got += chunk
+        self.assertTrue(got.endswith(b"{}"))
+        self.assertNotIn(b"/api/pull", got)
+        self.assertEqual(self.relay.requests, ["POST /api/show", "POST /api/pull"])
+
+    def test_a_chunked_request_is_recorded_not_forwarded(self):
+        c = self.client()
+        c.sendall(("POST /api/pull HTTP/1.1" + CRLF + "Transfer-Encoding: chunked" + CRLF + CRLF
+                   + "0" + CRLF + CRLF).encode())
+        self.assertEqual(c.recv(100), b"")
+        self.assertEqual(self.relay.requests, ["POST /api/pull"])
+
     def test_connections_over_the_cap_are_closed(self):
         with mock.patch.object(relay, "MAX_CONNECTIONS", 1):
             first = self.client()
-            first.sendall(b"x")
-            self.assertEqual(first.recv(10), b"x")
+            first.sendall(("GET /x HTTP/1.1" + CRLF + CRLF).encode())
+            self.assertTrue(first.recv(100).startswith(b"GET /x"))
             second = self.client()
             self.assertEqual(second.recv(10), b"")
         self.assertEqual(self.relay.turned_away, 1)

@@ -32,10 +32,13 @@ The relay binds only `127.0.0.1`. `winpipe.py` has its one target built in and r
 any argument. Neither half opens a port on Windows or changes a Windows setting. Stopping
 the relay closes its port, cuts every open connection and ends every `winpipe.py`. It
 takes at most 8 connections at once and closes any more on arrival. It cuts a
-connection that carries no bytes either way for 300 s.
+connection that carries no bytes either way for 660 s, longer than the check's 600 s
+chat timeout.
 
-For each connection, the relay records the method and path of the request's first line,
-and nothing else. The check uses that record to show which calls crossed the relay.
+The relay forwards one request per connection: its head and the body its Content-Length
+declares. It records the method and path of that request, and nothing else. A second
+request on the same connection, or a chunked one, is recorded but never forwarded. The
+check uses that record to show which calls crossed the relay.
 
 Inside srt, the client calls `http://127.0.0.1:11434` through srt's proxy. srt checks
 the destination against the settings, then dials WSL loopback, where the relay listens.
@@ -49,7 +52,7 @@ outside srt. Then a client inside srt, under `srt-settings.json`, must:
   `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926` in
   `/api/show`. It asks for a reply only after that digest matches, and it never pulls.
 - get a finished, non-empty reply from that model through the relay. The relay must
-  carry exactly three connections, whose first lines are `GET /api/tags`,
+  carry exactly three requests, which are `GET /api/tags`,
   `POST /api/show` and `POST /api/chat`, once each. srt's log must show it allowed
   `127.0.0.1:11434`.
 - be refused with srt's own 403, carrying `X-Proxy-Error: blocked-by-allowlist`, on
