@@ -57,9 +57,9 @@ The run id is the trace id. Today a token's run id is any label the caller picks
 digits, hyphens and underscores (`crates/token/src/format.rs`). A 32-digit hex id passes, but
 nothing requires that form, rejects all zeros or makes it random.
 
-So the run id must become 16 random bytes, not all zero, written as lowercase hex. Who makes it,
-the principal or the runner, is still open in the backlog (PM-114). Either way it happens outside the
-core, which has no randomness.
+So the run id must become 16 random bytes, not all zero, written as lowercase hex. The principal
+makes it when it signs the permission-slip (`docs/design/run-id.md`), outside the core, which has
+no randomness.
 
 ### The decision-log entry
 

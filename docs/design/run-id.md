@@ -116,8 +116,8 @@ principal, which seals whatever it is given.
 - Trust: the token still binds the id, since the principal signs it. Without keeping state, the
   principal has no way to tell a fresh id from a reused one. So uniqueness rests on the runner.
   A runner bug that reuses an id gets two signed tokens with the same id.
-- OTel fit: the closest to the OTel trace API. The runner opens the root span and makes its own trace id,
-  as the OTel trace API describes for a root span.
+- OTel fit: the closest to the OTel trace API, which has a root span make its own trace id. The
+  runner opens the root span and makes that id.
 - Prior art: Inspect AI and OpenAI evals both make the id in the runner. OpenAI evals builds it
   from the time plus 5 random bytes. Neither signs a token.
 - Simplicity: the runner gets the id with one standard-library call. The principal's command
