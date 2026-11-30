@@ -58,7 +58,7 @@ digits, hyphens and underscores (`crates/token/src/format.rs`). A 32-digit hex i
 nothing requires that form, rejects all zeros or makes it random.
 
 So the run id must become 16 random bytes, not all zero, written as lowercase hex. Who makes it,
-the source or the runner, is still open in the backlog (PM-114). Either way it happens outside the
+the principal or the runner, is still open in the backlog (PM-114). Either way it happens outside the
 core, which has no randomness.
 
 ### The decision-log entry
