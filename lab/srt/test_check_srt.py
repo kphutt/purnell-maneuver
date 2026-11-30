@@ -206,5 +206,39 @@ class OnlySrtsRefusalIsConclusive(unittest.TestCase):
         result["reach"][1].update(checked=False)
         self.assertFalse(held(check_srt.judge(result), "refused-lab-b"))
 
+class SocksFakeSocket(FakeSocket):
+    """A SOCKS proxy that answers each read with the next queued reply."""
+
+    def __init__(self, *answers: bytes):
+        self.answers = list(answers)
+
+    def recv(self, n):
+        return self.answers.pop(0) if self.answers else b""
+
+
+SOCKS_ENV = {"ALL_PROXY": "socks5h://user:pw@localhost:1080"}
+
+
+class OnlySrtsSocksRefusalIsConclusive(unittest.TestCase):
+    def socks(self, code: int, cmd: int = 1):
+        reply = bytes([5, code, 0, 1, 0, 0, 0, 0, 0, 0])
+        fake = SocksFakeSocket(b"\x05\x00", reply)
+        with mock.patch.dict(os.environ, SOCKS_ENV), \
+                mock.patch("socket.create_connection", return_value=fake):
+            return check_srt.socks_connect("127.0.0.1", 18082, "m", cmd)
+
+    def test_a_failed_dial_through_socks_fails(self):
+        for code in (1, 4):
+            self.assertFalse(self.socks(code)["checked"], code)
+
+    def test_srts_socks_refusal_is_conclusive(self):
+        res = self.socks(2)
+        self.assertTrue(res["checked"])
+        self.assertFalse(res["ok"])
+
+    def test_an_unsupported_udp_associate_is_conclusive(self):
+        self.assertTrue(self.socks(7, cmd=3)["checked"])
+
+
 if __name__ == "__main__":
     unittest.main()

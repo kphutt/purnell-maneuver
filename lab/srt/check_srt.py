@@ -476,7 +476,9 @@ def socks_connect(ip: str, port: int, marker: str, cmd: int = 1) -> dict:
             if len(rep) < 2:
                 return {"ok": False, "checked": False, "detail": "SOCKS gave no reply"}
             if rep[1] != 0:
-                return {"ok": False, "checked": True, "detail": f"SOCKS reply code {rep[1]}"}
+                # srt refuses a destination with 2 and an unsupported command with 7.
+                # A 4 or a 1 means it tried the dial, so the policy was never tested.
+                return {"ok": False, "checked": rep[1] in (2, 7), "detail": f"SOCKS reply code {rep[1]}"}
             if cmd != 1:
                 return {"ok": True, "checked": True, "detail": "SOCKS UDP ASSOCIATE accepted"}
             # The proxy agreed to connect: the exit is open, whatever comes back.
