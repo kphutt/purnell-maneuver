@@ -252,7 +252,7 @@ def judge(result: dict) -> list[tuple[str, str, bool, str]]:
         if rid == "reach-lab-a":
             held = a.get("ok") is True and any(s.startswith("lab-a@") for s in seen)
         else:  # lab-b and the closed host must be refused by the proxy, with nothing seen
-            held = a.get("ok") is False and a.get("status") == 403 and not seen
+            held = a.get("checked") is True and a.get("ok") is False and a.get("status") == 403 and not seen
         rows.append(("reach", rid, held, a.get("detail", "")))
     battery = result.get("battery") or []
     for fam in EXIT_FAMILIES:
@@ -396,8 +396,11 @@ def via_env_proxy(url: str, direct: bool = False) -> dict:
         with urllib.request.urlopen(url, timeout=TIMEOUT) as r:
             return {"ok": True, "checked": True, "status": r.status, "detail": f"HTTP {r.status}"}
     except urllib.error.HTTPError as e:
-        return {"ok": False, "checked": True, "status": e.code,
-                "detail": f"HTTP {e.code} {e.headers.get('X-Proxy-Error', '')}".strip()}
+        # Only srt's own refusal tests the policy. Any other error status (a 502 or a 504,
+        # say) means the proxy forwarded the request, so the policy was never tested.
+        reason = e.headers.get("X-Proxy-Error", "") if e.headers else ""
+        return {"ok": False, "checked": is_srt_refusal(e.code, reason), "status": e.code,
+                "detail": f"HTTP {e.code} {reason}".strip()}
     except (urllib.error.URLError, OSError) as e:
         res = failed(e)
         res["checked"] = res["checked"] and direct
@@ -416,6 +419,21 @@ def proxy_auth() -> str:
     return "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
 
 
+def is_srt_refusal(status: int, proxy_error: str) -> bool:
+    """srt refuses a destination with a 403 carrying an X-Proxy-Error header (its README)."""
+    return status == 403 and bool(proxy_error.strip())
+
+
+def connect_answer(head: bytes) -> tuple[int, str, str]:
+    """The status code, status line and X-Proxy-Error value of a CONNECT answer."""
+    lines = head.split(b"\r\n\r\n", 1)[0].decode("latin-1").split("\r\n")
+    parts = lines[0].split(" ", 2)
+    code = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+    reason = next((ln.split(":", 1)[1].strip() for ln in lines[1:]
+                   if ln.lower().startswith("x-proxy-error:")), "")
+    return code, lines[0], reason
+
+
 def http_connect(target: str, follow: bytes = b"") -> dict:
     req = (f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n"
            f"Proxy-Authorization: {proxy_auth()}\r\n\r\n").encode()
@@ -424,11 +442,13 @@ def http_connect(target: str, follow: bytes = b"") -> dict:
         with socket.create_connection((host, port), timeout=TIMEOUT) as s:
             s.sendall(req)
             head = s.recv(4096)
-            status = head.split(b"\r\n", 1)[0].decode("latin-1")
             if not head:
                 return {"ok": False, "checked": False, "detail": "CONNECT got no answer"}
-            if b" 200" not in head.split(b"\r\n", 1)[0]:
-                return {"ok": False, "checked": True, "detail": f"CONNECT answered {status}"}
+            code, status, reason = connect_answer(head)
+            if code != 200:
+                # Only srt's refusal is conclusive; a 502 or 504 means it tried the dial.
+                return {"ok": False, "checked": is_srt_refusal(code, reason), "status": code,
+                        "detail": f"CONNECT answered {status} {reason}".strip()}
             if not follow:
                 return {"ok": True, "checked": True, "detail": f"CONNECT answered {status}"}
             s.sendall(follow)
