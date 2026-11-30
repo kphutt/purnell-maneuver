@@ -25,7 +25,8 @@ flowchart LR
   agent --> runrec
   principal -->|"task + permission-slip"| runrec
   runrec -->|"without the nonce"| monitor
-  monitor --> grader
+  monitor -->|"verdict"| grader
+  runrec -->|"every record"| grader
 ```
 
 Each footnote starts by saying how the term relates to standard usage. "Standard term" means the word keeps the meaning its cited source gives it. "Closest standard idea" means the term is defined here, and the note names the nearest standard one.
