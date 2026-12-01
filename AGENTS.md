@@ -44,9 +44,10 @@ Cargo has no `--ignore-scripts` switch: any dependency with a `build.rs` (or any
 transitive dependency of one) runs arbitrary code on every `cargo build` or `cargo test`,
 with the full privileges of whoever runs the command. **The core crates (`token`, `seal`,
 `gate`) and their tests allow zero build scripts and zero proc-macros.** The build-script
-half is enforced by `deny.toml`'s `[bans.build]` table: `allow-build-scripts = []` (an
-empty allow-list — no crate anywhere in the graph may have a build script) and
-`executables = "deny"`. `cargo deny --locked check` (part of the pre-push hook) fails the
+half is enforced by `deny.toml`'s `[bans.build]` table: `allow-build-scripts` lists, by
+name and exact version, the only crates that may have a build script (today `httparse`
+and `libc`, which only `lab/gate-service` reaches, so the core crates' graph has none),
+and `executables = "deny"`. `cargo deny --locked check` (part of the pre-push hook) fails the
 moment a build-script dependency, or one that pulls one in transitively, is added.
 Proc-macros are not covered by that check, so `crates/gate/tests/no_proc_macros.rs` reads
 `cargo metadata --locked --all-features` and fails on any proc-macro in the graph, for
