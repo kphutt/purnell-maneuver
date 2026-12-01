@@ -182,6 +182,59 @@ class Rerun(unittest.TestCase):
         self.assertEqual(merged[0].status, mu.ERROR)
 
 
+class RunWithReruns(unittest.TestCase):
+    """run_with_reruns against a fake tool that returns scripted results in order."""
+
+    def run_fake(self, *results):
+        calls = []
+        script = list(results)
+
+        def fake(kind, *args, only=None, longer=False):
+            calls.append((only, longer, str(args[-2])))
+            return script.pop(0)
+
+        real, mu.run_unit = mu.run_unit, fake
+        try:
+            found, green = mu.run_with_reruns("rust", "seal", ("root", "seal", "diff", Path("out"), 2))
+        finally:
+            mu.run_unit = real
+        return found, green, calls
+
+    def test_an_error_is_rerun_once_and_can_clear(self):
+        found, green, calls = self.run_fake(([m(mu.ERROR, "a"), m(mu.KILLED, "b")], True, ""),
+                                            ([m(mu.KILLED, "a")], True, ""))
+        self.assertTrue(green)
+        self.assertEqual([x.status for x in found], [mu.KILLED, mu.KILLED])
+        self.assertEqual(calls[1][:2], (["a"], False))
+
+    def test_an_error_that_stays_has_no_score(self):
+        found, _, calls = self.run_fake(([m(mu.ERROR, "a")], True, ""), ([m(mu.ERROR, "a")], True, ""))
+        self.assertEqual(len(calls), 2)
+        self.assertIsNone(mu.score(found)[0])
+
+    def test_a_timeout_is_retested_once_with_a_longer_limit(self):
+        found, _, calls = self.run_fake(([m(mu.TIMEOUT, "a")], True, ""), ([m(mu.TIMEOUT, "a")], True, ""))
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(calls[1][:2], (["a"], True))
+        self.assertTrue(calls[1][2].endswith("-retest"))
+        self.assertEqual(found[0].status, mu.TIMEOUT)
+
+    def test_a_tool_failure_is_rerun_once_then_is_an_error(self):
+        found, green, calls = self.run_fake(([], True, "crashed"), ([], True, "crashed"))
+        self.assertTrue(green)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual([x.status for x in found], [mu.ERROR])
+
+    def test_a_red_baseline_scores_nothing(self):
+        found, green, calls = self.run_fake(([], False, ""))
+        self.assertEqual((found, green, len(calls)), ([], False, 1))
+
+    def test_a_red_baseline_on_a_rerun_keeps_the_error(self):
+        found, green, _ = self.run_fake(([m(mu.ERROR, "a")], True, ""), ([], False, ""))
+        self.assertTrue(green)
+        self.assertEqual(found[0].status, mu.ERROR)
+
+
 class Diff(unittest.TestCase):
     def test_new_side_lines(self):
         diff = textwrap.dedent("""\

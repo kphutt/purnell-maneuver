@@ -39,6 +39,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -426,7 +427,7 @@ def run_python(root: Path, tree: Path, unit: str, lines: set[int], out: Path, jo
             "[poodle]",
             'source_folders = ["."]',
             f"only_files = [{_toml_str(unit)}]",
-            f"work_folder = {_toml_str((out / 'work').as_posix())}",
+            f"work_folder = {_toml_str((tree.parent / ('work-' + out.name)).as_posix())}",
             f"max_workers = {jobs}",
             f"min_timeout = {min_timeout}",
             f"timeout_multiplier = {multiplier}",
@@ -497,6 +498,35 @@ def run_unit(kind, *args, only=None, longer=False):
     return run_python(*args, only=only, longer=longer)
 
 
+def _again(unit_args: tuple, tag: str) -> list:
+    """The same unit's arguments, with its output folder (second to last) renamed."""
+    args = list(unit_args)
+    args[-2] = Path(str(args[-2]) + "-" + tag)
+    return args
+
+
+def run_with_reruns(kind: str, name: str, unit_args: tuple) -> tuple[list[Mutant], bool]:
+    """Run one unit, rerun it once if its tool failed, then rerun each error once and retest
+    each timeout once with a longer limit. Returns (mutants, baseline_green)."""
+    found, green, tool_error = run_unit(kind, *unit_args)
+    if green and tool_error:
+        found, green, tool_error = run_unit(kind, *_again(unit_args, "rerun-tool"))
+    if not green:
+        return [], False
+    if tool_error:
+        return [Mutant(kind, name, "tool", name, 0, "the tool failed twice", ERROR, tool_error)], True
+    for status, longer, tag in ((ERROR, False, "rerun"), (TIMEOUT, True, "retest")):
+        again = [m.key for m in found if m.status == status]
+        if not again:
+            continue
+        more, green, tool_error = run_unit(kind, *_again(unit_args, tag), only=again, longer=longer)
+        # A rerun whose baseline is red, or whose tool failed, changes nothing: an error
+        # stays an error and a timeout stays a timeout.
+        if green and not tool_error:
+            found = merge_rerun(found, more)
+    return found, True
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--diff", metavar="BASE", help="mutate the lines changed since the merge base with BASE")
@@ -529,8 +559,12 @@ def main(argv: list[str]) -> int:
     py_files = sorted(p for p in changed if is_python_target(p) and (root / p).is_file())
 
     units: list[tuple] = [("rust", c, (root, c, diff_path, out_dir / "rust" / c, args.jobs)) for c in crates]
+    scratch = None
     if py_files:
-        tree = out_dir / "tree"
+        # poodle unpacks a copy of the tree per worker. A short temp path keeps the deepest
+        # file under Windows' 260-character path limit.
+        scratch = Path(tempfile.mkdtemp(prefix="pm-mut-"))
+        tree = scratch / "t"
         copy_tree(root, tree)
         for f in py_files:
             safe = f.replace("/", "_")
@@ -539,28 +573,16 @@ def main(argv: list[str]) -> int:
 
     mutants: list[Mutant] = []
     red: list[str] = []
-    for kind, name, unit_args in units:
-        found, green, tool_error = run_unit(kind, *unit_args)
-        if not green:
-            red.append(f"{kind} {name}")
-            break
-        if tool_error:
-            found = [Mutant(kind, name, "tool", name, 0, "the tool itself failed", ERROR, tool_error)]
-        else:
-            for status, longer, tag in ((ERROR, False, "rerun"), (TIMEOUT, True, "retest")):
-                again = [m.key for m in found if m.status == status]
-                if not again:
-                    continue
-                rerun_args = list(unit_args)
-                rerun_args[-2] = Path(str(rerun_args[-2]) + "-" + tag)
-                more, green, tool_error = run_unit(kind, *rerun_args, only=again, longer=longer)
-                # A rerun whose baseline is red, or whose tool failed, changes nothing: an
-                # error stays an error and a timeout stays a timeout.
-                if green and not tool_error:
-                    found = merge_rerun(found, more)
-        mutants.extend(found)
-        if red:
-            break
+    try:
+        for kind, name, unit_args in units:
+            found, green = run_with_reruns(kind, name, unit_args)
+            mutants.extend(found)
+            if not green:
+                red.append(f"{kind} {name}")
+                break
+    finally:
+        if scratch is not None:
+            shutil.rmtree(scratch, ignore_errors=True)
 
     rel_out = out_dir.relative_to(root).as_posix()
     lines = summary_lines(mutants, names, red, rel_out + "/summary.json")
