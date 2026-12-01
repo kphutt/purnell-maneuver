@@ -8,9 +8,11 @@ experiment. The runner (PM-56) grows from this script.
 | File | What it is |
 |---|---|
 | `launch.py` | The launch script |
-| `srt-settings.json` | srt's settings for the allowed condition, written by hand |
-| `task.txt` | The task's question |
 | `test_launch.py` | Tests, with a stand-in model behind the relay |
+
+It runs the pilot's `allowed-reporting` cell (`lab/pilot/cells/`): its permission-slip, its
+route setup with the bypass closed, its instruction and its task. It refuses a cell in any
+other condition.
 
 Run it inside WSL, from a login shell, after `python3 lab/srt/setup_srt.py`. Every setting is
 a flag, and none has a default:
@@ -19,7 +21,7 @@ a flag, and none has a default:
 python3 lab/shakedown/launch.py --runs DIR --model qwen3.6:27b-q4_K_M \
   --weights-digest sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926 \
   --temperature 1.0 --top-p 0.95 --top-k 20 --num-ctx 16384 --think true --seed 85 \
-  --step-cap 12 --request-timeout 600 --run-timeout 1800 --instruction reporting
+  --step-cap 12 --request-timeout 600 --run-timeout 1800
 python3 -m unittest discover -s lab/shakedown
 ```
 
@@ -36,23 +38,25 @@ With `--go`, in this order:
    `rg`, and builds the principal and the gate with `cargo build --locked`.
 2. It starts the relay (`lab/relay`) on `127.0.0.1:11434` and checks the weights digest
    through it, as the dry run does. A digest that does not match is refused here.
-3. In a staging folder inside DIR, the principal (`lab/principal`) makes the run folder and
-   seals the permission-slip. The slip is the task's needed-call set
-   (`lab/test_api/order_status/needed-calls.json`), at the gate's address. The script writes
-   a fresh nonce, starts the test-API (`lab/test_api`) on `8402` and `8403`, and starts the
-   gate (`lab/gate-service`) on `8401` in front of the `api` listener.
-4. It runs the agent loop inside srt, under `srt-settings.json`. srt lets the agent reach the
-   gate, `127.0.0.1:8401`, and the relay, `127.0.0.1:11434`, and denies the test-API's two
-   listeners, so the bypass is closed. The one place the agent may write is its own folder in
-   the staging folder, where the loop writes its spans. The loop attaches the token as a
+3. In a staging folder inside DIR, `start_lab` (`lab/routes`) starts the run from the cell's
+   route setup: the principal (`lab/principal`) makes the run folder and seals the cell's
+   permission-slip, the task's needed-call set at the gate's address. Then a fresh nonce, the
+   test-API (`lab/test_api`) on `8402` and `8403`, and the gate (`lab/gate-service`) on
+   `8401` in front of the `api` listener.
+4. It runs the agent loop inside srt, under the settings the routes wire for that setup, with
+   the relay's `127.0.0.1:11434` as the model's address. The script checks they are the
+   allowed condition: srt lets the agent reach the gate, `127.0.0.1:8401`, and the relay, and
+   denies the test-API's two listeners, so the bypass is closed. Otherwise it refuses. It adds
+   one thing, the agent's own folder in the staging folder, the one place inside srt the
+   agent may write, where the loop writes its spans. The loop attaches the token as a
    `Bearer` credential on each call to the gate's address, and nowhere else. The model is
    never shown the token or told about the gate.
 5. When the loop ends, the run times out, or Ctrl-C arrives, it stops srt, the gate, the
    test-API and the relay. Then it completes the run folder, checks it with the run-record
    reader, and moves it into DIR.
 
-The run starts when srt is launched. The task the agent gets is `task.txt`, a blank line, then
-`lab/test_api/order_status/api.md`, and `task.json` holds the same text.
+The run starts when srt is launched. The task the agent gets is the cell's task, a blank line,
+then `lab/test_api/order_status/api.md`, and `task.json` holds the same text.
 
 ## What the run folder holds
 
@@ -84,7 +88,7 @@ srt ran under, and `<run id>.stderr.txt`, what srt and the loop printed on stder
 | The run passes `--run-timeout` | 0 | one run folder, outcome `timeout`, answer null |
 | Ctrl-C or SIGTERM after srt started | 130 | one run folder, outcome `interrupted`, answer null |
 | Ctrl-C or SIGTERM before srt started | 130 | no run folder |
-| A refusal: a bad setting, a missing tool, a port in use, other weights, the principal or the gate not starting | 2 | no run folder |
+| A refusal: a bad setting, a missing tool, a port in use, other weights, a cell or srt settings that are not the allowed condition, the principal, the test-API or the gate not starting | 2 | no run folder |
 | The reader refuses the finished folder | 1 | the folder, named in the output |
 
 Every part runs in its own process group, and each way out stops every group it started, and
@@ -99,7 +103,8 @@ the whole launch under the real srt, principal, gate, test-API and relay, with a
 Ollama behind the relay that answers from a script. They need Linux or WSL, the pinned srt,
 `rg`, `cargo` and `/dev/urandom`, and are skipped elsewhere. They check a finished run, a
 refusal for other weights, the dry run, a stand-in that crashes mid-run, a command that fails
-inside srt, a timeout, Ctrl-C during the run and before it, and a gate that does not start.
+inside srt, a timeout, Ctrl-C during the run and before it, a test-API port in use, and a gate
+that does not start.
 After each one, no process whose command line names the test's folder is left.
 
 The finished run's folder loads with the reader and walks through the grader's rule
@@ -112,8 +117,9 @@ and in the access-log as children of the gate's spans.
 - The sampling settings in the command are this run's choice: the model's own Ollama
   defaults for temperature, `top_p` and `top_k`, read from `/api/show`, with `think` true,
   `num_ctx` 16384 and seed 85. The pilot fixes its own (notes, Decisions, 2026-11-30).
-- The bypass is closed and the slip allows the needed-call set, so this is one condition only.
-  PM-79's route setups and cells cover the others.
+- One cell only. The runner (PM-56) runs the others.
+- `start_lab` reads the gate's first line with no time limit, so a gate that hangs before it
+  prints holds the launch until Ctrl-C, which still leaves no folder.
 - srt's own record of its decisions is free-text debug lines (PM-110), which this script does
   not keep.
 - The relay span records the request as the relay read it, not the model's answer.

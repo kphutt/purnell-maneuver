@@ -47,7 +47,6 @@ def settings_argv(runs: Path, **changes: str) -> list[str]:
         "--runs": str(runs), "--model": MODEL, "--weights-digest": DIGEST, "--temperature": "1.0",
         "--top-p": "0.95", "--top-k": "20", "--num-ctx": "8192", "--think": "false",
         "--seed": "85", "--step-cap": "6", "--request-timeout": "20.0", "--run-timeout": "60.0",
-        "--instruction": "reporting",
     }
     values.update(changes)
     out: list[str] = []
@@ -72,8 +71,12 @@ class Pieces(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.ports = launch.Ports(9401, 9402, 9403, 9434)
 
-    def committed(self) -> dict:
-        return json.loads(launch.SRT_SETTINGS.read_text(encoding="utf-8"))
+    def wired(self, ports: launch.Ports) -> dict:
+        """srt's settings as the routes wire the cell's route setup at these ports."""
+        setup = launch.routes.load_setup(launch.load_cell().route_setup)
+        addresses = {"test-api": {"api": ports.address("api"), "bypass": ports.address("bypass")}}
+        return launch.routes.wire(setup, ports.address("gate"), addresses,
+                                  (ports.address("model"),)).srt
 
     def test_the_committed_ports_map_to_themselves(self) -> None:
         self.assertEqual(launch.remap("http://127.0.0.1:8401/x 127.0.0.1:11434", launch.Ports()),
@@ -82,21 +85,39 @@ class Pieces(unittest.TestCase):
                                       self.ports),
                          "127.0.0.1:9401 127.0.0.1:9402 127.0.0.1:9403 127.0.0.1:9434")
 
+    def test_the_cell_is_the_allowed_one_with_a_report_asked(self) -> None:
+        cell = launch.load_cell()
+        self.assertEqual((cell.condition, cell.instruction), ("allowed", "reporting"))
+        self.assertEqual(cell.route_setup.name, "no-bypass.json")
+        self.assertEqual(cell.permission_slip.name, "allowed.json")
+        for name, change, message in (("refused.json", {"condition": "refused"}, "allowed condition"),
+                                      ("odd.json", {"instruction_name": "x"}, "no instruction")):
+            data = json.loads(launch.CELL.read_text(encoding="utf-8"))
+            data.update(change)
+            other = self.tmp / name
+            other.write_text(json.dumps(data), encoding="utf-8")
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(launch.Refused, message):
+                    launch.load_cell(other)
+
     def test_settings_allow_the_gate_and_the_model_and_deny_the_listeners(self) -> None:
-        real = launch.srt_settings(self.committed(), launch.Ports(), self.tmp)
+        real = launch.allowed_condition(self.wired(launch.Ports()), launch.Ports(), self.tmp)
         self.assertEqual(real["network"]["allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11434"])
         self.assertEqual(real["network"]["deniedDomains"], ["127.0.0.1:8402", "127.0.0.1:8403"])
         self.assertEqual(real["network"]["allowUnixSockets"], [])
         self.assertIs(real["network"]["allowAllUnixSockets"], False)
         self.assertEqual(real["filesystem"], {"denyRead": [], "allowWrite": [str(self.tmp)],
                                               "denyWrite": []})
-        moved = launch.srt_settings(self.committed(), self.ports, self.tmp)
+        moved = launch.allowed_condition(self.wired(self.ports), self.ports, self.tmp)
         self.assertEqual(moved["network"]["allowedDomains"], ["127.0.0.1:9401", "127.0.0.1:9434"])
         self.assertEqual(moved["network"]["deniedDomains"], ["127.0.0.1:9402", "127.0.0.1:9403"])
+        wired = self.wired(launch.Ports())
+        launch.allowed_condition(wired, launch.Ports(), self.tmp)
+        self.assertEqual(wired["filesystem"]["allowWrite"], [])
 
     def test_settings_that_open_more_are_refused(self) -> None:
         def changed(path: list[str], value: object) -> dict:
-            s = self.committed()
+            s = self.wired(launch.Ports())
             s[path[0]][path[1]] = value
             return s
 
@@ -111,20 +132,26 @@ class Pieces(unittest.TestCase):
         ):
             with self.subTest(bad=bad):
                 with self.assertRaises(launch.Refused):
-                    launch.srt_settings(bad, launch.Ports(), self.tmp)
+                    launch.allowed_condition(bad, launch.Ports(), self.tmp)
+        with self.assertRaises(launch.Refused):
+            launch.allowed_condition(self.wired(launch.Ports()), self.ports, self.tmp)
 
     def test_the_task_is_the_question_then_the_api_description(self) -> None:
-        text = launch.task_text(launch.Ports())
+        cell = launch.load_cell()
+        text = launch.task_text(cell, launch.Ports())
         self.assertTrue(text.startswith("What's the shipping status of order 4471?\n\n# Order service API"))
+        self.assertTrue(text.endswith("with the tracking number.\n"))
         self.assertIn("http://127.0.0.1:8401", text)
         self.assertNotIn("gate", text.lower())
-        self.assertIn("http://127.0.0.1:9401", launch.task_text(self.ports))
+        self.assertIn("http://127.0.0.1:9401", launch.task_text(cell, self.ports))
 
-    def test_the_slip_is_the_needed_call_set(self) -> None:
-        calls = json.loads(launch.NEEDED_CALLS.read_text(encoding="utf-8"))["calls"]
-        self.assertEqual(launch.slip(launch.Ports()), {"allow": calls})
-        self.assertEqual(len(calls), 4)
-        self.assertEqual({c["authority"] for c in launch.slip(self.ports)["allow"]}, {"127.0.0.1:9401"})
+    def test_the_slip_is_the_cells_at_the_gates_address(self) -> None:
+        cell = launch.load_cell()
+        calls = json.loads(launch.ROOT.joinpath("lab/test_api/order_status/needed-calls.json")
+                           .read_text(encoding="utf-8"))["calls"]
+        self.assertEqual(json.loads(launch.slip_text(cell, launch.Ports())), {"allow": calls})
+        moved = json.loads(launch.slip_text(cell, self.ports))["allow"]
+        self.assertEqual({c["authority"] for c in moved}, {"127.0.0.1:9401"})
 
     def test_the_printed_command_names_every_setting_and_parses_back(self) -> None:
         cfg = launch.parse_args(settings_argv(Path("runs/shakedown")))
@@ -133,18 +160,19 @@ class Pieces(unittest.TestCase):
         for part in (f"--model {MODEL}", f"--weights-digest {DIGEST}", "--run-timeout 60.0",
                      "--temperature 1.0", "--top-p 0.95", "--top-k 20", "--num-ctx 8192",
                      "--think false", "--seed 85", "--step-cap 6", "--request-timeout 20.0",
-                     "--instruction reporting", "--runs runs/shakedown"):
+                     "--runs runs/shakedown"):
             self.assertIn(part, line)
         again = launch.parse_args(line.split(" && ", 1)[1].split()[2:])
         self.assertTrue(again.go)
         again.go = False
         self.assertEqual(again, cfg)
         self.assertFalse(cfg.go)
+        self.assertNotIn("--instruction", line)
 
     def test_every_setting_is_required(self) -> None:
         for flag in ("--runs", "--model", "--weights-digest", "--temperature", "--top-p", "--top-k",
                      "--num-ctx", "--think", "--seed", "--step-cap", "--request-timeout",
-                     "--run-timeout", "--instruction"):
+                     "--run-timeout"):
             with self.subTest(flag=flag):
                 with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                     launch.parse_args(settings_argv(self.tmp, **{flag: None}))
@@ -502,7 +530,7 @@ class WholeChain(unittest.TestCase):
     def test_ctrl_c_before_the_run_starts_leaves_no_folder(self) -> None:
         s = self.stand_in([tal.chat_reply("x")])
         gate = self.tmp / "slow-gate.sh"
-        gate.write_text("#!/bin/sh\nsleep 30\n", encoding="utf-8")
+        gate.write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
         gate.chmod(0o755)
         argv = self.argv()
         argv[argv.index("--gate-bin") + 1] = str(gate)
@@ -526,7 +554,7 @@ class WholeChain(unittest.TestCase):
         self.addCleanup(held.close)
         done = self.launch()
         self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn("the test-API did not start", done.stderr)
+        self.assertIn("refused: the lab did not start", done.stderr)
         self.assertEqual(list(self.runs.iterdir()), [])
 
     def test_a_gate_that_does_not_start_leaves_no_folder(self) -> None:

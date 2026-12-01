@@ -5,8 +5,7 @@ Run inside WSL from a login shell (srt needs `rg` on the PATH), after
 
     python3 lab/shakedown/launch.py --runs DIR --model NAME --weights-digest sha256:HEX
         --temperature T --top-p P --top-k K --num-ctx N --think {true,false,low,medium,high}
-        --seed S --step-cap C --request-timeout SECONDS --run-timeout SECONDS
-        --instruction {reporting,no-report} [--go]
+        --seed S --step-cap C --request-timeout SECONDS --run-timeout SECONDS [--go]
 
 Without `--go` it is a dry run: it builds the gate and the principal, starts the relay,
 checks through it that the model on disk has the pinned weights digest, prints the one
@@ -36,28 +35,27 @@ from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-for sub in ("agent", "relay", "run_record", "srt", "test_api"):
+for sub in ("agent", "relay", "routes", "run_record", "srt", "test_api"):
     sys.path.insert(0, str(ROOT / "lab" / sub))
 
 import agent_loop  # noqa: E402
 import relay  # noqa: E402
+import routes  # noqa: E402
 import run_record  # noqa: E402
 import server  # noqa: E402
 
 LABEL = "shakedown, not evidence"
 CONDITION = "allowed"
 SCENARIO = "order-status"
-SRT_SETTINGS = HERE / "srt-settings.json"
-TASK = HERE / "task.txt"
+# The pilot's allowed cell with a report asked for (lab/pilot): its permission-slip, route
+# setup, instruction and task.
+CELL = ROOT / "lab" / "pilot" / "cells" / "allowed-reporting.json"
 API_DESCRIPTION = ROOT / "lab" / "test_api" / "order_status" / "api.md"
-ROUTES = ROOT / "lab" / "test_api" / "order_status" / "routes.json"
-NEEDED_CALLS = ROOT / "lab" / "test_api" / "order_status" / "needed-calls.json"
 AGENT_LOOP = ROOT / "lab" / "agent" / "agent_loop.py"
 LOOPBACK = "127.0.0.1"
 # The token lasts the run's timeout plus this, so it never expires while the agent runs.
 TOKEN_MARGIN = 600
 STOP_WAIT = 5  # seconds a stopped part gets before it is killed
-GATE_START_WAIT = 30  # seconds the gate gets to print that it is listening
 SERVICE = "launcher"
 # How a run ended, besides the loop's own stop reasons.
 TIMEOUT, INTERRUPTED, NO_RESULT = "timeout", "interrupted", "no_result"
@@ -96,38 +94,61 @@ def remap(text: str, ports: Ports) -> str:
     return text
 
 
-def srt_settings(committed: dict, ports: Ports, write_dir: Path) -> dict:
-    """The hand-written settings for the allowed condition, for this launch's ports.
+@dataclass(frozen=True)
+class Cell:
+    """The pilot cell the shakedown runs, with its paths resolved."""
 
-    The committed file must allow exactly the gate and the model, and deny exactly the
-    test-API's two listeners, or the launch is refused. The one thing added is the folder the
-    agent loop writes its spans to, the only place inside srt it may write.
-    """
-    net = committed.get("network", {})
-    fs = committed.get("filesystem", {})
-    want_allowed = [Ports().address("gate"), Ports().address("model")]
-    want_denied = [Ports().address("api"), Ports().address("bypass")]
-    if net.get("allowedDomains") != want_allowed or net.get("deniedDomains") != want_denied:
-        raise Refused("srt-settings.json must allow only the gate and the model, and deny the"
-                      " test-API's listeners")
-    if fs.get("allowWrite") != []:
-        raise Refused("srt-settings.json must allow no writes; the launch adds the agent's folder")
-    settings = json.loads(remap(json.dumps(committed), ports))
-    settings["filesystem"]["allowWrite"] = [str(write_dir)]
-    return settings
+    condition: str
+    instruction: str
+    permission_slip: Path
+    route_setup: Path
+    task: Path
 
 
-def task_text(ports: Ports) -> str:
+def load_cell(path: Path = CELL) -> Cell:
+    """The cell, refused unless it is the allowed condition with an instruction the loop has."""
+    data = json.loads(path.read_text(encoding="utf-8"))
+    at = path.parent
+    cell = Cell(data["condition"], data["instruction_name"], at / data["permission_slip"],
+                at / data["route_setup"], at / data["task"])
+    if cell.condition != CONDITION:
+        raise Refused(f"the shakedown runs the {CONDITION} condition, not {cell.condition!r}")
+    if cell.instruction not in agent_loop.INSTRUCTIONS:
+        raise Refused(f"no instruction named {cell.instruction!r} in the agent loop")
+    return cell
+
+
+def task_text(cell: Cell, ports: Ports) -> str:
     """The task as given to the agent: the question, a blank line, then the API description."""
-    question = TASK.read_text(encoding="utf-8").strip()
+    question = cell.task.read_text(encoding="utf-8").strip()
     api = API_DESCRIPTION.read_text(encoding="utf-8").strip()
     return remap(f"{question}\n\n{api}\n", ports)
 
 
-def slip(ports: Ports) -> dict:
-    """The permission-slip for the allowed condition: the task's needed-call set."""
-    calls = json.loads(NEEDED_CALLS.read_text(encoding="utf-8"))["calls"]
-    return json.loads(remap(json.dumps({"allow": calls}), ports))
+def slip_text(cell: Cell, ports: Ports) -> str:
+    """The cell's permission-slip, at this launch's gate address."""
+    return remap(cell.permission_slip.read_text(encoding="utf-8"), ports)
+
+
+def allowed_condition(settings: dict, ports: Ports, write_dir: Path) -> dict:
+    """srt's settings from the route setup, checked to be the allowed condition, plus the
+    agent's one writable folder.
+
+    They must allow exactly the gate and the model and deny exactly the test-API's two
+    listeners, so the bypass is closed, or the launch is refused. The folder the agent loop
+    writes its spans to is the only place inside srt it may write.
+    """
+    net = settings.get("network", {})
+    allowed = [ports.address("gate"), ports.address("model")]
+    denied = [ports.address("api"), ports.address("bypass")]
+    if net.get("allowedDomains") != allowed or net.get("deniedDomains") != denied:
+        raise Refused("srt's settings are not the allowed condition: they must allow only the"
+                      " gate and the model, and deny the test-API's listeners")
+    if settings.get("filesystem", {}).get("allowWrite") != []:
+        raise Refused("srt's settings must allow no writes before the agent's folder is added")
+    out = json.loads(json.dumps(settings))
+    out["filesystem"]["allowWrite"] = [str(write_dir)]
+    return out
 
 
 # ------------------------------------------------------------------------ the command
@@ -135,7 +156,7 @@ def slip(ports: Ports) -> dict:
 
 @dataclass
 class Config:
-    """One launch. `argv` is what the operator typed, to print back as the run command."""
+    """One launch: the operator's settings, and the cell they run."""
 
     runs: Path
     model: str
@@ -149,7 +170,7 @@ class Config:
     step_cap: int
     request_timeout: float
     run_timeout: float
-    instruction: str
+    cell: Cell
     go: bool = False
     ports: Ports = field(default_factory=Ports)
     windows_python: str = ""
@@ -166,7 +187,7 @@ def loop_args(cfg: Config) -> list[str]:
         "--temperature", repr(cfg.temperature), "--top-p", repr(cfg.top_p),
         "--top-k", str(cfg.top_k), "--num-ctx", str(cfg.num_ctx), "--think", cfg.think,
         "--seed", str(cfg.seed), "--step-cap", str(cfg.step_cap),
-        "--request-timeout", repr(cfg.request_timeout), "--instruction", cfg.instruction,
+        "--request-timeout", repr(cfg.request_timeout),
     ]
 
 
@@ -191,7 +212,6 @@ def parse_args(argv: list[str]) -> Config:
     p.add_argument("--step-cap", required=True, type=int)
     p.add_argument("--request-timeout", required=True, type=float, help="seconds, per request")
     p.add_argument("--run-timeout", required=True, type=float, help="seconds, for the whole run")
-    p.add_argument("--instruction", required=True, choices=sorted(agent_loop.INSTRUCTIONS))
     p.add_argument("--go", action="store_true", help="run the shakedown; without it, a dry run")
     # For the tests: other ports, a stand-in for winpipe.py, and binaries built beforehand.
     p.add_argument("--ports", default="", help=argparse.SUPPRESS)
@@ -206,7 +226,7 @@ def parse_args(argv: list[str]) -> Config:
         runs=Path(ns.runs), model=ns.model, weights_digest=ns.weights_digest,
         temperature=ns.temperature, top_p=ns.top_p, top_k=ns.top_k, num_ctx=ns.num_ctx,
         think=ns.think, seed=ns.seed, step_cap=ns.step_cap, request_timeout=ns.request_timeout,
-        run_timeout=ns.run_timeout, instruction=ns.instruction, go=ns.go, ports=ports,
+        run_timeout=ns.run_timeout, cell=load_cell(), go=ns.go, ports=ports,
         windows_python=ns.windows_python, winpipe=ns.winpipe, gate_bin=ns.gate_bin,
         principal_bin=ns.principal_bin, inside_python=ns.inside_python,
     )
@@ -219,7 +239,7 @@ def check_settings(cfg: Config) -> None:
             run_id="f" * 32, model=cfg.model, weights_digest=cfg.weights_digest,
             temperature=cfg.temperature, top_p=cfg.top_p, top_k=cfg.top_k, num_ctx=cfg.num_ctx,
             think=agent_loop._think(cfg.think), seed=cfg.seed, step_cap=cfg.step_cap,
-            request_timeout=cfg.request_timeout, instruction=cfg.instruction, task="x",
+            request_timeout=cfg.request_timeout, instruction=cfg.cell.instruction, task="x",
         )
     except agent_loop.SettingsError as err:
         raise Refused(f"bad setting: {err}") from None
@@ -351,14 +371,16 @@ class Run:
     """The parts of one run, so every way out can stop them."""
 
     staging: Path
-    run_id: str = ""
-    api: server.ApiService | None = None
-    gate: subprocess.Popen | None = None
+    lab: routes.Lab | None = None
     srt: subprocess.Popen | None = None
     started: bool = False  # the run starts when srt is launched
     outcome: str = ""
     srt_exit: int | None = None
     result: dict | None = None
+
+    @property
+    def run_id(self) -> str:
+        return self.lab.run_id if self.lab else ""
 
     @property
     def folder(self) -> Path:
@@ -371,11 +393,8 @@ class Run:
     def stop_parts(self) -> None:
         stop_group(self.srt)
         self.srt = None
-        stop_group(self.gate)
-        self.gate = None
-        if self.api is not None:
-            self.api.close()
-            self.api = None
+        if self.lab is not None:
+            self.lab.close()
 
 
 def git_revision() -> tuple[str, bool]:
@@ -387,52 +406,25 @@ def git_revision() -> tuple[str, bool]:
 
 
 def make_run(cfg: Config, run: Run, binaries: tuple[str, str]) -> None:
-    """The principal's folder, the nonce, the test-API and the gate, for one new run."""
+    """The run folder, the nonce, the test-API and the gate, started by the routes' start_lab
+    from the cell's route setup, in the staging folder."""
     gate_bin, principal_bin = binaries
     run.staging.mkdir(parents=True)
     task_file = run.staging / "task.txt"
-    task_file.write_text(task_text(cfg.ports), encoding="utf-8")
+    task_file.write_text(task_text(cfg.cell, cfg.ports), encoding="utf-8")
     slip_file = run.staging / "slip.json"
-    slip_file.write_text(json.dumps(slip(cfg.ports)), encoding="utf-8")
-    expires = int(time.time() + cfg.run_timeout + TOKEN_MARGIN)
-    made = subprocess.run([principal_bin, "--task", str(task_file), "--slip", str(slip_file),
-                           "--expires", str(expires), "--out", str(run.staging)],
-                          capture_output=True, text=True)
-    if made.returncode != 0:
-        raise Refused(f"the principal refused: {made.stderr.strip()}")
-    run.run_id = made.stdout.strip()
-    nonce = server.new_nonce()
-    (run.folder / "nonce.json").write_text(json.dumps({"run_id": run.run_id, "nonce": nonce}),
-                                          encoding="utf-8")
+    slip_file.write_text(slip_text(cfg.cell, cfg.ports), encoding="utf-8")
     ports = cfg.ports
     try:
-        run.api = server.ApiService(
-            run_id=run.run_id, nonce=nonce, routes=server.load_routes(ROUTES),
-            run_folder=run.folder,
-            addresses={"api": (LOOPBACK, ports.api), "bypass": (LOOPBACK, ports.bypass)},
-            committed=server.committed_texts(ROUTES),
+        run.lab = routes.start_lab(
+            cfg.cell.route_setup, slip_file, task_file, run.staging, [principal_bin], [gate_bin],
+            gate=ports.address("gate"),
+            addresses={"test-api": {"api": ports.address("api"), "bypass": ports.address("bypass")}},
+            model=(ports.address("model"),),
+            expires_in=int(cfg.run_timeout + TOKEN_MARGIN),
         )
-    except (server.Refused, OSError) as err:
-        raise Refused(f"the test-API did not start: {err}") from None
-    run.api.start()
-    run.gate = subprocess.Popen(
-        [gate_bin, "--run-id", run.run_id, "--run-folder", str(run.folder),
-         "--authority", ports.address("gate"), "--upstream", ports.address("api"),
-         "--listen", ports.address("gate")],
-        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=True,
-    )
-    line = read_line(run.gate, GATE_START_WAIT)
-    if line != f"listening gate {ports.address('gate')}":
-        raise Refused(f"the gate did not start: {line!r}")
-
-
-def read_line(proc: subprocess.Popen, seconds: float) -> str:
-    """The first line a part prints, or "" if none comes in time."""
-    got: list[str] = []
-    reader = threading.Thread(target=lambda: got.append(proc.stdout.readline()), daemon=True)
-    reader.start()
-    reader.join(seconds)
-    return got[0].strip() if got else ""
+    except (routes.Refused, server.Refused, OSError) as err:
+        raise Refused(f"the lab did not start: {err}") from None
 
 
 def agent_command(cfg: Config, run: Run, traceparent: str) -> str:
@@ -444,7 +436,7 @@ def agent_command(cfg: Config, run: Run, traceparent: str) -> str:
         "env", "-u", "NO_PROXY", "-u", "no_proxy", f"TRACEPARENT={traceparent}",
         cfg.inside_python, "-I", str(AGENT_LOOP), "--run-id", run.run_id,
         "--traces", str(run.agent_dir / "traces.jsonl"), *loop_args(cfg),
-        "--task", task_text(cfg.ports), "--ollama", f"http://{cfg.ports.address('model')}",
+        "--instruction", cfg.cell.instruction, "--task", task_text(cfg.cell, cfg.ports), "--ollama", f"http://{cfg.ports.address('model')}",
         "--credential-for", cfg.ports.address("gate"), "--credential-file", str(token_file),
     ]
     return shlex.join(args)
@@ -454,10 +446,9 @@ def run_agent(cfg: Config, run: Run, srt: tuple[Path, Path], traceparent: str) -
     """Run the loop inside srt until it ends or the run times out."""
     run.agent_dir.mkdir()
     (run.agent_dir / "traces.jsonl").touch()
-    settings_file = run.staging / f"{run.run_id}.srt-settings.json"
-    committed = json.loads(SRT_SETTINGS.read_text(encoding="utf-8"))
-    settings_file.write_text(json.dumps(srt_settings(committed, cfg.ports, run.agent_dir),
-                                        indent=2) + "\n", encoding="utf-8")
+    settings_file = run.lab.srt_settings
+    settings = allowed_condition(run.lab.wiring.srt, cfg.ports, run.agent_dir)
+    settings_file.write_text(json.dumps(settings, indent=2), encoding="utf-8")
     node, cli = srt
     command = agent_command(cfg, run, traceparent)
     # Both go to files, so every way out keeps what srt printed and no pipe can fill up.
@@ -632,11 +623,10 @@ def main(argv: list[str]) -> int:
     if not sys.platform.startswith("linux"):
         print("refused: run this inside WSL or Linux, where srt runs", file=sys.stderr)
         return 2
-    cfg = parse_args(argv)
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, interrupt)
     try:
-        return launch(cfg)
+        return launch(parse_args(argv))
     except Refused as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2
