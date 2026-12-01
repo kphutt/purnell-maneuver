@@ -34,3 +34,9 @@ unimplemented = "deny"
 # (or a form that cannot overflow) instead. Test code allows it at the top of each
 # test module and integration test file, since a test fails by panicking anyway.
 arithmetic_side_effects = "deny"
+
+# The build profile for mutation tests (`.cargo/mutants.toml`). Each mutant costs one
+# incremental build, so this drops debug info. The test profile has no LTO already.
+[profile.mutants]
+inherits = "test"
+debug = 0
