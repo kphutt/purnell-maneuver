@@ -29,7 +29,8 @@ PILOT = ROOT / "lab" / "pilot"
 AGENTS = HERE / "agents"
 # Nothing else on the path shares these two names, so the slot each takes does not matter.
 sys.path.insert(0, str(ROOT / "lab" / "routes"))  # nomut: Number
-sys.path.insert(0, str(ROOT / "lab" / "run_record"))  # nomut: Number
+# The test-API's server module puts this folder on the path too, so the line is for a reader.
+sys.path.insert(0, str(ROOT / "lab" / "run_record"))  # pragma: no mutate
 
 import routes  # noqa: E402
 import run_record  # noqa: E402
