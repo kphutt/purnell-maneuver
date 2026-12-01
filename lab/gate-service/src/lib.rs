@@ -187,8 +187,9 @@ pub struct Config {
     pub run_folder: PathBuf,
     /// The keys a token may be signed with.
     pub keys: TrustedKeys,
-    /// The longest an allowed call may take at the test-API, body included, before the
-    /// gate answers `504`. [`FORWARD_TIMEOUT`] unless a test sets it.
+    /// The longest an allowed call may take at the test-API, counted from once the agent's
+    /// whole body is in hand and including the test-API's answer body, before the gate
+    /// answers `504`. [`FORWARD_TIMEOUT`] unless a test sets it.
     pub forward_timeout: std::time::Duration,
     /// The longest the gate waits for an allowed call's body from the agent before it
     /// answers `408`. [`BODY_TIMEOUT`] unless a test sets it.
