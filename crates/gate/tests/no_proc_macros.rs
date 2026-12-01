@@ -2,7 +2,7 @@
 //!
 //! A proc-macro is code that runs inside the compiler on every build, with the full
 //! privileges of whoever runs `cargo build` or `cargo test`. `deny.toml` already bans
-//! build scripts by name (`allow-build-scripts = []`), but `cargo-deny` has no
+//! build scripts by name and exact version (`allow-build-scripts`), but `cargo-deny` has no
 //! proc-macro check, so this test is that half of the "No build scripts, no
 //! proc-macros" rule in AGENTS.md.
 //!

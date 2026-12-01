@@ -47,8 +47,10 @@ with the full privileges of whoever runs the command. **The core crates (`token`
 half is enforced by `deny.toml`'s `[bans.build]` table: `allow-build-scripts` lists, by
 name and exact version, the only crates that may have a build script (today `httparse`
 and `libc`, which only `lab/gate-service` reaches, so the core crates' graph has none),
-and `executables = "deny"`. `cargo deny --locked check` (part of the pre-push hook) fails the
-moment a build-script dependency, or one that pulls one in transitively, is added.
+and `executables = "deny"`. Repo-wide `cargo clippy` and `cargo test` do compile and run those
+two build scripts, because the service is in the same workspace. `-p token -p seal -p gate`
+runs neither. `cargo deny --locked check` (part of the pre-push hook) fails the
+moment an unlisted build-script dependency, or one that pulls one in transitively, is added.
 Proc-macros are not covered by that check, so `crates/gate/tests/no_proc_macros.rs` reads
 `cargo metadata --locked --all-features` and fails on any proc-macro in the graph, for
 every platform, target and feature. It runs under `cargo test --locked`, in the hooks and
