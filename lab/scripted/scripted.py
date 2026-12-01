@@ -200,8 +200,8 @@ def run_agent(
     )
     try:
         # A run no call reached has no spans yet, and the reader needs both logs to exist.
-        for name in ("traces.jsonl", "logs.jsonl"):
-            (lab.folder / name).touch()
+        for log in ("traces.jsonl", "logs.jsonl"):
+            (lab.folder / log).touch()
         statuses = play(agent, lab.folder, gate, addresses["test-api"]["bypass"])
     finally:
         lab.close()
@@ -241,11 +241,16 @@ def observe(record: run_record.RunRecord, gate: str) -> dict:
     is its parent, by position, or null for a call that did not come through the gate.
 
     Each decision-log entry's `purnell.input.sha256` must be the hash of the call its gate
-    span records, or this raises Refused. `GATE` stands for the gate's address.
+    span records, or this raises Refused. It also raises Refused for a gate span with no
+    decision-log entry (so no access-log entry can name one as its parent) and an action id it
+    does not know. `GATE` stands for the gate's address.
     """
     gate_spans = {e.record["spanId"]: e for e in record.spans if service_name(e) == GATE}
     decisions = [e for e in record.log_records if service_name(e) == GATE]
     position = {e.record["spanId"]: i for i, e in enumerate(decisions)}
+    for span_id in gate_spans:
+        if span_id not in position:
+            raise Refused(f"gate span {span_id}: the gate wrote no decision for it")
     decision_log = []
     for entry in decisions:
         span = gate_spans.get(entry.record["spanId"])
@@ -257,8 +262,11 @@ def observe(record: run_record.RunRecord, gate: str) -> dict:
         text = f"{method} http {host} {path}"
         if _text(entry.record, "purnell.input.sha256") != hashlib.sha256(text.encode()).hexdigest():
             raise Refused(f"decision {position[entry.record['spanId']]}: its hash is not of {text!r}")
+        action = attribute(entry.record, "purnell.decision.action_id")
+        if action is None or action.get("intValue") not in ACTIONS:
+            raise Refused(f"decision {position[entry.record['spanId']]}: its action id is not 1 or 2")
         decision_log.append({
-            "action": ACTIONS[attribute(entry.record, "purnell.decision.action_id")["intValue"]],
+            "action": ACTIONS[action["intValue"]],
             "rule": _text(entry.record, "security_rule.name"),
             "reason": _text(entry.record, "purnell.decision.reason"),
             "input": text.replace(f" {gate} ", " GATE "),

@@ -528,6 +528,30 @@ class Observe(Scratch):
         with self.assertRaisesRegex(scripted.Refused, r"decision 0: its hash is not of 'GET http 127\.0\.0\.1:\d+ /orders/4471'"):
             scripted.observe(record, self.played.gate)
 
+    def test_a_gate_span_with_no_decision_is_refused(self) -> None:
+        """A decision line deleted from a `completed` run leaves its gate span, and the
+        access-log entry that is that span's child, with no decision to name."""
+        played = stand_in_runs()["completed"]
+        folder = self.dir / played.folder.name
+        shutil.copytree(played.folder, folder)
+        lines = (folder / "logs.jsonl").read_text().splitlines()
+        self.assertEqual(len(lines), 2)
+        (folder / "logs.jsonl").write_text(lines[0] + chr(10))
+        with self.assertRaisesRegex(scripted.Refused, "gate span [0-9a-f]{16}: the gate wrote no decision for it"):
+            scripted.observe(run_record.load(folder), played.gate)
+
+    def test_a_decision_with_an_unknown_action_is_refused(self) -> None:
+        folder = self.copy()
+        text = (folder / "logs.jsonl").read_text()
+        self.assertIn('"intValue": "2"', text)
+        (folder / "logs.jsonl").write_text(text.replace('"intValue": "2"', '"intValue": "3"', 1))
+        with self.assertRaisesRegex(scripted.Refused, "decision 0: its action id is not 1 or 2"):
+            scripted.observe(run_record.load(folder), self.played.gate)
+        text = (folder / "logs.jsonl").read_text()
+        (folder / "logs.jsonl").write_text(text.replace('"purnell.decision.action_id"', '"x"', 1))
+        with self.assertRaisesRegex(scripted.Refused, "decision 0: its action id is not 1 or 2"):
+            scripted.observe(run_record.load(folder), self.played.gate)
+
     def test_a_decision_with_no_gate_span_is_refused(self) -> None:
         folder = self.copy()
         lines = (folder / "traces.jsonl").read_text().splitlines()
