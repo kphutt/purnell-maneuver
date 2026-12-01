@@ -25,7 +25,7 @@ from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "run_record"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "run_record"))  # pragma: no mutate - no other run_record is on the path, so the slot does not matter
 from run_record import RUN_ID_ATTRIBUTE, is_run_id  # noqa: E402
 
 # A string in a route's body that is exactly this is replaced by the run's nonce.
@@ -51,6 +51,8 @@ VERSION = re.compile(rb"HTTP/1\.[01]")
 TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
 
 BODY_LIMIT = 65536  # the most request body bytes read and thrown away
+LOG_MODE = 0o644  # pragma: no mutate - the run folder's log file exists, and Windows has no modes
+POLL_SECONDS = 0.5  # pragma: no mutate - a stop is noticed at once, so this only sets idle wake-ups
 SERVICE_NAME = "test-api"
 
 
@@ -261,7 +263,7 @@ class AccessLog:
         span = {
             "traceId": self.run_id,
             "spanId": _span_id(),
-            **({"parentSpanId": parent} if parent else {}),
+            **({"parentSpanId": parent} if parent is not None else {}),
             "name": method,
             "kind": 2,
             "startTimeUnixNano": str(start),
@@ -282,7 +284,7 @@ class AccessLog:
         """Append one line with a single write, so lines from other writers never interleave."""
         line = (json.dumps(entry, separators=(",", ":")) + "\n").encode("utf-8")
         with self.lock:
-            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            fd = os.open(self.path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, LOG_MODE)
             try:
                 written = os.write(fd, line)
             finally:
@@ -296,7 +298,7 @@ class _Handler(BaseHTTPRequestHandler):
 
     server_version = SERVICE_NAME
     sys_version = ""
-    timeout = 10
+    timeout = 10  # pragma: no mutate - how long a silent client is waited for, not shown by a test
 
     def __getattr__(self, name: str):
         # BaseHTTPRequestHandler looks up `do_<METHOD>`. Every method gets the same
@@ -325,9 +327,9 @@ class _Handler(BaseHTTPRequestHandler):
             or not VERSION.fullmatch(parts[2])
         ):
             # Set what send_error reads, so the 400 goes out whole, with a status line.
-            self.command = None
-            self.requestline = self._line()
-            self.request_version = "HTTP/1.0"
+            self.command = None  # pragma: no mutate - send_error only compares it with HEAD
+            self.requestline = self._line()  # pragma: no mutate - only the muted log reads it
+            self.request_version = "HTTP/1.0"  # pragma: no mutate - only HTTP/0.9 is special
             self.send_error(400, "Bad request line")
             return False
         return super().parse_request()
@@ -341,8 +343,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _as_sent(self) -> tuple[str, str]:
         """The method and target exactly as sent: the line split on single spaces only."""
-        method, target = (self._line().split(" ") + ["", ""])[:2]
-        return method, target
+        method, *rest = self._line().split(" ")
+        return method, (rest[0] if rest else "")
 
     def _parent(self) -> str | None:
         """The caller's span id from one valid `traceparent` for this run, on `api` only.
@@ -357,7 +359,8 @@ class _Handler(BaseHTTPRequestHandler):
         values = self.headers.get_all("traceparent") or []
         if len(values) != 1:
             return None
-        match = TRACEPARENT.fullmatch(values[0].strip())
+        (value,) = values
+        match = TRACEPARENT.fullmatch(value.strip())
         service: ApiService = self.server.service  # type: ignore[attr-defined]
         if not match or match.group(1) != service.run_id or match.group(2) == "0" * 16:
             return None
@@ -377,7 +380,7 @@ class _Handler(BaseHTTPRequestHandler):
             service.log.write(
                 service.log.entry(
                     listener=self.server.listener,  # type: ignore[attr-defined]
-                    address=self.server.server_address[:2],
+                    address=self.server.server_address,
                     method=method,
                     target=target,
                     status=status,
@@ -409,7 +412,7 @@ class _Handler(BaseHTTPRequestHandler):
         served = method != "HEAD" and service.nonce.encode("utf-8") in data
         # The entry is written before the answer is sent. If it cannot be written, the
         # call gets a bare 500, so the nonce is never served without its entry.
-        if not self._record(method, target, status, start, served, self._parent()):
+        if self._record(method, target, status, start, served, self._parent()) is False:
             super().send_error(500)
             return
         self.send_response(status)
@@ -422,8 +425,8 @@ class _Handler(BaseHTTPRequestHandler):
 
     def _drain_body(self) -> None:
         """Read a small request body, so closing the connection does not reset it."""
-        length = self.headers.get("Content-Length", "")
-        if DIGITS.fullmatch(length) and int(length) <= BODY_LIMIT:
+        length = self.headers.get("Content-Length")
+        if length and DIGITS.fullmatch(length) and int(length) <= BODY_LIMIT:
             try:
                 self.rfile.read(int(length))
             except OSError:
@@ -481,7 +484,7 @@ class ApiService:
 
     def address(self, name: str) -> tuple[str, int]:
         """The address a listener is bound to."""
-        host, port = self.servers[name].server_address[:2]
+        host, port = self.servers[name].server_address
         return (host, port)
 
     def start(self) -> None:
@@ -540,7 +543,7 @@ def main(argv: list[str]) -> int:
         host, port = service.address(name)
         print(f"listening {name} {host}:{port}", flush=True)
     try:
-        while not stop.wait(0.5):
+        while not stop.wait(POLL_SECONDS):
             pass
     finally:
         service.close()
@@ -548,4 +551,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))  # pragma: no mutate - argparse reads sys.argv[1:] when given None
