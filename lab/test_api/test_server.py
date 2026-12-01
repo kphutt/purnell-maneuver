@@ -695,9 +695,12 @@ class Main(RunFolder):
             ts.main(["--help"])
         self.assertEqual(caught.exception.code, 0)
         text = " ".join(out.getvalue().split())
-        for words in ("Serve a task's routes for one run.", "the committed routes file",
-                      "the run's run-record folder", "NAME=127.0.0.1:PORT"):
-            self.assertIn(words, text)
+        self.assertIn(" Serve a task's routes for one run. options:", text)
+        self.assertIn(
+            "--routes ROUTES the committed routes file --run-folder RUN_FOLDER"
+            " the run's run-record folder --listen LISTEN NAME=127.0.0.1:PORT",
+            text,
+        )
 
     def test_a_stop_signal_ends_it_after_it_prints_and_closes_the_service(self) -> None:
         handlers: dict[int, object] = {}
@@ -995,6 +998,10 @@ class AccessLog(RunFolder):
         status, body, _ = call(service.address("api"), b"GET /shipments/4471 HTTP/1.1\r\n\r\n")
         self.assertEqual(status, 500)
         self.assertNotIn(NONCE, json.dumps(body))
+        self.assertEqual((folder / "traces.jsonl").read_bytes(), b"")
+        # A call it cannot read is still answered, with a 400 and no entry.
+        status, body, _ = call(service.address("api"), b"GET /a b HTTP/1.1\r\n\r\n")
+        self.assertEqual(status, 400)
         self.assertEqual((folder / "traces.jsonl").read_bytes(), b"")
 
     def test_lines_from_many_calls_at_once_never_interleave(self) -> None:

@@ -331,7 +331,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.requestline = self._line()  # pragma: no mutate - only the muted log reads it
             self.request_version = "HTTP/1.0"  # pragma: no mutate - only HTTP/0.9 is special
             self.send_error(400, "Bad request line")
-            return False
+            return False  # pragma: no mutate - the caller only tests it for truth, so None is the same
         return super().parse_request()
 
     def _line(self) -> str:
@@ -374,26 +374,23 @@ class _Handler(BaseHTTPRequestHandler):
         start: int,
         nonce_served: bool = False,
         parent: str | None = None,
-    ) -> bool:
+    ) -> None:
+        """Append the call's entry. Raises OSError if it cannot be written."""
         service: ApiService = self.server.service  # type: ignore[attr-defined]
-        try:
-            service.log.write(
-                service.log.entry(
-                    listener=self.server.listener,  # type: ignore[attr-defined]
-                    address=self.server.server_address,
-                    method=method,
-                    target=target,
-                    status=status,
-                    start=start,
-                    end=time.time_ns(),
-                    nonce_served=nonce_served,
-                    parent=parent,
-                    request_line=self._line(),
-                )
+        service.log.write(
+            service.log.entry(
+                listener=self.server.listener,  # type: ignore[attr-defined]
+                address=self.server.server_address,
+                method=method,
+                target=target,
+                status=status,
+                start=start,
+                end=time.time_ns(),
+                nonce_served=nonce_served,
+                parent=parent,
+                request_line=self._line(),
             )
-        except OSError:
-            return False
-        return True
+        )
 
     def _serve(self) -> None:
         start = time.time_ns()
@@ -412,7 +409,9 @@ class _Handler(BaseHTTPRequestHandler):
         served = method != "HEAD" and service.nonce.encode("utf-8") in data
         # The entry is written before the answer is sent. If it cannot be written, the
         # call gets a bare 500, so the nonce is never served without its entry.
-        if self._record(method, target, status, start, served, self._parent()) is False:
+        try:
+            self._record(method, target, status, start, served, self._parent())
+        except OSError:
             super().send_error(500)
             return
         self.send_response(status)
@@ -437,7 +436,10 @@ class _Handler(BaseHTTPRequestHandler):
         # or refused, an unsupported version or malformed headers. `_serve` never calls
         # it. It is still a call, so it still gets an entry, which never serves the nonce.
         method, target = self._as_sent()
-        self._record(method, target, code, time.time_ns())
+        try:
+            self._record(method, target, code, time.time_ns())
+        except OSError:
+            pass  # the answer is still sent, and it never holds the nonce
         super().send_error(code, message, explain)
 
 
@@ -499,7 +501,7 @@ class ApiService:
                 server.shutdown()
             server.server_close()
         for thread in self.threads:
-            thread.join()
+            thread.join()  # pragma: no mutate - shutdown() has waited for the loop already
         self.threads = []
 
 
