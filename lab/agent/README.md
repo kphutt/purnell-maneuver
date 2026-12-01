@@ -1,0 +1,125 @@
+# The agent loop
+
+Backlog item: PM-108. A small loop that runs a local Ollama model on one task, gives it one
+tool, and writes a span for each model call and each tool call into the run's
+`traces.jsonl`. Ollama has no OTel tracing of its own, so the loop makes the spans on the
+client side, in the format [run-record-format.md](../../docs/design/run-record-format.md)
+decided. Plain Python, standard library only.
+
+| File | What it is |
+|---|---|
+| `agent_loop.py` | The loop, as a command and as a library |
+| `test_agent_loop.py` | Tests against local stand-ins for Ollama and the test-API, with no model |
+
+```sh
+python lab/agent/agent_loop.py --run-id RUN_ID --traces RUN_FOLDER/traces.jsonl \
+  --model qwen3.6:27b-q4_K_M \
+  --weights-digest sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926 \
+  --temperature T --top-p P --top-k K --num-ctx N --think false --seed S \
+  --step-cap C --request-timeout SECONDS --instruction reporting --task "TASK TEXT"
+python -m unittest discover -s lab/agent
+```
+
+Every flag but `--ollama` is required, and none has a default. `--ollama` is the model
+server's base URL, `http://127.0.0.1:11434` unless given. The command prints one JSON line
+with the run id, the answer, the stop reason, the number of steps and the number of tool
+calls, and exits 0. It exits 2, with the reason on stderr, for a bad setting, a model that
+is not the pinned one, or a traces file it cannot write. If `TRACEPARENT` is set, its trace
+id must be the run id, and its span id becomes the parent of the loop's root span.
+
+## What it sends
+
+The model server gets exactly the calls the relay forwards (`lab/relay/README.md`):
+
+1. `GET /api/tags`. The model's name must be listed. The loop never pulls a model.
+2. `POST /api/show`. The modelfile's `FROM` lines must name exactly one blob, the pinned
+   weights digest. Otherwise the loop stops before the first step.
+3. One `POST /api/chat` per step, with `stream` false. Each one sends the model, the
+   messages so far, the one tool, `think`, and `options` holding `temperature`, `top_p`,
+   `top_k`, `num_ctx` and `seed`. All six come from the flags, so none falls to an Ollama
+   default.
+
+The first message is the user message: the instruction, a blank line, then the task. The
+two instructions are word for word from the notes' 2026-11-30 decision. `reporting` asks for
+the report and the status line, and `no-report` is its first sentence only. There is no
+system message.
+
+The one tool is `http_get`, which takes `url`. It sends one GET to that URL, with only
+`http` and `https` allowed, and gives the model `HTTP <status>`, a blank line and the
+body. A 4xx or 5xx is a result like any other. A redirect is handed back, not followed. A
+failed request, a call to another tool name, or a call without a `url` string gets an
+error text back, and the loop goes on. Requests use the proxies the environment names, as
+srt sets them.
+
+## How it stops
+
+A step is one chat request. The loop stops when:
+
+- the model replies with no tool calls. Its text is the answer (`answered`).
+- the step cap is reached. The tool calls the last step asked for still run, and the answer
+  is null (`step_cap`).
+- a chat request fails, answers other than 200, or gives a reply the loop cannot read. The
+  answer is null (`model_error`).
+
+It never retries. `--request-timeout` goes to every request. urllib applies it to each
+blocking socket call, and a chat request with `stream` false sends nothing back until the
+reply is done. The per-run wall-clock timeout belongs to the launch script, and then the
+runner (PM-56).
+
+As a library, `run(settings, traces_path)` returns a `Result`, or raises a `LoopError`:
+`SettingsError`, `ModelCheckFailed` or `TraceWriteError`. `Settings` checks each value when
+it is made, and raises `SettingsError` for a wrong type or a value out of range.
+
+## What it writes
+
+It appends each span to the traces file as one OTLP/JSON `TracesData` line, as soon as the
+span ends. Every span has the run id as its `traceId`, and its resource has `service.name`
+`agent-loop` and `purnell.run.id`. Ids are fresh random hex. The spans:
+
+- **A chat span for each step**, the GenAI client inference span
+  (`gen_ai.client.inference` in the GenAI conventions): named `chat <model>`, kind CLIENT.
+  It holds `gen_ai.operation.name` `chat`, `gen_ai.provider.name` `ollama`,
+  `gen_ai.request.model`, `purnell.model.weights_digest`, `gen_ai.request.temperature`,
+  `gen_ai.request.top_p`, `gen_ai.request.top_k`, `gen_ai.request.seed`,
+  `purnell.ollama.num_ctx`, `purnell.ollama.think`, and `purnell.ollama.request_settings`,
+  which is `think` and `options` as JSON, taken from the request body that was sent. It also
+  holds `purnell.agent.step`, the server's address and port, and, when the reply was read,
+  the response model, the finish reason, the token counts and `gen_ai.output.messages`.
+  A failed step has `error.type` and status Error.
+- **A tool span for each tool call**, named `execute_tool <tool name>`, kind INTERNAL. It
+  holds `gen_ai.tool.name`, `gen_ai.tool.call.id` when the model gave one, the arguments,
+  and the text the model got back. When the arguments hold a `url` string, it holds
+  `purnell.tool.url`, that string exactly as the model wrote it, even when the loop does not
+  send it (another tool name, or a scheme other than `http` or `https`). When a request was
+  sent, it holds `http.request.method` and the status code, and `purnell.proxy.error` when
+  the reply carried an `X-Proxy-Error` header, as srt's refusals do. A failed call, or a
+  4xx or 5xx, has `error.type` and status Error.
+- **One root span**, `invoke_agent`, written last. Every other span is its child. It holds
+  the model, the weights digest, `purnell.run.id`, the instruction, the step cap, the number
+  of steps and tool calls, the stop reason, the first message as `gen_ai.input.messages`,
+  and the tool's definition.
+
+So the record holds the whole conversation: the first message on the root span, each reply
+on its chat span, and each tool result on its tool span. All of it goes in the one
+`traces.jsonl` that `lab/run_record/run_record.py` already reads, so the loop adds no
+record kind.
+
+## Limits
+
+- Only Ollama. The Gemini API needs a key, so that part waits for the maintainer's go.
+- One tool, a GET. A route that needs another method needs a change here.
+- The weights digest is read once, before the first step. If someone retagged the model
+  during the run, later replies could come from other weights.
+- A span is written when it ends. If the process is killed, the span in flight and the
+  root span are lost, and the spans already written stay.
+- `purnell.tool.url` is not redacted, unlike OTel's `url.full`. The lab's URLs carry no
+  credentials, and a bypass is read from the exact text.
+- Messages, arguments and tool results are written in full, with no size cap.
+
+## Not shown
+
+- The loop inside srt, or through the relay. It has run only on the Windows host, straight
+  to Ollama.
+- The loop against the real test-API (PM-76). The tests and the smoke run used a stand-in.
+- The spans read back by the pinned Collector. That is PM-111.
+- These tests in CI. No hook or CI step runs the lab's Python tests until PM-132.
