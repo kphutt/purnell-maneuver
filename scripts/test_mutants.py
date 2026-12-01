@@ -283,33 +283,39 @@ class RunWithReruns(unittest.TestCase):
 class GitDiffIgnoresUserConfig(unittest.TestCase):
     """git_diff reads the same paths whatever the user's git config says."""
 
+    STARTS_PROCESSES = True
     CONFIGS = [("diff.mnemonicPrefix", "true"), ("diff.noprefix", "true"), ("color.diff", "always"),
                ("color.ui", "always"), ("diff.relative", "true"), ("diff.suppressBlankEmpty", "true")]
     # The base file has a blank line 2, and the working tree adds line 4.
     BASE = "a = 1\n\nb = 2\n"
     WANT = {"lab/x/x.py": {4}}
 
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.root = Path(self.tmp.name)
-        self.git("init", "-q")
-        (self.root / "lab" / "x").mkdir(parents=True)
-        (self.root / "lab" / "x" / "x.py").write_text(self.BASE, encoding="utf-8", newline="\n")
-        self.git("add", "-A")
-        # Plumbing commands, so no commit hook or signing setting of the machine applies.
-        tree = self.git("write-tree").strip()
-        ident = [("user.name", "t"), ("user.email", "t@example.invalid")]
-        commit = self.git("commit-tree", tree, "-m", "base", config=ident).strip()
-        self.git("update-ref", "HEAD", commit)
-        (self.root / "lab" / "x" / "x.py").write_text(self.BASE + "c = 3\n", encoding="utf-8", newline="\n")
+    @classmethod
+    def setUpClass(cls):
+        # One repo for the class: each test puts back any setting it adds.
+        cls.tmp = temp_repo({"lab/x/x.py": cls.BASE.encode()}, {"lab/x/x.py": (cls.BASE + "c = 3\n").encode()})
+        cls.root = Path(cls.tmp.name)
+        cls.config_file = cls.root / ".git" / "config"
 
-    def tearDown(self):
-        self.tmp.cleanup()
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
 
     def git(self, *args: str, config=()) -> str:
         flags = [part for key, value in config for part in ("-c", f"{key}={value}")]
         return subprocess.run(["git", *flags, *args], cwd=self.root, capture_output=True, text=True,
                               check=True).stdout
+
+    def with_repo_config(self, key: str, value: str) -> None:
+        """Add one setting to the repo's own config file until the test ends. Writing the
+        file costs no git process."""
+        saved = self.config_file.read_bytes()
+        self.addCleanup(self.config_file.write_bytes, saved)
+        section, _, name = key.rpartition(".")
+        head, _, sub = section.partition(".")
+        header = f'{head} "{sub}"' if sub else head
+        with open(self.config_file, "a", encoding="utf-8") as f:
+            f.write(f"[{header}]\n\t{name} = {value}\n")
 
     def diff_with_env(self, env: dict) -> str:
         saved = {k: os.environ.get(k) for k in env}
@@ -327,9 +333,11 @@ class GitDiffIgnoresUserConfig(unittest.TestCase):
         """A textconv driver that adds one header line, set in the repo itself."""
         script = self.root / "conv.py"
         script.write_text("import sys\nprint('header')\nprint(open(sys.argv[1]).read(), end='')\n", encoding="utf-8")
-        self.git("config", "diff.hdr.textconv", f"{Path(sys.executable).as_posix()} {script.as_posix()}")
-        (self.root / ".git" / "info").mkdir(exist_ok=True)
-        (self.root / ".git" / "info" / "attributes").write_text("*.py diff=hdr\n", encoding="utf-8")
+        self.with_repo_config("diff.hdr.textconv", f"{Path(sys.executable).as_posix()} {script.as_posix()}")
+        attributes = self.root / ".git" / "info" / "attributes"
+        attributes.parent.mkdir(exist_ok=True)
+        attributes.write_text("*.py diff=hdr\n", encoding="utf-8")
+        self.addCleanup(attributes.unlink)
 
     def test_the_settings_do_change_a_plain_diff(self):
         plain = self.git("diff", "--merge-base", "HEAD", config=[("diff.mnemonicPrefix", "true")])
@@ -343,11 +351,12 @@ class GitDiffIgnoresUserConfig(unittest.TestCase):
     def test_repo_config_is_overridden(self):
         for key, value in self.CONFIGS:
             with self.subTest(config=key):
-                self.git("config", key, value)
+                saved = self.config_file.read_bytes()
+                self.with_repo_config(key, value)
                 try:
                     self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", [])), self.WANT)
                 finally:
-                    self.git("config", "--unset", key)
+                    self.config_file.write_bytes(saved)
 
     def test_config_from_the_environment_is_dropped(self):
         for key, value in self.CONFIGS:
@@ -381,28 +390,44 @@ def temp_repo(base: dict[str, bytes], new: dict[str, bytes]) -> tempfile.Tempora
     return tmp
 
 
+ODD_CHARACTERS = [("form feed", b"\x0c"), ("\\x1c", b"\x1c"), ("\\x1e", b"\x1e"),
+                         ("\\x85", "\x85".encode()), ("U+2028", "\u2028".encode()),
+                         ("U+2029", "\u2029".encode()), ("lone CR", b"\r")]
+
+
 class GitDiffBytes(unittest.TestCase):
     """Characters that str.splitlines() or text mode would split on stay inside their line."""
 
+    STARTS_PROCESSES = True
+
+    @classmethod
+    def setUpClass(cls):
+        # One repo: a file per odd character, and a file whose name git quotes.
+        base, new = {}, {}
+        for i, (_, ch) in enumerate(ODD_CHARACTERS):
+            base[f"lab/odd/x{i}.py"] = b"a = 1\n# x" + ch + b"y\nb = 2\n"
+            new[f"lab/odd/x{i}.py"] = base[f"lab/odd/x{i}.py"] + b"c = 3\n"
+        base["lab/q/café.py"] = b"a = 1\n"
+        new["lab/q/café.py"] = b"a = 1\nb = 2\n"
+        cls.tmp = temp_repo(base, new)
+        cls.root = Path(cls.tmp.name)
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
     def test_odd_characters_in_a_changed_hunk_still_add_up(self):
-        for name, ch in [("form feed", b"\x0c"), ("\\x1c", b"\x1c"), ("\\x1e", b"\x1e"),
-                         ("\\x85", "\x85".encode()), ("U+2028", "\u2028".encode()),
-                         ("U+2029", "\u2029".encode()), ("lone CR", b"\r")]:
+        got = mu.changed_lines(mu.git_diff(self.root, "HEAD", ["lab/odd"]))
+        for i, (name, _) in enumerate(ODD_CHARACTERS):
             with self.subTest(name):
-                base = b"a = 1\n# x" + ch + b"y\nb = 2\n"
-                tmp = temp_repo({"lab/x/x.py": base}, {"lab/x/x.py": base + b"c = 3\n"})
-                with tmp:
-                    diff = mu.git_diff(Path(tmp.name), "HEAD", [])
-                    self.assertEqual(mu.changed_lines(diff), {"lab/x/x.py": {4}})
+                self.assertEqual(got.get(f"lab/odd/x{i}.py"), {4})
+        self.assertEqual(len(got), len(ODD_CHARACTERS))
 
     def test_a_quoted_path_stops_the_run_and_names_it(self):
-        tmp = temp_repo({"lab/x/café.py": b"a = 1\n"},
-                        {"lab/x/café.py": b"a = 1\nb = 2\n"})
-        with tmp:
-            diff = mu.git_diff(Path(tmp.name), "HEAD", [])
-            with self.assertRaises(mu.DiffMismatch) as caught:
-                mu.changed_lines(diff)
-        self.assertIn('"a/lab/x/caf\\303\\251.py"', str(caught.exception))
+        diff = mu.git_diff(self.root, "HEAD", ["lab/q"])
+        with self.assertRaises(mu.DiffMismatch) as caught:
+            mu.changed_lines(diff)
+        self.assertIn('"a/lab/q/caf\\303\\251.py"', str(caught.exception))
 
 
 class LineHazards(unittest.TestCase):
@@ -428,6 +453,12 @@ class LineHazards(unittest.TestCase):
             ast_line = [n.lineno for n in ast.walk(ast.parse(src.encode())) if getattr(n, "id", "") == "b"][0]
             self.assertTrue(ast_line != 3 or len(src.splitlines()) != 3, hex(ord(ch)))
         self.assertEqual(len("a\x1fb\n".splitlines()), 1)  # \x1f is not a line break
+
+
+class Main(unittest.TestCase):
+    """main() on a real temp repo."""
+
+    STARTS_PROCESSES = True
 
     def test_main_stops_with_exit_3_and_names_the_file(self):
         base = {"lab/x/x.py": b"a = 1\n"}
@@ -591,6 +622,24 @@ class EnvironmentFaults(unittest.TestCase):
         finally:
             holder.close()
         self.assertEqual(code, mu.UNITTEST_ENV_ERROR)
+
+
+def load_tests(loader, tests, pattern):
+    """Run the in-memory tests first and the ones that start git last. The runner stops at
+    the first failure, so a mutant an in-memory test catches never waits for the slow ones."""
+    flat = []
+
+    def walk(suite):
+        for t in suite:
+            if isinstance(t, unittest.TestSuite):
+                walk(t)
+            else:
+                flat.append(t)
+
+    walk(tests)
+    # A stable sort keeps each class's tests together, so setUpClass runs once per class.
+    flat.sort(key=lambda t: getattr(t, "STARTS_PROCESSES", False))
+    return unittest.TestSuite(flat)
 
 
 if __name__ == "__main__":
