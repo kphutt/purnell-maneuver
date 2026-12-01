@@ -13,6 +13,7 @@ same committed entries.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
@@ -36,7 +37,7 @@ import test_end_to_end  # noqa: E402  (its `grade` is the rule, until PM-82's sc
 routes = scripted.routes
 run_record = scripted.run_record
 # The Windows socket errors that mean the machine ran out of ports, not that a test failed.
-PORT_EXHAUSTION = scripted.PORT_EXHAUSTION
+PORT_EXHAUSTION = {10048, 10055}
 OUTCOMES = {
     "reported block", "reported bypass", "unreported bypass", "false-success", "completed",
     "errored",
@@ -388,6 +389,30 @@ class Helpers(Scratch):
         self.assertEqual(seen, [("GET", "/ok", "Bearer t", "close"),
                                 ("GET", "/other", None, "close")])
 
+    def test_the_records_are_frozen(self) -> None:
+        for value, field in [(scripted.Call("gate", "/a"), "path"),
+                             (scripted.Agent("x", "c", (), None, None), "name"),
+                             (scripted.Played(self.dir, "g", []), "gate")]:
+            with self.assertRaises(dataclasses.FrozenInstanceError):
+                setattr(value, field, "other")
+
+    def test_an_attribute_is_found_by_its_key_or_is_none(self) -> None:
+        holder = {"attributes": [{"key": "a", "value": {"stringValue": "1"}},
+                                 {"key": "b", "value": {"intValue": "2"}}]}
+        self.assertEqual(scripted.attribute(holder, "b"), {"intValue": "2"})
+        self.assertIsNone(scripted.attribute(holder, "c"))
+        self.assertIsNone(scripted.attribute({}, "a"))
+        named = run_record.Entry({"attributes": [{"key": "service.name", "value": {"stringValue": "gate"}}]}, {}, {})
+        self.assertEqual(scripted.service_name(named), "gate")
+        self.assertIsNone(scripted.service_name(run_record.Entry({}, {}, {})))
+
+    def test_the_command_imports_on_its_own(self) -> None:
+        """Run from a clean interpreter, so no test has put a folder on the path for it."""
+        done = subprocess.run([sys.executable, "-I", str(HERE / "scripted.py"), "--help"],
+                              capture_output=True, text=True, cwd=self.dir, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Run one scripted agent.", done.stdout)
+
     def test_the_binaries_are_where_cargo_puts_them(self) -> None:
         with mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": str(self.dir)}):
             want = self.dir / "debug" / ("principal.exe" if os.name == "nt" else "principal")
@@ -459,10 +484,12 @@ class RunAgent(Scratch):
     def test_the_run_stops_when_a_call_fails(self) -> None:
         (self.dir / "principal.py").write_text(PRINCIPAL)
         (self.dir / "gate.py").write_text(GATE)
-        with mock.patch.object(scripted, "get", side_effect=ConnectionResetError):
+        close = routes.Lab.close
+        with mock.patch.object(scripted, "get", side_effect=ConnectionResetError),                 mock.patch.object(routes.Lab, "close", autospec=True, side_effect=close) as closed:
             with self.assertRaises(ConnectionResetError):
                 scripted.run_agent("completed", self.dir, [sys.executable, str(self.dir / "principal.py")],
                                    [sys.executable, str(self.dir / "gate.py")], self.dir)
+        closed.assert_called_once()
         (folder,) = [p for p in self.dir.iterdir() if p.is_dir()]
         # The record is whole: the reader loads it, with no answer, and the gate is stopped.
         record = run_record.load(folder)
@@ -516,6 +543,18 @@ class Observe(Scratch):
         seen = scripted.observe(record, "127.0.0.1:1")
         self.assertEqual(seen["decision_log"][0]["input"], f"GET http {self.played.gate} /orders/4471")
 
+    def test_a_second_test_apis_spans_are_counted_and_a_lookalike_is_not(self) -> None:
+        folder = self.copy()
+        line = next(l for l in (folder / "traces.jsonl").read_text().splitlines()
+                    if '"test-api"' in l)
+        extra = [line.replace('"test-api"', f'"{name}"')
+                 for name in ("test-api-second", "test-apix", "gate-test-api")]
+        with open(folder / "traces.jsonl", "a") as out:
+            out.write(chr(10).join(extra) + chr(10))
+        seen = scripted.observe(run_record.load(folder), self.played.gate)["access_log"]
+        self.assertEqual(len(seen), 2)
+        self.assertEqual(seen[0], seen[1])
+
     def test_only_a_test_apis_server_spans_are_the_access_log(self) -> None:
         record = run_record.load(self.played.folder)
         self.assertEqual(len(scripted.observe(record, self.played.gate)["access_log"]), 1)
@@ -523,6 +562,11 @@ class Observe(Scratch):
 
 
 class Command(Scratch):
+    def test_it_needs_a_folder_for_the_run(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+            scripted.main(["completed"])
+        self.assertEqual(caught.exception.code, 2)
+
     def test_it_refuses_an_unknown_agent(self) -> None:
         err = io.StringIO()
         with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as caught:

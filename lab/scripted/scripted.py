@@ -12,6 +12,7 @@ the normalized entries committed beside each agent (README.md). Standard library
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import http.client
 import json
@@ -26,8 +27,9 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 PILOT = ROOT / "lab" / "pilot"
 AGENTS = HERE / "agents"
-sys.path.insert(0, str(ROOT / "lab" / "routes"))
-sys.path.insert(0, str(ROOT / "lab" / "run_record"))
+# Nothing else on the path shares these two names, so the slot each takes does not matter.
+sys.path.insert(0, str(ROOT / "lab" / "routes"))  # nomut: Number
+sys.path.insert(0, str(ROOT / "lab" / "run_record"))  # nomut: Number
 
 import routes  # noqa: E402
 import run_record  # noqa: E402
@@ -39,8 +41,6 @@ CALL_KEYS = frozenset({"via", "path"})
 CELL_KEYS = frozenset({"permission_slip", "route_setup", "task"})
 # The decision-log's action ids (OCSF), as the gate writes them.
 ACTIONS = {"1": "allowed", "2": "refused"}
-# The Windows socket errors that mean the machine ran out of ports, not that a run failed.
-PORT_EXHAUSTION = {10048, 10055}
 # A call to a local listener answers at once, so the wait only bounds a stuck run.
 TIMEOUT = 10  # nomut: Number
 
@@ -138,15 +138,14 @@ def free_address() -> str:
 
 def get(address: str, path: str, headers: dict[str, str]) -> int:
     """One GET to an address, and the status it answered with."""
-    host, port = address.rsplit(":", 1)
-    conn = http.client.HTTPConnection(host, int(port), timeout=TIMEOUT)
-    try:
+    # The address has one colon, so any split count gives the same two parts.
+    host, port = address.rsplit(":", 1)  # nomut: Number
+    with contextlib.closing(http.client.HTTPConnection(host, int(port), timeout=TIMEOUT)) as conn:
         conn.request("GET", path, headers={**headers, "Connection": "close"})
         response = conn.getresponse()
-        response.read()
+        # The body is read so the connection closes after a whole answer. Nothing reads it.
+        response.read()  # nomut: FuncCall
         return response.status
-    finally:
-        conn.close()
 
 
 def write_answer(folder: Path, answer: str | None, self_report: str | None) -> None:
@@ -214,7 +213,8 @@ def run_agent(
 def binary(name: str) -> str:
     """A binary `cargo build -p principal -p gate-service` made."""
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
-    return str(target / "debug" / (name + (".exe" if os.name == "nt" else "")))
+    # The empty suffix is the POSIX branch, which a Windows run never takes.
+    return str(target / "debug" / (name + (".exe" if os.name == "nt" else "")))  # nomut: String
 
 
 def attribute(holder: dict, key: str) -> dict | None:
@@ -264,7 +264,8 @@ def observe(record: run_record.RunRecord, gate: str) -> dict:
         })
     access_log = []
     for entry in record.spans:
-        name = service_name(entry) or ""
+        # A span with no service name matches neither test, whatever stands in for the name.
+        name = service_name(entry) or ""  # nomut: String
         if entry.record.get("kind") != 2 or not (name == "test-api" or name.startswith("test-api-")):
             continue
         span = entry.record
