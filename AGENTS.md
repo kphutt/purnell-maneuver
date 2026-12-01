@@ -163,6 +163,21 @@ compile anything and is the check most likely to reject a change outright). `--l
 must come *before* `check` (`cargo deny --locked check`, not `cargo deny check
 --locked`) -- `cargo-deny`'s top-level flags aren't accepted after the subcommand.
 
+## Mutation tests
+
+To show the tests catch a broken rule on the lines a change touches, run:
+
+```sh
+python scripts/mutants.py --diff origin/main
+```
+
+It runs cargo-mutants on each changed crate and poodle on each changed Python file under
+`lab/` or `scripts/`, then prints at most 10 lines: the score as "at least X%", each survivor as
+file:line and its mutation, the timeouts and the errors. An error means no score. Read only that
+summary, and fix each survivor or skip it as an equivalent mutant with a one-line reason. It is
+CPU-heavy, so run it alone, and it runs in no hook or CI job. Install the pinned tools and read
+the scoring rules in [scripts/README.md](scripts/README.md#mutation-tests).
+
 ## Merging
 
 The maintainer is GitHub user `kphutt`. This file is the contributor guide (the repo has no

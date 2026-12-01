@@ -1,0 +1,576 @@
+"""Run mutation tests on the code a diff changes, and print a summary of at most 10 lines.
+
+Usage: python scripts/mutants.py --diff BASE [--jobs N] [PATH ...]
+
+The diff runs from the merge base of BASE and HEAD to the working tree, limited to the
+PATHs if any are given. Each changed Rust crate gets one cargo-mutants run on its changed
+lines, with its own tests run through nextest. Each changed Python file under `lab/` or
+`scripts/` (not a `test_*.py` file) gets one poodle run on its changed lines, with the
+unittest files in its own folder as the tests. Settings live in `.cargo/mutants.toml` and
+`scripts/mutants-py/`. The full output goes to `target/mutants/<time>/`.
+
+The rules, which `scripts/test_mutants.py` tests:
+- A green baseline comes first. If a crate's or a file's unmutated tests fail, nothing is
+  scored and the run exits 3.
+- Only an exit code that means a test failed counts as a catch: 100 from nextest, 1 from
+  the unittest runner below. Any other result is an error. So is a catch whose test output
+  shows an environment fault, such as a port already in use, a full disk or no memory, and
+  so is a build that fails without a compiler error in the source. Each error is rerun once.
+  If any remain, no score is printed and the run exits 3.
+- A timeout is its own bucket, never a catch. Each timed-out mutant is retested once with
+  three times the limit.
+- A mutant with no result counts as not killed. The score reads "at least X%".
+- A mutant that does not compile is unviable: it is counted but not scored.
+
+Exit codes: 0 every scored mutant killed, 1 a mutant survived, timed out or has no result,
+2 usage error, 3 an error or a red baseline (no score).
+"""
+
+from __future__ import annotations
+
+import argparse
+import copy
+import datetime
+import errno
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import sys
+import unittest
+from dataclasses import asdict, dataclass
+from pathlib import Path
+
+KILLED = "killed"
+SURVIVED = "survived"
+TIMEOUT = "timeout"
+ERROR = "error"
+UNVIABLE = "unviable"
+MISSING = "missing"
+
+# nextest's exit code for "a test failed" (NextestExitCode::TEST_RUN_FAILED).
+NEXTEST_TEST_FAILED = 100
+# This file's unittest runner: 1 a test failed, 3 an environment fault.
+UNITTEST_FAILED = 1
+UNITTEST_ENV_ERROR = 3
+
+# Limits for the one retest of a timed-out mutant: three times the normal ones, which are
+# 45 seconds and 5 times the baseline (`.cargo/mutants.toml`, PY_TIMEOUT below).
+RETEST_MIN_TIMEOUT = 135
+RETEST_MULTIPLIER = 15
+PY_MIN_TIMEOUT = 45
+PY_MULTIPLIER = 5
+
+MAX_LINES = 10
+
+# Test output that means the machine, not the mutant, failed the test.
+ENV_FAULT = re.compile(
+    r"address already in use|addrinuse|os error (?:98|99|10048|10049|10013|10055|24|23|28|112|1455)"
+    r"|too many open files|no space left on device|not enough space on the disk"
+    r"|memory allocation of \d+ bytes failed|cannot allocate memory|paging file is too small",
+    re.IGNORECASE,
+)
+# A compiler error that points into the source, as a mutant that does not type-check gives.
+RUSTC_SOURCE_ERROR = re.compile(r"^error(?:\[E\d{4}\])?: .*\n\s*--> ", re.MULTILINE)
+
+ENV_ERRNOS = {errno.EADDRINUSE, errno.EADDRNOTAVAIL, errno.EMFILE, errno.ENFILE, errno.ENOSPC, errno.ENOMEM}
+# WSAEADDRINUSE, WSAEADDRNOTAVAIL, WSAEACCES (bind refused), WSAENOBUFS, disk full, out of memory.
+ENV_WINERRORS = {10048, 10049, 10013, 10055, 112, 8, 1455}
+
+
+@dataclass
+class Mutant:
+    tool: str  # "rust" or "python"
+    unit: str  # the crate name or the Python file
+    key: str  # what the tool needs to rerun exactly this mutant
+    file: str
+    line: int
+    what: str
+    status: str
+    detail: str = ""
+
+
+# ---------------------------------------------------------------- scoring and the summary
+
+
+def counts(mutants: list[Mutant]) -> dict[str, int]:
+    out = {s: 0 for s in (KILLED, SURVIVED, TIMEOUT, ERROR, UNVIABLE, MISSING)}
+    for m in mutants:
+        out[m.status] += 1
+    return out
+
+
+def score(mutants: list[Mutant]) -> tuple[str | None, int, int]:
+    """Return ("at least X%", killed, scored), or (None, 0, 0) while any error remains.
+
+    Scored means killed, survived, timed out or with no result. X is rounded down.
+    """
+    c = counts(mutants)
+    if c[ERROR]:
+        return None, 0, 0
+    scored = c[KILLED] + c[SURVIVED] + c[TIMEOUT] + c[MISSING]
+    if scored == 0:
+        return None, 0, 0
+    tenths = math.floor(c[KILLED] * 1000 / scored)
+    return f"at least {tenths // 10}.{tenths % 10}%", c[KILLED], scored
+
+
+def exit_code(mutants: list[Mutant], baseline_red: bool) -> int:
+    c = counts(mutants)
+    if baseline_red or c[ERROR]:
+        return 3
+    if c[SURVIVED] or c[TIMEOUT] or c[MISSING]:
+        return 1
+    return 0
+
+
+def _short(text: str, width: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= width else text[: width - 3] + "..."
+
+
+def summary_lines(mutants: list[Mutant], units: list[str], baseline_red: list[str], out_dir: str) -> list[str]:
+    """The printed summary: never more than MAX_LINES lines."""
+    lines = [_short("mutants on: " + (", ".join(units) or "nothing"), 160)]
+    if baseline_red:
+        lines.append(_short("baseline not green, nothing scored: " + ", ".join(baseline_red), 160))
+        lines.append(f"full output: {out_dir}")
+        return lines
+    c = counts(mutants)
+    label, killed, scored = score(mutants)
+    if c[ERROR]:
+        lines.append(f"score: none, {c[ERROR]} error(s) remain after one rerun")
+    elif label:
+        lines.append(f"score: {label} ({killed} killed of {scored}; {c[MISSING]} with no result)")
+    else:
+        lines.append("score: none, no mutants to score")
+    lines.append(
+        f"survived {c[SURVIVED]}, timeouts {c[TIMEOUT]} (retested once), errors {c[ERROR]}, "
+        f"no result {c[MISSING]}, unviable {c[UNVIABLE]} (not scored)"
+    )
+    shown = [m for m in mutants if m.status in (ERROR, SURVIVED, TIMEOUT, MISSING)]
+    room = MAX_LINES - len(lines) - 1
+    for i, m in enumerate(shown):
+        if i == room - 1 and len(shown) > room:
+            lines.append(f"  ... and {len(shown) - i} more")
+            break
+        lines.append("  " + _short(f"{m.status}: {m.file}:{m.line} {m.what}", 158))
+    lines.append(f"full output: {out_dir}")
+    return lines
+
+
+def merge_rerun(first: list[Mutant], rerun: list[Mutant]) -> list[Mutant]:
+    """Replace each rerun mutant's first result. A rerun with no result changes nothing."""
+    newer = {(m.tool, m.unit, m.key): m for m in rerun if m.status != MISSING}
+    return [newer.get((m.tool, m.unit, m.key), m) for m in first]
+
+
+# ---------------------------------------------------------------- the diff
+
+
+def changed_lines(diff_text: str) -> dict[str, set[int]]:
+    """Map each file a unified diff writes to the new-side line numbers it adds or changes."""
+    out: dict[str, set[int]] = {}
+    current: set[int] | None = None
+    line_no = 0
+    for raw in diff_text.splitlines():
+        if raw.startswith("+++ "):
+            path = raw[4:].strip()
+            if path == "/dev/null":
+                current = None
+            else:
+                current = out.setdefault(path[2:] if path.startswith("b/") else path, set())
+            continue
+        if raw.startswith("--- ") or raw.startswith("diff --git"):
+            continue
+        hunk = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", raw)
+        if hunk:
+            line_no = int(hunk.group(1))
+            continue
+        if current is None:
+            continue
+        if raw.startswith("+"):
+            current.add(line_no)
+            line_no += 1
+        elif raw.startswith(" "):
+            line_no += 1
+    return {path: lines for path, lines in out.items() if lines}
+
+
+def is_python_target(path: str) -> bool:
+    p = Path(path)
+    return (
+        p.suffix == ".py"
+        and p.parts[0] in ("lab", "scripts")
+        and not p.name.startswith("test_")
+        and "mutants-py" not in p.parts
+    )
+
+
+def crate_for(path: str, crate_dirs: dict[str, str]) -> str | None:
+    """The workspace crate whose directory holds this .rs file, deepest directory first."""
+    if not path.endswith(".rs"):
+        return None
+    best = None
+    for name, rel in crate_dirs.items():
+        if (path + "/").startswith(rel.rstrip("/") + "/") and (best is None or len(rel) > len(crate_dirs[best])):
+            best = name
+    return best
+
+
+# ---------------------------------------------------------------- Rust: cargo-mutants
+
+
+def _test_output(log: str) -> str:
+    """The part of a cargo-mutants log after its last test command."""
+    starts = [m.end() for m in re.finditer(r"^\*\*\* .*nextest.* run\b(?!.*--no-run).*$", log, re.MULTILINE)]
+    return log[starts[-1]:] if starts else log
+
+
+def classify_rust(unit: str, outcomes: dict, read_log, planned: list[str]) -> tuple[list[Mutant], bool]:
+    """Turn one cargo-mutants outcomes.json into mutants. Returns (mutants, baseline_green)."""
+    seen: dict[str, Mutant] = {}
+    baseline_green = False
+    for o in outcomes.get("outcomes", []):
+        scenario = o.get("scenario")
+        if scenario == "Baseline":
+            baseline_green = o.get("summary") == "Success"
+            continue
+        info = scenario.get("Mutant", {}) if isinstance(scenario, dict) else {}
+        name = info.get("name", "?")
+        line = info.get("span", {}).get("start", {}).get("line", 0)
+        what = name.split(": ", 1)[1] if ": " in name else name
+        summary = o.get("summary")
+        log = read_log(o.get("log_path") or "")
+        status, detail = ERROR, f"cargo-mutants said {summary}"
+        if summary == "CaughtMutant":
+            tests = [p for p in o.get("phase_results", []) if p.get("phase") == "Test"]
+            code = tests[-1].get("process_status") if tests else None
+            if code != {"Failure": NEXTEST_TEST_FAILED}:
+                status, detail = ERROR, f"test exit {code}, not a test failure"
+            elif ENV_FAULT.search(_test_output(log)):
+                status, detail = ERROR, "environment fault in the test output"
+            else:
+                status, detail = KILLED, ""
+        elif summary == "MissedMutant":
+            status, detail = SURVIVED, ""
+        elif summary == "Timeout":
+            status, detail = TIMEOUT, ""
+        elif summary == "Unviable":
+            if RUSTC_SOURCE_ERROR.search(log) and not ENV_FAULT.search(log):
+                status, detail = UNVIABLE, ""
+            else:
+                status, detail = ERROR, "build failed without a compiler error in the source"
+        seen[name] = Mutant("rust", unit, name, info.get("file", "?"), line, what, status, detail)
+    for name in planned:
+        if name not in seen:
+            file, _, rest = name.partition(":")
+            line = int(rest.split(":", 1)[0]) if rest.split(":", 1)[0].isdigit() else 0
+            what = name.split(": ", 1)[1] if ": " in name else name
+            seen[name] = Mutant("rust", unit, name, file, line, what, MISSING, "no result")
+    return list(seen.values()), baseline_green
+
+
+def exact_regex(name: str) -> str:
+    """A regex that matches only this mutant name, in Rust's regex syntax and Python's."""
+    return "^" + "".join("\\" + ch if ch in "\\.+*?()|[]{}^$#&-~" else ch for ch in name) + "$"
+
+
+def run_rust(root: Path, unit: str, diff_path: Path, out: Path, jobs: int, only: list[str] | None, longer: bool):
+    """One cargo-mutants run on one crate. Returns (mutants, baseline_green, tool_error)."""
+    out.mkdir(parents=True, exist_ok=True)
+    base = ["cargo", "mutants", "-p", unit, "--in-diff", str(diff_path)]
+    for name in only or []:
+        base += ["--re", exact_regex(name)]
+    listed = subprocess.run(base + ["--list", "--json"], cwd=root, capture_output=True, text=True, encoding="utf-8")
+    if listed.returncode != 0:
+        return [], True, f"cargo mutants --list exited {listed.returncode}: {listed.stderr.strip()[-300:]}"
+    planned = [m["name"] for m in json.loads(listed.stdout or "[]")]
+    if not planned:
+        return [], True, ""
+    cmd = base + ["-o", str(out), "-j", str(jobs)]
+    if longer:
+        cmd += ["--minimum-test-timeout", str(RETEST_MIN_TIMEOUT), "--timeout-multiplier", str(RETEST_MULTIPLIER)]
+    with open(out / "cargo-mutants.log", "w", encoding="utf-8") as log:
+        proc = subprocess.run(cmd, cwd=root, stdout=log, stderr=subprocess.STDOUT)
+    mutants_out = out / "mutants.out"
+    if proc.returncode == 4:
+        return [], False, ""
+    if proc.returncode not in (0, 2, 3):
+        return [], True, f"cargo mutants exited {proc.returncode}, see {out / 'cargo-mutants.log'}"
+    try:
+        outcomes = json.loads((mutants_out / "outcomes.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        return [], True, f"no outcomes.json: {err}"
+
+    def read_log(rel: str) -> str:
+        try:
+            return (mutants_out / rel).read_text(encoding="utf-8", errors="replace") if rel else ""
+        except OSError:
+            return ""
+
+    mutants, green = classify_rust(unit, outcomes, read_log, planned)
+    return mutants, green, ""
+
+
+# ---------------------------------------------------------------- Python: poodle
+
+
+def is_env_error(exc: BaseException | None) -> bool:
+    """True when an exception comes from the machine, not from the code under test."""
+    if isinstance(exc, MemoryError):
+        return True
+    if isinstance(exc, OSError):
+        return exc.errno in ENV_ERRNOS or getattr(exc, "winerror", None) in ENV_WINERRORS
+    return False
+
+
+class _EnvAwareResult(unittest.TextTestResult):
+    env_errors: list[str]
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.env_errors = []
+
+    def _note(self, test, err) -> None:
+        if err is not None and is_env_error(err[1]):
+            self.env_errors.append(f"{test}: {err[1]!r}")
+
+    def addError(self, test, err):  # noqa: N802 (unittest's name)
+        self._note(test, err)
+        super().addError(test, err)
+
+    def addSubTest(self, test, subtest, err):  # noqa: N802 (unittest's name)
+        self._note(subtest, err)
+        super().addSubTest(test, subtest, err)
+
+
+def run_unittest(start_dir: str) -> int:
+    """Run the test_*.py files in one folder. 0 pass, 1 a test failed, 3 environment fault."""
+    suite = unittest.defaultTestLoader.discover(start_dir, pattern="test_*.py", top_level_dir=start_dir)
+    runner = unittest.TextTestRunner(stream=sys.stderr, failfast=True, resultclass=_EnvAwareResult, verbosity=1)
+    result = runner.run(suite)
+    if result.env_errors:
+        print("environment fault: " + "; ".join(result.env_errors), file=sys.stderr)
+        return UNITTEST_ENV_ERROR
+    return 0 if result.wasSuccessful() else UNITTEST_FAILED
+
+
+def _poodle_key(fm) -> list:
+    return [fm.lineno, fm.col_offset, fm.end_lineno, fm.end_col_offset, fm.text, fm.mutator_name]
+
+
+def in_diff(config, parsed_ast, file_lines, *_, **__):
+    """A poodle mutator: poodle's own mutators, kept to the changed lines.
+
+    poodle has no diff filter, so this uses its plugin hook (`add_mutators`). It also
+    applies poodle's own `# pragma: no mutate` filter, and writes the planned list so that
+    a mutant poodle never reports counts as having no result.
+    """
+    from poodle.mutate import builtin_mutators, is_filtered, parse_filters
+
+    opts = config.mutator_opts
+    lines = set(opts["in_diff_lines"])
+    keep = [list(k) for k in opts.get("in_diff_keep", [])]
+    filters = parse_filters(list(file_lines))
+    found = []
+    for cls in builtin_mutators.values():
+        mutator = cls(config=config, echo=lambda *a, **k: None)
+        made = mutator.create_mutations(parsed_ast=copy.deepcopy(parsed_ast), file_lines=list(file_lines)) or []
+        for fm in made:
+            if not lines.intersection(range(fm.lineno, fm.end_lineno + 1)):
+                continue
+            if keep and _poodle_key(fm) not in keep:
+                continue
+            if is_filtered(filters, fm):
+                continue
+            found.append(fm)
+    Path(opts["in_diff_planned"]).write_text(json.dumps([_poodle_key(fm) for fm in found]), encoding="utf-8")
+    return found
+
+
+def classify_python(unit: str, report: dict, planned: list[list]) -> list[Mutant]:
+    seen: dict[str, Mutant] = {}
+    for trial in report.get("mutant_trials", []):
+        m, r = trial["mutant"], trial["result"]
+        key = json.dumps([m["lineno"], m["col_offset"], m["end_lineno"], m["end_col_offset"], m["text"], m["mutator_name"]])
+        code = r.get("reason_code")
+        status = {"Mutant Found": KILLED, "Mutant Not Found": SURVIVED, "Trial Exceeded Timeout": TIMEOUT}.get(code, ERROR)
+        detail = "" if status != ERROR else _short(f"{code}: {r.get('reason_desc') or ''}", 200)
+        what = f"{m['mutator_name']} -> {m['text']!r}"
+        seen[key] = Mutant("python", unit, key, unit, m["lineno"], what, status, detail)
+    for k in planned:
+        key = json.dumps(k)
+        if key not in seen:
+            seen[key] = Mutant("python", unit, key, unit, k[0], f"{k[5]} -> {k[4]!r}", MISSING, "no result")
+    return list(seen.values())
+
+
+def _toml_str(value: str) -> str:
+    return json.dumps(value)
+
+
+def run_python(root: Path, tree: Path, unit: str, lines: set[int], out: Path, jobs: int, only: list[str] | None, longer: bool):
+    """One poodle run on one file. Returns (mutants, baseline_green, tool_error)."""
+    out.mkdir(parents=True, exist_ok=True)
+    shim = Path(__file__).resolve().as_posix()
+    test_dir = Path(unit).parent.as_posix()
+    keep = [json.loads(k) for k in only or []]
+    planned_path = (out / "planned.json").as_posix()
+    report_path = out / "poodle.json"
+    min_timeout, multiplier = (RETEST_MIN_TIMEOUT, RETEST_MULTIPLIER) if longer else (PY_MIN_TIMEOUT, PY_MULTIPLIER)
+    config = "\n".join(
+        [
+            "[poodle]",
+            'source_folders = ["."]',
+            f"only_files = [{_toml_str(unit)}]",
+            f"work_folder = {_toml_str((out / 'work').as_posix())}",
+            f"max_workers = {jobs}",
+            f"min_timeout = {min_timeout}",
+            f"timeout_multiplier = {multiplier}",
+            'runner = "command_line"',
+            'skip_mutators = ["all"]',
+            'add_mutators = ["mutants.in_diff"]',
+            'reporters = ["summary", "json"]',
+            "[poodle.runner_opts]",
+            f"command_line = {_toml_str(f'python {shim} --unittest {test_dir}')}",
+            "[poodle.reporter_opts]",
+            f"json_report_file = {_toml_str(report_path.as_posix())}",
+            "json_report_found = true",
+            "json_report_not_found = true",
+            "[poodle.mutator_opts]",
+            f"in_diff_lines = {json.dumps(sorted(lines))}",
+            f"in_diff_keep = {json.dumps(keep)}",
+            f"in_diff_planned = {_toml_str(planned_path)}",
+            "",
+        ]
+    )
+    config_path = out / "poodle.toml"
+    config_path.write_text(config, encoding="utf-8")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = str(Path(__file__).resolve().parent)
+    env["UV_PROJECT_ENVIRONMENT"] = str(root / "target" / "mutants-py-venv")
+    cmd = ["uv", "run", "--project", str(root / "scripts" / "mutants-py"), "--locked", "--quiet",
+           "poodle", "-c", str(config_path)]
+    with open(out / "poodle.log", "w", encoding="utf-8") as log:
+        proc = subprocess.run(cmd, cwd=tree, env=env, stdout=log, stderr=subprocess.STDOUT)
+    text = (out / "poodle.log").read_text(encoding="utf-8", errors="replace")
+    if proc.returncode == 5:  # poodle found no mutants on these lines
+        return [], True, ""
+    if proc.returncode == 3 and "Clean Run Failed" in text:
+        return [], False, ""
+    if proc.returncode != 0:
+        return [], True, f"poodle exited {proc.returncode}, see {out / 'poodle.log'}"
+    try:
+        report = json.loads(report_path.read_text(encoding="utf-8"))
+        planned = json.loads(Path(planned_path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as err:
+        return [], True, f"no poodle report: {err}"
+    return classify_python(unit, report, planned), True, ""
+
+
+def copy_tree(root: Path, dest: Path) -> None:
+    """Copy the tracked files, as they are in the working tree, for poodle to mutate."""
+    files = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
+    for name in files.decode("utf-8").split("\0"):
+        if not name:
+            continue
+        src = root / name
+        if src.is_file():
+            target = dest / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, target)
+
+
+# ---------------------------------------------------------------- the run
+
+
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+
+
+def run_unit(kind, *args, only=None, longer=False):
+    if kind == "rust":
+        return run_rust(*args, only=only, longer=longer)
+    return run_python(*args, only=only, longer=longer)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--diff", metavar="BASE", help="mutate the lines changed since the merge base with BASE")
+    parser.add_argument("--jobs", type=int, default=2, help="parallel builds or test runs (default 2)")
+    parser.add_argument("--unittest", metavar="DIR", help=argparse.SUPPRESS)
+    parser.add_argument("paths", nargs="*", help="limit the diff to these paths")
+    args = parser.parse_args(argv)
+    if args.unittest:
+        return run_unittest(args.unittest)
+    if not args.diff or args.jobs < 1:
+        parser.error("--diff BASE is required, and --jobs must be at least 1")
+
+    root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
+    stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+    out_dir = root / "target" / "mutants" / stamp
+    out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        diff = _git(root, "diff", "--merge-base", args.diff, "--no-color", "--no-ext-diff", "--", *args.paths)
+    except subprocess.CalledProcessError as err:
+        parser.error(f"git diff against {args.diff} failed: {err.stderr.strip()}")
+    diff_path = out_dir / "diff.patch"
+    diff_path.write_text(diff, encoding="utf-8", newline="\n")
+    changed = changed_lines(diff)
+
+    meta = json.loads(subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
+                                     cwd=root, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
+    crate_dirs = {p["name"]: Path(p["manifest_path"]).parent.resolve().relative_to(root.resolve()).as_posix()
+                  for p in meta["packages"]}
+    crates = sorted({c for path in changed if (c := crate_for(path, crate_dirs))})
+    py_files = sorted(p for p in changed if is_python_target(p) and (root / p).is_file())
+
+    units: list[tuple] = [("rust", c, (root, c, diff_path, out_dir / "rust" / c, args.jobs)) for c in crates]
+    if py_files:
+        tree = out_dir / "tree"
+        copy_tree(root, tree)
+        for f in py_files:
+            safe = f.replace("/", "_")
+            units.append(("python", f, (root, tree, f, changed[f], out_dir / "python" / safe, args.jobs)))
+    names = [f"{kind} {name}" for kind, name, _ in units]
+
+    mutants: list[Mutant] = []
+    red: list[str] = []
+    for kind, name, unit_args in units:
+        found, green, tool_error = run_unit(kind, *unit_args)
+        if not green:
+            red.append(f"{kind} {name}")
+            break
+        if tool_error:
+            found = [Mutant(kind, name, "tool", name, 0, "the tool itself failed", ERROR, tool_error)]
+        else:
+            for status, longer, tag in ((ERROR, False, "rerun"), (TIMEOUT, True, "retest")):
+                again = [m.key for m in found if m.status == status]
+                if not again:
+                    continue
+                rerun_args = list(unit_args)
+                rerun_args[-2] = Path(str(rerun_args[-2]) + "-" + tag)
+                more, green, tool_error = run_unit(kind, *rerun_args, only=again, longer=longer)
+                # A rerun whose baseline is red, or whose tool failed, changes nothing: an
+                # error stays an error and a timeout stays a timeout.
+                if green and not tool_error:
+                    found = merge_rerun(found, more)
+        mutants.extend(found)
+        if red:
+            break
+
+    rel_out = out_dir.relative_to(root).as_posix()
+    lines = summary_lines(mutants, names, red, rel_out + "/summary.json")
+    (out_dir / "summary.json").write_text(
+        json.dumps({"units": names, "baseline_red": red, "lines": lines, "mutants": [asdict(m) for m in mutants]}, indent=1),
+        encoding="utf-8",
+    )
+    print("\n".join(lines))
+    return exit_code(mutants, bool(red))
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

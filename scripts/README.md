@@ -1,0 +1,83 @@
+# scripts
+
+- `check_backlog.py` checks the three backlog files.
+- `mutants.py` runs mutation tests on the code a diff changes. `test_mutants.py` tests its rules.
+
+## Mutation tests
+
+A mutation test breaks one piece of code on purpose, such as `==` turned into `!=`, and runs
+the tests. If a test fails, the tests caught it. If they all pass, the broken code survived,
+and the tests do not pin that line.
+
+```sh
+python scripts/mutants.py --diff origin/main
+```
+
+That mutates only the lines changed since the merge base with `origin/main`, working tree
+included. Add paths after the base to narrow it, such as `lab/principal`. It prints at most 10
+lines and writes everything else to `target/mutants/<time>/`. Read `summary.json` there for
+every mutant, and the tool's own logs beside it.
+
+Each changed Rust crate gets one run of [cargo-mutants](https://mutants.rs/) on its changed
+lines, with its own tests run through [nextest](https://nexte.st/). Its settings are in
+`.cargo/mutants.toml` and the `[profile.mutants]` build profile in `Cargo.toml`. Each changed
+Python file under `lab/` or `scripts/` (not a `test_*.py` file) gets one run of
+[poodle](https://pypi.org/project/poodle/) on its changed lines, with the `test_*.py` files in its
+own folder run by unittest. poodle and its dependencies are pinned in `scripts/mutants-py/`.
+
+`--jobs N` sets how many builds or test runs go at once (default 2). A run is CPU-heavy: run one
+at a time, never beside other heavy work.
+
+### Install
+
+```sh
+cargo install --locked cargo-mutants --version 27.1.0
+cargo install --locked cargo-nextest --version 0.9.152
+```
+
+The Python side needs [uv](https://docs.astral.sh/uv/). On first use, `mutants.py` runs
+`uv run --locked`, which installs the exact wheels and hashes in `scripts/mutants-py/uv.lock`
+into `target/mutants-py-venv/`. That project allows wheels only (`no-build`), and a version must
+be 7 days old before `uv lock` picks it (`exclude-newer`).
+
+### How it scores
+
+- The unmutated tests run first. If they fail, nothing is scored and the run exits 3.
+- Only an exit code that means a test failed counts as a catch: 100 from nextest, and 1 from
+  the unittest runner inside `mutants.py`. Any other exit is an error.
+- A catch whose test output shows a fault in the machine is an error too: a port already in
+  use, too many open files, a full disk or no memory. So is a build that fails without a
+  compiler error in the source. Each error is rerun once. If any remain, no score is printed
+  and the run exits 3.
+- A timeout is never a catch. A test run may take 5 times the baseline's time, and at least
+  45 seconds. Each timed-out mutant is retested once with three times both limits.
+- A mutant with no result counts as not killed, so the score reads "at least X%".
+- A mutant that does not compile is unviable. It is counted, not scored.
+
+Exit codes: 0 every scored mutant was killed, 1 a mutant survived, timed out or has no result,
+2 a usage error, 3 an error or a red baseline.
+
+### A survivor
+
+Fix it with a test that fails on that mutation. If the mutation cannot change behaviour (an
+equivalent mutant), skip it by its exact name in `.cargo/mutants.toml`'s `exclude_re`, with a
+one-line reason above it. In Python, put `# pragma: no mutate` on the line, with the reason in
+the same comment. Never skip a whole file or function.
+
+### Why poodle, and the two small additions
+
+The maintainer's rule is an established tool first. For Python, mutmut 3 does not run on
+Windows (it asks for WSL), mutmut 2 and cosmic-ray need a source build of themselves or a
+dependency, which the wheels-only rule refuses. poodle 1.4.0 installs from wheels and runs any
+test command. Two gaps remain, each closed through poodle's own extension points:
+
+- poodle has no diff filter. `in_diff` in `mutants.py` is a poodle mutator (its `add_mutators`
+  hook) that runs poodle's own mutators and keeps only the changed lines.
+- poodle counts every failing test exit as a catch and keeps no output for it. So its test
+  command is `mutants.py --unittest DIR`, which runs unittest and exits 3, not 1, when a test
+  failed because of the machine. poodle then reports it as an error with the output attached.
+
+### Cost
+
+A Rust mutant costs one incremental build of its crate plus one test run. The run's
+`outcomes.json` holds each phase's time. A Python mutant costs one unittest run of its folder.

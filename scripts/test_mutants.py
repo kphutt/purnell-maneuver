@@ -1,0 +1,262 @@
+"""Tests for scripts/mutants.py: the scoring rules, each shown on a deliberately broken run.
+
+Run with `python -m unittest discover -s scripts -p "test_*.py"`.
+"""
+
+from __future__ import annotations
+
+import errno
+import io
+import re
+import socket
+import sys
+import tempfile
+import textwrap
+import unittest
+from contextlib import redirect_stderr
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import mutants as mu  # noqa: E402
+
+NAME = "crates/seal/src/lib.rs:46:5: replace seal_signed -> Result<String, SealError> with Ok(String::new())"
+NAME_2 = "crates/seal/src/lib.rs:50:9: replace == with != in check"
+
+
+def outcome(name: str, summary: str, test_status=None, log_path="log/a.log") -> dict:
+    line = int(name.split(":")[1])
+    phases = [{"phase": "Build", "process_status": "Success"}]
+    if test_status is not None:
+        phases.append({"phase": "Test", "process_status": test_status})
+    return {
+        "scenario": {"Mutant": {"name": name, "file": "crates/seal/src/lib.rs", "span": {"start": {"line": line}}}},
+        "summary": summary,
+        "log_path": log_path,
+        "phase_results": phases,
+    }
+
+
+BASELINE_OK = {"scenario": "Baseline", "summary": "Success", "phase_results": []}
+TEST_HEADER = "*** cargo nextest run --locked --package=seal@0.1.0\n"
+
+
+def rust(outcomes: list[dict], log: str = "", planned=None):
+    return mu.classify_rust("seal", {"outcomes": [BASELINE_OK, *outcomes]}, lambda _: log, planned or [])
+
+
+def m(status: str, key: str = "k", line: int = 1) -> mu.Mutant:
+    return mu.Mutant("rust", "seal", key, "f.rs", line, "replace x", status)
+
+
+class Score(unittest.TestCase):
+    def test_reads_at_least_and_rounds_down(self):
+        label, killed, scored = mu.score([m(mu.KILLED, "a"), m(mu.KILLED, "b"), m(mu.SURVIVED, "c")])
+        self.assertEqual((label, killed, scored), ("at least 66.6%", 2, 3))
+
+    def test_a_mutant_with_no_result_counts_as_not_killed(self):
+        label, _, scored = mu.score([m(mu.KILLED, "a"), m(mu.MISSING, "b")])
+        self.assertEqual((label, scored), ("at least 50.0%", 2))
+
+    def test_a_timeout_is_never_a_catch(self):
+        label, killed, _ = mu.score([m(mu.KILLED, "a"), m(mu.TIMEOUT, "b")])
+        self.assertEqual((label, killed), ("at least 50.0%", 1))
+
+    def test_any_error_means_no_score(self):
+        self.assertEqual(mu.score([m(mu.KILLED, "a"), m(mu.ERROR, "b")]), (None, 0, 0))
+
+    def test_unviable_is_not_scored(self):
+        self.assertEqual(mu.score([m(mu.KILLED, "a"), m(mu.UNVIABLE, "b")])[:2], ("at least 100.0%", 1))
+
+    def test_exit_codes(self):
+        self.assertEqual(mu.exit_code([m(mu.KILLED)], False), 0)
+        self.assertEqual(mu.exit_code([m(mu.KILLED), m(mu.UNVIABLE, "u")], False), 0)
+        for status in (mu.SURVIVED, mu.TIMEOUT, mu.MISSING):
+            self.assertEqual(mu.exit_code([m(mu.KILLED), m(status, "x")], False), 1, status)
+        self.assertEqual(mu.exit_code([m(mu.SURVIVED), m(mu.ERROR, "x")], False), 3)
+        self.assertEqual(mu.exit_code([], True), 3)
+
+
+class Summary(unittest.TestCase):
+    def test_never_more_than_ten_lines(self):
+        many = [m(mu.SURVIVED, str(i), i) for i in range(40)]
+        lines = mu.summary_lines(many, ["rust seal"], [], "target/mutants/x/summary.json")
+        self.assertLessEqual(len(lines), mu.MAX_LINES)
+        self.assertIn("score: at least 0.0% (0 killed of 40; 0 with no result)", lines)
+        self.assertTrue(any("more" in line for line in lines))
+        self.assertTrue(lines[-1].startswith("full output: "))
+
+    def test_errors_print_no_score(self):
+        lines = mu.summary_lines([m(mu.KILLED, "a"), m(mu.ERROR, "b")], ["rust seal"], [], "o")
+        self.assertIn("score: none, 1 error(s) remain after one rerun", lines)
+        self.assertFalse(any("at least" in line for line in lines))
+
+    def test_red_baseline_prints_no_score(self):
+        lines = mu.summary_lines([], ["rust seal"], ["rust seal"], "o")
+        self.assertFalse(any(line.startswith("score") for line in lines))
+        self.assertIn("baseline not green", lines[1])
+
+    def test_survivors_show_file_line_and_mutation(self):
+        lines = mu.summary_lines([m(mu.SURVIVED, "a", 46)], ["rust seal"], [], "o")
+        self.assertIn("  survived: f.rs:46 replace x", lines)
+
+
+class ClassifyRust(unittest.TestCase):
+    def test_a_test_failure_exit_is_a_catch(self):
+        (got,), green = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER + "test x ... FAILED")
+        self.assertTrue(green)
+        self.assertEqual((got.status, got.line, got.file), (mu.KILLED, 46, "crates/seal/src/lib.rs"))
+
+    def test_any_other_exit_is_an_error(self):
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 101})])
+        self.assertEqual(got.status, mu.ERROR)
+
+    def test_an_environment_fault_in_the_test_output_is_an_error(self):
+        log = TEST_HEADER + "thread 'binds' panicked: Os { code: 10048, kind: AddrInUse } (os error 10048)"
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], log)
+        self.assertEqual(got.status, mu.ERROR)
+
+    def test_a_fault_word_in_the_mutation_diff_is_not_read(self):
+        log = "-    // address already in use\n" + TEST_HEADER + "test x ... FAILED"
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], log)
+        self.assertEqual(got.status, mu.KILLED)
+
+    def test_missed_and_timeout(self):
+        got, _ = rust([outcome(NAME, "MissedMutant", "Success"), outcome(NAME_2, "Timeout", "Timeout")])
+        self.assertEqual([g.status for g in got], [mu.SURVIVED, mu.TIMEOUT])
+
+    def test_unviable_needs_a_compiler_error_in_the_source(self):
+        rustc = "error[E0308]: mismatched types\n  --> crates/seal/src/lib.rs:46:5\n"
+        (got,), _ = rust([outcome(NAME, "Unviable")], rustc)
+        self.assertEqual(got.status, mu.UNVIABLE)
+        (got,), _ = rust([outcome(NAME, "Unviable")], "error: linking with `link.exe` failed: exit code: 1104\n")
+        self.assertEqual(got.status, mu.ERROR)
+
+    def test_a_planned_mutant_with_no_outcome_has_no_result(self):
+        got, _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER, planned=[NAME, NAME_2])
+        self.assertEqual({g.key: g.status for g in got}, {NAME: mu.KILLED, NAME_2: mu.MISSING})
+        self.assertEqual([g.line for g in got if g.key == NAME_2], [50])
+
+    def test_a_red_baseline_is_reported(self):
+        red = {"scenario": "Baseline", "summary": "Failure", "phase_results": []}
+        _, green = mu.classify_rust("seal", {"outcomes": [red]}, lambda _: "", [])
+        self.assertFalse(green)
+
+    def test_exact_regex_matches_only_its_name(self):
+        pattern = mu.exact_regex(NAME)
+        self.assertTrue(re.fullmatch(pattern, NAME))
+        self.assertFalse(re.search(pattern, NAME + "x"))
+        self.assertFalse(re.search(pattern, NAME.replace("46:5", "46:6")))
+
+
+class ClassifyPython(unittest.TestCase):
+    @staticmethod
+    def trial(line: int, code: str, desc=None) -> dict:
+        mutant = {"lineno": line, "col_offset": 0, "end_lineno": line, "end_col_offset": 3,
+                  "text": "x", "mutator_name": "Compare"}
+        return {"mutant": mutant, "result": {"reason_code": code, "reason_desc": desc}}
+
+    def test_reason_codes(self):
+        report = {"mutant_trials": [
+            self.trial(1, "Mutant Found"), self.trial(2, "Mutant Not Found"),
+            self.trial(3, "Trial Exceeded Timeout"), self.trial(4, "Other, See Description", "environment fault"),
+        ]}
+        got = mu.classify_python("lab/x/x.py", report, [])
+        self.assertEqual([g.status for g in got], [mu.KILLED, mu.SURVIVED, mu.TIMEOUT, mu.ERROR])
+        self.assertIn("environment fault", got[3].detail)
+
+    def test_a_planned_mutant_with_no_trial_has_no_result(self):
+        got = mu.classify_python("lab/x/x.py", {"mutant_trials": [self.trial(1, "Mutant Found")]},
+                                 [[1, 0, 1, 3, "x", "Compare"], [9, 0, 9, 3, "y", "Compare"]])
+        self.assertEqual([(g.line, g.status) for g in got], [(1, mu.KILLED), (9, mu.MISSING)])
+
+
+class Rerun(unittest.TestCase):
+    def test_a_rerun_result_replaces_the_first(self):
+        first = [m(mu.ERROR, "a"), m(mu.TIMEOUT, "b"), m(mu.KILLED, "c")]
+        merged = mu.merge_rerun(first, [m(mu.KILLED, "a"), m(mu.SURVIVED, "b")])
+        self.assertEqual([x.status for x in merged], [mu.KILLED, mu.SURVIVED, mu.KILLED])
+
+    def test_a_rerun_with_no_result_keeps_the_error(self):
+        merged = mu.merge_rerun([m(mu.ERROR, "a")], [m(mu.MISSING, "a")])
+        self.assertEqual(merged[0].status, mu.ERROR)
+
+
+class Diff(unittest.TestCase):
+    def test_new_side_lines(self):
+        diff = textwrap.dedent("""\
+            diff --git a/lab/x/x.py b/lab/x/x.py
+            --- a/lab/x/x.py
+            +++ b/lab/x/x.py
+            @@ -1,4 +1,4 @@
+             keep
+            -old
+            +new
+             keep
+            @@ -10,0 +11,2 @@
+            +added one
+            +added two
+            diff --git a/gone.py b/gone.py
+            --- a/gone.py
+            +++ /dev/null
+            @@ -1 +0,0 @@
+            -bye
+            """)
+        self.assertEqual(mu.changed_lines(diff), {"lab/x/x.py": {2, 11, 12}})
+
+    def test_targets(self):
+        self.assertTrue(mu.is_python_target("lab/run_record/run_record.py"))
+        self.assertTrue(mu.is_python_target("scripts/mutants.py"))
+        self.assertFalse(mu.is_python_target("lab/run_record/test_run_record.py"))
+        self.assertFalse(mu.is_python_target("docs/x.py"))
+        dirs = {"gate": "crates/gate", "principal": "lab/principal"}
+        self.assertEqual(mu.crate_for("lab/principal/src/lib.rs", dirs), "principal")
+        self.assertIsNone(mu.crate_for("lab/principal/README.md", dirs))
+        self.assertIsNone(mu.crate_for("crates/gatekeeper/src/lib.rs", dirs))
+
+
+class EnvironmentFaults(unittest.TestCase):
+    def test_which_exceptions_are_the_machine(self):
+        self.assertTrue(mu.is_env_error(OSError(errno.EADDRINUSE, "in use")))
+        self.assertTrue(mu.is_env_error(MemoryError()))
+        self.assertFalse(mu.is_env_error(PermissionError(errno.EACCES, "denied")))
+        self.assertFalse(mu.is_env_error(ValueError("bad")))
+        self.assertFalse(mu.is_env_error(None))
+
+    def run_dir(self, body: str) -> int:
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "test_case.py").write_text(textwrap.dedent(body), encoding="utf-8")
+            with redirect_stderr(io.StringIO()):
+                code = mu.run_unittest(tmp)
+            for name in [n for n in sys.modules if n == "test_case"]:
+                del sys.modules[name]
+            return code
+
+    def test_runner_exit_codes(self):
+        self.assertEqual(self.run_dir("import unittest\nclass T(unittest.TestCase):\n def test_ok(self): pass\n"), 0)
+        self.assertEqual(self.run_dir(
+            "import unittest\nclass T(unittest.TestCase):\n def test_bad(self): self.assertEqual(1, 2)\n"), 1)
+
+    def test_a_port_that_cannot_bind_is_an_environment_fault(self):
+        holder = socket.socket()
+        holder.bind(("127.0.0.1", 0))
+        holder.listen()
+        port = holder.getsockname()[1]
+        try:
+            code = self.run_dir(f"""
+                import socket, unittest
+                class T(unittest.TestCase):
+                    def test_bind(self):
+                        s = socket.socket()
+                        try:
+                            s.bind(("127.0.0.1", {port}))
+                        finally:
+                            s.close()
+                """)
+        finally:
+            holder.close()
+        self.assertEqual(code, mu.UNITTEST_ENV_ERROR)
+
+
+if __name__ == "__main__":
+    unittest.main()
