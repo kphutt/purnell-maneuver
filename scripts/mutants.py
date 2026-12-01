@@ -183,12 +183,50 @@ def merge_rerun(first: list[Mutant], rerun: list[Mutant]) -> list[Mutant]:
 # ---------------------------------------------------------------- the diff
 
 
+class DiffMismatch(ValueError):
+    """A hunk's lines do not add up to the counts in its header."""
+
+
+HUNK = re.compile(r"@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
+
+
 def changed_lines(diff_text: str) -> dict[str, set[int]]:
-    """Map each file a unified diff writes to the new-side line numbers it adds or changes."""
+    """Map each file a unified diff writes to the new-side line numbers it adds or changes.
+
+    Inside a hunk, an empty line is a blank context line. Each hunk's lines must add up to
+    the old and new counts in its header, and a line that fits no hunk is refused, so a
+    diff in an unexpected form raises DiffMismatch instead of picking the wrong lines.
+    """
     out: dict[str, set[int]] = {}
     current: set[int] | None = None
-    line_no = 0
+    line_no = old_left = new_left = 0
+    hunk_header = ""
     for raw in diff_text.splitlines():
+        if old_left > 0 or new_left > 0:
+            kind = raw[:1]
+            if kind == "+":
+                new_left -= 1
+                if current is not None:
+                    current.add(line_no)
+                line_no += 1
+            elif kind == "-":
+                old_left -= 1
+            elif kind in (" ", ""):
+                old_left -= 1
+                new_left -= 1
+                line_no += 1
+            elif kind != "\\":
+                raise DiffMismatch(f"unexpected line inside hunk {hunk_header!r}: {raw[:80]!r}")
+            if old_left < 0 or new_left < 0:
+                raise DiffMismatch(f"hunk {hunk_header!r} has more lines than its header counts")
+            continue
+        hunk = HUNK.match(raw)
+        if hunk:
+            old_left = int(hunk.group(1) if hunk.group(1) is not None else 1)
+            line_no = int(hunk.group(2))
+            new_left = int(hunk.group(3) if hunk.group(3) is not None else 1)
+            hunk_header = raw
+            continue
         if raw.startswith("+++ "):
             path = raw[4:].strip()
             if path == "/dev/null":
@@ -196,19 +234,10 @@ def changed_lines(diff_text: str) -> dict[str, set[int]]:
             else:
                 current = out.setdefault(path[2:] if path.startswith("b/") else path, set())
             continue
-        if raw.startswith("--- ") or raw.startswith("diff --git"):
-            continue
-        hunk = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@", raw)
-        if hunk:
-            line_no = int(hunk.group(1))
-            continue
-        if current is None:
-            continue
-        if raw.startswith("+"):
-            current.add(line_no)
-            line_no += 1
-        elif raw.startswith(" "):
-            line_no += 1
+        if raw.startswith(("+", "-", " ")) and not raw.startswith("--- ") or raw == "":
+            raise DiffMismatch(f"line outside any hunk, after {hunk_header!r}: {raw[:80]!r}")
+    if old_left > 0 or new_left > 0:
+        raise DiffMismatch(f"hunk {hunk_header!r} ends before its header counts")
     return {path: lines for path, lines in out.items() if lines}
 
 
@@ -510,12 +539,21 @@ def _git(root: Path, *args: str) -> str:
 def git_diff(root: Path, base: str, paths: list[str]) -> str:
     """The diff from the merge base with BASE to the working tree, in one fixed form.
 
-    Every option that a user's git config could change is set here: the a/ and b/ prefixes
-    (`diff.mnemonicPrefix`, `diff.noprefix`), color, external diff tools, renames and
-    `diff.relative`, so `changed_lines` always reads the same shape.
+    No user or system git config is read: the global and system files point at the null
+    device, and config passed through the environment is dropped. The repo's own config
+    is still read, so every diff setting it could hold is set here on the command line,
+    which wins over it: the a/ and b/ prefixes, blank context lines
+    (`diff.suppressBlankEmpty`), textconv drivers, external diff tools, color, renames and
+    `diff.relative`. `changed_lines` then checks each hunk against its header.
     """
-    return _git(root, "diff", "--merge-base", base, "--src-prefix=a/", "--dst-prefix=b/", "--no-color",
-                "--no-ext-diff", "--no-relative", "--no-renames", "--", *paths)
+    env = {k: v for k, v in os.environ.items()
+           if not (k.startswith("GIT_CONFIG") or k in ("GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS"))}
+    env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    cmd = ["git", "-c", "diff.suppressBlankEmpty=false", "-c", "core.quotePath=true",
+           "diff", "--merge-base", base, "--src-prefix=a/", "--dst-prefix=b/", "--no-color",
+           "--no-ext-diff", "--no-textconv", "--no-relative", "--no-renames", "--", *paths]
+    return subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8",
+                          check=True).stdout
 
 
 def run_unit(kind, *args, only=None, longer=False):
@@ -575,7 +613,13 @@ def main(argv: list[str]) -> int:
         parser.error(f"git diff against {args.diff} failed: {err.stderr.strip()}")
     diff_path = out_dir / "diff.patch"
     diff_path.write_text(diff, encoding="utf-8", newline="\n")
-    changed = changed_lines(diff)
+    try:
+        changed = changed_lines(diff)
+    except DiffMismatch as err:
+        print("mutants on: nothing, the diff could not be read")
+        print(_short(f"error: {err}", 160))
+        print(f"full output: {diff_path.relative_to(root).as_posix()}")
+        return 3
 
     meta = json.loads(subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
                                      cwd=root, capture_output=True, text=True, encoding="utf-8", check=True).stdout)

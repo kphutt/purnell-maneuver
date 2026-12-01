@@ -57,8 +57,9 @@ be 7 days old before `uv lock` picks it (`exclude-newer`).
 Exit codes: 0 every scored mutant was killed, 1 a mutant survived, timed out or has no result,
 2 a usage error, 3 an error or a red baseline, 4 nothing was mutated and scored. Exit 4
 means the diff selected no crate or file, or no mutant on its lines could be scored, so check
-the base and the paths. The diff is read in one fixed form whatever the local git config says
-(`a/` and `b/` prefixes, no color, no external diff tool).
+the base and the paths. The diff is read in one fixed form whatever git config says: no user
+or system config is read, and the command line sets every diff option the repo's own config
+could change. Each hunk must add up to the counts in its header, or the run stops with exit 3.
 
 ### A survivor
 

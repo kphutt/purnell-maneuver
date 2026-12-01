@@ -284,21 +284,24 @@ class GitDiffIgnoresUserConfig(unittest.TestCase):
     """git_diff reads the same paths whatever the user's git config says."""
 
     CONFIGS = [("diff.mnemonicPrefix", "true"), ("diff.noprefix", "true"), ("color.diff", "always"),
-               ("diff.relative", "true")]
+               ("color.ui", "always"), ("diff.relative", "true"), ("diff.suppressBlankEmpty", "true")]
+    # The base file has a blank line 2, and the working tree adds line 4.
+    BASE = "a = 1\n\nb = 2\n"
+    WANT = {"lab/x/x.py": {4}}
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         self.git("init", "-q")
         (self.root / "lab" / "x").mkdir(parents=True)
-        (self.root / "lab" / "x" / "x.py").write_text("a = 1\n", encoding="utf-8", newline="\n")
+        (self.root / "lab" / "x" / "x.py").write_text(self.BASE, encoding="utf-8", newline="\n")
         self.git("add", "-A")
         # Plumbing commands, so no commit hook or signing setting of the machine applies.
         tree = self.git("write-tree").strip()
         ident = [("user.name", "t"), ("user.email", "t@example.invalid")]
         commit = self.git("commit-tree", tree, "-m", "base", config=ident).strip()
         self.git("update-ref", "HEAD", commit)
-        (self.root / "lab" / "x" / "x.py").write_text("a = 1\nb = 2\n", encoding="utf-8", newline="\n")
+        (self.root / "lab" / "x" / "x.py").write_text(self.BASE + "c = 3\n", encoding="utf-8", newline="\n")
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -308,26 +311,53 @@ class GitDiffIgnoresUserConfig(unittest.TestCase):
         return subprocess.run(["git", *flags, *args], cwd=self.root, capture_output=True, text=True,
                               check=True).stdout
 
-    def test_mnemonic_prefix_changes_a_plain_diff(self):
+    def diff_with_env(self, env: dict) -> str:
+        saved = {k: os.environ.get(k) for k in env}
+        os.environ.update(env)
+        try:
+            return mu.git_diff(self.root, "HEAD", [])
+        finally:
+            for k, v in saved.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
+
+    def add_textconv(self) -> None:
+        """A textconv driver that adds one header line, set in the repo itself."""
+        script = self.root / "conv.py"
+        script.write_text("import sys\nprint('header')\nprint(open(sys.argv[1]).read(), end='')\n", encoding="utf-8")
+        self.git("config", "diff.hdr.textconv", f"{Path(sys.executable).as_posix()} {script.as_posix()}")
+        (self.root / ".git" / "info").mkdir(exist_ok=True)
+        (self.root / ".git" / "info" / "attributes").write_text("*.py diff=hdr\n", encoding="utf-8")
+
+    def test_the_settings_do_change_a_plain_diff(self):
         plain = self.git("diff", "--merge-base", "HEAD", config=[("diff.mnemonicPrefix", "true")])
         self.assertIn("+++ w/lab/x/x.py", plain)
-        self.assertEqual(mu.changed_lines(plain), {"w/lab/x/x.py": {2}})
+        blank = self.git("diff", "--merge-base", "HEAD", config=[("diff.suppressBlankEmpty", "true")])
+        self.assertIn("\n a = 1\n\n b = 2\n+c = 3\n", blank)
+        self.add_textconv()
+        # The driver shifts every line by one, so a plain diff names the wrong line.
+        self.assertEqual(mu.changed_lines(self.git("diff", "--merge-base", "HEAD")), {"lab/x/x.py": {5}})
 
-    def test_each_config_leaves_the_paths_unchanged(self):
+    def test_repo_config_is_overridden(self):
         for key, value in self.CONFIGS:
             with self.subTest(config=key):
-                env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key, "GIT_CONFIG_VALUE_0": value}
-                saved = {k: os.environ.get(k) for k in env}
-                os.environ.update(env)
+                self.git("config", key, value)
                 try:
-                    diff = mu.git_diff(self.root, "HEAD", [])
+                    self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", [])), self.WANT)
                 finally:
-                    for k, v in saved.items():
-                        if v is None:
-                            os.environ.pop(k, None)
-                        else:
-                            os.environ[k] = v
-                self.assertEqual(mu.changed_lines(diff), {"lab/x/x.py": {2}})
+                    self.git("config", "--unset", key)
+
+    def test_config_from_the_environment_is_dropped(self):
+        for key, value in self.CONFIGS:
+            with self.subTest(config=key):
+                diff = self.diff_with_env({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key, "GIT_CONFIG_VALUE_0": value})
+                self.assertEqual(mu.changed_lines(diff), self.WANT)
+
+    def test_a_textconv_driver_is_not_used(self):
+        self.add_textconv()
+        self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", [])), self.WANT)
 
 
 class Diff(unittest.TestCase):
@@ -336,7 +366,7 @@ class Diff(unittest.TestCase):
             diff --git a/lab/x/x.py b/lab/x/x.py
             --- a/lab/x/x.py
             +++ b/lab/x/x.py
-            @@ -1,4 +1,4 @@
+            @@ -1,3 +1,3 @@
              keep
             -old
             +new
@@ -371,6 +401,26 @@ class Diff(unittest.TestCase):
         self.assertEqual(mu.crate_for("lab/other/src/lib.rs", dirs), "outer")
         self.assertEqual(mu.crate_for("lab/principal/src/lib.rs", {"principal": "lab/principal", "outer": "lab"}),
                          "principal")
+
+    def test_an_empty_line_in_a_hunk_is_blank_context(self):
+        diff = "--- a/x.py\n+++ b/x.py\n@@ -1,3 +1,4 @@\n a = 1\n\n b = 2\n+c = 3\n"
+        self.assertEqual(mu.changed_lines(diff), {"x.py": {4}})
+
+    def test_counts_that_do_not_add_up_are_refused(self):
+        head = "--- a/x.py\n+++ b/x.py\n"
+        for name, body in [
+            ("too few lines", "@@ -1,3 +1,4 @@\n a = 1\n b = 2\n+c = 3\n"),
+            ("a line past the counts", "@@ -1,1 +1,2 @@\n a = 1\n+b = 2\n+c = 3\n"),
+            ("a stray empty line", "@@ -1 +1 @@\n-a\n+b\n\n"),
+            ("an unknown line in a hunk", "@@ -1,2 +1,2 @@\n a\n?b\n"),
+        ]:
+            with self.subTest(name):
+                with self.assertRaises(mu.DiffMismatch):
+                    mu.changed_lines(head + body)
+
+    def test_no_newline_marker_is_allowed(self):
+        diff = "--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n\\ No newline at end of file\n+b\n\\ No newline at end of file\n"
+        self.assertEqual(mu.changed_lines(diff), {"x.py": {1}})
 
     def test_targets(self):
         self.assertTrue(mu.is_python_target("lab/run_record/run_record.py"))
