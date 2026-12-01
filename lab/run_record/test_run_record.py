@@ -603,6 +603,13 @@ class CheckLine(unittest.TestCase):
         with self.assertRaisesRegex(rr.Refused, "^logs.jsonl: must be an object holding only resourceLogs"):
             rr.check_line("logs.jsonl", line, RUN_ID)
 
+    def test_a_resource_or_scope_that_is_not_an_object_is_named(self) -> None:
+        for bad, said in (({"resource": [], "scopeSpans": []}, "^w: resource must be an object$"),
+                          ({"resource": {}, "scopeSpans": [{"scope": "x"}]}, "^w: scope must be an object$")):
+            with self.subTest(said=said):
+                with self.assertRaisesRegex(rr.Refused, said):
+                    rr.check_line("traces.jsonl", json.dumps({"resourceSpans": [bad]}), RUN_ID, "w")
+
 
 if __name__ == "__main__":
     unittest.main()
