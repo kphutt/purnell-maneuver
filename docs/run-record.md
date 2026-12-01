@@ -88,6 +88,8 @@ python -m unittest discover -s lab/run_record
 The command prints `ok` or `refused` with the reason for each folder, and exits 1 if any folder
 is refused. As a library, `run_record.load(folder)` returns the records, with each span and log
 record next to its resource and scope, or raises `run_record.Refused`.
+`run_record.check_line(name, line, run_id)` is the reader's own check of one `.jsonl` line, so a
+program that copies lines into a run folder can keep only the ones the reader accepts.
 
 ## The hand-made folder
 

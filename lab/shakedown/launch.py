@@ -505,14 +505,15 @@ def last_result(out: str, run_id: str) -> dict | None:
     return result if answer is None or isinstance(answer, str) else None
 
 
-def agent_lines(path: Path) -> tuple[list[str], int]:
+def agent_lines(path: Path, run_id: str) -> tuple[list[str], int]:
     """The agent loop's span lines to keep, and how many were dropped.
 
     Only a TracesData line whose every resource names exactly one service, the agent loop, is
     kept, so nothing the agent writes inside srt can stand in for the gate's or the test-API's
     records. A resource that also names another service is dropped, since a reader takes the
-    first entry, and so is a line the run-record reader would refuse, such as one that repeats
-    a key.
+    first entry. So is any line the run-record reader would refuse for this run, by the
+    reader's own per-line check: a repeated key, or a traceId or `purnell.run.id` that names
+    another run. One stray line then costs only itself, not the whole folder.
     """
     kept, dropped = [], 0
     try:
@@ -521,10 +522,9 @@ def agent_lines(path: Path) -> tuple[list[str], int]:
         return [], 0
     for line in text.splitlines():
         try:
-            # The label names the text only in a refusal this function discards.
-            data = run_record._strict_json(line, "an agent span line")  # nomut: String
-            resources = data["resourceSpans"]
-            ok = set(data) == {"resourceSpans"} and bool(resources) and all(
+            run_record.check_line("traces.jsonl", line, run_id)
+            resources = json.loads(line)["resourceSpans"]
+            ok = bool(resources) and all(
                 [a for a in rs["resource"]["attributes"] if a["key"] == "service.name"]
                 == [AGENT_SERVICE]
                 for rs in resources
@@ -545,7 +545,7 @@ def finish(cfg: Config, run: Run, runner_span: str, started_ns: int, traffic: Mo
     traffic.bind(None)  # pragma: no mutate
     folder = run.folder
     traces = folder / "traces.jsonl"
-    kept, dropped = agent_lines(run.agent_dir / "traces.jsonl")
+    kept, dropped = agent_lines(run.agent_dir / "traces.jsonl", run.run_id)
     with open(traces, "a", encoding="utf-8", newline="\n") as out:
         for line in kept:
             out.write(line + "\n")

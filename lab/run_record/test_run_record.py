@@ -586,5 +586,23 @@ class Command(Folder):
         self.assertIn("usage:", err)
 
 
+
+class CheckLine(unittest.TestCase):
+    """The one per-line check the reader uses, exposed for a launcher that filters lines."""
+
+    def test_a_line_is_checked_for_this_run_and_names_its_file_by_default(self) -> None:
+        line = json.dumps({"resourceSpans": [{"resource": {}, "scopeSpans": [{"scope": {}, "spans": [
+            {"traceId": RUN_ID, "spanId": "00f067aa0ba902b7"}]}]}]})
+        entries = rr.check_line("traces.jsonl", line, RUN_ID)
+        self.assertEqual([e.record["spanId"] for e in entries], ["00f067aa0ba902b7"])
+        other = "0af7651916cd43dd8448eb211c80319c"
+        with self.assertRaisesRegex(rr.Refused, "^traces.jsonl: traceId"):
+            rr.check_line("traces.jsonl", line, other)
+        with self.assertRaisesRegex(rr.Refused, "^here: traceId"):
+            rr.check_line("traces.jsonl", line, other, "here")
+        with self.assertRaisesRegex(rr.Refused, "^logs.jsonl: must be an object holding only resourceLogs"):
+            rr.check_line("logs.jsonl", line, RUN_ID)
+
+
 if __name__ == "__main__":
     unittest.main()

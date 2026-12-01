@@ -257,12 +257,37 @@ class Pieces(unittest.TestCase):
                  named("agent-loop", other=[{"key": "n", "value": {"doubleValue": "NAN"}}]).replace('"NAN"', "NaN"),
                  named("agent-loop", other=[run]), line("agent-loop")]
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        kept, dropped = launch.agent_lines(path)
+        kept, dropped = launch.agent_lines(path, RUN_ID)
         self.assertEqual(kept, [lines[0], lines[-2], lines[-1]])
         self.assertEqual(dropped, 15)
-        self.assertEqual(launch.agent_lines(self.tmp / "none"), ([], 0))
+        self.assertEqual(launch.agent_lines(self.tmp / "none", RUN_ID), ([], 0))
         (self.tmp / "bad").write_bytes(b"\xff")
-        self.assertEqual(launch.agent_lines(self.tmp / "bad"), ([], 0))
+        self.assertEqual(launch.agent_lines(self.tmp / "bad", RUN_ID), ([], 0))
+
+    def test_a_span_line_for_another_run_is_dropped_by_the_readers_own_check(self) -> None:
+        other = "0af7651916cd43dd8448eb211c80319c"
+
+        def span_line(trace: str = RUN_ID, at: str = "", run: str = RUN_ID) -> str:
+            mark = [{"key": "purnell.run.id", "value": {"stringValue": run}}]
+            span = {"traceId": trace, "spanId": "00f067aa0ba902b7", "name": "x", "kind": 1,
+                    "attributes": mark if at == "span" else [],
+                    "events": [{"name": "e", "attributes": mark if at == "event" else []}],
+                    "links": [{"traceId": other, "spanId": "00f067aa0ba902b7",
+                               "attributes": mark if at == "link" else []}]}
+            resource = {"attributes": [{"key": "service.name", "value": {"stringValue": "agent-loop"}}]
+                        + (mark if at == "resource" else [])}
+            scope = {"name": "agent-loop", "attributes": mark if at == "scope" else []}
+            return json.dumps({"resourceSpans": [{"resource": resource,
+                                                  "scopeSpans": [{"scope": scope, "spans": [span]}]}]})
+
+        good = [span_line()] + [span_line(at=level) for level in ("resource", "scope", "span", "event", "link")]
+        bad = [span_line(trace=other)] + [span_line(at=level, run=other)
+                                          for level in ("resource", "scope", "span", "event", "link")]
+        path = self.tmp / "agent.jsonl"
+        path.write_text("\n".join(bad + good) + "\n", encoding="utf-8")
+        self.assertEqual(launch.agent_lines(path, RUN_ID), (good, 6))
+        # Checked for the other run, only the line that names it throughout is kept.
+        self.assertEqual(launch.agent_lines(path, other), ([bad[0]], 11))
 
     def test_model_traffic_is_written_only_once_bound(self) -> None:
         traces = self.tmp / "traces.jsonl"

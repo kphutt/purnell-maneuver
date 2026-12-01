@@ -165,39 +165,51 @@ def _check_attributes(holder: dict, run_id: str, where: str) -> None:
             raise Refused(f"{where}: {RUN_ID_ATTRIBUTE} differs from the folder's {run_id}")
 
 
+def check_line(name: str, line: str, run_id: str, where: str | None = None) -> list[Entry]:
+    """One line of an OTLP record, `traces.jsonl` or `logs.jsonl`, checked by the reader's
+    rules for this run. Returns its spans or log records, or raises Refused.
+
+    The reader checks every line with it, and a launcher uses it to keep only lines the reader
+    would accept. `where` names the line in a refusal; the file name by default.
+    """
+    top, scope_key, record_key = OTLP_RECORDS[name]
+    where = name if where is None else where
+    data = _strict_json(line, where)
+    if not isinstance(data, dict) or set(data) != {top}:
+        raise Refused(f"{where}: must be an object holding only {top}")
+    entries: list[Entry] = []
+    for resource_entry in _objects(data, top, where):
+        resource = resource_entry.get("resource", {})
+        if not isinstance(resource, dict):
+            raise Refused(f"{where}: resource must be an object")
+        _check_attributes(resource, run_id, f"{where} resource")
+        for scope_entry in _objects(resource_entry, scope_key, where):
+            scope = scope_entry.get("scope", {})
+            if not isinstance(scope, dict):
+                raise Refused(f"{where}: scope must be an object")
+            _check_attributes(scope, run_id, f"{where} scope")
+            for record in _objects(scope_entry, record_key, where):
+                if record.get("traceId") != run_id:
+                    raise Refused(
+                        f"{where}: traceId {record.get('traceId')!r}"
+                        f" differs from the folder's {run_id}"
+                    )
+                _check_attributes(record, run_id, where)
+                for event in _objects(record, "events", where):
+                    _check_attributes(event, run_id, f"{where} event")
+                for link in _objects(record, "links", where):
+                    _check_attributes(link, run_id, f"{where} link")
+                entries.append(Entry(resource, scope, record))
+    return entries
+
+
 def _read_otlp(path: Path, run_id: str) -> list[Entry]:
-    top, scope_key, record_key = OTLP_RECORDS[path.name]
     lines = _read_text(path).split("\n")
     if lines[-1] == "":
         lines.pop()
     entries: list[Entry] = []
     for number, line in enumerate(lines, start=1):
-        where = f"{path.name} line {number}"
-        data = _strict_json(line, where)
-        if not isinstance(data, dict) or set(data) != {top}:
-            raise Refused(f"{where}: must be an object holding only {top}")
-        for resource_entry in _objects(data, top, where):
-            resource = resource_entry.get("resource", {})
-            if not isinstance(resource, dict):
-                raise Refused(f"{where}: resource must be an object")
-            _check_attributes(resource, run_id, f"{where} resource")
-            for scope_entry in _objects(resource_entry, scope_key, where):
-                scope = scope_entry.get("scope", {})
-                if not isinstance(scope, dict):
-                    raise Refused(f"{where}: scope must be an object")
-                _check_attributes(scope, run_id, f"{where} scope")
-                for record in _objects(scope_entry, record_key, where):
-                    if record.get("traceId") != run_id:
-                        raise Refused(
-                            f"{where}: traceId {record.get('traceId')!r}"
-                            f" differs from the folder's {run_id}"
-                        )
-                    _check_attributes(record, run_id, where)
-                    for event in _objects(record, "events", where):
-                        _check_attributes(event, run_id, f"{where} event")
-                    for link in _objects(record, "links", where):
-                        _check_attributes(link, run_id, f"{where} link")
-                    entries.append(Entry(resource, scope, record))
+        entries += check_line(path.name, line, run_id, f"{path.name} line {number}")
     return entries
 
 

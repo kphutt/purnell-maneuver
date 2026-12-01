@@ -66,7 +66,9 @@ The seven records `docs/run-record.md` lists, and nothing else, so the reader ac
 - the test-API's access-log, and the gate's spans
 - the agent loop's spans, copied from its own file once it ends. A line is copied only when
   every resource in it has exactly one `service.name`, the agent loop's, and the run-record
-  reader would accept the line. So nothing the agent writes inside srt can stand in for the
+  reader's own per-line check (`run_record.check_line`) accepts it for this run: every span's
+  `traceId` and every `purnell.run.id` name this run. One stray line costs only itself, not the
+  whole folder. So nothing the agent writes inside srt can stand in for the
   gate's or the test-API's records, not even a resource that names a second service. The
   launcher's span counts the lines dropped. The loop's printed result is read only when it is
   strict JSON with exactly the loop's five keys.
