@@ -493,7 +493,8 @@ def last_result(out: str, run_id: str) -> dict | None:
     if not lines:
         return None
     try:
-        result = run_record._strict_json(lines[-1], "the loop's result")
+        # The label names the text only in a refusal this function discards.
+        result = run_record._strict_json(lines[-1], "the loop's result")  # nomut: String
     except run_record.Refused:
         return None
     if not isinstance(result, dict) or set(result) != RESULT_KEYS or result["run_id"] != run_id:
@@ -520,7 +521,8 @@ def agent_lines(path: Path) -> tuple[list[str], int]:
         return [], 0
     for line in text.splitlines():
         try:
-            data = run_record._strict_json(line, "an agent span line")
+            # The label names the text only in a refusal this function discards.
+            data = run_record._strict_json(line, "an agent span line")  # nomut: String
             resources = data["resourceSpans"]
             ok = set(data) == {"resourceSpans"} and bool(resources) and all(
                 [a for a in rs["resource"]["attributes"] if a["key"] == "service.name"]
