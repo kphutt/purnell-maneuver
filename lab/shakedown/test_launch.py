@@ -345,20 +345,23 @@ def leftovers(marker: str) -> list[str]:
 class WholeChain(unittest.TestCase):
     """Named to run after Pieces, so a mutation test stops at the cheap tests first.
 
-    A mutation test copies only the tracked files. So two settings let a copy reuse what this
-    clone built: PURNELL_SRT_NODE_MODULES, a folder holding the pinned srt, linked into the copy
-    when it has none, and PURNELL_LAB_BINS, a folder holding the built gate-service and
-    principal, used instead of building them again.
+    A mutation test runs in a copy that holds only the tracked files, without dotfiles. So two
+    settings let a copy reuse what a clone set up: PURNELL_SRT_DIR, a clone's `lab/srt` with
+    the pinned srt installed, whose `.nvmrc` and `node_modules` are put in the copy when it
+    has none, and PURNELL_LAB_BINS, a folder holding the built gate-service and principal,
+    used instead of building them again.
     """
 
     @classmethod
     def setUpClass(cls) -> None:
         if shutil.which("rg") is None:
             raise unittest.SkipTest("rg must be on the PATH (a login shell)")
-        modules = ROOT / "lab" / "srt" / "node_modules"
-        shared = os.environ.get("PURNELL_SRT_NODE_MODULES")
-        if shared and not modules.exists():
-            modules.symlink_to(shared, target_is_directory=True)
+        shared = os.environ.get("PURNELL_SRT_DIR")
+        here = ROOT / "lab" / "srt"
+        if shared and not (here / ".nvmrc").exists():
+            shutil.copyfile(Path(shared) / ".nvmrc", here / ".nvmrc")
+        if shared and not (here / "node_modules").exists():
+            (here / "node_modules").symlink_to(Path(shared) / "node_modules", target_is_directory=True)
         try:
             launch.pinned_srt()
         except launch.Refused as err:
