@@ -154,7 +154,7 @@ in the same file do not interleave with it.
 
 On the `api` listener, a call with exactly one valid `traceparent` header (version `00`,
 lowercase hex) whose trace id is the run id, and whose parent id is not all zero, gets that
-parent id as its `parentSpanId`. The gate (PM-78) is to send its own span there, so the
+parent id as its `parentSpanId`. The gate (`lab/gate-service`) sends its own span there, so the
 entry becomes a child of the gate's span, which is how the grader's rule tells a call the
 gate forwarded from a bypass call. Any other call gets no `parentSpanId`. On the `bypass`
 listener the header is never read: the agent sends it there, and a forged parent could make
@@ -176,7 +176,8 @@ listener directly, so only the gate can set a parent there.
 
 ## Not shown
 
-- The test-API behind the gate, or inside a run with srt. That is PM-78 and PM-79.
+- The test-API inside a run with srt. That is PM-79. The gate's end-to-end test
+  (`lab/gate-service/test_end_to_end.py`) runs it behind the gate.
 - A real agent calling it. The tests call it with raw requests.
 - Lines from two processes appended to one file at the same moment. The tests show 40
   calls at once from one test-API.

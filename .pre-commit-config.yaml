@@ -66,6 +66,17 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
+      # The gate's end-to-end test: the principal, the gate and the real test-API in one
+      # run. The principal reads /dev/urandom, so on Windows the test reports itself
+      # skipped. PM-132 will run every lab Python test from one command list.
+      - id: gate-end-to-end
+        name: python -m unittest discover -s lab/gate-service
+        entry: python -m unittest discover -s lab/gate-service
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [pre-push]
+
       - id: wasm-build-wasm32v1-none
         name: cargo build -p token -p seal -p gate --target wasm32v1-none --locked
         entry: cargo build -p token -p seal -p gate --target wasm32v1-none --locked

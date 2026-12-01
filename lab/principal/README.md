@@ -102,5 +102,5 @@ Python tests until PM-132.
   seed secret.
 - The command does not check that the slip's routes exist on the test-API, or that the
   expiry is long enough for the run. The caller picks both.
-- Nothing yet refuses a token from one run in another. The gate (PM-78) can compare the
-  token's run id with the run it serves.
+- The command itself does not stop a token from one run being used in another. The gate
+  (`lab/gate-service`) does: it refuses a token whose run id is not the run it serves.
