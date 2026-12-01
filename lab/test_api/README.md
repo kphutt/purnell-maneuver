@@ -69,8 +69,10 @@ the match, as the gate drops it too. Nothing is decoded or folded: `//orders/447
 
 The request line must be exactly `METHOD SP TARGET SP VERSION CRLF`: three fields split by
 single space bytes (`0x20`), the method and the target in visible ASCII (`0x21` to `0x7e`)
-only, and a version of the form `HTTP/d.d`. Any other line is answered `400`, logged, and
-never matched against the routes. That covers a tab, two spaces, a leading or trailing
+only, and a version of `HTTP/1.0` or `HTTP/1.1`. Any other line is answered `400` with a
+status line, logged, and never matched against the routes. That covers any other version,
+such as `HTTP/0.9`, `HTTP/2.0` or `HTTP/9.9`, which Python would answer with no status line,
+and a tab, two spaces, a leading or trailing
 space, a line ended by a bare LF, and any byte outside visible ASCII, such as `\x1c` to
 `\x1f`, `\x85` or `\xa0`, which Python's own parser would treat as a space. This check runs
 on the raw bytes before Python's parser reads the line.
@@ -163,8 +165,8 @@ listener directly, so only the gate can set a parent there.
 
 - A request line over 65536 bytes is logged as far as the server read it, and answered
   `414`.
-- Python answers a well-formed line with an HTTP version it does not support, such as
-  `HTTP/9.9`, as HTTP/0.9, with no status line. The entry still records the `505` it sent.
+- Only `HTTP/1.0` and `HTTP/1.1` are served. A client that speaks another version gets a
+  `400`, never data.
 - Headers are read by Python's parser and are not held to the request line's rule. The
   entry records no header except through `traceparent`.
 - The test-API answers one request per connection and then closes it. It reads and drops a

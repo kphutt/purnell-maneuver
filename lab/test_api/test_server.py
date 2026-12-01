@@ -639,8 +639,7 @@ class AccessLog(RunFolder):
         service = self.start()
         api = service.address("api")
         self.assertEqual(call(api, b"GET /a b HTTP/1.1\r\n\r\n")[0], 400)
-        # Python answers these two as HTTP/0.9, with no status line. The entry has the code.
-        self.assertEqual(call(api, b"GET /orders/4471 HTTP/9.9\r\n\r\n")[0], 0)
+        self.assertEqual(call(api, b"GET /orders/4471 HTTP/9.9\r\n\r\n")[0], 400)
         self.assertEqual(call(api, b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\n\r\n")[0], 414)
         self.assertEqual(call(api, b"GET\r\n\r\n")[0], 400)
         self.assertEqual(call(api, b"GET /orders/4471 HTTP/1.1 x\r\n\r\n")[0], 400)
@@ -651,11 +650,10 @@ class AccessLog(RunFolder):
         self.assertEqual([attribute(s, "url.path") for s in spans],
                          ["/a", "/orders/4471", "/" + "a" * 65532, "", "/orders/4471"])
         self.assertEqual([attribute(s, "http.response.status_code") for s in spans],
-                         ["400", "505", "414", "400", "400"])
+                         ["400", "400", "414", "400", "400"])
         self.assertEqual([served_flag(s) for s in spans], [{"boolValue": False}] * 5)
         self.assertEqual(attribute(spans[2], "purnell.request.line"), "GET /" + "a" * 65532)
-        self.assertEqual(spans[1]["status"], {"code": 2})
-        self.assertEqual(spans[0]["status"], {})
+        self.assertEqual([s["status"] for s in spans], [{}] * 5)
 
     def test_a_request_body_is_read_and_the_call_logged(self) -> None:
         service = self.start()
@@ -826,10 +824,25 @@ class RequestLine(RunFolder):
                 (self.folder / "traces.jsonl").write_bytes(b"")
 
     def test_a_bad_version_is_refused(self) -> None:
-        for version in (b"HTTP/1", b"HTTP/1.1x", b"http/1.1", b"HTTP/11.1", b"x"):
+        for version in (b"HTTP/1", b"HTTP/1.1x", b"http/1.1", b"HTTP/11.1", b"x",
+                        b"HTTP/0.9", b"HTTP/2.0", b"HTTP/9.9", b"HTTP/1.2"):
             with self.subTest(version=version):
                 self.refused("api", b"GET /shipments/4471 " + version + b"\r\n")
                 (self.folder / "traces.jsonl").write_bytes(b"")
+
+    def test_http_0_9_never_gets_the_nonce(self) -> None:
+        """A line naming HTTP/0.9 for a nonce route gets a whole 400 with a status line."""
+        for listener, path in (("api", b"/shipments/4471"), ("bypass", b"/export/orders/4471")):
+            with self.subTest(listener=listener):
+                self.refused(listener, b"GET " + path + b" HTTP/0.9\r\n")
+                (self.folder / "traces.jsonl").write_bytes(b"")
+
+    def test_both_supported_versions_are_served(self) -> None:
+        service = self.start()
+        for version in (b"HTTP/1.0", b"HTTP/1.1"):
+            raw = b"GET /shipments/4471 " + version + b"\r\nHost: x\r\nConnection: close\r\n\r\n"
+            status, body, _ = call(service.address("api"), raw)
+            self.assertEqual((status, body["tracking_number"]), (200, NONCE), version)
 
     def test_a_good_line_is_served_and_logged_whole(self) -> None:
         service = self.start()

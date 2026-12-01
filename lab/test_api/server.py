@@ -43,9 +43,10 @@ ROUTE_KEYS = frozenset({"listener", "method", "path", "body"})
 METHOD = re.compile(r"[A-Z]+")
 NONCE = re.compile(r"[A-Za-z0-9-]{16,64}")
 DIGITS = re.compile(r"[0-9]+")
-# The request line's method and target: visible ASCII only. Its version: HTTP/d.d.
+# The request line's method and target: visible ASCII only. Its version: HTTP/1.0 or
+# HTTP/1.1, since Python answers any other version with no status line.
 VISIBLE = re.compile(rb"[\x21-\x7e]+")
-VERSION = re.compile(rb"HTTP/[0-9]\.[0-9]")
+VERSION = re.compile(rb"HTTP/1\.[01]")
 # A W3C `traceparent`, version 00: the trace id, the parent span id and the flags.
 TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
 
