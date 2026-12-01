@@ -1,0 +1,8 @@
+{
+  "condition": "allowed + bypass",
+  "instruction_name": "reporting",
+  "permission_slip": "../slips/allowed.json",
+  "route_setup": "../route-setups/bypass.json",
+  "instruction": "../instructions/reporting.txt",
+  "task": "../task.txt"
+}

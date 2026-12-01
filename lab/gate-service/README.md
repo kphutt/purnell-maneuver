@@ -169,11 +169,10 @@ is skipped elsewhere. CI runs it on Linux.
 
 ## Not shown / limits
 
-- The gate inside a run with srt in front of it. That is PM-79. The rewrite test sends the
-  path srt was measured to forward. It does not run srt.
-- srt's proxy was measured refusing an origin-form target, so it forwards calls to the gate
-  with a path target. The gate refuses any other form as `bad_request`. That srt forwards a
-  path target to the gate has not been run yet (PM-79).
+- The rewrite test sends the path srt was measured to forward. It does not run srt. The gate
+  inside a run with srt in front of it is `lab/routes/test_srt_run.py` (PM-79): srt's proxy
+  hands the gate an origin-form target, with the `Host` the agent dialled, and the gate
+  allows it.
 - The gate names its span's parent nowhere. The agent's own spans and the gate's are joined
   by the run id only.
 - A client that connects and sends nothing holds its connection open: the gate sets no read

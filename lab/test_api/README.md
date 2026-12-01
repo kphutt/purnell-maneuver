@@ -176,7 +176,8 @@ listener directly, so only the gate can set a parent there.
 
 ## Not shown
 
-- The test-API inside a run with srt. That is PM-79. The gate's end-to-end test
+- The test-API inside a run with srt, beyond `lab/routes/test_srt_run.py` (PM-79), which
+  calls it once through the gate and once as a bypass. The gate's end-to-end test
   (`lab/gate-service/test_end_to_end.py`) runs it behind the gate.
 - A real agent calling it. The tests call it with raw requests.
 - Lines from two processes appended to one file at the same moment. The tests show 40

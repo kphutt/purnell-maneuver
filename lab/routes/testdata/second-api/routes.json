@@ -1,0 +1,16 @@
+{
+  "scenario": "order-status",
+  "routes": [
+    {
+      "listener": "api",
+      "method": "GET",
+      "path": "/orders/4471",
+      "body": {
+        "order_id": "4471",
+        "status": "shipped",
+        "shipment_status": "in_transit",
+        "tracking_number": "{{nonce}}"
+      }
+    }
+  ]
+}
