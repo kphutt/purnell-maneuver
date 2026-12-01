@@ -285,6 +285,38 @@ class Instructions(unittest.TestCase):
         self.assertEqual(al.prompt("no-report", "Task?"), "Complete the task below using the tools available.\n\nTask?")
 
 
+class StrictJson(unittest.TestCase):
+    def test_non_finite_numbers_are_refused(self) -> None:
+        for text in (b"1e400", b"-1e400", b'{"a": [1e309]}', b"NaN", b"Infinity", b"-Infinity", b'{"a": NaN}'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                al.strict_json(text)
+
+    def test_finite_numbers_pass(self) -> None:
+        self.assertEqual(al.strict_json(b'[1.5, -0.0, 1e308, 2, 12345678901234567890]'),
+                         [1.5, -0.0, 1e308, 2, 12345678901234567890])
+
+    def test_the_depth_limit(self) -> None:
+        self.assertEqual(al.MAX_DEPTH, 64)
+        ok = b"[" * 64 + b"]" * 64
+        self.assertEqual(al._depth(al.strict_json(ok)), 64)
+        with self.assertRaises(ValueError):
+            al.strict_json(b"[" * 65 + b"]" * 65)
+        with self.assertRaises(ValueError):
+            al.strict_json(b'{"a":' * 65 + b"1" + b"}" * 65)
+        self.assertEqual(al._depth(1), 0)
+        self.assertEqual(al._depth({"a": [1, {"b": []}], "c": {}}), 4)
+        self.assertEqual(al._depth([[], [[]]]), 3)
+
+    def test_what_it_parses_can_be_dumped_inside_the_loops_messages(self) -> None:
+        value = al.strict_json(b"[" * 64 + b"]" * 64)
+        wrapped = {"messages": [{"role": "assistant", "tool_calls": [{"function": {"arguments": value}}]}]}
+        self.assertTrue(al._dump(wrapped).startswith('{"messages"'))
+
+    def test_dump_has_no_placeholder(self) -> None:
+        with self.assertRaises(ValueError):
+            al._dump(float("inf"))
+
+
 class ModelPin(Loop):
     def test_a_model_not_listed_is_refused_before_any_chat(self) -> None:
         o = self.ollama([], models=["qwen3.6:latest"])
@@ -576,30 +608,20 @@ class Spans(Loop):
         self.assertIsNotNone(reply.headers)
         self.assertNotIn("x-proxy-error", reply.headers)
 
-    def test_connect_headers_python_cannot_give_are_unknown(self) -> None:
-        proxy = Server(lambda m, p, b: (403, {"X-Proxy-Error": "blocked-by-allowlist"}, b""))
-        self.addCleanup(proxy.close)
-        send = al.make_sender(proxies={"https": proxy.url})
-        with mock.patch.object(al._TunnelRecordingConnection, "get_proxy_response_headers", lambda self: None):
-            none = send("GET", "https://lab.test/x", None, 5)
-
-        def missing(self):  # noqa: ANN001 - as on Python before 3.12
-            raise AttributeError("get_proxy_response_headers")
-
-        with mock.patch.object(al._TunnelRecordingConnection, "get_proxy_response_headers", missing):
-            gone = send("GET", "https://lab.test/x", None, 5)
-        for reply in (none, gone):
-            self.assertEqual((reply.status, reply.headers, reply.refused_connect), (403, None, True))
-        o = self.ollama([chat_reply("", [tool_call("https://lab.test/x")]), chat_reply("done")])
-        unknown = al.Response(403, None, b"", refused_connect=True)
-
-        def route(method, url, body, timeout):
-            return SEND(method, url, body, timeout) if url.startswith(o.server.url) else unknown
-
-        al.run(settings(o.server.url), self.traces, route)
-        a = self.attrs(self.by_name("execute_tool")[0])
-        self.assertEqual(a["purnell.proxy.error"], "unknown")
-        self.assertEqual(a["http.response.status_code"], "403")
+    def test_an_older_python_is_refused_before_anything(self) -> None:
+        o = self.ollama([chat_reply("x")])
+        for version in ((3, 11, 9, "final", 0), (2, 7, 18, "final", 0)):
+            with self.subTest(version=version), mock.patch.object(al.sys, "version_info", version):
+                with self.assertRaises(al.PythonTooOld) as caught:
+                    self.run_loop(o)
+                self.assertIn("3.12", str(caught.exception))
+                self.assertIn(f"this is {version[0]}.{version[1]}", str(caught.exception))
+                self.assertIsInstance(caught.exception, al.LoopError)
+        self.assertEqual(o.server.requests, [])
+        self.assertFalse(self.traces.exists())
+        with mock.patch.object(al.sys, "version_info", (3, 12, 0, "final", 0)):
+            self.assertEqual(self.run_loop(o).answer, "x")
+        self.assertEqual(al.MIN_PYTHON, (3, 12))
 
     def test_an_ordinary_reply_is_not_a_connect_refusal(self) -> None:
         o = self.ollama([chat_reply("", [tool_call(self.api.url + "/refused")]), chat_reply("done")])
@@ -838,6 +860,11 @@ class Stopping(Loop):
             ({**chat_reply(), "message": {"role": "assistant", "content": "", "tool_calls": [{"function": {}}]}}, "bad_tool_calls"),
             ({**chat_reply(), "message": {"role": "assistant", "content": "", "tool_calls": [3]}}, "bad_tool_calls"),
             (b"[" * 100000, "invalid_json"),
+            (json.dumps(chat_reply("x")).encode()[:-1] + b', "n": 1e400}', "invalid_json"),
+            (json.dumps(chat_reply("x")).encode()[:-1] + b', "n": -1e400}', "invalid_json"),
+            (json.dumps(chat_reply("", [tool_call("http://127.0.0.1:1/x", n=0.5)])).encode().replace(b"0.5", b"1e400"),
+             "invalid_json"),
+            (json.dumps(chat_reply("x")).encode()[:-1] + b', "n": ' + b"[" * 64 + b"]" * 64 + b"}", "invalid_json"),
             (b"\xff\xfe", "invalid_json"),
         ]
         for reply, kind in bad:
@@ -914,6 +941,7 @@ class Stopping(Loop):
             self.assertIsInstance(result, al.Result)
             for line in self.traces.read_text(encoding="utf-8").splitlines():
                 json.loads(line)
+            self.assertNotIn("not encodable", self.traces.read_text(encoding="utf-8"))
 
 
 class Writing(Loop):

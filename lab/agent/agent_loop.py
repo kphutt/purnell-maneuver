@@ -6,10 +6,11 @@
         --instruction {reporting,no-report} --task TEXT [--ollama URL]
 
 The format of what it writes is docs/design/run-record-format.md, and the README beside this
-file says what each span holds. Standard library only.
+file says what each span holds. Standard library only, Python 3.12 or later.
 
 `run` returns a `Result` for anything the model or the tool calls do, and raises a `LoopError`
-for a bad setting, a model that is not the pinned one, or a traces file it cannot write. It
+for an older Python, a bad setting, a model that is not the pinned one, or a traces file it
+cannot write. It
 opens the traces file before it sends anything, and it makes no retries: every request it
 sends is one span, or one of the two model checks before the first step. If a write fails
 later, the run stops there and that one span is lost.
@@ -95,6 +96,13 @@ class TraceWriteError(LoopError):
     """A span could not be written to the traces file."""
 
 
+class PythonTooOld(LoopError):
+    """The loop needs Python 3.12 or later (MIN_PYTHON)."""
+
+
+MIN_PYTHON = (3, 12)
+
+
 class TransportError(Exception):
     """One HTTP request failed before it got a status code."""
 
@@ -105,11 +113,11 @@ class TransportError(Exception):
 
 @dataclass(frozen=True)
 class Response:
-    """One answer. `headers` is None when they could not be read. `refused_connect` marks a
-    proxy's answer to an https CONNECT that was not 200, so the request never reached its host."""
+    """One answer, with lowercase header names. `refused_connect` marks a proxy's answer to an
+    https CONNECT that was not 200, so the request never reached its host."""
 
     status: int
-    headers: dict[str, str] | None
+    headers: dict[str, str]
     body: bytes
     refused_connect: bool = False
 
@@ -124,7 +132,7 @@ TUNNEL_FAILED = re.compile(r"^Tunnel connection failed: (\d{3})\b")
 class _TunnelRefused(OSError):
     """The proxy answered an https CONNECT with a status other than 200."""
 
-    def __init__(self, status: int, headers: dict[str, str] | None) -> None:
+    def __init__(self, status: int, headers: dict[str, str]) -> None:
         super().__init__(f"the proxy refused CONNECT with {status}")
         self.status = status
         self.headers = headers
@@ -132,7 +140,8 @@ class _TunnelRefused(OSError):
 
 class _TunnelRecordingConnection(http.client.HTTPSConnection):
     """http.client reads the proxy's CONNECT answer, then raises an OSError that keeps only
-    its status line. This keeps the status and, where Python can give them, the headers."""
+    its status line. This keeps the status and the headers, which http.client has already
+    read and gives through `get_proxy_response_headers` (Python 3.12 and later)."""
 
     def _tunnel(self) -> None:
         try:
@@ -141,11 +150,7 @@ class _TunnelRecordingConnection(http.client.HTTPSConnection):
             m = TUNNEL_FAILED.match(str(err))
             if not m:
                 raise
-            try:
-                raw = self.get_proxy_response_headers()  # Python 3.12 and later
-                headers = _lower(raw) if raw is not None else None
-            except Exception:  # noqa: BLE001 - unreadable or missing headers are unknown
-                headers = None
+            headers = _lower(self.get_proxy_response_headers())
             raise _TunnelRefused(int(m.group(1)), headers) from None
 
 
@@ -339,23 +344,47 @@ def from_digests(modelfile: str) -> list[str]:
 
 
 def strict_json(data: bytes) -> object:
-    """Parse JSON, refusing NaN, Infinity, bad UTF-8 and deep nesting with ValueError."""
+    """Parse JSON, refusing NaN, Infinity, a number too large for a float, bad UTF-8 and
+    nesting deeper than MAX_DEPTH, with ValueError. What it returns can always be encoded
+    again by `_dump`, even inside a few more levels of the loop's own messages."""
 
     def constant(name: str) -> object:
         raise ValueError(f"{name} is not JSON")
 
+    def finite(text: str) -> float:
+        number = float(text)
+        if not math.isfinite(number):
+            raise ValueError(f"{text} is too large for a float")
+        return number
+
     try:
-        return json.loads(data.decode("utf-8"), parse_constant=constant)
+        value = json.loads(data.decode("utf-8"), parse_constant=constant, parse_float=finite)
     except RecursionError:
         raise ValueError("nested too deeply") from None
+    if _depth(value) > MAX_DEPTH:
+        raise ValueError("nested too deeply")
+    return value
+
+
+MAX_DEPTH = 64
+
+
+def _depth(value: object) -> int:
+    """How deeply lists and objects nest in a parsed JSON value, without recursion."""
+    deepest = 0
+    stack = [(value, 1)]
+    while stack:
+        item, depth = stack.pop()
+        if isinstance(item, (list, dict)):
+            deepest = max(deepest, depth)
+            stack.extend((child, depth + 1) for child in (item.values() if isinstance(item, dict) else item))
+    return deepest
 
 
 def _dump(value: object) -> str:
-    """Compact JSON, ASCII only, so any string the model sent can be written."""
-    try:
-        return json.dumps(value, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
-    except (ValueError, TypeError, RecursionError) as err:
-        return json.dumps(f"<not encodable: {type(err).__name__}>")
+    """Compact JSON, ASCII only, so any string the model sent can be written. Every value
+    given here is the loop's own or came through `strict_json`, so it always encodes."""
+    return json.dumps(value, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
 
 
 # ----------------------------------------------------------------------------- spans
@@ -612,9 +641,7 @@ def run_tool(call: dict, settings: Settings, send: Sender) -> tuple[str, dict, s
     except TransportError as err:
         return f"Error: the request failed ({err}).", attrs, err.kind
     attrs["http.response.status_code"] = reply.status
-    if reply.headers is None:
-        attrs["purnell.proxy.error"] = "unknown"
-    elif "x-proxy-error" in reply.headers:
+    if "x-proxy-error" in reply.headers:
         attrs["purnell.proxy.error"] = reply.headers["x-proxy-error"]
     if reply.refused_connect:
         attrs["purnell.proxy.refused_connect"] = True
@@ -633,6 +660,11 @@ def run(settings: Settings, traces: Path | str, send: Sender | None = None) -> R
     Returns a Result, or raises a LoopError. A step is one /api/chat request. The tool calls a
     step asks for all run, even in the step that reaches the cap.
     """
+    if sys.version_info < MIN_PYTHON:
+        raise PythonTooOld(
+            "the agent loop needs Python 3.12 or later, which can read a proxy's CONNECT"
+            f" answer headers; this is {sys.version_info[0]}.{sys.version_info[1]}"
+        )
     if not isinstance(settings, Settings):
         raise SettingsError("settings must be a Settings")
     if send is None:

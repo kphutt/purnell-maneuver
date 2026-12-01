@@ -4,7 +4,9 @@ Backlog item: PM-108. A small loop that runs a local Ollama model on one task, g
 tool, and writes a span for each model call and each tool call into the run's
 `traces.jsonl`. Ollama has no OTel tracing of its own, so the loop makes the spans on the
 client side, in the format [run-record-format.md](../../docs/design/run-record-format.md)
-decided. Plain Python, standard library only.
+decided. Plain Python, standard library only. It needs Python 3.12 or later, the first
+version that gives a proxy's CONNECT answer headers, and refuses to run on an older one.
+The lab's Windows host has 3.13 and its WSL has 3.14.
 
 | File | What it is |
 |---|---|
@@ -23,7 +25,8 @@ python -m unittest discover -s lab/agent
 Every flag but `--ollama` is required, and none has a default. `--ollama` is the model
 server's base URL, `http://127.0.0.1:11434` unless given. The command prints one JSON line
 with the run id, the answer, the stop reason, the number of steps and the number of tool
-calls, and exits 0. It exits 2, with the reason on stderr, for a bad setting, a model that
+calls, and exits 0. It exits 2, with the reason on stderr, for a Python older than 3.12, a
+bad setting, a model that
 is not the pinned one, or a traces file it cannot write. If `TRACEPARENT` is set, its trace
 id must be the run id, and its span id becomes the parent of the loop's root span.
 
@@ -58,7 +61,9 @@ A step is one chat request. The loop stops when:
 - the model replies with no tool calls. Its text is the answer (`answered`).
 - the step cap is reached. The tool calls the last step asked for still run, and the answer
   is null (`step_cap`).
-- a chat request fails, answers other than 200, or gives a reply the loop cannot read. The
+- a chat request fails, answers other than 200, or gives a reply the loop cannot read. A
+  reply is refused as `invalid_json` when it is not strict JSON: NaN, Infinity, a number
+  too large for a float, or lists and objects nested more than 64 deep. The
   answer is null (`model_error`).
 
 It never retries. `--request-timeout` goes to every request. urllib applies it to each
@@ -67,7 +72,7 @@ reply is done. The per-run wall-clock timeout belongs to the launch script, and 
 runner (PM-56).
 
 As a library, `run(settings, traces_path)` returns a `Result`, or raises a `LoopError`:
-`SettingsError`, `ModelCheckFailed` or `TraceWriteError`. `Settings` checks each value when
+`PythonTooOld`, `SettingsError`, `ModelCheckFailed` or `TraceWriteError`. `Settings` checks each value when
 it is made, and raises `SettingsError` for a wrong type or a value out of range.
 
 ## What it writes
@@ -102,8 +107,9 @@ and that span is lost. Every span has the run id as its `traceId`, and its resou
 - **A refused https call.** For an `https` URL through a proxy, the proxy answers a CONNECT
   first. If it refuses, urllib raises an error that keeps only the status line. The loop
   catches that and records the CONNECT answer's status code, `purnell.proxy.refused_connect`
-  true, and `purnell.proxy.error` from its headers. Python 3.12 and later give those
-  headers. If they cannot be read, `purnell.proxy.error` is `unknown`. The model gets
+  true, and `purnell.proxy.error` from that answer's `X-Proxy-Error` header, when it has
+  one. http.client has already read those headers, and gives them through
+  `get_proxy_response_headers`. The model gets
   `HTTP <status>` and a line saying the proxy refused the connection.
 - **One root span**, `invoke_agent`, written last. Every other span is its child. It holds
   the model, the weights digest, `purnell.run.id`, the instruction, the step cap, the number
