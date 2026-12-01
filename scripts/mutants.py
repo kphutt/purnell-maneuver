@@ -23,7 +23,8 @@ The rules, which `scripts/test_mutants.py` tests:
 - A mutant that does not compile is unviable: it is counted but not scored.
 
 Exit codes: 0 every scored mutant killed, 1 a mutant survived, timed out or has no result,
-2 usage error, 3 an error or a red baseline (no score).
+2 usage error, 3 an error or a red baseline (no score), 4 nothing was mutated and scored
+(the diff selects no crate or file, or no mutant on its lines could be scored).
 """
 
 from __future__ import annotations
@@ -65,6 +66,10 @@ PY_MIN_TIMEOUT = 45
 PY_MULTIPLIER = 5
 
 MAX_LINES = 10
+
+# Exit code when nothing was mutated and scored, so a mistyped path or a misread diff never
+# looks like a clean run.
+NOTHING_SELECTED = 4
 
 # Test output that means the machine, not the mutant, failed the test.
 ENV_FAULT = re.compile(
@@ -122,6 +127,8 @@ def exit_code(mutants: list[Mutant], baseline_red: bool) -> int:
     c = counts(mutants)
     if baseline_red or c[ERROR]:
         return 3
+    if score(mutants)[0] is None:
+        return NOTHING_SELECTED
     if c[SURVIVED] or c[TIMEOUT] or c[MISSING]:
         return 1
     return 0
@@ -139,6 +146,11 @@ def summary_lines(mutants: list[Mutant], units: list[str], baseline_red: list[st
         lines.append(_short("baseline not green, nothing scored: " + ", ".join(baseline_red), 160))
         lines.append(f"full output: {out_dir}")
         return lines
+    if not units:
+        lines.append("nothing to mutate: the diff changes no Rust crate source and no Python file")
+        lines.append("under lab/ or scripts/ (check the base and the paths); exit 4")
+        lines.append(f"full output: {out_dir}")
+        return lines
     c = counts(mutants)
     label, killed, scored = score(mutants)
     if c[ERROR]:
@@ -146,7 +158,7 @@ def summary_lines(mutants: list[Mutant], units: list[str], baseline_red: list[st
     elif label:
         lines.append(f"score: {label} ({killed} killed of {scored}; {c[MISSING]} with no result)")
     else:
-        lines.append("score: none, no mutants to score")
+        lines.append("score: none, no mutant on the changed lines could be scored; exit 4")
     lines.append(
         f"survived {c[SURVIVED]}, timeouts {c[TIMEOUT]} (retested once), errors {c[ERROR]}, "
         f"no result {c[MISSING]}, unviable {c[UNVIABLE]} (not scored)"
@@ -495,6 +507,17 @@ def _git(root: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", check=True).stdout
 
 
+def git_diff(root: Path, base: str, paths: list[str]) -> str:
+    """The diff from the merge base with BASE to the working tree, in one fixed form.
+
+    Every option that a user's git config could change is set here: the a/ and b/ prefixes
+    (`diff.mnemonicPrefix`, `diff.noprefix`), color, external diff tools, renames and
+    `diff.relative`, so `changed_lines` always reads the same shape.
+    """
+    return _git(root, "diff", "--merge-base", base, "--src-prefix=a/", "--dst-prefix=b/", "--no-color",
+                "--no-ext-diff", "--no-relative", "--no-renames", "--", *paths)
+
+
 def run_unit(kind, *args, only=None, longer=False):
     if kind == "rust":
         return run_rust(*args, only=only, longer=longer)
@@ -547,7 +570,7 @@ def main(argv: list[str]) -> int:
     out_dir = root / "target" / "mutants" / stamp
     out_dir.mkdir(parents=True, exist_ok=True)
     try:
-        diff = _git(root, "diff", "--merge-base", args.diff, "--no-color", "--no-ext-diff", "--", *args.paths)
+        diff = git_diff(root, args.diff, args.paths)
     except subprocess.CalledProcessError as err:
         parser.error(f"git diff against {args.diff} failed: {err.stderr.strip()}")
     diff_path = out_dir / "diff.patch"

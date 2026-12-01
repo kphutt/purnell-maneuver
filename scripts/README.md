@@ -55,7 +55,10 @@ be 7 days old before `uv lock` picks it (`exclude-newer`).
 - A mutant that does not compile is unviable. It is counted, not scored.
 
 Exit codes: 0 every scored mutant was killed, 1 a mutant survived, timed out or has no result,
-2 a usage error, 3 an error or a red baseline.
+2 a usage error, 3 an error or a red baseline, 4 nothing was mutated and scored. Exit 4
+means the diff selected no crate or file, or no mutant on its lines could be scored, so check
+the base and the paths. The diff is read in one fixed form whatever the local git config says
+(`a/` and `b/` prefixes, no color, no external diff tool).
 
 ### A survivor
 

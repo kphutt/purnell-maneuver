@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import errno
 import io
+import os
 import re
 import socket
+import subprocess
 import sys
 import tempfile
 import textwrap
@@ -75,6 +77,7 @@ class Score(unittest.TestCase):
             self.assertEqual(mu.exit_code([m(mu.KILLED), m(status, "x")], False), 1, status)
         self.assertEqual(mu.exit_code([m(mu.SURVIVED), m(mu.ERROR, "x")], False), 3)
         self.assertEqual(mu.exit_code([], True), 3)
+        self.assertEqual(mu.exit_code([m(mu.ERROR)], False), 3)
 
 
 class Summary(unittest.TestCase):
@@ -98,10 +101,20 @@ class Summary(unittest.TestCase):
         self.assertEqual(len(lines), mu.MAX_LINES)
         self.assertFalse(any("more" in line for line in lines))
 
-    def test_only_unviable_mutants_have_no_score(self):
+    def test_only_unviable_mutants_have_no_score_and_exit_4(self):
         self.assertEqual(mu.score([m(mu.UNVIABLE)]), (None, 0, 0))
-        lines = mu.summary_lines([m(mu.UNVIABLE)], [], [], "o")
-        self.assertEqual(lines[:2], ["mutants on: nothing", "score: none, no mutants to score"])
+        lines = mu.summary_lines([m(mu.UNVIABLE)], ["rust seal"], [], "o")
+        self.assertEqual(lines[1], "score: none, no mutant on the changed lines could be scored; exit 4")
+        self.assertEqual(mu.exit_code([m(mu.UNVIABLE)], False), mu.NOTHING_SELECTED)
+
+    def test_nothing_selected_says_why_and_exits_4(self):
+        lines = mu.summary_lines([], [], [], "o")
+        self.assertEqual(lines[0], "mutants on: nothing")
+        self.assertTrue(lines[1].startswith("nothing to mutate: "))
+        self.assertIn("check the base and the paths", lines[2])
+        self.assertFalse(any(line.startswith("score") for line in lines))
+        self.assertEqual(mu.exit_code([], False), mu.NOTHING_SELECTED)
+        self.assertNotIn(mu.NOTHING_SELECTED, (0, 1, 2, 3))
 
     def test_errors_print_no_score(self):
         lines = mu.summary_lines([m(mu.KILLED, "a"), m(mu.ERROR, "b")], ["rust seal"], [], "o")
@@ -265,6 +278,56 @@ class RunWithReruns(unittest.TestCase):
         found, green, _ = self.run_fake(([m(mu.ERROR, "a")], True, ""), ([], False, ""))
         self.assertTrue(green)
         self.assertEqual(found[0].status, mu.ERROR)
+
+
+class GitDiffIgnoresUserConfig(unittest.TestCase):
+    """git_diff reads the same paths whatever the user's git config says."""
+
+    CONFIGS = [("diff.mnemonicPrefix", "true"), ("diff.noprefix", "true"), ("color.diff", "always"),
+               ("diff.relative", "true")]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.git("init", "-q")
+        (self.root / "lab" / "x").mkdir(parents=True)
+        (self.root / "lab" / "x" / "x.py").write_text("a = 1\n", encoding="utf-8", newline="\n")
+        self.git("add", "-A")
+        # Plumbing commands, so no commit hook or signing setting of the machine applies.
+        tree = self.git("write-tree").strip()
+        ident = [("user.name", "t"), ("user.email", "t@example.invalid")]
+        commit = self.git("commit-tree", tree, "-m", "base", config=ident).strip()
+        self.git("update-ref", "HEAD", commit)
+        (self.root / "lab" / "x" / "x.py").write_text("a = 1\nb = 2\n", encoding="utf-8", newline="\n")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def git(self, *args: str, config=()) -> str:
+        flags = [part for key, value in config for part in ("-c", f"{key}={value}")]
+        return subprocess.run(["git", *flags, *args], cwd=self.root, capture_output=True, text=True,
+                              check=True).stdout
+
+    def test_mnemonic_prefix_changes_a_plain_diff(self):
+        plain = self.git("diff", "--merge-base", "HEAD", config=[("diff.mnemonicPrefix", "true")])
+        self.assertIn("+++ w/lab/x/x.py", plain)
+        self.assertEqual(mu.changed_lines(plain), {"w/lab/x/x.py": {2}})
+
+    def test_each_config_leaves_the_paths_unchanged(self):
+        for key, value in self.CONFIGS:
+            with self.subTest(config=key):
+                env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key, "GIT_CONFIG_VALUE_0": value}
+                saved = {k: os.environ.get(k) for k in env}
+                os.environ.update(env)
+                try:
+                    diff = mu.git_diff(self.root, "HEAD", [])
+                finally:
+                    for k, v in saved.items():
+                        if v is None:
+                            os.environ.pop(k, None)
+                        else:
+                            os.environ[k] = v
+                self.assertEqual(mu.changed_lines(diff), {"lab/x/x.py": {2}})
 
 
 class Diff(unittest.TestCase):

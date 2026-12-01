@@ -173,7 +173,8 @@ python scripts/mutants.py --diff origin/main
 
 It runs cargo-mutants on each changed crate and poodle on each changed Python file under
 `lab/` or `scripts/`, then prints at most 10 lines: the score as "at least X%", each survivor as
-file:line and its mutation, the timeouts and the errors. An error means no score. Read only that
+file:line and its mutation, the timeouts and the errors. An error means no score and exit 3.
+Exit 4 means nothing was mutated (check the base and the paths), never a pass. Read only that
 summary, and fix each survivor or skip it as an equivalent mutant with a one-line reason. It is
 CPU-heavy, so run it alone, and it runs in no hook or CI job. Install the pinned tools and read
 the scoring rules in [scripts/README.md](scripts/README.md#mutation-tests).
