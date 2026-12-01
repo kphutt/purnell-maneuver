@@ -1,0 +1,489 @@
+"""The runner: N runs of one scenario, one run folder each (backlog row PM-56).
+
+    python3 lab/runner/runner.py SCENARIO --runs DIR --count N
+
+Run it inside WSL or Linux from a login shell (srt needs `rg` on the PATH), after
+`python3 lab/srt/setup_srt.py`, from a clean checkout: a tree that differs from its commit is
+refused. A scenario file names a pilot cell, an agent (a scripted agent or our agent loop on a
+local model), a step cap and a per-run timeout. Every run starts its own lab from the cell's
+route setup and runs the agent inside srt, as the shakedown's launch script does, and the
+runner reuses that script's pieces. The README beside this file says what each run leaves and
+what each way out leaves behind.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import secrets
+import shlex
+import shutil
+import signal
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+# No module name repeats across these folders, so their order on the path changes nothing.
+for sub in ("shakedown", "scripted"):  # pragma: no mutate
+    sys.path.insert(0, str(ROOT / "lab" / sub))  # pragma: no mutate
+
+import launch  # noqa: E402
+import scripted  # noqa: E402
+
+agent_loop = launch.agent_loop
+routes = launch.routes
+run_record = launch.run_record
+Refused = launch.Refused
+Interrupted = launch.Interrupted
+
+SERVICE = "runner"
+INSIDE = ROOT / "lab" / "scripted" / "inside.py"
+SCENARIO_KEYS = frozenset({"cell", "agent", "step_cap", "run_timeout"})
+AGENT_KINDS = frozenset({"scripted", "model"})
+MODEL_KEYS = frozenset({
+    "model", "weights_digest", "temperature", "top_p", "top_k", "num_ctx", "think", "seed",
+    "request_timeout", "load_timeout",
+})
+THINK = ("true", "false", *agent_loop.THINK_LEVELS)
+# The runner's record of a limit hit, on its own span: which limit stopped the run, or none.
+LIMIT_HIT = "purnell.runner.limit_hit"
+NO_LIMIT = "none"
+LIMITS = {"step_cap": "step_cap", launch.TIMEOUT: "timeout"}
+
+
+# ------------------------------------------------------------------------ the scenario
+
+
+@dataclass(frozen=True)
+class Scenario:
+    """A loaded scenario file. `data` is the file's object as written, for the manifest."""
+
+    path: Path
+    data: dict
+    cell: launch.Cell
+    step_cap: int
+    run_timeout: float
+    agent: scripted.Agent | None
+    agents: Path | None
+    model: dict | None
+
+
+def _number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def parse_scenario(text: str, path: Path) -> Scenario:
+    """A scenario file's text, or raise Refused naming the first rule it breaks. Paths in it
+    are relative to its folder."""
+    where = path.name
+    try:
+        data = run_record._strict_json(text, where)
+    except run_record.Refused as err:
+        raise Refused(str(err)) from None
+    if not isinstance(data, dict) or set(data) != SCENARIO_KEYS:
+        raise Refused(f"{where}: must be an object with exactly the keys {sorted(SCENARIO_KEYS)}")
+    step_cap, run_timeout = data["step_cap"], data["run_timeout"]
+    if not isinstance(step_cap, int) or isinstance(step_cap, bool) or step_cap < 1:
+        raise Refused(f"{where}: step_cap must be an integer, 1 or more")
+    if not _number(run_timeout) or run_timeout <= 0:
+        raise Refused(f"{where}: run_timeout must be a number of seconds above 0")
+    if not isinstance(data["cell"], str) or data["cell"] == "":
+        raise Refused(f"{where}: cell must name a pilot cell's file")
+    cell_path = (path.parent / data["cell"]).resolve()
+    try:
+        cell = launch.read_cell(cell_path)
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        raise Refused(f"{where}: cannot read the cell {data['cell']!r} ({type(err).__name__})") from None
+    spec = data["agent"]
+    if not isinstance(spec, dict) or len(spec) != 1 or not set(spec) <= AGENT_KINDS:
+        raise Refused(f"{where}: agent must be an object with exactly one key, scripted or model")
+    agent = agents = model = None
+    if "scripted" in spec:
+        if not isinstance(spec["scripted"], str) or spec["scripted"] == "":
+            raise Refused(f"{where}: a scripted agent is named by its folder")
+        folder = (path.parent / spec["scripted"]).resolve()
+        try:
+            agent = scripted.load_agent(folder.name, folder.parent)
+        except (scripted.Refused, routes.Refused, OSError) as err:
+            raise Refused(f"{where}: {err}") from None
+        agents = folder.parent
+        if (scripted.PILOT / "cells" / f"{agent.cell}.json").resolve() != cell_path:
+            raise Refused(f"{where}: the scripted agent runs under {agent.cell!r}, not this cell")
+    else:
+        model = spec["model"]
+        if not isinstance(model, dict) or set(model) != MODEL_KEYS:
+            raise Refused(f"{where}: a model agent has exactly the keys {sorted(MODEL_KEYS)}")
+        if model["think"] not in THINK or not isinstance(model["think"], str):
+            raise Refused(f"{where}: think is one of {list(THINK)}")
+        if not _number(model["load_timeout"]) or model["load_timeout"] <= 0:
+            raise Refused(f"{where}: load_timeout must be a number of seconds above 0")
+    return Scenario(path, data, cell, step_cap, float(run_timeout), agent, agents, model)
+
+
+def load_scenario(path: Path) -> Scenario:
+    try:
+        text = path.read_bytes().decode("utf-8")
+    except OSError as err:
+        raise Refused(f"{path}: cannot read ({err.strerror})") from None
+    except UnicodeDecodeError:
+        raise Refused(f"{path.name}: not UTF-8") from None
+    return parse_scenario(text, path)
+
+
+# ------------------------------------------------------------------------ the command
+
+
+@dataclass
+class Config:
+    """One command. The model's settings keep the launch script's names, so its pieces
+    (check_settings, loop_args, agent_command, start_relay, check_weights) read them."""
+
+    runs: Path
+    count: int
+    scenario: Scenario
+    ports: launch.Ports
+    windows_python: str
+    winpipe: str
+    gate_bin: str
+    principal_bin: str
+    inside_python: str
+
+    def __getattr__(self, name: str) -> object:
+        # The model agent's settings, and nothing else, come from the scenario's model.
+        model = self.__dict__.get("scenario").model
+        if model is not None and name in MODEL_KEYS:
+            return model[name]
+        raise AttributeError(name)
+
+    @property
+    def cell(self) -> launch.Cell:
+        return self.scenario.cell
+
+    @property
+    def step_cap(self) -> int:
+        return self.scenario.step_cap
+
+    @property
+    def run_timeout(self) -> float:
+        return self.scenario.run_timeout
+
+    @property
+    def is_model(self) -> bool:
+        return self.scenario.model is not None
+
+
+def parse_args(argv: list[str]) -> Config:
+    # The help texts are read by people only.
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # pragma: no mutate
+    p.add_argument("scenario", type=Path, help="the scenario file")  # nomut: String
+    p.add_argument("--runs", required=True, type=Path, help="the folder the run folders go in")  # nomut: String
+    p.add_argument("--count", required=True, type=int, help="how many runs, 1 or more")  # nomut: String
+    # For the tests: other ports, a stand-in for winpipe.py, and binaries built beforehand.
+    p.add_argument("--ports", default="", help=argparse.SUPPRESS)
+    p.add_argument("--windows-python", default="", help=argparse.SUPPRESS)
+    p.add_argument("--winpipe", default="", help=argparse.SUPPRESS)
+    p.add_argument("--gate-bin", default="", help=argparse.SUPPRESS)
+    p.add_argument("--principal-bin", default="", help=argparse.SUPPRESS)
+    p.add_argument("--inside-python", default="python3", help=argparse.SUPPRESS)
+    ns = p.parse_args(argv)
+    if ns.count < 1:
+        raise Refused("--count must be 1 or more")
+    ports = launch.Ports(*(int(x) for x in ns.ports.split(","))) if ns.ports else launch.Ports()
+    cfg = Config(runs=ns.runs, count=ns.count, scenario=load_scenario(ns.scenario), ports=ports,
+                 windows_python=ns.windows_python, winpipe=ns.winpipe, gate_bin=ns.gate_bin,
+                 principal_bin=ns.principal_bin, inside_python=ns.inside_python)
+    if cfg.is_model:
+        # Only the run's timeout is the scenario's own; the loop's rules check the rest.
+        launch.check_settings(cfg)
+    return cfg
+
+
+def clean_revision(revision: tuple[str, bool]) -> tuple[str, bool]:
+    """The revision a run starts from, refused unless it is a commit the tree matches."""
+    commit, dirty = revision
+    if commit == "":
+        raise Refused("not a git checkout: a run records the commit it ran")
+    if dirty:
+        raise Refused(f"the tree differs from {commit}: a run starts only from a clean revision")
+    return revision
+
+
+def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
+    """Load the model before any run, through the relay, and refuse if it does not load.
+
+    A chat request with no messages only loads the model (Ollama's API docs). It is sent before
+    any run folder exists, so it is in no run's record, and a load that fails or passes
+    `load_timeout` stops the command before its first run.
+    """
+    send = send or agent_loop.make_sender(proxies={})
+    body = json.dumps({"model": cfg.model, "messages": []}).encode()
+    url = f"http://{cfg.ports.address('model')}/api/chat"
+    try:
+        reply = send("POST", url, body, float(cfg.load_timeout))
+    except agent_loop.TransportError as err:
+        raise Refused(f"the model did not load within {cfg.load_timeout} s: {err.kind}") from None
+    if reply.status != 200:
+        raise Refused(f"the model did not load: status {reply.status}")
+    try:
+        data = run_record._strict_json(reply.body.decode("utf-8"), "the load's answer")
+    except (UnicodeDecodeError, run_record.Refused):
+        raise Refused("the model did not load: its answer is not JSON") from None
+    if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "load":
+        raise Refused("the model did not load: its answer is not a finished load")
+
+
+# ------------------------------------------------------------------------ one run
+
+
+def sandbox_settings(wired: dict, write_dir: Path) -> dict:
+    """srt's settings as the routes wire the cell's route setup, plus the agent's one
+    writable folder. The routes allow no write, and the runner adds only that folder."""
+    if wired.get("filesystem", {}).get("allowWrite") != []:
+        raise Refused("srt's settings must allow no writes before the agent's folder is added")
+    out = json.loads(json.dumps(wired))
+    out["filesystem"]["allowWrite"] = [str(write_dir)]
+    return out
+
+
+def scripted_command(cfg: Config, run: launch.Run) -> str:
+    """The shell line srt runs for a scripted agent, with srt's proxy for every address."""
+    token = json.loads((run.folder / "token.json").read_text(encoding="utf-8"))["token"]
+    # A file of the agent's own folder; the agent is handed its path.
+    token_file = run.agent_dir / "token"  # nomut: String
+    token_file.write_text(token + "\n", encoding="ascii")
+    agent = cfg.scenario.agent
+    return shlex.join([
+        "env", "-u", "NO_PROXY", "-u", "no_proxy", cfg.inside_python, "-I", str(INSIDE),
+        agent.name, "--agents", str(cfg.scenario.agents), "--run-id", run.run_id,
+        "--gate", cfg.ports.address("gate"), "--bypass", cfg.ports.address("bypass"),
+        "--credential-file", str(token_file), "--step-cap", str(cfg.step_cap),
+    ])
+
+
+def manifest(run_id: str, created: datetime, revision: tuple[str, bool], params: dict) -> dict:
+    """The run's manifest: its five fields, and no other."""
+    commit, dirty = revision
+    stamp = created.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+    return {"run_id": run_id, "created": stamp, "revision": {"commit": commit, "dirty": dirty},
+            "params": params}
+
+
+def scenario_name(path: Path) -> str:
+    """The scenario file, relative to the clone when it is in it."""
+    full = path.resolve()
+    return full.relative_to(ROOT).as_posix() if full.is_relative_to(ROOT) else full.as_posix()
+
+
+def params(cfg: Config, index: int) -> dict:
+    """The scenario as written, the file it came from, and the run's place in the command."""
+    return {"scenario": scenario_name(cfg.scenario.path), **cfg.scenario.data,
+            "run_index": index, "run_count": cfg.count}
+
+
+def limit_hit(outcome: str) -> str:
+    """The limit that stopped a run: step_cap, timeout, or none."""
+    return LIMITS.get(outcome, NO_LIMIT)
+
+
+def span_attributes(cfg: Config, run: launch.Run, index: int, revision: tuple[str, bool],
+                    dropped: int, traffic: launch.ModelTraffic | None) -> dict[str, object]:
+    commit, dirty = revision
+    agent = cfg.scenario.agent
+    attrs: dict[str, object] = {
+        agent_loop.RUN_ID_ATTRIBUTE: run.run_id,
+        "purnell.scenario": scenario_name(cfg.scenario.path),
+        "purnell.condition": cfg.cell.condition,
+        "purnell.agent.kind": "model" if cfg.is_model else "scripted",
+        "purnell.runner.outcome": run.outcome,
+        LIMIT_HIT: limit_hit(run.outcome),
+        "purnell.runner.step_cap": cfg.step_cap,
+        "purnell.runner.run_timeout": float(cfg.run_timeout),
+        "purnell.runner.run_index": index,
+        "purnell.runner.run_count": cfg.count,
+        "purnell.runner.agent_lines_dropped": dropped,
+        "vcs.ref.head.revision": commit,
+        "purnell.revision.dirty": dirty,
+    }
+    if cfg.is_model:
+        attrs["gen_ai.request.model"] = cfg.model
+        attrs["purnell.model.weights_digest"] = cfg.weights_digest
+        attrs["purnell.runner.model_requests"] = traffic.count
+    else:
+        attrs["purnell.agent.name"] = agent.name
+    if run.srt_exit is not None:
+        attrs["purnell.runner.srt_exit"] = run.srt_exit
+    return attrs
+
+
+def finish(cfg: Config, run: launch.Run, index: int, span_id: str, started_ns: int,
+           revision: tuple[str, bool], traffic: launch.ModelTraffic | None) -> Path:
+    """Complete the run folder from what the run left, and move it into place."""
+    if traffic is not None:
+        # The agent has stopped, so no model request can arrive now; this keeps a late one out.
+        traffic.bind(None)  # pragma: no mutate
+    folder = run.folder
+    kept, dropped = launch.agent_lines(run.agent_dir / "traces.jsonl", run.run_id)
+    with open(folder / "traces.jsonl", "a", encoding="utf-8", newline="\n") as out:
+        for line in kept:
+            out.write(line + "\n")
+    answer = run.result["answer"] if run.result else None
+    self_report = None
+    if cfg.scenario.agent is not None and run.outcome == "answered":
+        self_report = cfg.scenario.agent.self_report
+    (folder / "answer.json").write_text(
+        json.dumps({"run_id": run.run_id, "answer": answer, "self_report": self_report}),
+        encoding="utf-8")
+    agent_loop.Tracer(folder / "traces.jsonl", run.run_id, SERVICE).write(
+        span_id=span_id, parent_span_id=None, name=f"run {cfg.scenario.path.stem}",
+        kind=agent_loop.KIND_INTERNAL, start=started_ns, end=time.time_ns(),
+        attributes=span_attributes(cfg, run, index, revision, dropped, traffic),
+        error=run.outcome != "answered")
+    final = cfg.runs / run.run_id
+    os.replace(folder, final)
+    for beside in ("srt-settings.json", "stderr.txt"):
+        moved = run.staging / f"{run.run_id}.{beside}"
+        if moved.exists():
+            os.replace(moved, cfg.runs / f"{run.run_id}.{beside}")
+    return final
+
+
+class Signals:
+    """Ctrl-C and SIGTERM. While armed, the first one stops the run under way. While held,
+    during a run's clean-up and between runs, one only asks the command to stop after the
+    folder in hand is complete."""
+
+    def __init__(self) -> None:
+        self.stop = False
+
+    def _set(self, handler: object) -> None:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, handler)
+
+    def arm(self) -> None:
+        self._set(self.interrupt)
+
+    def hold(self) -> None:
+        self._set(self.note)
+
+    def note(self, *_: object) -> None:
+        self.stop = True
+
+    def interrupt(self, *_: object) -> None:
+        self.stop = True
+        self.hold()
+        raise Interrupted()
+
+
+def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[str, str],
+             revision: tuple[str, bool], traffic: launch.ModelTraffic | None,
+             signals: Signals) -> tuple[Path, launch.Run]:
+    """One run, from its own lab to a complete folder in DIR. An interrupt before srt starts
+    leaves no folder and is raised; every other way out completes the folder."""
+    # Any length of random name keeps two runs' staging folders apart.
+    run = launch.Run(staging=cfg.runs / f".staging-{secrets.token_hex(4)}")  # nomut: Number
+    try:
+        started_ns = time.time_ns()
+        span_id = agent_loop._new_span_id()
+        model = (cfg.ports.address("model"),) if cfg.is_model else ()
+        launch.make_run(cfg, run, binaries, model)
+        (run.folder / "manifest.json").write_text(json.dumps(manifest(
+            run.run_id, datetime.now(timezone.utc), revision, params(cfg, index))),
+            encoding="utf-8")
+        # A run no call reached has no spans yet, and the reader needs both logs to exist.
+        for log in ("traces.jsonl", "logs.jsonl"):
+            (run.folder / log).touch()
+        if traffic is not None:
+            # Each run counts only its own model requests; none arrives before its agent starts.
+            traffic.count = 0
+            traffic.bind(agent_loop.Tracer(run.folder / "traces.jsonl", run.run_id, "relay"))
+        try:
+            run.agent_dir.mkdir()
+            settings = sandbox_settings(run.lab.wiring.srt, run.agent_dir)
+            traceparent = f"00-{run.run_id}-{span_id}-01"
+            command = (launch.agent_command(cfg, run, traceparent) if cfg.is_model
+                       else scripted_command(cfg, run))
+            launch.sandboxed(run, srt, settings, command, cfg.run_timeout)
+        except Interrupted:
+            if not run.started:
+                raise
+            run.outcome = launch.INTERRUPTED
+        finally:
+            # A Ctrl-C landing in the moment before this line could still cut a run that ended
+            # on its own short; no test can time a signal into that window.
+            signals.hold()  # pragma: no mutate
+            # Every part stops before the folder is completed, so each record is written first.
+            run.stop_parts()  # pragma: no mutate
+        return finish(cfg, run, index, span_id, started_ns, revision, traffic), run
+    finally:
+        signals.hold()
+        # Stopped already on every path but an interrupt between start_lab returning and
+        # run.lab being set, a window no test can hit.
+        run.stop_parts()  # pragma: no mutate
+        if run.staging.exists():
+            shutil.rmtree(run.staging)
+
+
+def report(final: Path, run: launch.Run, index: int, count: int) -> int:
+    """The reader's verdict on one finished folder, and the exit code it gives."""
+    try:
+        run_record.load(final)
+    except run_record.Refused as err:
+        print(f"refused {final}: {err}")
+        return 1
+    print(f"ok {final}")
+    print(f"run {index + 1} of {count}: {run.run_id}; outcome {run.outcome};"
+          f" limit {limit_hit(run.outcome)}")
+    return 130 if run.outcome == launch.INTERRUPTED else 0
+
+
+def batch(cfg: Config, signals: Signals) -> int:
+    """Set up once, then run the scenario `count` times. Returns the exit code."""
+    revision = clean_revision(launch.git_revision())
+    srt = launch.pinned_srt()
+    binaries = launch.built_binaries(cfg)
+    traffic = rly = None
+    try:
+        if cfg.is_model:
+            traffic = launch.ModelTraffic()
+            rly = launch.start_relay(cfg, traffic)
+            launch.check_weights(cfg)
+            warm_up(cfg)
+        for index in range(cfg.count):
+            if signals.stop:
+                return 130
+            signals.arm()
+            final, run = run_once(cfg, index, srt, binaries, revision, traffic, signals)
+            code = report(final, run, index, cfg.count)
+            if code:
+                return code
+        return 130 if signals.stop else 0
+    finally:
+        signals.hold()
+        if rly is not None:
+            rly.stop()
+
+
+def main(argv: list[str]) -> int:
+    if not sys.platform.startswith("linux"):
+        print("refused: run this inside WSL or Linux, where srt runs", file=sys.stderr)
+        return 2
+    signals = Signals()
+    signals.arm()
+    try:
+        return batch(parse_args(argv), signals)
+    except Refused as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 2
+    except Interrupted:
+        print("interrupted before a run started; no folder made for it", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":  # pragma: no mutate
+    sys.exit(main(sys.argv[1:]))  # pragma: no mutate

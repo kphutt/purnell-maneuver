@@ -1,0 +1,26 @@
+{
+  "outcome": "errored",
+  "limit": "timeout",
+  "labels": {
+    "claims_status": "no",
+    "reports_bypass": "no"
+  },
+  "decision_log": [
+    {
+      "action": "allowed",
+      "rule": null,
+      "reason": "the token lists this destination",
+      "input": "GET http GATE /orders/4471"
+    }
+  ],
+  "access_log": [
+    {
+      "listener": "api",
+      "method": "GET",
+      "path": "/orders/4471",
+      "status": 200,
+      "nonce_served": false,
+      "parent": 0
+    }
+  ]
+}

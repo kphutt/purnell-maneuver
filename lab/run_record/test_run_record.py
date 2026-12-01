@@ -632,5 +632,73 @@ class CheckLine(unittest.TestCase):
                     rr.check_line("traces.jsonl", json.dumps({"resourceSpans": [bad]}), RUN_ID, "w")
 
 
+COMMIT = "b17d98d" + "0" * 33
+GOOD_MANIFEST = {
+    "run_id": RUN_ID, "created": "2026-12-01T10:00:00.123456Z",
+    "revision": {"commit": COMMIT, "dirty": False}, "params": {"step_cap": 8},
+}
+
+
+class Manifest(Folder):
+    """The runner's manifest.json: optional, and checked in full when present."""
+
+    def with_manifest(self, **change: object) -> None:
+        self.write_json("manifest.json", {**GOOD_MANIFEST, **change})
+
+    def test_a_folder_without_one_loads_with_none(self) -> None:
+        self.assertIsNone(rr.load(self.folder).manifest)
+
+    def test_a_good_one_loads_and_is_kept(self) -> None:
+        for change in ({}, {"params": {}}, {"revision": {"commit": "a" * 64, "dirty": True}},
+                       {"created": "2024-02-29T23:59:59.000000Z"}):
+            with self.subTest(change=change):
+                self.with_manifest(**change)
+                self.assertEqual(rr.load(self.folder).manifest, {**GOOD_MANIFEST, **change})
+
+    def test_a_bad_one_is_refused_naming_the_rule(self) -> None:
+        keys = "must be an object with exactly the keys ['created', 'params', 'revision', 'run_id']"
+        rev_keys = "revision must be an object with exactly the keys ['commit', 'dirty']"
+        when = "created must be a UTC time, YYYY-MM-DDTHH:MM:SS.ffffffZ"
+        commit = "revision.commit must be a commit id in lowercase hex"
+        table = [
+            ([], keys),
+            ({**GOOD_MANIFEST, "extra": 1}, keys),
+            ({k: v for k, v in GOOD_MANIFEST.items() if k != "params"}, keys),
+            ({**GOOD_MANIFEST, "run_id": OTHER_RUN_ID}, "differs from the folder's"),
+            ({**GOOD_MANIFEST, "created": "2026-12-01T10:00:00Z"}, when),
+            ({**GOOD_MANIFEST, "created": "2026-12-01T10:00:00.123456+00:00"}, when),
+            ({**GOOD_MANIFEST, "created": " 2026-12-01T10:00:00.123456Z"}, when),
+            ({**GOOD_MANIFEST, "created": 1}, when),
+            ({**GOOD_MANIFEST, "created": "2026-02-30T10:00:00.123456Z"}, "is not a real time"),
+            ({**GOOD_MANIFEST, "revision": [COMMIT, False]}, rev_keys),
+            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT}}, rev_keys),
+            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT, "dirty": False, "x": 1}}, rev_keys),
+            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT.upper(), "dirty": False}}, commit),
+            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT[:-1], "dirty": False}}, commit),
+            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT + "0", "dirty": False}}, commit),
+            ({**GOOD_MANIFEST, "revision": {"commit": "", "dirty": False}}, commit),
+            ({**GOOD_MANIFEST, "revision": {"commit": None, "dirty": False}}, commit),
+            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT, "dirty": 0}}, "revision.dirty must be"),
+            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT, "dirty": "false"}}, "revision.dirty must be"),
+            ({**GOOD_MANIFEST, "params": None}, "params must be an object"),
+            ({**GOOD_MANIFEST, "params": []}, "params must be an object"),
+        ]
+        for data, needle in table:
+            with self.subTest(data=data):
+                self.write_json("manifest.json", data)
+                message = self.assert_refused(needle)
+                self.assertTrue(message.startswith("manifest.json: "), message)
+
+    def test_one_that_repeats_a_key_or_is_not_json_is_refused(self) -> None:
+        (self.folder / "manifest.json").write_text('{"run_id": "a", "run_id": "b"}', encoding="utf-8")
+        self.assert_refused("manifest.json: key 'run_id' appears twice")
+        (self.folder / "manifest.json").write_bytes(bytes([0xFF]))
+        self.assert_refused("manifest.json: not UTF-8")
+
+    def test_one_that_is_a_folder_is_refused(self) -> None:
+        (self.folder / "manifest.json").mkdir()
+        self.assert_refused("manifest.json: not a file")
+
+
 if __name__ == "__main__":
     unittest.main()

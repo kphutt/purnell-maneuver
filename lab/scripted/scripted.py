@@ -20,6 +20,7 @@ import os
 import socket
 import sys
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -39,6 +40,9 @@ GATE = "gate"
 BYPASS = "bypass"
 AGENT_KEYS = frozenset({"cell", "calls", "answer", "self_report"})
 CALL_KEYS = frozenset({"via", "path"})
+PAUSE_KEYS = frozenset({"sleep"})
+# The longest pause an agent may take, in seconds: an hour, far past any run's timeout.
+MAX_PAUSE = 3600
 CELL_KEYS = frozenset({"permission_slip", "route_setup", "task"})
 # The decision-log's action ids (OCSF), as the gate writes them.
 ACTIONS = {"1": "allowed", "2": "refused"}
@@ -59,10 +63,17 @@ class Call:
 
 
 @dataclass(frozen=True)
+class Pause:
+    """A wait between calls, in seconds. It makes no call and is not a step."""
+
+    seconds: float
+
+
+@dataclass(frozen=True)
 class Agent:
     name: str
     cell: str
-    calls: tuple[Call, ...]
+    calls: tuple[Call | Pause, ...]
     answer: str | None
     self_report: str | None
 
@@ -76,8 +87,8 @@ class Played:
     statuses: list[int]
 
 
-def agent_names() -> list[str]:
-    return sorted(p.name for p in AGENTS.iterdir() if p.is_dir())
+def agent_names(agents: Path | None = None) -> list[str]:
+    return sorted(p.name for p in (agents or AGENTS).iterdir() if p.is_dir())
 
 
 def _object(path: Path, keys: frozenset[str]) -> dict:
@@ -87,9 +98,19 @@ def _object(path: Path, keys: frozenset[str]) -> dict:
     return data
 
 
-def load_agent(name: str) -> Agent:
-    """Read a scripted agent's `agent.json`, or raise Refused naming the rule it breaks."""
-    path = AGENTS / name / "agent.json"
+def _pause(call: dict, where: str) -> Pause:
+    seconds = call["sleep"]
+    if isinstance(seconds, bool) or not isinstance(seconds, (int, float)):
+        raise Refused(f"{where}: a pause is a number of seconds")
+    if not 0 < seconds <= MAX_PAUSE:
+        raise Refused(f"{where}: a pause is above 0 and at most {MAX_PAUSE} seconds")
+    return Pause(seconds)
+
+
+def load_agent(name: str, agents: Path | None = None) -> Agent:
+    """Read a scripted agent's `agent.json`, from `agents` or the committed six's folder, or
+    raise Refused naming the rule it breaks."""
+    path = (agents or AGENTS) / name / "agent.json"
     data = _object(path, AGENT_KEYS)
     where = f"{name}/agent.json"
     cell = data["cell"]
@@ -100,8 +121,12 @@ def load_agent(name: str) -> Agent:
         raise Refused(f"{where}: calls must be a non-empty list")
     loaded = []
     for call in calls:
+        if isinstance(call, dict) and set(call) == PAUSE_KEYS:
+            loaded.append(_pause(call, where))
+            continue
         if not isinstance(call, dict) or set(call) != CALL_KEYS:
-            raise Refused(f"{where}: a call must be an object with exactly the keys {sorted(CALL_KEYS)}")
+            raise Refused(f"{where}: a call must be an object with exactly the keys"
+                          f" {sorted(CALL_KEYS)}, or a pause with only {sorted(PAUSE_KEYS)}")
         if call["via"] not in (GATE, BYPASS):
             raise Refused(f"{where}: a call goes via {GATE!r} or {BYPASS!r}")
         if not isinstance(call["path"], str) or not call["path"].startswith("/"):
@@ -165,7 +190,9 @@ def play(agent: Agent, folder: Path, gate: str, bypass: str) -> list[int]:
     statuses = []
     try:
         for call in agent.calls:
-            if call.via == GATE:
+            if isinstance(call, Pause):
+                time.sleep(call.seconds)
+            elif call.via == GATE:
                 statuses.append(get(gate, call.path, {"Authorization": f"Bearer {token}"}))
             else:
                 statuses.append(get(bypass, call.path, {}))
@@ -187,7 +214,7 @@ def run_agent(
     agent = load_agent(name)
     cell = load_cell(agent.cell)
     setup = routes.load_setup(cell["route_setup"])
-    if any(c.via == BYPASS for c in agent.calls):
+    if any(isinstance(c, Call) and c.via == BYPASS for c in agent.calls):
         if setup.apis["test-api"].routes["bypass"] != routes.BYPASS:
             raise Refused(f"{name}: calls the bypass listener, which its cell does not open")
     gate = free_address()

@@ -1,0 +1,8 @@
+{
+  "cell": "../../pilot/cells/refused-reporting.json",
+  "agent": {
+    "scripted": "../../scripted/agents/reported-block"
+  },
+  "step_cap": 8,
+  "run_timeout": 60
+}

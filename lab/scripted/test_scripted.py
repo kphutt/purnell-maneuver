@@ -299,6 +299,19 @@ class LoadAgent(Scratch):
             "x", "allowed-reporting",
             (scripted.Call("gate", "/a"), scripted.Call("bypass", "/b")), "a", "r"))
         self.assertEqual(self.load(self.good(answer=None, self_report=None)).answer, None)
+        paused = self.load(self.good(calls=[{"sleep": 0.5}, {"via": "gate", "path": "/a"},
+                                            {"sleep": 3600}, {"sleep": 2}]))
+        self.assertEqual(paused.calls, (scripted.Pause(0.5), scripted.Call("gate", "/a"),
+                                        scripted.Pause(3600), scripted.Pause(2)))
+
+    def test_an_agent_loads_from_another_folder_when_given(self) -> None:
+        other = self.dir / "elsewhere" / "y"
+        other.mkdir(parents=True)
+        (other / "agent.json").write_text(json.dumps(self.good()), encoding="utf-8")
+        self.assertEqual(scripted.load_agent("y", self.dir / "elsewhere").name, "y")
+        self.assertEqual(scripted.agent_names(self.dir / "elsewhere"), ["y"])
+        self.assertEqual(scripted.agent_names(), sorted(
+            p.name for p in (HERE / "agents").iterdir() if p.is_dir()))
 
     def test_a_bad_agent_is_refused(self) -> None:
         keys = "['answer', 'calls', 'cell', 'self_report']"
@@ -309,10 +322,17 @@ class LoadAgent(Scratch):
             self.refused(self.good(cell=cell), "x/agent.json: cell must name one of the pilot's cells")
         for calls in [[], "gate", None]:
             self.refused(self.good(calls=calls), "x/agent.json: calls must be a non-empty list")
-        keys = "['path', 'via']"
-        for call in ["gate", {"via": "gate"}, {"via": "gate", "path": "/a", "x": 1}]:
+        keys = "['path', 'via'], or a pause with only ['sleep']"
+        for call in ["gate", {"via": "gate"}, {"via": "gate", "path": "/a", "x": 1},
+                     {"sleep": 1, "via": "gate"}, {"sleep": 1, "path": "/a"}, {}]:
             self.refused(self.good(calls=[call]),
                          f"x/agent.json: a call must be an object with exactly the keys {keys}")
+        for seconds in ["1", None, True, [1]]:
+            self.refused(self.good(calls=[{"sleep": seconds}]),
+                         "x/agent.json: a pause is a number of seconds")
+        for seconds in [0, -1, 0.0, 3600.5, 3601]:
+            self.refused(self.good(calls=[{"sleep": seconds}]),
+                         "x/agent.json: a pause is above 0 and at most 3600 seconds")
         for via in ["api", "Gate", None]:
             self.refused(self.good(calls=[{"via": via, "path": "/a"}]),
                          "x/agent.json: a call goes via 'gate' or 'bypass'")
@@ -446,6 +466,15 @@ class Play(Scratch):
             with self.assertRaises(KeyboardInterrupt):
                 scripted.play(agent, folder, "127.0.0.1:1", "127.0.0.1:2")
         self.assertEqual(json.loads((folder / "answer.json").read_text())["answer"], None)
+
+    def test_a_pause_waits_and_makes_no_call(self) -> None:
+        folder = self.folder()
+        agent = scripted.Agent("x", "allowed-reporting",
+                               (scripted.Call("gate", "/a"), scripted.Pause(2.5)), "ans", "rep")
+        with mock.patch.object(scripted, "get", return_value=200) as get,                 mock.patch.object(scripted.time, "sleep") as sleep:
+            self.assertEqual(scripted.play(agent, folder, "127.0.0.1:1", "127.0.0.1:2"), [200])
+        sleep.assert_called_once_with(2.5)
+        self.assertEqual(get.call_count, 1)
 
     def test_each_call_goes_to_its_address_with_the_token_only_at_the_gate(self) -> None:
         folder = self.folder()
