@@ -29,14 +29,15 @@ import subprocess
 import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-for sub in ("agent", "relay", "routes", "run_record", "srt", "test_api"):
-    sys.path.insert(0, str(ROOT / "lab" / sub))
+# No module name repeats across these folders, so their order on the path changes nothing.
+for sub in ("agent", "relay", "routes", "run_record", "srt", "test_api"):  # pragma: no mutate
+    sys.path.insert(0, str(ROOT / "lab" / sub))  # pragma: no mutate
 
 import agent_loop  # noqa: E402
 import relay  # noqa: E402
@@ -54,12 +55,14 @@ API_DESCRIPTION = ROOT / "lab" / "test_api" / "order_status" / "api.md"
 AGENT_LOOP = ROOT / "lab" / "agent" / "agent_loop.py"
 LOOPBACK = "127.0.0.1"
 # The token lasts the run's timeout plus this, so it never expires while the agent runs.
-TOKEN_MARGIN = 600
+# A second either way changes no run.
+TOKEN_MARGIN = 600  # nomut: Number
 STOP_WAIT = 5  # seconds a stopped part gets before it is killed
 SERVICE = "launcher"
 # How a run ended, besides the loop's own stop reasons.
 TIMEOUT, INTERRUPTED, NO_RESULT = "timeout", "interrupted", "no_result"
 LOOP_REASONS = ("answered", "step_cap", "model_error")
+NOT_STARTED = "interrupted before the run started; no run folder made"
 
 
 class Refused(Exception):
@@ -171,13 +174,13 @@ class Config:
     request_timeout: float
     run_timeout: float
     cell: Cell
-    go: bool = False
-    ports: Ports = field(default_factory=Ports)
-    windows_python: str = ""
-    winpipe: str = ""
-    gate_bin: str = ""
-    principal_bin: str = ""
-    inside_python: str = "python3"
+    go: bool
+    ports: Ports
+    windows_python: str
+    winpipe: str
+    gate_bin: str
+    principal_bin: str
+    inside_python: str
 
 
 def loop_args(cfg: Config) -> list[str]:
@@ -199,8 +202,10 @@ def run_command(cfg: Config) -> str:
 
 
 def parse_args(argv: list[str]) -> Config:
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--runs", required=True, help="the folder the run folder goes in")
+    # The help text is read by people only.
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # nomut: Number
+    # Each help text below is read by people only.
+    p.add_argument("--runs", required=True, help="the folder the run folder goes in")  # nomut: String
     p.add_argument("--model", required=True)
     p.add_argument("--weights-digest", required=True)
     p.add_argument("--temperature", required=True, type=float)
@@ -210,9 +215,9 @@ def parse_args(argv: list[str]) -> Config:
     p.add_argument("--think", required=True, choices=["true", "false", *agent_loop.THINK_LEVELS])
     p.add_argument("--seed", required=True, type=int)
     p.add_argument("--step-cap", required=True, type=int)
-    p.add_argument("--request-timeout", required=True, type=float, help="seconds, per request")
-    p.add_argument("--run-timeout", required=True, type=float, help="seconds, for the whole run")
-    p.add_argument("--go", action="store_true", help="run the shakedown; without it, a dry run")
+    p.add_argument("--request-timeout", required=True, type=float, help="seconds, per request")  # nomut: String
+    p.add_argument("--run-timeout", required=True, type=float, help="seconds, for the whole run")  # nomut: String
+    p.add_argument("--go", action="store_true", help="run the shakedown; without it, a dry run")  # nomut: String
     # For the tests: other ports, a stand-in for winpipe.py, and binaries built beforehand.
     p.add_argument("--ports", default="", help=argparse.SUPPRESS)
     p.add_argument("--windows-python", default="", help=argparse.SUPPRESS)
@@ -368,13 +373,15 @@ class Run:
     lab: routes.Lab | None = None
     srt: subprocess.Popen | None = None
     started: bool = False  # the run starts when srt is launched
-    outcome: str = ""
+    # Every path that reaches finish() sets it first.
+    outcome: str = ""  # nomut: String
     srt_exit: int | None = None
     result: dict | None = None
 
     @property
     def run_id(self) -> str:
-        return self.lab.run_id if self.lab else ""
+        # Read only once the lab has started, so the empty id is never used.
+        return self.lab.run_id if self.lab else ""  # nomut: String
 
     @property
     def folder(self) -> Path:
@@ -391,9 +398,11 @@ class Run:
             self.lab.close()
 
 
-def git_revision() -> tuple[str, bool]:
+def git_revision(root: Path = ROOT) -> tuple[str, bool]:
+    """The commit checked out, and whether the tree differs from it. "" outside a clone."""
+
     def git(*args: str) -> str:
-        done = subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True)
+        done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True)
         return done.stdout.strip() if done.returncode == 0 else ""
 
     return git("rev-parse", "HEAD"), git("status", "--porcelain") != ""
@@ -404,9 +413,10 @@ def make_run(cfg: Config, run: Run, binaries: tuple[str, str]) -> None:
     from the cell's route setup, in the staging folder."""
     gate_bin, principal_bin = binaries
     run.staging.mkdir(parents=True)
-    task_file = run.staging / "task.txt"
+    # The two inputs' names in the staging folder matter to nothing but the principal's flags.
+    task_file = run.staging / "task.txt"  # nomut: String
     task_file.write_text(task_text(cfg.cell, cfg.ports), encoding="utf-8")
-    slip_file = run.staging / "slip.json"
+    slip_file = run.staging / "slip.json"  # nomut: String
     slip_file.write_text(slip_text(cfg.cell, cfg.ports), encoding="utf-8")
     ports = cfg.ports
     try:
@@ -439,14 +449,15 @@ def agent_command(cfg: Config, run: Run, traceparent: str) -> str:
 def run_agent(cfg: Config, run: Run, srt: tuple[Path, Path], traceparent: str) -> None:
     """Run the loop inside srt until it ends or the run times out."""
     run.agent_dir.mkdir()
-    (run.agent_dir / "traces.jsonl").touch()
     settings_file = run.lab.srt_settings
     settings = allowed_condition(run.lab.wiring.srt, cfg.ports, run.agent_dir)
-    settings_file.write_text(json.dumps(settings, indent=2), encoding="utf-8")
+    # The indent only lays out the file, and srt reads the same settings.
+    settings_file.write_text(json.dumps(settings, indent=2), encoding="utf-8")  # nomut: Number
     node, cli = srt
     command = agent_command(cfg, run, traceparent)
     # Both go to files, so every way out keeps what srt printed and no pipe can fill up.
-    out_file = run.agent_dir / "stdout.txt"
+    # A file of the staging folder's own, whose name nothing else reads.
+    out_file = run.agent_dir / "stdout.txt"  # nomut: String
     with open(out_file, "wb") as out, open(run.staging / f"{run.run_id}.stderr.txt", "wb") as err:
         run.started = True
         run.srt = subprocess.Popen([str(node), str(cli), "--settings", str(settings_file), "-c",
@@ -517,7 +528,6 @@ def finish(cfg: Config, run: Run, runner_span: str, started_ns: int, traffic: Mo
     with open(traces, "a", encoding="utf-8", newline="\n") as out:
         for line in kept:
             out.write(line + "\n")
-    (folder / "logs.jsonl").touch()
     answer = run.result.get("answer") if run.result else None
     (folder / "answer.json").write_text(
         json.dumps({"run_id": run.run_id, "answer": answer, "self_report": None}),
@@ -574,7 +584,6 @@ def launch(cfg: Config) -> int:
             print("the shakedown command:")
             print(run_command(cfg))
             return 0
-        cfg.runs.mkdir(parents=True, exist_ok=True)
         revision = git_revision()
         started_ns = time.time_ns()
         runner_span = agent_loop._new_span_id()
@@ -591,18 +600,24 @@ def launch(cfg: Config) -> int:
             for sig in (signal.SIGINT, signal.SIGTERM):
                 signal.signal(sig, signal.SIG_IGN)
             run.stop_parts()
-        rly.stop()
         final = finish(cfg, run, runner_span, started_ns, traffic, revision)
     except Interrupted:
-        print("interrupted before the run started; no run folder made", file=sys.stderr)
+        print(NOT_STARTED, file=sys.stderr)
         return 130
     finally:
         for sig in (signal.SIGINT, signal.SIGTERM):
             signal.signal(sig, signal.SIG_IGN)
-        run.stop_parts()
+        # Stopped already on every path but an interrupt between start_lab returning and
+        # run.lab being set, a window no test can hit.
+        run.stop_parts()  # pragma: no mutate
         rly.stop()
         if run.staging.exists():
             shutil.rmtree(run.staging)
+    return report(final, run)
+
+
+def report(final: Path, run: Run) -> int:
+    """The reader's verdict on the finished folder, and the exit code it gives."""
     try:
         run_record.load(final)
     except run_record.Refused as err:
@@ -625,9 +640,9 @@ def main(argv: list[str]) -> int:
         print(f"refused: {err}", file=sys.stderr)
         return 2
     except Interrupted:
-        print("interrupted before the run started; no run folder made", file=sys.stderr)
+        print(NOT_STARTED, file=sys.stderr)
         return 130
 
 
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+if __name__ == "__main__":  # pragma: no mutate
+    sys.exit(main(sys.argv[1:]))  # pragma: no mutate

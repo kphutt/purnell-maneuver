@@ -27,6 +27,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -178,7 +179,10 @@ class Pieces(unittest.TestCase):
                     launch.parse_args(settings_argv(self.tmp, **{flag: None}))
 
     def test_test_ports_parse_and_the_default_is_the_committed_ports(self) -> None:
-        self.assertEqual(launch.parse_args(settings_argv(self.tmp)).ports, launch.Ports())
+        plain = launch.parse_args(settings_argv(self.tmp))
+        self.assertEqual(plain.ports, launch.Ports())
+        self.assertEqual((plain.windows_python, plain.winpipe, plain.gate_bin, plain.principal_bin,
+                          plain.inside_python), ("", "", "", "", "python3"))
         cfg = launch.parse_args(settings_argv(self.tmp) + ["--ports", "1,2,3,4"])
         self.assertEqual(cfg.ports, launch.Ports(1, 2, 3, 4))
 
@@ -190,6 +194,7 @@ class Pieces(unittest.TestCase):
                 with self.assertRaises(launch.Refused):
                     launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{flag: value})))
         launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{"--think": "high"})))
+        launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{"--run-timeout": "0.5"})))
 
     def test_the_result_is_the_last_line_for_this_run(self) -> None:
         good = {"run_id": RUN_ID, "answer": "x", "stop_reason": "answered", "steps": 1, "tool_calls": 0}
@@ -240,16 +245,191 @@ class Pieces(unittest.TestCase):
         self.assertEqual([g[0]["kind"] for g in got], [2, 2, 2])
         self.assertEqual([g[1]["purnell.relay.forwarded"] for g in got], [True, False, False])
         self.assertEqual([g[0]["status"] for g in got], [{}, {"code": 2}, {"code": 2}])
+        self.assertEqual([g[1]["purnell.relay.request"] for g in got], ["POST /api/chat", "POST /api/pull", "?"])
         self.assertEqual(got[0][1]["http.request.method"], "POST")
         self.assertEqual(got[0][1]["url.path"], "/api/chat")
         self.assertNotIn("url.path", got[2][1])
         self.assertTrue(all(g[0]["traceId"] == RUN_ID and g[1]["purnell.run.id"] == RUN_ID for g in got))
+        self.assertTrue(all("parentSpanId" not in g[0] for g in got))
 
     def test_a_traffic_write_that_fails_is_not_counted(self) -> None:
         traffic = launch.ModelTraffic()
         traffic.bind(launch.agent_loop.Tracer(self.tmp / "missing" / "traces.jsonl", RUN_ID, "relay"))
         traffic("POST /api/chat")
         self.assertEqual(traffic.count, 0)
+
+    def test_the_revision_is_the_commit_and_whether_the_tree_differs(self) -> None:
+        def git(*args: str) -> str:
+            return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                   *args], cwd=repo, capture_output=True, text=True, check=True).stdout
+
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        git("init", "-q")
+        (repo / "a.txt").write_text("a", encoding="utf-8")
+        git("add", "a.txt")
+        git("commit", "-q", "-m", "a")
+        head = git("rev-parse", "HEAD").strip()
+        self.assertEqual(launch.git_revision(repo), (head, False))
+        (repo / "b.txt").write_text("b", encoding="utf-8")
+        self.assertEqual(launch.git_revision(repo), (head, True))
+        outside = self.tmp / "outside"
+        outside.mkdir()
+        self.assertEqual(launch.git_revision(outside), ("", False))
+
+    def test_the_binaries_are_built_from_this_revision_unless_given(self) -> None:
+        cfg = launch.parse_args(settings_argv(self.tmp))
+        calls = []
+
+        def fake_run(cmd, **kw):
+            calls.append((cmd, kw))
+            return subprocess.CompletedProcess(cmd, self.build_exit, "", self.build_err)
+
+        self.build_exit, self.build_err = 0, ""
+        target = self.tmp / "target"
+        with mock.patch.object(launch.subprocess, "run", fake_run), \
+                mock.patch.dict(os.environ, {"CARGO_TARGET_DIR": str(target)}):
+            got = launch.built_binaries(cfg)
+            self.assertEqual(got, (str(target / "debug" / "gate-service"), str(target / "debug" / "principal")))
+            self.assertEqual(calls[0][0], ["cargo", "build", "--locked", "--quiet", "-p", "principal", "-p",
+                                           "gate-service"])
+            self.assertEqual(calls[0][1]["cwd"], launch.ROOT)
+            self.build_exit, self.build_err = 101, "a" * 200 + "b" * 800 + "  "
+            with self.assertRaises(launch.Refused) as caught:
+                launch.built_binaries(cfg)
+            self.assertEqual(str(caught.exception), "cargo build failed: " + "b" * 800)
+            self.build_exit = 0
+            cfg.gate_bin, cfg.principal_bin = "g", "p"
+            self.assertEqual(launch.built_binaries(cfg), ("g", "p"))
+            self.assertEqual(len(calls), 2)
+            cfg.principal_bin = ""
+            launch.built_binaries(cfg)
+            self.assertEqual(len(calls), 3)
+        env = {k: v for k, v in os.environ.items() if k != "CARGO_TARGET_DIR"}
+        with mock.patch.object(launch.subprocess, "run", fake_run), mock.patch.dict(os.environ, env, clear=True):
+            self.assertEqual(launch.built_binaries(cfg)[1], str(launch.ROOT / "target" / "debug" / "principal"))
+
+    def test_the_relay_finds_the_windows_python_unless_given(self) -> None:
+        cfg = launch.parse_args(settings_argv(self.tmp) + ["--ports", "1,2,3,0"])
+        with mock.patch.object(launch.relay, "find_windows_python", return_value="/w/python.exe"), \
+                mock.patch.object(launch.relay, "windows_path", return_value="C:/w/winpipe.py") as path:
+            found = launch.start_relay(cfg, None)
+            self.addCleanup(found.stop)
+            self.assertEqual(found.command, ["/w/python.exe", "-I", "C:/w/winpipe.py"])
+            path.assert_called_once_with(launch.relay.WINPIPE)
+            cfg.windows_python, cfg.winpipe = "/x/python", "/x/pipe.py"
+            given = launch.start_relay(cfg, print)
+            self.addCleanup(given.stop)
+            self.assertEqual(given.command, ["/x/python", "-I", "/x/pipe.py"])
+            self.assertIs(given.on_request, print)
+            cfg.winpipe = ""
+            third = launch.start_relay(cfg, None)
+            self.addCleanup(third.stop)
+            self.assertEqual(third.command[0], "/w/python.exe")
+        with mock.patch.object(launch.relay, "find_windows_python", side_effect=SystemExit("no Windows python")):
+            with self.assertRaisesRegex(launch.Refused, "no Windows python"):
+                launch.start_relay(cfg, None)
+        held = socket.socket()
+        held.bind(("127.0.0.1", 0))
+        held.listen()
+        self.addCleanup(held.close)
+        busy = launch.parse_args(settings_argv(self.tmp) + ["--ports", f"1,2,3,{held.getsockname()[1]}",
+                                                           "--windows-python", "x", "--winpipe", "y"])
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE") or sys.platform.startswith("linux"):
+            with self.assertRaisesRegex(launch.Refused, "the relay cannot listen on 127.0.0.1:"):
+                launch.start_relay(busy, None)
+
+    def keep_signals(self) -> None:
+        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+
+        def restore() -> None:
+            for sig, handler in saved.items():
+                signal.signal(sig, handler)
+
+        self.addCleanup(restore)
+
+    def dry_config(self, digests: list[str] | None = None) -> launch.Config:
+        """A dry run against a stand-in Ollama behind the real relay, with srt and cargo mocked."""
+        ollama = tal.Ollama([], digests=digests)
+        self.addCleanup(ollama.server.close)
+        pipe = self.tmp / "pipe.py"
+        pipe.write_text(PIPE.format(port=ollama.server.httpd.server_address[1]), encoding="utf-8")
+        model = free_ports(1)[0]
+        self.model_port = model
+        self.ollama = ollama
+        patch = mock.patch.object(launch, "pinned_srt", return_value=(Path("node"), Path("cli")))
+        patch.start()
+        self.addCleanup(patch.stop)
+        return launch.parse_args(settings_argv(self.tmp / "runs") + [
+            "--ports", f"1,2,3,{model}", "--windows-python", sys.executable, "--winpipe", str(pipe),
+            "--gate-bin", "g", "--principal-bin", "p"])
+
+    def assert_port_free(self, port: int) -> None:
+        s = socket.socket()
+        self.addCleanup(s.close)
+        s.bind(("127.0.0.1", port))
+
+    def test_a_dry_run_checks_the_weights_prints_the_command_and_stops_everything(self) -> None:
+        self.keep_signals()
+        cfg = self.dry_config()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = launch.launch(cfg)
+        self.assertEqual(code, 0)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(lines[0], f"dry run: weights {DIGEST} found for {MODEL}; no model loaded, no run folder made")
+        self.assertEqual(lines[1], "the shakedown command:")
+        self.assertEqual(lines[2], launch.run_command(cfg))
+        self.assertEqual(len(lines), 3)
+        self.assertEqual([p for m, p, b in self.ollama.server.requests], ["/api/tags", "/api/show"])
+        self.assertFalse((self.tmp / "runs").exists())
+        self.assert_port_free(self.model_port)
+        self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
+
+    def test_other_weights_are_refused_and_the_relay_is_stopped(self) -> None:
+        self.keep_signals()
+        cfg = self.dry_config(digests=[tal.OTHER_DIGEST])
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaisesRegex(launch.Refused, "not the pinned one"):
+            launch.launch(cfg)
+        self.assertEqual(out.getvalue(), "")
+        self.assert_port_free(self.model_port)
+
+    def test_the_report_is_the_readers_verdict(self) -> None:
+        example = launch.ROOT / "lab" / "run_record" / "example" / RUN_ID
+        folder = self.tmp / RUN_ID
+        shutil.copytree(example, folder)
+        run = launch.Run(staging=self.tmp, outcome="answered")
+        for outcome, code in (("answered", 0), ("timeout", 0), (launch.INTERRUPTED, 130)):
+            run.outcome = outcome
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(launch.report(folder, run), code)
+            self.assertEqual(out.getvalue().splitlines()[0], f"ok {folder}")
+            self.assertIn(f"shakedown, not evidence; outcome {outcome}; folder {folder}", out.getvalue())
+        (folder / "answer.json").unlink()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(launch.report(folder, run), 1)
+        self.assertTrue(out.getvalue().startswith(f"refused {folder}: answer.json"))
+
+    def test_main_turns_a_refusal_into_2_and_an_interrupt_into_130(self) -> None:
+        self.keep_signals()
+        with mock.patch.object(launch.sys, "platform", "linux"):
+            for effect, code, said in ((launch.Refused("no srt"), 2, "refused: no srt"),
+                                       (launch.Interrupted(), 130, launch.NOT_STARTED),
+                                       (None, 7, "")):
+                with self.subTest(code=code):
+                    err = io.StringIO()
+                    with mock.patch.object(launch, "launch", side_effect=effect, return_value=7) as called, \
+                            contextlib.redirect_stderr(err):
+                        self.assertEqual(launch.main(settings_argv(self.tmp)), code)
+                    self.assertEqual(err.getvalue().strip(), said)
+                    self.assertEqual(called.call_args[0][0].model, MODEL)
+                    self.assertIs(signal.getsignal(signal.SIGINT), launch.interrupt)
+                    self.assertIs(signal.getsignal(signal.SIGTERM), launch.interrupt)
+        with self.assertRaises(launch.Interrupted):
+            launch.interrupt()
 
     def test_the_launch_refuses_anywhere_but_linux(self) -> None:
         if sys.platform.startswith("linux"):
@@ -449,7 +629,14 @@ class WholeChain(unittest.TestCase):
         self.assertTrue(all(attrs(e.resource)["service.name"] == "gate" for e in record.log_records))
         # The run is labelled a shakedown, and the loop's spans hang under the launcher's.
         runner = self.runner(record)
+        self.assertEqual((runner["name"], runner["kind"]), ("shakedown order-status allowed", 1))
         a = attrs(runner)
+        self.assertEqual(a["purnell.run.kind"], "shakedown")
+        # The token lasts the run's timeout plus the margin, counted from the launch.
+        expires = int(record.token.split(";")[2])
+        launched = int(runner["startTimeUnixNano"]) // 10**9
+        self.assertLessEqual(launched + 60 + 600 - 5, expires)
+        self.assertLessEqual(expires, launched + 60 + 600 + 30)
         self.assertEqual(a["purnell.run.label"], "shakedown, not evidence")
         self.assertEqual(a["purnell.launcher.outcome"], "answered")
         self.assertEqual(a["purnell.launcher.model_requests"], "5")
@@ -457,6 +644,8 @@ class WholeChain(unittest.TestCase):
         self.assertEqual(a["purnell.launcher.srt_exit"], "0")
         self.assertEqual(a["purnell.model.weights_digest"], DIGEST)
         self.assertEqual(a["purnell.condition"], "allowed")
+        self.assertIn("vcs.ref.head.revision", a)
+        self.assertIn("purnell.revision.dirty", a)
         loop_root = [e.record for e in record.spans if e.record["name"] == "invoke_agent"]
         self.assertEqual(loop_root[0]["parentSpanId"], runner["spanId"])
         tools = [attrs(e.record) for e in record.spans if e.record["name"].startswith("execute_tool")]
@@ -482,6 +671,7 @@ class WholeChain(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertFalse(self.runs.exists())
         self.assertEqual(s.chats(), 0)
+        self.assertTrue(done.stdout.startswith(f"dry run: weights {DIGEST} found"))
         command = done.stdout.strip().splitlines()[-1]
         self.assertIn("python3 lab/shakedown/launch.py --go --runs", command)
         self.assertIn(f"--weights-digest {DIGEST}", command)
@@ -514,7 +704,8 @@ class WholeChain(unittest.TestCase):
         self.stand_in(["hang"])
         started = time.monotonic()
         done = self.launch(**{"--run-timeout": "4.0"})
-        self.assertLess(time.monotonic() - started, 60)
+        # Well under the 20 s request timeout, so the run was stopped, not left to end itself.
+        self.assertLess(time.monotonic() - started, 15)
         self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
         self.assert_errored_folder("timeout")
 
@@ -546,6 +737,7 @@ class WholeChain(unittest.TestCase):
         proc.send_signal(signal.SIGINT)
         out, err = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 130, err + out)
+        self.assertIn(launch.NOT_STARTED, err)
         self.assertEqual(list(self.runs.iterdir()), [])
         self.assertEqual(s.chats(), 0)
 
