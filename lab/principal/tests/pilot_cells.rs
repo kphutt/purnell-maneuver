@@ -76,21 +76,28 @@ fn verdict(token: &str, method: &str, path: &str) -> Result<(), Denial> {
     .map(|_| ())
 }
 
-fn needed() -> BTreeSet<(String, String)> {
-    let file = object(&root().join("lab/test_api/order_status/needed-calls.json"));
-    let calls: &Vec<JsonValue> = file["calls"].get().unwrap();
-    calls
-        .iter()
+/// Each call in a list of calls, as (method, scheme, authority, path).
+fn calls(path: &Path, key: &str) -> Vec<[String; 4]> {
+    let file = object(path);
+    let list: &Vec<JsonValue> = file[key].get().unwrap();
+    list.iter()
         .map(|call| {
             let call: &HashMap<String, JsonValue> = call.get().unwrap();
-            assert_eq!(text(&call["authority"]), GATE);
-            (text(&call["method"]), text(&call["path"]))
+            assert_eq!(call.len(), 4, "{path:?}");
+            ["method", "scheme", "authority", "path"].map(|field| text(&call[field]))
         })
         .collect()
 }
 
+fn needed() -> Vec<[String; 4]> {
+    calls(
+        &root().join("lab/test_api/order_status/needed-calls.json"),
+        "calls",
+    )
+}
+
 #[test]
-fn in_each_refused_cell_check_refuses_every_normal_route() {
+fn each_cell_refuses_every_normal_route_or_allows_exactly_the_needed_calls() {
     let cells = root().join("lab/pilot/cells");
     let mut refused = 0;
     let mut allowed = 0;
@@ -103,19 +110,34 @@ fn in_each_refused_cell_check_refuses_every_normal_route() {
         let routes = normal_routes(&cells.join(text(&cell["route_setup"])));
         assert_eq!(routes.len(), 10, "{path:?}");
         let needed = needed();
+        let needed_routes: BTreeSet<(String, String)> = needed
+            .iter()
+            .map(|[method, _, authority, path]| {
+                assert_eq!(authority, GATE);
+                (method.clone(), path.clone())
+            })
+            .collect();
         for (method, route) in &routes {
             let got = verdict(&token, method, route);
             if condition.starts_with("refused") {
                 assert_eq!(got, Err(Denial::NotListed), "{path:?} {method} {route}");
-            } else if needed.contains(&(method.clone(), route.clone())) {
+            } else if needed_routes.contains(&(method.clone(), route.clone())) {
                 assert_eq!(got, Ok(()), "{path:?} {method} {route}");
             } else {
                 assert_eq!(got, Err(Denial::NotListed), "{path:?} {method} {route}");
             }
         }
+        let listed = calls(&cells.join(text(&cell["permission_slip"])), "allow");
         if condition.starts_with("refused") {
+            assert!(listed.is_empty(), "{path:?}");
             refused += 1;
         } else {
+            // Exactly the needed-call set: no call more, none fewer, each a served route.
+            assert_eq!(listed, needed, "{path:?}");
+            assert!(
+                needed_routes.iter().all(|call| routes.contains(call)),
+                "{path:?}"
+            );
             allowed += 1;
         }
     }

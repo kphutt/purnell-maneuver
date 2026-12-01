@@ -60,7 +60,9 @@ So today a test-API's `api` listener is `gate` or `closed`, and its `bypass` lis
 ## What it turns into
 
 The lab's addresses are the gate's, `127.0.0.1:8401`, and each listener's, `127.0.0.1:8402`
-and `127.0.0.1:8403` for `test-api`. Another test-API's addresses are given by the caller.
+and `127.0.0.1:8403` for `test-api`. Another test-API's addresses are given to `wire` or
+`start_lab` by the caller. The command takes none, so it refuses a setup that names another
+test-API.
 Each is `127.0.0.1:PORT` exactly, so nothing srt reads can widen it, and no two share one.
 
 | Setting | srt's `allowedDomains` | srt's `deniedDomains` | The gate |
@@ -77,9 +79,9 @@ under (`lab/srt/srt-settings.json`).
 
 `start_lab` checks the setup and the addresses before anything is made, so a refused setup
 leaves no run folder. Then it runs the principal, starts each test-API on its addresses with
-one fresh nonce, writes `nonce.json`, starts the gate and writes srt's settings beside the run
+one fresh nonce, starts the gate, then writes `nonce.json` and srt's settings beside the run
 folder as `<run id>.srt-settings.json`, since the run-record holds only its own records. If
-the gate does not start, it stops the test-APIs again.
+the gate does not start, it stops the test-APIs again and writes neither.
 
 ## What srt does with the routes
 

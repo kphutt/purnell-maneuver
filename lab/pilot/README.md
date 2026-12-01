@@ -38,7 +38,7 @@ python -m unittest discover -s lab/routes
 The Rust test seals each cell's permission-slip and asks `check` about every route on the
 `api` listener of the routes file its route setup names, at the gate's address. In each
 refused cell every one is refused as `not_listed`. In each allowed cell exactly the
-needed-call set is allowed. The Python tests check that the eight cells cover the design,
+needed-call set is allowed, and the slip lists those four calls and no other. The Python tests check that the eight cells cover the design,
 that each named file exists, that the bypass is open only in the two bypass conditions, and
 that each instruction matches the agent loop's text.
 
