@@ -23,8 +23,11 @@ keep that file and the hooks in step.
 
 - **The goal.** The simplest setup that can test AI agents in any scenario. A new test
   means writing a new scenario, never changing the setup.
-- **Reuse before writing.** Use standard tools that work out of the box. Write something
-  custom only when nothing standard fits and the custom thing is tiny.
+- **Use an established framework or tool first** (testing, mutation, parsing, HTTP,
+  tracing). Write bespoke code only when one was tried and failed, or none fits, and record
+  the reason in the pull request. The core crates' rules (one hand-written canonicalizer, no
+  build scripts or proc-macros, a minimal dependency graph) are a standing recorded
+  exception.
 - **No containers or cluster tools.** Everything runs as plain programs.
   Experiments will run inside srt, Anthropic's open-source sandbox, on Linux or WSL.
 - **The decision core stays tiny and pure.** `token`, `seal` and `gate` do no I/O (no
