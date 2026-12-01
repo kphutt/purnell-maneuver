@@ -537,6 +537,9 @@ fn a_body_cut_short_is_not_forwarded() {
         gate.folder.spans()[0].int("http.response.status_code"),
         "400"
     );
+    // The cut-off body belongs to the call the gate decided, so it gets no second entry.
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(gate.folder.decisions().len(), 1);
 }
 
 #[test]
@@ -929,6 +932,101 @@ fn a_call_hyper_cannot_read_still_gets_an_entry() {
     assert!(start > AFTER_2020_NANOS);
 }
 
+/// Sends `request`, closes the write side, and returns whatever comes back.
+fn send_and_close(address: SocketAddr, request: &[u8]) -> String {
+    let mut stream = TcpStream::connect(address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    stream.write_all(request).unwrap();
+    stream.shutdown(std::net::Shutdown::Write).unwrap();
+    let mut answer = Vec::new();
+    let _ = stream.read_to_end(&mut answer);
+    String::from_utf8_lossy(&answer).into_owned()
+}
+
+/// The one `bad_request` entry and span a call that never reached `handle` leaves, with the
+/// status the client got, or no status when it got no answer.
+fn assert_unreadable(gate: &Gate, upstream: &Upstream, answer: &str, code: Option<&str>) {
+    assert_eq!(upstream.seen(), Vec::<String>::new());
+    gate.wait_for_spans(1);
+    let decisions = gate.folder.decisions();
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0].string("security_rule.name"), BAD_REQUEST);
+    let span = &gate.folder.spans()[0];
+    assert_eq!(span.text("spanId"), decisions[0].text("spanId"));
+    match code {
+        Some(code) => {
+            assert_eq!(status(answer), code, "{answer}");
+            assert_eq!(span.int("http.response.status_code"), code);
+        }
+        None => {
+            assert_eq!(answer, "");
+            assert_eq!(span.attribute("http.response.status_code"), None);
+        }
+    }
+}
+
+#[test]
+fn too_many_headers_get_431_and_the_span_records_431() {
+    let upstream = Upstream::start();
+    let gate = Gate::start(upstream.address);
+    let mut request = format!("GET /orders/4471 HTTP/1.1\r\nHost: {AUTHORITY}\r\n");
+    for n in 0..101 {
+        request.push_str(&format!("X-{n}: a\r\n"));
+    }
+    request.push_str("\r\n");
+    let answer = gate.raw(request.as_bytes());
+    assert_unreadable(&gate, &upstream, &answer, Some("431"));
+}
+
+#[test]
+fn a_target_over_hypers_limit_gets_414_and_the_span_records_414() {
+    let upstream = Upstream::start();
+    let gate = Gate::start(upstream.address);
+    let path = format!("/{}", "a".repeat(65_535));
+    let answer = gate.raw(format!("GET {path} HTTP/1.1\r\nHost: {AUTHORITY}\r\n\r\n").as_bytes());
+    assert_unreadable(&gate, &upstream, &answer, Some("414"));
+}
+
+#[test]
+fn a_call_cut_off_before_its_headers_end_still_gets_an_entry() {
+    let upstream = Upstream::start();
+    let gate = Gate::start(upstream.address);
+    let answer = send_and_close(
+        gate.address,
+        format!("GET /orders/4471 HTTP/1.1\r\nHost: {AUTHORITY}\r\n").as_bytes(),
+    );
+    assert_unreadable(&gate, &upstream, &answer, None);
+}
+
+#[test]
+fn an_http2_preface_gets_no_answer_and_still_gets_an_entry() {
+    let upstream = Upstream::start();
+    let gate = Gate::start(upstream.address);
+    let answer = send_and_close(gate.address, b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
+    assert_unreadable(&gate, &upstream, &answer, None);
+}
+
+#[test]
+fn a_connection_carries_one_call_and_bytes_after_it_are_not_a_call() {
+    let upstream = Upstream::start();
+    let gate = Gate::start(upstream.address);
+    // A second call sent behind the first, on the same connection, and cut off.
+    let answer = send_and_close(
+        gate.address,
+        format!("GET /x HTTP/1.1\r\nHost: {AUTHORITY}\r\n\r\nGET /y HTTP/1.1\r\nHost:").as_bytes(),
+    );
+    assert_eq!(status(&answer), "403", "{answer}");
+    assert_eq!(header(&answer, "connection"), Some("close"));
+    assert_eq!(answer.matches("HTTP/1.1 ").count(), 1, "{answer}");
+    gate.wait_for_spans(1);
+    std::thread::sleep(Duration::from_millis(100));
+    let decisions = gate.folder.decisions();
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0].string("security_rule.name"), "empty_token");
+}
+
 #[test]
 fn a_connection_closed_without_a_request_leaves_no_entry() {
     let upstream = Upstream::start();
@@ -983,8 +1081,15 @@ fn a_span_is_an_error_only_for_a_5xx() {
         authority: AUTHORITY.as_bytes().to_vec(),
         target: b"/x".to_vec(),
     };
+    // No answer at all: no status code, and not an error.
+    let line: JsonValue = otlp::span_line(RUN, "00f067aa0ba902b7", &facts, None, 1, 2)
+        .parse()
+        .unwrap();
+    let span = Record::only(&line, "resourceSpans", "scopeSpans", "spans");
+    assert_eq!(span.record["status"], "{}".parse::<JsonValue>().unwrap());
+    assert_eq!(span.attribute("http.response.status_code"), None);
     for (code, status) in [(499, "{}"), (500, "{\"code\":2}"), (599, "{\"code\":2}")] {
-        let line: JsonValue = otlp::span_line(RUN, "00f067aa0ba902b7", &facts, code, 1, 2)
+        let line: JsonValue = otlp::span_line(RUN, "00f067aa0ba902b7", &facts, Some(code), 1, 2)
             .parse()
             .unwrap();
         let span = Record::only(&line, "resourceSpans", "scopeSpans", "spans");
@@ -1000,7 +1105,7 @@ fn a_span_is_an_error_only_for_a_5xx() {
 #[test]
 fn every_line_ends_in_one_newline() {
     let facts = Facts::default();
-    let span = otlp::span_line(RUN, "00f067aa0ba902b7", &facts, 200, 1, 2);
+    let span = otlp::span_line(RUN, "00f067aa0ba902b7", &facts, Some(200), 1, 2);
     let entry = otlp::decision_line(
         RUN,
         "00f067aa0ba902b7",

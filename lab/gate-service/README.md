@@ -99,10 +99,22 @@ on the gate's span with the same span id: `http.request.method`, `url.scheme`,
 a call was refused.
 
 The entry is written before the call is forwarded. If it cannot be written, the call is
-answered `500` and never forwarded, so no call reaches the test-API without its entry. A call
-hyper cannot read at all, such as one with a malformed header line, is answered `400` by
-hyper. The gate still writes a `bad_request` entry for it, with every field but the scheme
-empty, and a span named `HTTP`.
+answered `500` and never forwarded, so no call reaches the test-API without its entry.
+
+The gate serves one call per connection: it answers with `Connection: close`, and bytes sent
+after the first call on a connection are never read as a call. So a connection that sent
+bytes and never reached the decision carried a call the gate could not read, and the gate
+still writes a `bad_request` entry for it, with every field but the scheme empty, and a span
+named `HTTP` that records what the client got:
+
+| The call | What the client gets |
+|---|---|
+| More than 100 headers, or a head over hyper's size limit | `431`, from hyper |
+| A target over 65,534 bytes | `414`, from hyper |
+| Any other head hyper cannot parse, such as a malformed header line | `400`, from hyper |
+| An HTTP/2 preface, a call cut off before its headers end, or a failed read | no answer, and the span has no status code |
+
+A connection that closes cleanly before sending a byte is not a call and gets no entry.
 
 ## How it forwards
 
@@ -158,7 +170,11 @@ is skipped elsewhere. CI runs it on Linux.
 - The gate names its span's parent nowhere. The agent's own spans and the gate's are joined
   by the run id only.
 - A client that connects and sends nothing holds its connection open: the gate sets no read
-  timeout.
+  timeout. One that stops partway through its headers gets its entry when it closes the
+  connection. If the gate stops first, that call gets none.
+- hyper tells `414` from `431` only by its error message, so the status depends on the pinned
+  hyper version; a test holds each. A parse error hyper marks as its own internal fault, which
+  answers nothing, would be recorded as `400`. Debug builds of hyper panic there instead.
 - The ids come from `fastrand`, a fast generator seeded by the standard library. They name
   records and are not secrets.
 - The gate serves one test-API. Two test-APIs behind one gate is PM-101.

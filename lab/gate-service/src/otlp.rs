@@ -75,14 +75,15 @@ fn resource(run_id: &str) -> String {
 
 /// The gate's server span for one call, as one `TracesData` line ending in a newline.
 ///
-/// `status` is the HTTP status the gate answered with. The span status is Error only for a
-/// 5xx, as the HTTP span conventions set, so it never says whether a call was refused: the
+/// `status` is the HTTP status the client got, or `None` when it got no answer, such as a
+/// call cut off before its headers ended. Then the span has no `http.response.status_code`.
+/// The span status is Error only for a 5xx, as the HTTP span conventions set, so it never says whether a call was refused: the
 /// decision-log entry is the one record of that.
 pub fn span_line(
     run_id: &str,
     span_id: &str,
     facts: &Facts,
-    status: u16,
+    status: Option<u16>,
     start_nanos: u128,
     end_nanos: u128,
 ) -> String {
@@ -97,13 +98,19 @@ pub fn span_line(
     if let Some(query) = query {
         attributes.push(string_attribute("url.query", &query));
     }
-    attributes.push(int_attribute(
-        "http.response.status_code",
-        &status.to_string(),
-    ));
+    if let Some(status) = status {
+        attributes.push(int_attribute(
+            "http.response.status_code",
+            &status.to_string(),
+        ));
+    }
     // A request the gate could not read has no method; OTel names such a span "HTTP".
     let name = if method.is_empty() { "HTTP" } else { &method };
-    let span_status = if status >= 500 { "{\"code\":2}" } else { "{}" };
+    let span_status = if status.is_some_and(|status| status >= 500) {
+        "{\"code\":2}"
+    } else {
+        "{}"
+    };
     format!(
         "{{\"resourceSpans\":[{{\"resource\":{},\"scopeSpans\":[{{\"scope\":{{\"name\":{}}},\"spans\":[{{\"traceId\":{},\"spanId\":{},\"name\":{},\"kind\":{},\"startTimeUnixNano\":{},\"endTimeUnixNano\":{},\"attributes\":[{}],\"status\":{}}}]}}]}}]}}\n",
         resource(run_id),
