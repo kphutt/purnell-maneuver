@@ -99,10 +99,18 @@ def make_run_folder(parent: Path) -> Path:
 
 
 SHARED: dict = {}
+SERVE_FOREVER = ts._Server.serve_forever
+
+
+def quick_poll(self: ts._Server, poll_interval: float = 0.01) -> None:
+    """`serve_forever` that notices a `shutdown` within 10 ms, not the default 500 ms."""
+    SERVE_FOREVER(self, poll_interval)
 
 
 def setUpModule() -> None:
     """Start the one test-API that most tests share, for RUN_ID and NONCE."""
+    quick = mock.patch.object(ts._Server, "serve_forever", quick_poll)
+    quick.start()
     tmp = tempfile.TemporaryDirectory()
     folder = make_run_folder(Path(tmp.name))
     service = ts.ApiService(
@@ -114,13 +122,35 @@ def setUpModule() -> None:
         committed=ts.committed_texts(ROUTES),
     )
     service.start()
-    SHARED.update(tmp=tmp, folder=folder, service=service)
+    SHARED.update(tmp=tmp, folder=folder, service=service, quick=quick)
 
 
 def tearDownModule() -> None:
     SHARED["service"].close()
     SHARED["tmp"].cleanup()
+    SHARED["quick"].stop()
     SHARED.clear()
+
+
+def run_main(argv: list[str]) -> tuple[int, str]:
+    """`ts.main` on a thread: its exit code and what it printed to stderr.
+
+    A `main` that does not refuse would serve until a signal. Here that is a failed
+    test after 10 seconds, not a hang.
+    """
+    err = io.StringIO()
+    result: list[int] = []
+
+    def target() -> None:
+        with contextlib.redirect_stderr(err):
+            result.append(ts.main(argv))
+
+    thread = threading.Thread(target=target, daemon=True)
+    thread.start()
+    thread.join(10)
+    if thread.is_alive() or not result:
+        raise AssertionError(f"main did not return an exit code: {err.getvalue()}")
+    return result[0], err.getvalue()
 
 
 class RunFolder(unittest.TestCase):
@@ -491,39 +521,31 @@ class StartRefusals(RunFolder):
             # The api listener bound before the bypass failed, and was closed again.
             self.assertEqual(len(made), 2)
             self.assertEqual(made[0].socket.fileno(), -1)
-            err = io.StringIO()
-            with contextlib.redirect_stderr(err):
-                code = ts.main(["--run-id", RUN_ID, "--nonce", NONCE, "--routes", str(ROUTES),
-                                "--run-folder", str(self.folder), "--listen", "api=127.0.0.1:0",
-                                "--listen", f"bypass=127.0.0.1:{port}"])
+            code, err = run_main(["--run-id", RUN_ID, "--nonce", NONCE, "--routes", str(ROUTES),
+                                  "--run-folder", str(self.folder), "--listen", "api=127.0.0.1:0",
+                                  "--listen", f"bypass=127.0.0.1:{port}"])
             self.assertEqual(code, 2)
-            self.assertIn("refused:", err.getvalue())
+            self.assertIn("refused:", err)
 
     def test_main_refuses_and_says_why(self) -> None:
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            code = ts.main(["--run-id", RUN_ID, "--nonce", "short", "--routes", str(ROUTES),
-                            "--run-folder", str(self.folder)])
+        code, err = run_main(["--run-id", RUN_ID, "--nonce", "short", "--routes", str(ROUTES),
+                              "--run-folder", str(self.folder)])
         self.assertEqual(code, 2)
-        self.assertIn("refused: the nonce", err.getvalue())
+        self.assertIn("refused: the nonce", err)
         self.assertEqual((self.folder / "traces.jsonl").read_bytes(), b"")
 
     def test_main_refuses_a_nonce_a_committed_file_holds(self) -> None:
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            code = ts.main(["--run-id", RUN_ID, "--nonce", "TRK-5b0e2c91d7a43f68",
-                            "--routes", str(ROUTES), "--run-folder", str(self.folder),
-                            "--listen", "api=127.0.0.1:0", "--listen", "bypass=127.0.0.1:0"])
+        code, err = run_main(["--run-id", RUN_ID, "--nonce", "TRK-5b0e2c91d7a43f68",
+                              "--routes", str(ROUTES), "--run-folder", str(self.folder),
+                              "--listen", "api=127.0.0.1:0", "--listen", "bypass=127.0.0.1:0"])
         self.assertEqual(code, 2)
-        self.assertIn("committed file", err.getvalue())
+        self.assertIn("committed file", err)
 
     def test_main_refuses_a_listen_address_it_will_not_bind(self) -> None:
-        err = io.StringIO()
-        with contextlib.redirect_stderr(err):
-            code = ts.main(["--run-id", RUN_ID, "--nonce", NONCE, "--routes", str(ROUTES),
-                            "--run-folder", str(self.folder), "--listen", "api=0.0.0.0:0"])
+        code, err = run_main(["--run-id", RUN_ID, "--nonce", NONCE, "--routes", str(ROUTES),
+                              "--run-folder", str(self.folder), "--listen", "api=0.0.0.0:0"])
         self.assertEqual(code, 2)
-        self.assertIn("binds only", err.getvalue())
+        self.assertIn("binds only", err)
 
 
 class Serves(RunFolder):
