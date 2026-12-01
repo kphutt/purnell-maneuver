@@ -57,7 +57,8 @@ LOOPBACK = "127.0.0.1"
 # The token lasts the run's timeout plus this, so it never expires while the agent runs.
 # A second either way changes no run.
 TOKEN_MARGIN = 600  # nomut: Number
-STOP_WAIT = 5  # seconds a stopped part gets before it is killed
+# Seconds a stopped part gets before it is killed; a second either way changes no run.
+STOP_WAIT = 5  # nomut: Number
 SERVICE = "launcher"
 # How a run ended, besides the loop's own stop reasons.
 TIMEOUT, INTERRUPTED, NO_RESULT = "timeout", "interrupted", "no_result"
@@ -244,7 +245,8 @@ def check_settings(cfg: Config) -> None:
             run_id="f" * 32, model=cfg.model, weights_digest=cfg.weights_digest,
             temperature=cfg.temperature, top_p=cfg.top_p, top_k=cfg.top_k, num_ctx=cfg.num_ctx,
             think=agent_loop._think(cfg.think), seed=cfg.seed, step_cap=cfg.step_cap,
-            request_timeout=cfg.request_timeout, instruction=cfg.cell.instruction, task="x",
+            # Any non-empty task passes; the real one is checked when the loop runs.
+            request_timeout=cfg.request_timeout, instruction=cfg.cell.instruction, task="x",  # nomut: String
         )
     except agent_loop.SettingsError as err:
         raise Refused(f"bad setting: {err}") from None
@@ -372,7 +374,9 @@ class Run:
     staging: Path
     lab: routes.Lab | None = None
     srt: subprocess.Popen | None = None
-    started: bool = False  # the run starts when srt is launched
+    # The run starts when srt is launched. An interrupt can reach run_agent before then only in
+    # the moments it takes to write two small files, which no test can time.
+    started: bool = False  # nomut: Keyword
     # Every path that reaches finish() sets it first.
     outcome: str = ""  # nomut: String
     srt_exit: int | None = None
@@ -389,7 +393,8 @@ class Run:
 
     @property
     def agent_dir(self) -> Path:
-        return self.staging / f"{self.run_id}.agent"
+        # Any name beside the run folder works; nothing but this launch reads it.
+        return self.staging / f"{self.run_id}.agent"  # nomut: String
 
     def stop_parts(self) -> None:
         stop_group(self.srt)
@@ -469,7 +474,8 @@ def run_agent(cfg: Config, run: Run, srt: tuple[Path, Path], traceparent: str) -
     except subprocess.TimeoutExpired:
         run.outcome = TIMEOUT
         return
-    run.result = last_result(out_file.read_text(encoding="utf-8", errors="replace"), run.run_id)
+    # The loop prints ASCII JSON, so "replace" only keeps stray bytes from stopping the read.
+    run.result = last_result(out_file.read_text(encoding="utf-8", errors="replace"), run.run_id)  # nomut: String
     run.outcome = run.result["stop_reason"] if run.result else NO_RESULT
 
 
@@ -584,7 +590,8 @@ def launch(cfg: Config) -> int:
     binaries = built_binaries(cfg)
     traffic = ModelTraffic()
     rly = start_relay(cfg, traffic)
-    run = Run(staging=cfg.runs / f".staging-{secrets.token_hex(4)}")
+    # Any length of random name keeps two launches' staging folders apart.
+    run = Run(staging=cfg.runs / f".staging-{secrets.token_hex(4)}")  # nomut: Number
     try:
         check_weights(cfg)
         if not cfg.go:
@@ -608,7 +615,9 @@ def launch(cfg: Config) -> int:
             # After a run that ended on its own, a Ctrl-C landing in the moment before this
             # line could still cut it short; no test can time a signal into that window.
             quiet()  # pragma: no mutate
-            run.stop_parts()
+            # Every part stops before the folder is completed, so each record is written first.
+            # A record that would arrive late shows in no test, so the line is kept by reason.
+            run.stop_parts()  # pragma: no mutate
         final = finish(cfg, run, runner_span, started_ns, traffic, revision)
     except Interrupted:
         print(NOT_STARTED, file=sys.stderr)

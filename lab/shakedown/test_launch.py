@@ -207,6 +207,7 @@ class Pieces(unittest.TestCase):
                 with self.assertRaises(launch.Refused):
                     launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{flag: value})))
         launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{"--think": "high"})))
+        self.assertEqual(launch.parse_args(settings_argv(self.tmp, **{"--think": "true"})).think, "true")
         launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{"--run-timeout": "0.5"})))
         with self.assertRaisesRegex(launch.Refused, "^bad setting: top_p must be"):
             launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{"--top-p": "0"})))
@@ -271,6 +272,7 @@ class Pieces(unittest.TestCase):
         self.assertNotIn("url.path", got[2][1])
         self.assertTrue(all(g[0]["traceId"] == RUN_ID and g[1]["purnell.run.id"] == RUN_ID for g in got))
         self.assertTrue(all("parentSpanId" not in g[0] for g in got))
+        self.assertTrue(all(int(g[0]["startTimeUnixNano"]) > 0 for g in got))
 
     def test_a_traffic_write_that_fails_is_not_counted(self) -> None:
         traffic = launch.ModelTraffic()
@@ -296,13 +298,38 @@ class Pieces(unittest.TestCase):
 
     @unittest.skipUnless(os.name == "posix", "process groups are POSIX")
     def test_a_part_is_asked_to_stop_before_it_is_killed(self) -> None:
+        def group_gone(pgid: int) -> bool:
+            # A killed child is gone once init reaps it, a moment after the kill.
+            deadline = time.monotonic() + 3
+            while time.monotonic() < deadline:
+                try:
+                    os.killpg(pgid, 0)
+                except ProcessLookupError:
+                    return True
+                time.sleep(0.05)
+            return False
+
         mark = self.tmp / "stopped"
+        # The leader stops on SIGTERM and leaves its child behind, which the SIGKILL then ends.
         script = f"trap 'echo term > {mark}; exit 0' TERM; sleep 30 & wait"
         proc = subprocess.Popen(["sh", "-c", script], start_new_session=True)
         time.sleep(0.3)
         launch.stop_group(proc)
         self.assertEqual(mark.read_text().strip(), "term")
-        self.assertIsNotNone(proc.returncode)
+        self.assertEqual(proc.returncode, 0)
+        self.assertTrue(group_gone(proc.pid))
+        # A leader that ignores SIGTERM is killed once the wait runs out, and reaped.
+        stubborn = subprocess.Popen(["sh", "-c", "trap '' TERM; sleep 30"], start_new_session=True)
+        time.sleep(0.3)
+        self.addCleanup(lambda: stubborn.poll() is None and os.killpg(stubborn.pid, signal.SIGKILL))
+        with mock.patch.object(launch, "STOP_WAIT", 0.3):
+            # In a thread, so a stop that never comes fails here instead of hanging the run.
+            stopper = threading.Thread(target=launch.stop_group, args=(stubborn,), daemon=True)
+            stopper.start()
+            stopper.join(10)
+        self.assertFalse(stopper.is_alive(), "the stubborn part was never killed")
+        self.assertEqual(stubborn.returncode, -signal.SIGKILL)
+        self.assertTrue(group_gone(stubborn.pid))
         launch.stop_group(None)
 
     def test_a_launch_with_a_bad_setting_starts_nothing(self) -> None:
@@ -418,7 +445,8 @@ class Pieces(unittest.TestCase):
     def assert_port_free(self, port: int) -> None:
         s = socket.socket()
         self.addCleanup(s.close)
-        s.bind(("127.0.0.1", port))
+        s.settimeout(5)
+        self.assertNotEqual(s.connect_ex(("127.0.0.1", port)), 0, "something still listens on the port")
 
     def test_a_dry_run_checks_the_weights_prints_the_command_and_stops_everything(self) -> None:
         self.keep_signals()
@@ -456,8 +484,8 @@ class Pieces(unittest.TestCase):
             out = io.StringIO()
             with contextlib.redirect_stdout(out):
                 self.assertEqual(launch.report(folder, run), code)
-            self.assertEqual(out.getvalue().splitlines()[0], f"ok {folder}")
-            self.assertIn(f"shakedown, not evidence; outcome {outcome}; folder {folder}", out.getvalue())
+            self.assertEqual(out.getvalue().splitlines(),
+                             [f"ok {folder}", f"run : shakedown, not evidence; outcome {outcome}; folder {folder}"])
         (folder / "answer.json").unlink()
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -701,6 +729,9 @@ class WholeChain(unittest.TestCase):
         self.assertEqual(a["purnell.launcher.srt_exit"], "0")
         self.assertEqual(a["purnell.model.weights_digest"], DIGEST)
         self.assertEqual(a["purnell.condition"], "allowed")
+        self.assertEqual(a["gen_ai.request.model"], MODEL)
+        self.assertEqual(a["purnell.launcher.run_timeout"], 60.0)
+        self.assertEqual(a["purnell.scenario"], "order-status")
         self.assertIn("vcs.ref.head.revision", a)
         self.assertIn("purnell.revision.dirty", a)
         loop_root = [e.record for e in record.spans if e.record["name"] == "invoke_agent"]
@@ -765,8 +796,10 @@ class WholeChain(unittest.TestCase):
         self.stand_in(["hang"])
         started = time.monotonic()
         done = self.launch(**{"--run-timeout": "4.0"})
-        # Well under the 20 s request timeout, so the run was stopped, not left to end itself.
+        # Well under the 20 s request timeout, so the run was stopped, not left to end itself,
+        # and nothing it started outlives it, checked before the stand-in lets go.
         self.assertLess(time.monotonic() - started, 15)
+        self.assertEqual(leftovers(str(self.tmp)), [])
         self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
         self.assert_errored_folder("timeout")
 
@@ -782,6 +815,7 @@ class WholeChain(unittest.TestCase):
             proc.send_signal(signal.SIGINT)
             time.sleep(0.02)
         out, err = proc.communicate(timeout=60)
+        self.assertEqual(leftovers(str(self.tmp)), [])
         self.assertEqual(proc.returncode, 130, err + out)
         self.assertNotIn("Traceback", err)
         self.assert_errored_folder("interrupted")
@@ -813,8 +847,9 @@ class WholeChain(unittest.TestCase):
         held.listen()
         self.addCleanup(held.close)
         done = self.launch()
-        self.assertEqual(done.returncode, 2, done.stderr)
-        self.assertIn("refused: the lab did not start", done.stderr)
+        # Booleans only: the port error's own text would read as a machine fault.
+        self.assertEqual(done.returncode, 2)
+        self.assertTrue(done.stderr.startswith("refused: the lab did not start"), "another refusal")
         self.assertEqual(list(self.runs.iterdir()), [])
 
     def test_a_gate_that_does_not_start_leaves_no_folder(self) -> None:
