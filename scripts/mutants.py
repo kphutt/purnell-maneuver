@@ -590,8 +590,10 @@ def git_diff(root: Path, base: str, paths: list[str]) -> str:
     device, and config passed through the environment is dropped. The repo's own config
     is still read, so every diff setting it could hold is set here on the command line,
     which wins over it: the a/ and b/ prefixes, blank context lines
-    (`diff.suppressBlankEmpty`), textconv drivers, external diff tools, color, renames and
-    `diff.relative`. `changed_lines` then checks each hunk against its header.
+    (`diff.suppressBlankEmpty`), textconv drivers, external diff tools, color, renames,
+    `diff.relative`, and which lines count as changed (`diff.algorithm`, pinned to myers,
+    and `diff.indentHeuristic`, pinned off). `changed_lines` then checks each hunk against
+    its header.
     """
     # Dropping the last two is belt and braces: --no-ext-diff already turns off an external
     # diff, and GIT_DIFF_OPTS changes only the context lines, which changed_lines does not
@@ -606,7 +608,8 @@ def git_diff(root: Path, base: str, paths: list[str]) -> str:
            "diff.suppressBlankEmpty=false",  # nomut: String
            "-c", "core.quotePath=true",
            "diff", "--merge-base", base, "--src-prefix=a/", "--dst-prefix=b/", "--no-color",
-           "--no-ext-diff", "--no-textconv", "--no-relative", "--no-renames", "--", *paths]
+           "--no-ext-diff", "--no-textconv", "--no-relative", "--no-renames",
+           "--diff-algorithm=myers", "--no-indent-heuristic", "--", *paths]
     # Bytes, not text mode, so a lone carriage return in a file stays inside its line.
     out = subprocess.run(cmd, cwd=root, env=env, capture_output=True, check=True).stdout
     return out.decode("utf-8", errors="surrogateescape")

@@ -397,6 +397,25 @@ class GitDiffIgnoresUserConfig(SharedRepo):
                 diff = self.diff_with_env({"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": key, "GIT_CONFIG_VALUE_0": value})
                 self.assertEqual(mu.changed_lines(diff), self.WANT)
 
+    def test_the_diff_algorithm_is_pinned(self):
+        # myers with no indent heuristic. patience picks lines 5 to 7 of a.py, and the
+        # heuristic (git's default) picks lines 4 to 6 of b.py.
+        want = {"lab/alg/a.py": {4}, "lab/alg/b.py": {5, 6, 7}}
+        self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", ["lab/alg"])), want)
+        self.assertEqual(mu.changed_lines(self.git("diff", "HEAD", "--", "lab/alg", config=[
+            ("diff.algorithm", "patience")]))["lab/alg/a.py"], {5, 6, 7})
+        self.assertEqual(mu.changed_lines(self.git("diff", "HEAD", "--", "lab/alg", config=[
+            ("diff.indentHeuristic", "true")]))["lab/alg/b.py"], {4, 5, 6})
+        for key, value in (("diff.algorithm", "patience"), ("diff.algorithm", "histogram"),
+                           ("diff.indentHeuristic", "true")):
+            with self.subTest(config=key, value=value):
+                saved = self.config_file.read_bytes()
+                self.with_repo_config(key, value)
+                try:
+                    self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", ["lab/alg"])), want)
+                finally:
+                    self.config_file.write_bytes(saved)
+
     def test_a_textconv_driver_is_not_used(self):
         self.add_textconv()
         self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", self.PATH)), self.WANT)
@@ -437,11 +456,14 @@ SHARED_BASE = {
     "lab/r/old.py": b"1\n2\n3\n4\n5\n6\n", "crates/seal/Cargo.toml": b"[package]\n",
     "crates/seal/src/lib.rs": b"fn a() {}\n", "docs/d.py": b"\n", "notes.txt": b"n\n",
     "other/gone.py": b"2\n", "other/deep/b.py": b"3\n", "other/deep/c.py": b"4\n",
+    "lab/alg/a.py": b"a\nb\nc\na\nb\nc\nz\n", "lab/alg/b.py": b"}\n\n\n}\n",
 }
 SHARED_NEW = {
     "lab/x/x.py": b"a = 1\n\nb = 2\nc = 3\n", "lab/x/test_x.py": b"x = 1\n", "lab/q/café.py": b"a = 1\nb = 2\n",
     "lab/h/h.py": b"a = 1\n# x\ry\nb = 2\n", "crates/seal/src/lib.rs": b"fn a() {}\nfn b() {}\n",
     "docs/d.py": b"x = 1\n", "notes.txt": b"n\n\xe9\n", "other/untracked.py": b"5\n",
+    # Edits where the diff algorithm and the indent heuristic pick different added lines.
+    "lab/alg/a.py": b"a\nb\nc\nz\na\nb\nc\n", "lab/alg/b.py": b"}\n\n\n}\n\n\n}\n",
 }
 _shared: list[tempfile.TemporaryDirectory] = []
 
