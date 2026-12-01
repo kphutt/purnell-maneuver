@@ -26,7 +26,8 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-sys.path.insert(0, str(ROOT / "lab" / "test_api"))
+# No other `server` module is on the path, so the slot it takes does not matter.
+sys.path.insert(0, str(ROOT / "lab" / "test_api"))  # nomut: Number
 
 import server  # noqa: E402
 
@@ -184,8 +185,8 @@ class Wiring:
     srt: dict
     upstream: str
     gate: str
-    allowed: list[str] = field(default_factory=list)
-    denied: list[str] = field(default_factory=list)
+    allowed: list[str]
+    denied: list[str]
 
 
 def wire(
@@ -258,7 +259,8 @@ class Lab:
         """Stop the gate and every test-API, so every record is written."""
         if self.gate is not None:
             self.gate.kill()
-            self.gate.communicate(timeout=10)
+            # A killed process ends at once, so the wait's length does not matter.
+            self.gate.communicate(timeout=10)  # nomut: Number
             self.gate = None
         for api in self.apis:
             api.close()
@@ -275,7 +277,8 @@ def start_lab(
     gate: str = DEFAULT_GATE,
     addresses: dict[str, dict[str, str]] | None = None,
     model: tuple[str, ...] = (),
-    expires_in: int = 3600,
+    # The token lasts an hour unless the caller says. A second either way changes no run.
+    expires_in: int = 3600,  # nomut: Number
 ) -> Lab:
     """Check the setup, then start the run: the principal, the test-APIs and the gate.
 
@@ -306,7 +309,8 @@ def start_lab(
         for api in setup.apis.values():
             listen = {}
             for listener in api.served.listeners():
-                host, port = addresses[api.name][listener].rsplit(":", 1)
+                # The address has one colon (check_address), so any split count gives the same.
+                host, port = addresses[api.name][listener].rsplit(":", 1)  # nomut: Number
                 listen[listener] = (host, int(port))
             service = server.ApiService(
                 run_id=run_id,
@@ -335,7 +339,8 @@ def start_lab(
         (folder / "nonce.json").write_text(
             json.dumps({"run_id": run_id, "nonce": nonce}), encoding="utf-8"
         )
-        lab.srt_settings.write_text(json.dumps(wiring.srt, indent=2) + "\n", encoding="utf-8")
+        # The indent only lays out the file, and srt reads the same settings.
+        lab.srt_settings.write_text(json.dumps(wiring.srt, indent=2) + "\n", encoding="utf-8")  # nomut: Number
     except BaseException:
         lab.close()
         raise
@@ -343,20 +348,23 @@ def start_lab(
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description="Turn a route setup file into srt's settings.")
-    parser.add_argument("setup", help="the route setup file")
-    parser.add_argument("--gate", default=DEFAULT_GATE, help="the gate's address")
-    parser.add_argument("--model", action="append", default=[], help="a model address to allow")
+    # The help text is read by people only.
+    parser = argparse.ArgumentParser(description="Turn a route setup file into srt's settings.")  # nomut: String
+    parser.add_argument("setup", help="the route setup file")  # nomut: String
+    parser.add_argument("--gate", default=DEFAULT_GATE, help="the gate's address")  # nomut: String
+    parser.add_argument("--model", action="append", default=[], help="a model address to allow")  # nomut: String
     args = parser.parse_args(argv)
     try:
         wiring = wire(load_setup(args.setup), args.gate, model=tuple(args.model))
     except Refused as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2
-    print(json.dumps({"srt": wiring.srt, "gate": {"listen": wiring.gate, "upstream": wiring.upstream}},
-                     indent=2))
+    printed = {"srt": wiring.srt, "gate": {"listen": wiring.gate, "upstream": wiring.upstream}}
+    # The indent only lays out what is printed, and JSON reads the same.
+    print(json.dumps(printed, indent=2))  # nomut: Number
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+# The command's entry: the tests call main() directly.
+if __name__ == "__main__":  # pragma: no mutate
+    sys.exit(main(sys.argv[1:]))  # pragma: no mutate

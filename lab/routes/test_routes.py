@@ -36,6 +36,8 @@ NEEDED = ROOT / "lab" / "test_api" / "order_status" / "needed-calls.json"
 ONE_OF_EACH = HERE / "testdata" / "one-of-each.json"
 BASE = json.loads(routes.SRT_BASE.read_text())
 GATE = "127.0.0.1:8401"
+S = "setup.json"
+T = "setup.json test-API 'test-api'"
 API = "127.0.0.1:8402"
 BYPASS = "127.0.0.1:8403"
 SECOND = {"test-api-second": {"api": "127.0.0.1:9402"}}
@@ -57,10 +59,11 @@ class Scratch(unittest.TestCase):
     def parse(self, apis: dict, scenario: str = "order-status") -> routes.Setup:
         return routes.parse_setup(setup_text(apis, scenario), self.dir / "setup.json")
 
-    def refused(self, text: str, phrase: str) -> None:
+    def refused(self, text: str, message: str) -> None:
+        """The setup is refused with exactly this message."""
         with self.assertRaises(routes.Refused) as caught:
             routes.parse_setup(text, self.dir / "setup.json")
-        self.assertIn(phrase, str(caught.exception))
+        self.assertEqual(str(caught.exception), message)
 
     def served(self, name: str, listeners: tuple[str, ...]) -> str:
         """A routes file serving one route on each listener named, in its own folder."""
@@ -92,27 +95,27 @@ class ParseSetup(Scratch):
 
     def test_a_setup_that_leaves_a_route_unset_is_refused(self) -> None:
         self.refused(setup_text({"test-api": order_api(api="gate")}),
-                     "the route to its bypass listener is unset")
+                     f"{T}: the route to its bypass listener is unset")
         self.refused(setup_text({"test-api": order_api(bypass="closed")}),
-                     "the route to its api listener is unset")
-        self.refused(setup_text({"test-api": order_api()}), "the route to its api listener is unset")
+                     f"{T}: the route to its api listener is unset")
+        self.refused(setup_text({"test-api": order_api()}), f"{T}: the route to its api listener is unset")
 
     def test_a_route_its_routes_file_does_not_serve_is_refused(self) -> None:
         only_api = self.served("only-api", ("api",))
         self.refused(
             setup_text({"test-api": {"routes_file": only_api,
                                      "routes": {"api": "gate", "bypass": "closed"}}}),
-            "serves nothing on 'bypass'",
+            f"{T}: its routes file serves nothing on 'bypass'",
         )
         self.refused(setup_text({"test-api": order_api(api="gate", bypass="closed", extra="closed")}),
-                     "serves nothing on 'extra'")
+                     f"{T}: its routes file serves nothing on 'extra'")
         setup = self.parse({"test-api": {"routes_file": only_api, "routes": {"api": "closed"}}})
         self.assertEqual(setup.apis["test-api"].routes, {"api": "closed"})
 
     def test_a_setting_is_one_of_three(self) -> None:
         for bad in ["open", "Gate", "", None, 1, ["gate"]]:
             self.refused(setup_text({"test-api": order_api(api="gate", bypass=bad)}),
-                         "a route is one of ['gate', 'bypass', 'closed']")
+                         f"{T} bypass: a route is one of ['gate', 'bypass', 'closed']")
         for api, bypass in [("gate", "closed"), ("gate", "bypass"), ("closed", "closed"),
                             ("closed", "bypass")]:
             setup = self.parse({"test-api": order_api(api=api, bypass=bypass)})
@@ -120,16 +123,16 @@ class ParseSetup(Scratch):
 
     def test_a_setting_the_lab_cannot_wire_safely_is_refused(self) -> None:
         self.refused(setup_text({"test-api": order_api(api="bypass", bypass="closed")}),
-                     "the api listener cannot be a bypass")
+                     f"{T} api: the api listener cannot be a bypass, it trusts the gate's parent")
         self.refused(setup_text({"test-api": order_api(api="closed", bypass="gate")}),
-                     "the bypass listener cannot be gated")
+                     f"{T} bypass: the bypass listener cannot be gated, it reads no gate parent")
 
     def test_one_gate_fronts_one_listener(self) -> None:
         second = self.served("second", ("api",))
         self.refused(
             setup_text({"test-api": order_api(api="gate", bypass="closed"),
                         "test-api-second": {"routes_file": second, "routes": {"api": "gate"}}}),
-            "the gate fronts one listener, and 2 routes are gated",
+            f"{S}: the gate fronts one listener, and 2 routes are gated",
         )
         setup = self.parse({"test-api": order_api(api="closed", bypass="closed"),
                             "test-api-second": {"routes_file": second, "routes": {"api": "gate"}}})
@@ -139,37 +142,40 @@ class ParseSetup(Scratch):
 
     def test_the_shape_is_exact(self) -> None:
         good = {"test-api": order_api(api="gate", bypass="closed")}
-        self.refused("{", "not JSON")
-        self.refused('{"scenario": "a", "scenario": "b", "test_apis": {}}', "appears twice")
-        self.refused('{"scenario": NaN, "test_apis": {}}', "NaN is not JSON")
-        self.refused("[]", "exactly the keys ['scenario', 'test_apis']")
-        self.refused(json.dumps({"scenario": "order-status"}), "exactly the keys")
-        self.refused(json.dumps({"scenario": "order-status", "test_apis": good, "x": 1}),
-                     "exactly the keys")
+        keys = f"{S}: must be an object with exactly the keys ['scenario', 'test_apis']"
+        self.refused("{", f"{S}: not JSON (Expecting property name enclosed in double quotes)")
+        self.refused('{"scenario": "a", "scenario": "b", "test_apis": {}}',
+                     f"{S}: key 'scenario' appears twice")
+        self.refused('{"scenario": NaN, "test_apis": {}}', f"{S}: NaN is not JSON")
+        self.refused("[]", keys)
+        self.refused(json.dumps({"scenario": "order-status"}), keys)
+        self.refused(json.dumps({"scenario": "order-status", "test_apis": good, "x": 1}), keys)
         for scenario in ["", 1, None]:
             self.refused(json.dumps({"scenario": scenario, "test_apis": good}),
-                         "scenario must be a non-empty string")
+                         f"{S}: scenario must be a non-empty string")
         for apis in [{}, [], "test-api"]:
             self.refused(json.dumps({"scenario": "order-status", "test_apis": apis}),
-                         "test_apis must be a non-empty object")
+                         f"{S}: test_apis must be a non-empty object")
         for name in ["api", "test-api-", "Test-api", "test-api-X", "test-apis", "test-api second"]:
             self.refused(setup_text({name: order_api(api="gate", bypass="closed")}),
-                         "a test-API is named test-api or test-api-<name>")
+                         f"{S} test-API {name!r}: a test-API is named test-api or test-api-<name>")
         for api in [[], "x", {"routes_file": str(ORDER_ROUTES)},
                     {**order_api(api="gate", bypass="closed"), "x": 1}]:
-            self.refused(setup_text({"test-api": api}), "exactly the keys ['routes', 'routes_file']")
+            self.refused(setup_text({"test-api": api}),
+                         f"{T}: must be an object with exactly the keys ['routes', 'routes_file']")
         for routes_file in ["", 1, None]:
             self.refused(setup_text({"test-api": {"routes_file": routes_file, "routes": {}}}),
-                         "routes_file must be a non-empty string")
+                         f"{T}: routes_file must be a non-empty string")
         for bad in [[], "gate", None]:
             self.refused(setup_text({"test-api": {"routes_file": str(ORDER_ROUTES), "routes": bad}}),
-                         "routes must be an object")
+                         f"{T}: routes must be an object")
 
     def test_the_routes_file_must_load_and_match_the_scenario(self) -> None:
+        missing = (self.dir / "missing.json").resolve()
         self.refused(setup_text({"test-api": {"routes_file": "missing.json", "routes": {}}}),
-                     "missing.json: cannot read")
+                     f"{T}: {missing}: cannot read (No such file or directory)")
         self.refused(setup_text({"test-api": order_api(api="gate", bypass="closed")}, "other"),
-                     "its routes file is for 'order-status', not 'other'")
+                     f"{T}: its routes file is for 'order-status', not 'other'")
 
     def test_a_routes_file_is_read_beside_the_setup(self) -> None:
         self.served("here", ("api",))
@@ -181,13 +187,27 @@ class ParseSetup(Scratch):
         self.assertEqual(setup.path, self.dir / "setup.json")
 
     def test_load_setup_refuses_a_file_it_cannot_read(self) -> None:
-        with self.assertRaisesRegex(routes.Refused, "cannot read"):
+        with self.assertRaises(routes.Refused) as caught:
             routes.load_setup(self.dir / "missing.json")
+        self.assertEqual(str(caught.exception),
+                         f"{self.dir / 'missing.json'}: cannot read (No such file or directory)")
         (self.dir / "bad.json").write_bytes(b'{"scenario": "\xff"}')
-        with self.assertRaisesRegex(routes.Refused, "not UTF-8"):
+        with self.assertRaises(routes.Refused) as caught:
             routes.load_setup(self.dir / "bad.json")
+        self.assertEqual(str(caught.exception), f"{self.dir / 'bad.json'}: not UTF-8")
         (self.dir / "ok.json").write_text(setup_text({"test-api": order_api(api="gate", bypass="closed")}))
         self.assertEqual(routes.load_setup(str(self.dir / "ok.json")).path, self.dir / "ok.json")
+
+
+class Frozen(unittest.TestCase):
+    def test_a_loaded_setup_and_its_wiring_cannot_change(self) -> None:
+        import dataclasses
+
+        setup = routes.load_setup(PILOT / "route-setups" / "bypass.json")
+        wiring = routes.wire(setup)
+        for value, field in [(setup, "scenario"), (setup.apis["test-api"], "name"), (wiring, "gate")]:
+            with self.assertRaises(dataclasses.FrozenInstanceError):
+                setattr(value, field, "x")
 
 
 class CheckAddress(unittest.TestCase):
@@ -197,8 +217,9 @@ class CheckAddress(unittest.TestCase):
         for bad in ["127.0.0.1:0", "127.0.0.1:65536", "127.0.0.1:99999", "127.0.0.1:08401",
                     "127.0.0.1", "localhost:8401", "127.1:8401", "*:8401", "127.0.0.1:8401 ",
                     "x127.0.0.1:8401", "127.0.0.1:123456", 8401, None]:
-            with self.assertRaisesRegex(routes.Refused, r"the thing .*: an address is 127\.0\.0\.1:PORT"):
+            with self.assertRaises(routes.Refused) as caught:
                 routes.check_address(bad, "the thing")
+            self.assertEqual(str(caught.exception), f"the thing {bad!r}: an address is 127.0.0.1:PORT")
 
 
 class Wire(Scratch):
@@ -343,16 +364,20 @@ PRINCIPAL = textwrap.dedent('''
         sys.exit(1)
     run_id = "4bf92f3577b34da6a3ce929d0e0e4736"
     folder = pathlib.Path(args["--out"]) / run_id
-    folder.mkdir()
+    if "no folder" not in pathlib.Path(args["--slip"]).read_text():
+        folder.mkdir()
     print(run_id)
 ''')
+# It leaves the test's working folder and stops by itself, so a run where close() is broken
+# leaves no process holding a folder open.
 GATE_STUB = textwrap.dedent('''
-    import json, pathlib, sys, time
+    import json, os, pathlib, sys, tempfile, time
+    os.chdir(tempfile.gettempdir())
     args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
     (pathlib.Path(args["--run-folder"]) / "gate-args.json").write_text(json.dumps(sys.argv[1:]))
     taken = args["--listen"] == "127.0.0.1:9999"
     print("refused: port taken" if taken else "listening gate " + args["--listen"], flush=True)
-    time.sleep(60)
+    time.sleep(0 if taken else 15)
 ''')
 
 
@@ -389,10 +414,19 @@ class StartLab(Scratch):
         (self.dir / "unset.json").write_text(setup_text({"test-api": order_api(api="gate")}))
         with self.assertRaisesRegex(routes.Refused, "the route to its bypass listener is unset"):
             self.start(self.dir / "unset.json")
-        with self.assertRaisesRegex(routes.Refused, "the model's address"):
-            self.start(PILOT / "route-setups" / "bypass.json", model=("127.0.0.1:8401",),
-                       gate="127.0.0.1:8401")
+        # With no addresses given, the lab's own ports are checked, and nothing binds one.
+        with self.assertRaisesRegex(routes.Refused, "the model's address 127.0.0.1:8403 is test-api bypass's"):
+            routes.start_lab(
+                PILOT / "route-setups" / "bypass.json", self.slip, PILOT / "task.txt", self.runs,
+                [sys.executable, str(self.dir / "principal.py")],
+                [sys.executable, str(self.dir / "gate.py")], model=("127.0.0.1:8403",),
+            )
         self.assertEqual(list(self.runs.iterdir()), [])
+
+    def test_a_test_api_that_does_not_start_stops_the_run(self) -> None:
+        self.slip.write_text("no folder")
+        with self.assertRaisesRegex(routes.server.Refused, "the run folder does not exist"):
+            self.start(PILOT / "route-setups" / "bypass.json")
 
     def test_a_refused_slip_starts_nothing_else(self) -> None:
         self.slip.write_text("fail")
@@ -405,6 +439,7 @@ class StartLab(Scratch):
         lab = self.start(PILOT / "route-setups" / "bypass.json", addresses=addresses,
                          model=("127.0.0.1:11434",), expires_in=99)
         principal_args = json.loads((self.runs / "principal-ran").read_text())
+        self.assertEqual(principal_args[4], "--expires")
         self.assertEqual(principal_args[:4], ["--task", str(PILOT / "task.txt"), "--slip", str(self.slip)])
         self.assertEqual(principal_args[6:], ["--out", str(self.runs)])
         self.assertLessEqual(abs(int(principal_args[5]) - (int(time.time()) + 99)), 5)
@@ -449,8 +484,8 @@ class StartLab(Scratch):
         # The test-APIs it started are closed again, so their ports are free.
         for address in addresses["test-api"].values():
             host, port = address.rsplit(":", 1)
-            with socket.socket() as sock:
-                sock.bind((host, int(port)))
+            with socket.socket() as sock, self.assertRaises(ConnectionRefusedError):
+                sock.connect((host, int(port)))
         self.assertFalse((self.runs / "4bf92f3577b34da6a3ce929d0e0e4736" / "nonce.json").exists())
 
 
