@@ -243,7 +243,8 @@ class RunWithReruns(unittest.TestCase):
 
         real, mu.run_unit = mu.run_unit, fake
         try:
-            found, green = mu.run_with_reruns("rust", "seal", ("root", "seal", "diff", Path("out"), 2), shard=shard)
+            extra = {"shard": shard} if shard else {}
+            found, green = mu.run_with_reruns("rust", "seal", ("root", "seal", "diff", Path("out"), 2), **extra)
         finally:
             mu.run_unit = real
         return found, green, calls
@@ -374,6 +375,11 @@ class GitDiffIgnoresUserConfig(SharedRepo):
     def test_paths_are_from_the_top_even_from_a_subfolder(self):
         self.with_repo_config("diff.relative", "true")
         self.assertEqual(mu.changed_lines(mu.git_diff(self.root / "lab", "HEAD", ["x/x.py"])), self.WANT)
+
+    def test_config_from_the_environment_is_not_read_at_all(self):
+        # git stops on a setting it cannot parse, even one the command line overrides.
+        env = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "diff.noprefix", "GIT_CONFIG_VALUE_0": "maybe"}
+        self.assertEqual(mu.changed_lines(self.diff_with_env(env)), self.WANT)
 
     def test_user_and_system_config_files_are_not_read(self):
         with tempfile.TemporaryDirectory() as home:
@@ -825,6 +831,7 @@ class ClassifyDetails(unittest.TestCase):
             (outcome(NAME, "CaughtMutant", {"Failure": 101}), mu.ERROR, "test exit {'Failure': 101}, not a test failure"),
             (outcome(NAME, "CaughtMutant"), mu.ERROR, "test exit None, not a test failure"),
             (outcome(NAME, "MissedMutant", "Success"), mu.SURVIVED, ""),
+            (outcome(NAME, "CaughtMutant", {"Failure": 100}), mu.KILLED, ""),
             (outcome(NAME, "Timeout"), mu.TIMEOUT, ""),
         ]
         for o, status, detail in cases:
@@ -920,6 +927,76 @@ class EnvironmentDetails(unittest.TestCase):
         self.assertFalse(mu.ENV_FAULT.search("os error 2"))
 
 
+class DiffEdges(unittest.TestCase):
+    """changed_lines on diffs git would not write, which must still not pick wrong lines."""
+
+    def test_a_diff_with_no_final_newline(self):
+        self.assertEqual(mu.changed_lines("--- a/x.py\n+++ b/x.py\n@@ -0,0 +1 @@\n+x"), {"x.py": {1}})
+
+    def test_a_hunk_short_on_one_side_only(self):
+        for body in ("@@ -1,2 +1,0 @@\n-a\n", "@@ -1,0 +1,2 @@\n+a\n"):
+            with self.subTest(body):
+                with self.assertRaises(mu.DiffMismatch) as caught:
+                    mu.changed_lines("--- a/x.py\n+++ b/x.py\n" + body)
+                self.assertIn("ends before its header counts", str(caught.exception))
+
+    def test_too_many_new_lines(self):
+        with self.assertRaises(mu.DiffMismatch) as caught:
+            mu.changed_lines("--- a/x.py\n+++ b/x.py\n@@ -1,2 +1 @@\n+a\n+b\n-c\n-d\n")
+        self.assertIn("has more lines than its header counts", str(caught.exception))
+
+    def test_added_lines_with_no_file_or_a_deleted_file_are_dropped(self):
+        self.assertEqual(mu.changed_lines("@@ -0,0 +1 @@\n+x\n"), {})
+        self.assertEqual(mu.changed_lines("--- a/x\n+++ /dev/null\n@@ -0,0 +1 @@\n+x\n"), {})
+
+    def test_a_stray_line_before_any_hunk(self):
+        raw = "+" + "y" * 100
+        with self.assertRaises(mu.DiffMismatch) as caught:
+            mu.changed_lines(f"--- a/x.py\n+++ b/x.py\n{raw}\n")
+        self.assertEqual(str(caught.exception), f"line outside any hunk, after '': {raw[:80]!r}")
+
+    def test_a_new_file_with_a_quoted_name(self):
+        with self.assertRaises(mu.DiffMismatch):
+            mu.changed_lines('--- /dev/null\n+++ "b/caf\\303\\251.py"\n@@ -0,0 +1 @@\n+x\n')
+
+
+class MoreDetails(unittest.TestCase):
+    def test_a_name_with_more_colons(self):
+        name = "f.rs:1:1: replace a: b with c"
+        (got,), _ = rust([outcome(name, "CaughtMutant", {"Failure": 100})], TEST_HEADER)
+        self.assertEqual((got.tool, got.what, got.detail), ("rust", "replace a: b with c", ""))
+        (got,), _ = rust([], planned=[name])
+        self.assertEqual((got.tool, got.line, got.what), ("rust", 1, "replace a: b with c"))
+
+    def test_python_tool_and_the_first_fault_line(self):
+        desc = "environment fault: first\nenvironment fault: second\n"
+        report = {"mutant_trials": [ClassifyPython.trial(1, "Other, See Description", desc)]}
+        got = mu.classify_python("lab/x/x.py", report, [[9, 0, 9, 3, "y", "Number"]])
+        self.assertEqual([(g.tool, g.detail) for g in got], [("python", "environment fault: first"), ("python", "no result")])
+
+    def test_run_unit_picks_the_tool(self):
+        calls = []
+
+        def tool(name):
+            def run(*args, **kwargs):
+                calls.append((name, args, kwargs))
+                return name
+            return run
+
+        with mock.patch.object(mu, "run_rust", tool("rust")), mock.patch.object(mu, "run_python", tool("python")):
+            self.assertEqual(mu.run_unit("rust", 1, 2), "rust")
+            self.assertEqual(mu.run_unit("python", 3, only=["k"], longer=True, shard=(0, 2)), "python")
+        self.assertEqual(calls, [("rust", (1, 2), {"only": None, "longer": False, "shard": None}),
+                                 ("python", (3,), {"only": ["k"], "longer": True, "shard": (0, 2)})])
+
+    def test_git_outside_a_repo_fails_loudly(self):  # starts git, but only twice
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaises(subprocess.CalledProcessError):
+                mu._git(Path(tmp), "rev-parse", "--show-toplevel")
+            with self.assertRaises(subprocess.CalledProcessError):
+                mu.copy_tree(Path(tmp), Path(tmp) / "t")
+
+
 class FakeRun:
     """Stands in for subprocess.run: records each call and answers with the next reply."""
 
@@ -951,7 +1028,8 @@ class RunRust(unittest.TestCase):
 
     def run_rust(self, fake, only=None, longer=False, shard=None):
         with mock.patch.object(mu.subprocess, "run", fake):
-            return mu.run_rust(self.root, "seal", Path("d.patch"), self.out, 3, only, longer, shard=shard)
+            extra = {"shard": shard} if shard else {}
+            return mu.run_rust(self.root, "seal", Path("d.patch"), self.out, 3, only, longer, **extra)
 
     def test_a_shard_uses_cargo_mutants_round_robin_sharding(self):
         fake = FakeRun(done(stdout="[]"))
@@ -1053,7 +1131,8 @@ class RunPython(unittest.TestCase):
     def run_python(self, reply, only=None, longer=False, shard=None):
         fake = FakeRun(reply)
         with mock.patch.object(mu.subprocess, "run", fake):
-            got = mu.run_python(self.root, self.tree, "lab/x/x.py", {7, 3}, self.out, 2, only, longer, shard=shard)
+            extra = {"shard": shard} if shard else {}
+            got = mu.run_python(self.root, self.tree, "lab/x/x.py", {7, 3}, self.out, 2, only, longer, **extra)
         return got, fake
 
     def poodle(self, code=0, log=b"", report=None, planned=None):
@@ -1273,9 +1352,11 @@ class MainArguments(unittest.TestCase):
         out = " ".join(out.split())  # argparse wraps to the terminal's width
         self.assertIn("Run mutation tests on the code a diff changes, and print a summary of at most 10 lines.", out)
         self.assertNotIn("Usage: python", out)
-        for text in ("--diff BASE", "mutate the lines changed since the merge base with BASE", "--jobs JOBS",
-                     "parallel builds or test runs (default 2)", "limit the diff to these paths"):
-            self.assertIn(text, out)
+        self.assertIn("paths limit the diff to these paths options:", out)
+        self.assertIn("--diff BASE mutate the lines changed since the merge base with BASE --jobs JOBS parallel builds "
+                      "or test runs (default 2) --shard K/N run only shard K of N (K from 0), so a long run splits into "
+                      "runs under a time cap", out)
+        self.assertTrue(out.endswith("under a time cap"), out[-40:])
         self.assertNotIn("--unittest", out)
 
     def test_unittest_runs_one_folder_and_stops_at_the_first_failure(self):
@@ -1304,6 +1385,8 @@ class MainRun(SharedRepo):
         real_run, real_mkdtemp = subprocess.run, tempfile.mkdtemp
 
         def run(cmd, **kwargs):
+            if "bytes-base" in cmd:
+                raise subprocess.CalledProcessError(128, cmd, b"", b"fatal: bad \xff base\n")
             if cmd[0] != "cargo":
                 return real_run(cmd, **kwargs)
             self.assertEqual(cmd, ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"])
@@ -1411,6 +1494,28 @@ class MainRun(SharedRepo):
                 self.run_main(["--diff", "no-such-base"], [])
         self.assertEqual(stop.exception.code, 2)
         self.assertRegex(err.getvalue(), r"error: git diff against no-such-base failed: fatal: \S")
+
+    def test_a_git_message_that_is_not_utf_8(self):
+        err = io.StringIO()
+        with redirect_stderr(err), self.assertRaises(SystemExit):
+            self.run_main(["--diff", "bytes-base"], [])
+        self.assertIn("error: git diff against bytes-base failed: fatal: bad \ufffd base", err.getvalue())
+
+    def test_long_errors_are_cut_to_the_width(self):
+        with mock.patch.object(mu, "WIDTH", 40):
+            _, lines, *_ = self.run_main(["--diff", "HEAD", "lab/q"], [])
+            self.assertEqual(lines[1], "error: git quoted the path \"a/lab/q/c...")
+
+    def test_a_long_hazard_error_is_cut_to_the_width(self):
+        with mock.patch.object(mu, "WIDTH", 40):
+            _, lines, *_ = self.run_main(["--diff", "HEAD", "lab/h"], [])
+            self.assertEqual(lines[1], "error: lab/h/h.py: line 2 holds a lon...")
+
+    def test_a_long_shard_line_is_cut_to_the_width(self):
+        with mock.patch.object(mu, "WIDTH", 40):
+            _, lines, *_ = self.run_main(["--diff", "HEAD", "--shard", "0/2", *self.PATHS],
+                                         [([m(mu.KILLED, "r")], True), ([m(mu.KILLED, "p")], True)])
+            self.assertEqual(lines[0], "mutants on: rust seal, python lab/x/x...")
 
     def test_two_runs_in_one_second_share_its_folder(self):
         class Clock(datetime.datetime):

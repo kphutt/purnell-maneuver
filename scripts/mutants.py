@@ -66,6 +66,8 @@ PY_MIN_TIMEOUT = 45
 PY_MULTIPLIER = 5
 
 MAX_LINES = 10
+# The widest a printed line may be.
+WIDTH = 160
 
 # Exit code when nothing was mutated and scored, so a mistyped path or a misread diff never
 # looks like a clean run.
@@ -141,9 +143,9 @@ def _short(text: str, width: int) -> str:
 
 def summary_lines(mutants: list[Mutant], units: list[str], baseline_red: list[str], out_dir: str) -> list[str]:
     """The printed summary: never more than MAX_LINES lines."""
-    lines = [_short("mutants on: " + (", ".join(units) or "nothing"), 160)]
+    lines = [_short("mutants on: " + (", ".join(units) or "nothing"), WIDTH)]
     if baseline_red:
-        lines.append(_short("baseline not green, nothing scored: " + ", ".join(baseline_red), 160))
+        lines.append(_short("baseline not green, nothing scored: " + ", ".join(baseline_red), WIDTH))
         lines.append(f"full output: {out_dir}")
         return lines
     if not units:
@@ -169,7 +171,7 @@ def summary_lines(mutants: list[Mutant], units: list[str], baseline_red: list[st
         if i == room - 1 and len(shown) > room:
             lines.append(f"  ... and {len(shown) - i} more")
             break
-        lines.append("  " + _short(f"{m.status}: {m.file}:{m.line} {m.what}", 158))
+        lines.append("  " + _short(f"{m.status}: {m.file}:{m.line} {m.what}", WIDTH - 2))
     lines.append(f"full output: {out_dir}")
     return lines
 
@@ -199,7 +201,8 @@ def changed_lines(diff_text: str) -> dict[str, set[int]]:
     """
     out: dict[str, set[int]] = {}
     current: set[int] | None = None
-    line_no = old_left = new_left = 0
+    # Every hunk header sets all three before any is read, so their start value never shows.
+    line_no = old_left = new_left = 0  # nomut: Number
     hunk_header = ""
     # Split on newlines only: str.splitlines() also breaks on a form feed, \x1c to \x1e,
     # \x85, U+2028 and U+2029, all of which a source line may hold.
@@ -285,7 +288,7 @@ def crate_for(path: str, crate_dirs: dict[str, str]) -> str | None:
         return None
     best = None
     for name, rel in crate_dirs.items():
-        if (path + "/").startswith(rel.rstrip("/") + "/") and (best is None or len(rel) > len(crate_dirs[best])):
+        if path.startswith(rel.rstrip("/") + "/") and (best is None or len(rel) > len(crate_dirs[best])):
             best = name
     return best
 
@@ -337,7 +340,8 @@ def classify_rust(unit: str, outcomes: dict, read_log, planned: list[str]) -> tu
     for name in planned:
         if name not in seen:
             file, _, rest = name.partition(":")
-            line = int(rest.split(":", 1)[0]) if rest.split(":", 1)[0].isdigit() else 0
+            head = rest.partition(":")[0]
+            line = int(head) if head.isdigit() else 0
             what = name.split(": ", 1)[1] if ": " in name else name
             seen[name] = Mutant("rust", unit, name, file, line, what, MISSING, "no result")
     return list(seen.values()), baseline_green
@@ -399,11 +403,10 @@ def is_env_error(exc: BaseException | None) -> bool:
     """True when an exception comes from the machine, not from the code under test."""
     if isinstance(exc, MemoryError):
         return True
-    if isinstance(exc, OSError):
-        # The default is used only where OSError has no winerror (not Windows), and any
-        # default outside ENV_WINERRORS gives the same answer.
-        return exc.errno in ENV_ERRNOS or getattr(exc, "winerror", None) in ENV_WINERRORS  # nomut: Keyword
-    return False
+    # The getattr default is used only where OSError has no winerror (not Windows), and any
+    # default outside ENV_WINERRORS gives the same answer.
+    return isinstance(exc, OSError) and (
+        exc.errno in ENV_ERRNOS or getattr(exc, "winerror", None) in ENV_WINERRORS)  # nomut: Keyword
 
 
 class _EnvAwareResult(unittest.TextTestResult):
@@ -459,8 +462,8 @@ def in_diff(config, parsed_ast, file_lines, *_, **__):
     filters = parse_filters(list(file_lines))
     found = []
     for cls in builtin_mutators.values():
-        # poodle ignores what echo returns, so a lambda that returns "" changes nothing.
-        mutator = cls(config=config, echo=lambda *a, **k: None)  # nomut: Lambda
+        # poodle ignores what echo returns, so a lambda that returns "" or ' ' changes nothing.
+        mutator = cls(config=config, echo=lambda *a, **k: None)  # nomut: Lambda, Keyword
         made = mutator.create_mutations(parsed_ast=copy.deepcopy(parsed_ast), file_lines=list(file_lines)) or []
         for fm in made:
             if not lines.intersection(range(fm.lineno, fm.end_lineno + 1)):
@@ -596,7 +599,11 @@ def git_diff(root: Path, base: str, paths: list[str]) -> str:
            if not (k.startswith("GIT_CONFIG")
                    or k in ("GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS"))}  # nomut: String
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_CONFIG_NOSYSTEM="1")
-    cmd = ["git", "-c", "diff.suppressBlankEmpty=false", "-c", "core.quotePath=true",
+    # changed_lines also reads an empty line as blank context, so this first setting is
+    # belt and braces: with it renamed, the lines read are the same.
+    cmd = ["git", "-c",
+           "diff.suppressBlankEmpty=false",  # nomut: String
+           "-c", "core.quotePath=true",
            "diff", "--merge-base", base, "--src-prefix=a/", "--dst-prefix=b/", "--no-color",
            "--no-ext-diff", "--no-textconv", "--no-relative", "--no-renames", "--", *paths]
     # Bytes, not text mode, so a lone carriage return in a file stays inside its line.
@@ -648,7 +655,7 @@ def shard_arg(text: str) -> tuple[int, int]:
     return int(k), int(n)
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--diff", metavar="BASE", help="mutate the lines changed since the merge base with BASE")
     parser.add_argument("--jobs", type=int, default=2, help="parallel builds or test runs (default 2)")
@@ -676,7 +683,7 @@ def main(argv: list[str]) -> int:
         changed = changed_lines(diff)
     except DiffMismatch as err:
         print("mutants on: nothing, the diff could not be read")
-        print(_short(f"error: {err}", 160))
+        print(_short(f"error: {err}", WIDTH))
         print(f"full output: {diff_path.relative_to(root).as_posix()}")
         return 3
     py_files = sorted(p for p in changed if is_python_target(p) and (root / p).is_file())
@@ -684,7 +691,7 @@ def main(argv: list[str]) -> int:
         hazard = line_hazard((root / f).read_bytes())
         if hazard:
             print(f"mutants on: nothing, {f} cannot be mutated")
-            print(_short(f"error: {f}: {hazard}; remove it or escape it", 160))
+            print(_short(f"error: {f}: {hazard}; remove it or escape it", WIDTH))
             print(f"full output: {diff_path.relative_to(root).as_posix()}")
             return 3
 
@@ -727,7 +734,7 @@ def main(argv: list[str]) -> int:
     rel_out = out_dir.relative_to(root).as_posix()
     lines = summary_lines(mutants, names, red, rel_out + "/summary.json")
     if args.shard:
-        lines[0] = _short(f"{lines[0]} (shard {args.shard[0]}/{args.shard[1]})", 160)
+        lines[0] = _short(f"{lines[0]} (shard {args.shard[0]}/{args.shard[1]})", WIDTH)
     (out_dir / "summary.json").write_text(
         json.dumps({"units": names, "baseline_red": red, "lines": lines, "mutants": [asdict(m) for m in mutants]}, indent=1),
         encoding="utf-8",
@@ -737,4 +744,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
