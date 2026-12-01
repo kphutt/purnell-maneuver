@@ -10,7 +10,7 @@
 //! single quotes keep what is inside them as one argument, the way a shell would.
 //!
 //! This is hand-written on purpose: snapshot-test crates bring in build scripts, which
-//! the workspace bans (see AGENTS.md, "No build scripts, no proc-macros").
+//! the core crates and their tests ban (see AGENTS.md, "No build scripts, no proc-macros").
 
 // A test binary: panicking is how a test fails. clippy.toml already exempts `#[test]`
 // functions from the panic lints; this extends that to the helpers they call.

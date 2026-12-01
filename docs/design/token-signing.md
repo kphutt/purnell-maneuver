@@ -40,7 +40,7 @@ token that the gate accepts.
   The crate is [ed25519-compact](https://crates.io/crates/ed25519-compact), at 2.6.1 today.
   - **Why this one.** It is the only candidate that meets the build rules with no exception. It has
     zero build scripts, zero proc-macros and zero dependencies, so `cargo deny --locked check` passes
-    with the empty `allow-build-scripts` list. It builds `no_std` with `alloc` on all three wasm
+    with the `allow-build-scripts` list as it was then (empty; it now names two crates for the lab gate service, and the core reaches neither). It builds `no_std` with `alloc` on all three wasm
     targets. Its checks on non-canonical signatures pass (see the evidence under Q-1). It is
     maintained: 2.6.1 was released on 2026-11-07.
   - **Prior use.** [pasetors](https://github.com/brycx/pasetors), a `no_std` PASETO token library,
@@ -171,7 +171,7 @@ Each requirement has an ID, so tests and the design can point at it.
 - **SIG-11. The same build rules.** Every core crate, including any new signing crate, follows the
   README's "Design rules". That means `no_std` with `alloc`, no panics in library code, no `unsafe`
   code, plain data in and out, and the three wasm builds in `.github/workflows/ci.yml`. Nothing in
-  the dependency graph has a build script or a proc-macro.
+  the core crates' dependency graph has a build script or a proc-macro.
 - **SIG-12. Bounded cost.** Before any signature work, the token length, each key's length and the
   number of keys are checked: the token's length by `present`, and the keys when the caller builds
   the key list that `present` takes (DS-5). A signed token, signature included, stays within
@@ -218,7 +218,7 @@ Each requirement has an ID, so tests and the design can point at it.
 
    The nine tests a library had to pass, and where each comes from:
 
-   1. No build script or proc-macro in the dependency graph (SIG-11).
+   1. No build script or proc-macro in the core crates' dependency graph (SIG-11).
    2. `cargo deny --locked check` passes (SIG-11).
    3. `no_std` with `alloc` builds on the three wasm targets (SIG-11).
    4. A second spelling of a valid signature is rejected, checked with the

@@ -43,13 +43,20 @@ deny = [
 ]
 
 # No package may run code at build time unless explicitly approved (see AGENTS.md):
-# the core and its tests allow zero build scripts and zero proc-macros today, so
-# `allow-build-scripts` is empty. A binding added later (pyo3, wasm-bindgen) will need
-# one; add it here by name as its own reviewed change, never by widening this to
+# the core and its tests allow zero build scripts and zero proc-macros. Two crates are
+# allowed, each by name and exact version. Both come in only through `lab/gate-service`,
+# which uses `hyper`, `hyper-util` and `tokio`: `httparse` (through `hyper`) and `libc`
+# (through `tokio`, `mio` and `socket2`). The core crates (`token`, `seal`, `gate`) reach
+# neither. A new version of either, or any other crate with a build script, fails the
+# check until a reviewed change lists it. A binding added later (pyo3, wasm-bindgen) will
+# need the same: add it here by name as its own reviewed change, never by widening this to
 # "warn" or removing the check. `executables = "deny"` also rejects a native executable
 # in a crate that runs at build time. Other crates are not scanned for one.
 [bans.build]
-allow-build-scripts = []
+allow-build-scripts = [
+    { crate = "httparse@1.10.1" },
+    { crate = "libc@0.2.191" },
+]
 executables = "deny"
 
 [sources]
