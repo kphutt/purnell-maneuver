@@ -7,7 +7,9 @@ Run in WSL, outside srt. check_relay.py starts and stops it; it also runs alone:
 WSL runs in NAT mode and Ollama listens only on Windows loopback, so no address in WSL
 reaches it. The relay listens on WSL loopback and hands each connection to winpipe.py,
 run by the Windows Python through WSL interop, which dials Windows loopback. It binds
-only 127.0.0.1, passes winpipe.py no target, and changes no Windows setting.
+only 127.0.0.1, passes winpipe.py no target, and changes no Windows setting. It forwards
+only `GET /api/tags`, `POST /api/show` and `POST /api/chat`, and answers 403 to any other
+request without starting winpipe.py.
 """
 
 from __future__ import annotations
@@ -143,6 +145,71 @@ def request_line(head: bytes) -> str:
     return f"{parts[0]} {path}"
 
 
+# The only calls an agent run needs. Anything else, such as pull or delete, never reaches
+# the model. Matched on what request_line records, so a path recorded as "?" is refused.
+ALLOWED = frozenset({"GET /api/tags", "POST /api/show", "POST /api/chat"})
+REFUSAL_BODY = b"relay: endpoint not allowed\n"
+REFUSAL = (b"HTTP/1.1 403 Forbidden\r\nContent-Type: text/plain\r\n"
+           b"Content-Length: " + str(len(REFUSAL_BODY)).encode() + b"\r\n"
+           b"Connection: close\r\n\r\n" + REFUSAL_BODY)
+
+
+def allowed(line: str) -> bool:
+    """True only for an exact method and path the relay lets through."""
+    return line in ALLOWED
+
+
+def read_head(conn: Conn) -> tuple[bytes | None, bytes]:
+    """The request head and the bytes after it, or None and what arrived if there is none.
+
+    A head must end within HEAD_LIMIT bytes and stay strictly CRLF as it arrives.
+    """
+    buf = b""
+    # A short timeout, so a cut connection stops the wait on every platform.
+    conn.sock.settimeout(0.5)
+    try:
+        while not conn.cut:
+            try:
+                chunk = conn.sock.recv(CHUNK)
+            except socket.timeout:
+                continue
+            if not chunk:
+                break
+            conn.last = time.monotonic()
+            buf += chunk
+            end = buf.find(b"\r\n\r\n", 0, HEAD_LIMIT)
+            if end >= 0:
+                return buf[: end + 4], buf[end + 4 :]
+            # A read can end between a CR and its LF, so a trailing CR waits.
+            if len(buf) >= HEAD_LIMIT or not strict_head(buf.removesuffix(b"\r")):
+                break
+    except OSError:
+        pass
+    finally:
+        try:
+            conn.sock.settimeout(None)
+        except OSError:
+            pass
+    return None, buf
+
+
+def refuse(sock: socket.socket) -> None:
+    """Answer 403 and close the connection.
+
+    It reads what the client still sends for a moment, so the close does not reset the
+    connection before the client reads the answer.
+    """
+    try:
+        sock.sendall(REFUSAL)
+        sock.shutdown(socket.SHUT_WR)
+        sock.settimeout(1)
+        for _ in range(16):
+            if not sock.recv(CHUNK):
+                break
+    except OSError:
+        pass
+
+
 class Conn:
     """One accepted connection and the winpipe.py serving it."""
 
@@ -150,6 +217,7 @@ class Conn:
         self.sock = sock
         self.child: subprocess.Popen | None = None
         self.last = now
+        self.cut = False
         self.thread: threading.Thread | None = None
 
 
@@ -160,6 +228,7 @@ def idle(conns: list[Conn], now: float, limit: float) -> list[Conn]:
 
 def end(conn: Conn) -> None:
     """Cut a connection both ways and stop its winpipe.py, if it has one."""
+    conn.cut = True
     try:
         conn.sock.shutdown(socket.SHUT_RDWR)
     except OSError:
@@ -217,10 +286,25 @@ class Relay:
             conn.thread.start()
 
     def _serve(self, conn: Conn) -> None:
+        """Read the request head, then refuse it or start a winpipe.py and forward it.
+
+        Nothing is sent toward the model, and no winpipe.py starts, until the head is read
+        and allowed. Every head is in `requests`, refused or not.
+        """
         try:
             with self.lock:
                 if self.stopping:
                     return
+            head, rest = read_head(conn)
+            if head is None:
+                self._record(rest)
+                return
+            if not allowed(self._record(head)):
+                refuse(conn.sock)
+                return
+            left = body_length(head)
+            if left is None:
+                return
             try:
                 child = subprocess.Popen(self.command, stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, bufsize=0)
@@ -230,7 +314,8 @@ class Relay:
                 conn.child = child
                 if self.stopping:
                     child.kill()
-            threading.Thread(target=self._upstream, args=(conn, child), daemon=True).start()
+            threading.Thread(target=self._upstream, args=(conn, child, head, rest, left),
+                             daemon=True).start()
             try:
                 while chunk := os.read(child.stdout.fileno(), CHUNK):
                     conn.last = time.monotonic()
@@ -255,30 +340,16 @@ class Relay:
                 if conn in self.active:
                     self.active.remove(conn)
 
-    def _upstream(self, conn: Conn, child: subprocess.Popen) -> None:
-        """Forward one request: its head and the body its Content-Length declares.
+    def _upstream(self, conn: Conn, child: subprocess.Popen, head: bytes, chunk: bytes,
+                  left: int) -> None:
+        """Forward one allowed request: its head, then the body its Content-Length declares.
 
-        A second request on the same connection is recorded but never forwarded, so every
-        request that reaches the model is in `requests`. So is a head the relay refuses.
+        `chunk` is what arrived after the head. A second request on the same connection is
+        recorded but never forwarded, so every request that reaches the model is in `requests`.
         """
-        buf, left, recorded = b"", None, False
         try:
-            while chunk := conn.sock.recv(CHUNK):
-                conn.last = time.monotonic()
-                if left is None:
-                    buf += chunk
-                    end = buf.find(b"\r\n\r\n", 0, HEAD_LIMIT)
-                    if end < 0:
-                        # A read can end between a CR and its LF, so a trailing CR waits.
-                        if len(buf) >= HEAD_LIMIT or not strict_head(buf.removesuffix(b"\r")):
-                            break
-                        continue
-                    head, chunk = buf[: end + 4], buf[end + 4 :]
-                    recorded = self._record(head)
-                    left = body_length(head)
-                    if left is None:
-                        break
-                    write_all(child.stdin.fileno(), head)
+            write_all(child.stdin.fileno(), head)
+            while True:
                 send, extra = chunk[:left], chunk[left:]
                 if send:
                     write_all(child.stdin.fileno(), send)
@@ -286,19 +357,22 @@ class Relay:
                 if extra:
                     self._record(extra)
                     break
+                chunk = conn.sock.recv(CHUNK)
+                if not chunk:
+                    break
+                conn.last = time.monotonic()
         except OSError:
             pass
-        if not recorded:
-            self._record(buf)
         try:
             child.stdin.close()
         except OSError:
             pass
 
-    def _record(self, head: bytes) -> bool:
+    def _record(self, head: bytes) -> str:
+        line = request_line(head)
         with self.lock:
-            self.requests.append(request_line(head))
-        return True
+            self.requests.append(line)
+        return line
 
     def stop(self) -> None:
         """Stop listening, cut every connection and end every winpipe.py."""

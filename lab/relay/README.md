@@ -43,6 +43,19 @@ forwarded. A path the model's server could read differently, such as one with a 
 escape or a dot segment, is recorded as `?`, which fails the check. The check uses that
 record to show which calls crossed the relay.
 
+The relay forwards only three calls: `GET /api/tags`, `POST /api/show` and
+`POST /api/chat`. It matches the method and path it records, exactly, so a `?` path, a
+lowercase method, a trailing slash or any other endpoint, such as pull or delete, is
+refused. The relay reads the whole head before it starts `winpipe.py`. A refused request
+gets a `403 Forbidden` from the relay itself, starts no `winpipe.py` and sends Ollama
+nothing. It is still recorded. The endpoint is checked as soon as the head's blank line
+arrives, so a refused endpoint gets the 403 even when its head breaks another rule, such
+as a chunked body or a bare LF that arrived in the same read as the blank line. A head
+gets no answer, whatever its endpoint, only when its blank line never arrives: the head
+runs over 8192 bytes, a read leaves it unfinished and not strictly CRLF (a bare LF or CR,
+a folded line or a NUL), or the client stops sending. It is still recorded. A query string
+on an allowed path is forwarded as written.
+
 Inside srt, the client calls `http://127.0.0.1:11434` through srt's proxy. srt checks
 the destination against the settings, then dials WSL loopback, where the relay listens.
 
@@ -107,11 +120,15 @@ drafts, or had their exit status read wrongly by the shell that launched them. 4
 used a relay that could not start `winpipe.py`, on purpose. The 2 whose output was kept
 failed the three model checks. The 2 whose exit status was read correctly returned 1.
 
+After the relay was limited to the three calls, the check ran twice more on 2026-11-30,
+on the same setup. Both runs held all 8 checks and exited 0, and each time the relay
+carried the same three calls. The second run used the relay as committed. The first used
+a draft that checked the Content-Length before the endpoint.
+
 ## Limits
 
-- The relay passes the whole Ollama API through. A client inside srt could call any
-  endpoint, such as pull or delete. A later change will limit the relay to the
-  endpoints an agent run needs, before any agent runs through it.
+- The relay checks only the method and path. The headers and body of an allowed call go
+  to Ollama as sent, so a client can name any model in a `/api/chat` call.
 - The weights digest is read from `/api/show` before the chat call. If someone retagged
   the model between the two calls, the reply could come from other weights. That needs
   a change made at the same moment, outside the run.
