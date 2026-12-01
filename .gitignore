@@ -3,6 +3,9 @@
 /mutants.out/
 /mutants.out.old/
 
+# Python bytecode caches, which the lab's tests create.
+__pycache__/
+
 # Secrets
 *.pem
 *.key
