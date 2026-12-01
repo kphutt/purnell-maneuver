@@ -684,6 +684,23 @@ class RelayRefusal(unittest.TestCase):
         self.assertEqual(self.relay.requests, ["POST /api/pull", "DELETE /api/delete"])
         self.assertEqual(self.started, [])
 
+    def test_a_refused_head_of_exactly_the_limit_is_answered(self):
+        first = b"POST /api/pull HTTP/1.1\r\nX-Pad: "
+        head = first + b"a" * (relay.HEAD_LIMIT - len(first) - 4) + b"\r\n\r\n"
+        self.assertEqual(len(head), relay.HEAD_LIMIT)
+        self.assertEqual(self.send(head), relay.REFUSAL)
+        self.wait_idle()
+        self.assertEqual(self.send(head[:-4] + b"a\r\n\r\n"), b"")
+        self.wait_idle()
+        self.assertEqual(self.started, [])
+
+    def test_a_refused_head_whose_bare_lf_arrives_with_its_end_is_answered(self):
+        self.assertEqual(self.send(b"DELETE /api/delete HTTP/1.1\r\nX: a\nb\r\n\r\n"),
+                         relay.REFUSAL)
+        self.wait_idle()
+        self.assertEqual(self.relay.requests, ["DELETE /api/delete"])
+        self.assertEqual(self.started, [])
+
     def test_a_refused_body_is_read_so_the_answer_arrives(self):
         body = "x" * 300000
         got = self.send(("POST /api/pull HTTP/1.1" + CRLF + "Content-Length: " + str(len(body))

@@ -48,11 +48,13 @@ The relay forwards only three calls: `GET /api/tags`, `POST /api/show` and
 lowercase method, a trailing slash or any other endpoint, such as pull or delete, is
 refused. The relay reads the whole head before it starts `winpipe.py`. A refused request
 gets a `403 Forbidden` from the relay itself, starts no `winpipe.py` and sends Ollama
-nothing. It is still recorded. The endpoint is checked as soon as the head ends, so a
-refused endpoint gets the 403 even when its body framing breaks a rule, such as a chunked
-body. A head of 8192 bytes or more, or one that stops being strictly CRLF before it ends,
-is recorded and closed with no answer, whatever its endpoint. A query string on an
-allowed path is forwarded as written.
+nothing. It is still recorded. The endpoint is checked as soon as the head's blank line
+arrives, so a refused endpoint gets the 403 even when its head breaks another rule, such
+as a chunked body or a bare LF that arrived in the same read as the blank line. A head
+gets no answer, whatever its endpoint, only when its blank line never arrives: the head
+runs over 8192 bytes, a read leaves it unfinished and not strictly CRLF (a bare LF or CR,
+a folded line or a NUL), or the client stops sending. It is still recorded. A query string
+on an allowed path is forwarded as written.
 
 Inside srt, the client calls `http://127.0.0.1:11434` through srt's proxy. srt checks
 the destination against the settings, then dials WSL loopback, where the relay listens.
