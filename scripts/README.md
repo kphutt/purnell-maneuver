@@ -55,6 +55,8 @@ be 7 days old before `uv lock` picks it (`exclude-newer`).
   use, too many open files, a full disk or no memory. So is a build that fails without a
   compiler error in the source. Each error is rerun once. If any remain, no score is printed
   and the run exits 3.
+  A test that asserts on a fault phrase cannot score a catch, on the Python or the Rust side:
+  its own failure text reads as a machine fault, so keep such phrases out of assertion messages.
 - A timeout is never a catch. A test run may take 5 times the baseline's time, and at least
   45 seconds. Each timed-out mutant is retested once with three times both limits.
 - A mutant with no result counts as not killed, so the score reads "at least X%".

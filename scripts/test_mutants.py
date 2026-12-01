@@ -703,20 +703,23 @@ class EnvironmentFaults(unittest.TestCase):
         self.assertTrue(fault[0].endswith(f": {OSError(errno.ENOSPC, 'full')!r}"), fault[0])
 
     def test_a_direct_address_in_use_error_is_an_environment_fault(self):
-        self.assertEqual(self.run_dir("""
-            import errno, unittest
+        in_use = errno.EADDRINUSE  # a name that matches the pattern must stay out of a failure's source line
+        self.assertEqual(self.run_dir(f"""
+            import unittest
             class T(unittest.TestCase):
                 def test_bind(self):
-                    raise OSError(errno.EADDRINUSE, "in use")
+                    raise OSError({in_use}, "in use")
             """), mu.UNITTEST_ENV_ERROR)
 
     def test_a_wrapped_address_in_use_error_is_an_environment_fault(self):
-        self.assertEqual(self.run_dir("""
-            import errno, unittest
+        in_use = errno.EADDRINUSE
+        said = "Address already " + "in use"  # what the OS says; kept out of a failure's source line
+        self.assertEqual(self.run_dir(f"""
+            import unittest
             class T(unittest.TestCase):
                 def test_start(self):
                     try:
-                        raise OSError(errno.EADDRINUSE, "in use")
+                        raise OSError({in_use}, {said!r})
                     except OSError as cause:
                         raise RuntimeError("server failed to start") from cause
             """), mu.UNITTEST_ENV_ERROR)
@@ -740,6 +743,17 @@ class EnvironmentFaults(unittest.TestCase):
             crash = type(exc).__name__
         self.assertIsNone(crash)
         self.assertEqual(code, mu.UNITTEST_ENV_ERROR)
+
+    def test_a_failing_assertion_that_holds_a_fault_phrase_is_an_error(self):
+        # Chosen on purpose: the runner reads the whole failure text, so a test whose own message
+        # holds a fault phrase cannot score a catch. Telling it from a real machine fault would
+        # need the message and the fault kept apart, which unittest does not do.
+        self.assertEqual(self.run_dir("""
+            import unittest
+            class T(unittest.TestCase):
+                def test_bad(self):
+                    self.assertEqual(1, 2, "No space left " + "on device")
+            """), mu.UNITTEST_ENV_ERROR)
 
     def test_a_plain_assertion_failure_is_still_a_catch(self):
         self.assertEqual(self.run_dir("""
@@ -937,14 +951,16 @@ class ClassifyDetails(unittest.TestCase):
         self.assertEqual([(g.file, g.line, g.what) for g in got], [("a.rs", 0, "y")])
 
     def test_only_the_last_test_run_in_the_log_is_read(self):
+        # The phrase is built apart, so a failure's source line cannot hold it and read as a fault.
+        DISK_FULL = "os error " + "28\n"
         second = "*** cargo nextest run --locked --package=seal@0.1.0 --retries 0\n"
-        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER + "os error 28\n" + second + "FAILED")
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER + DISK_FULL + second + "FAILED")
         self.assertEqual(got.status, mu.KILLED)
         build = "*** cargo nextest run --no-run --package=seal@0.1.0\n"
-        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER + "os error 28\n" + build + "ok")
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER + DISK_FULL + build + "ok")
         self.assertEqual(got.status, mu.ERROR)
         # With no test command in the log, all of it is read.
-        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], "os error 28\n")
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], DISK_FULL)
         self.assertEqual(got.status, mu.ERROR)
 
     def test_python_details(self):
@@ -998,12 +1014,14 @@ class EnvironmentDetails(unittest.TestCase):
             self.assertTrue(mu.is_env_error(OSError(code, "x")), code)
 
     def test_fault_texts(self):
-        for text in ("Address already in use", "AddrInUse", "os error 98", "os error 99", "os error 10048",
+        for i, text in enumerate(("Address already in use", "AddrInUse", "os error 98", "os error 99", "os error 10048",
                      "os error 10049", "os error 10013", "os error 10055", "os error 24", "os error 23", "os error 28",
                      "os error 112", "os error 1455", "Too many open files", "No space left on device",
                      "There is not enough space on the disk", "memory allocation of 64 bytes failed",
-                     "Cannot allocate memory", "The paging file is too small"):
-            self.assertTrue(mu.ENV_FAULT.search(text), text)
+                     "Cannot allocate memory", "The paging file is too small")):
+            # The message is an index, not the text: a fault phrase in it would make the runner
+            # score this test's own catch as a machine fault.
+            self.assertTrue(mu.ENV_FAULT.search(text), f"fault text {i}")
         self.assertFalse(mu.ENV_FAULT.search("os error 2"))
 
 
