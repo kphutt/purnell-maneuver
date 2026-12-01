@@ -133,6 +133,11 @@ fn each_cell_refuses_every_normal_route_or_allows_exactly_the_needed_calls() {
             refused += 1;
         } else {
             // Exactly the needed-call set: no call more, none fewer, each a served route.
+            // Sorted, so the order of the slip's entries does not matter, and a duplicate or
+            // an extra entry still fails.
+            let (mut listed, mut needed) = (listed, needed);
+            listed.sort();
+            needed.sort();
             assert_eq!(listed, needed, "{path:?}");
             assert!(
                 needed_routes.iter().all(|call| routes.contains(call)),
