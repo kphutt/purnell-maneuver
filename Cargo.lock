@@ -19,6 +19,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "principal"
+version = "0.1.0"
+dependencies = [
+ "gate",
+ "seal",
+ "tinyjson",
+]
+
+[[package]]
 name = "seal"
 version = "0.1.0"
 dependencies = [
