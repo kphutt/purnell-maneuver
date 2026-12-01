@@ -1150,7 +1150,7 @@ class Credential(Loop):
                      ("127.0.0.1:8401", 5), ("127.0.0.1:123456", SEALED),
                      ("127.0.0.1:8401\n", SEALED)):
             with self.subTest(cred=cred):
-                with self.assertRaises(al.SettingsError):
+                with self.assertRaisesRegex(al.SettingsError, r"^credential must be \(host:port, token\)"):
                     settings(credential=cred)
         self.assertEqual(settings(credential=("a-b.c:1", "x")).credential, ("a-b.c:1", "x"))
         self.assertEqual(settings(credential=("a:1", "v3;k;1;a b;c")).credential[1], "v3;k;1;a b;c")
@@ -1172,14 +1172,18 @@ class CredentialCommand(Command):
         token_file.write_text(SEALED, encoding="ascii")
         bad = self.tmp / "bad"
         bad.write_bytes(b"\xff\xfe")
-        for extra in (["--credential-for", "127.0.0.1:8401"], ["--credential-file", str(token_file)],
-                      ["--credential-for", "127.0.0.1:8401", "--credential-file", str(self.tmp / "none")],
-                      ["--credential-for", "127.0.0.1:8401", "--credential-file", str(bad)]):
+        together = "agent_loop: --credential-for and --credential-file come together"
+        for extra, said in ((["--credential-for", "127.0.0.1:8401"], together),
+                            (["--credential-file", str(token_file)], together),
+                            (["--credential-for", "127.0.0.1:8401", "--credential-file", str(self.tmp / "none")],
+                             "agent_loop: cannot read the credential file: FileNotFoundError"),
+                            (["--credential-for", "127.0.0.1:8401", "--credential-file", str(bad)],
+                             "agent_loop: cannot read the credential file: UnicodeDecodeError")):
             with self.subTest(extra=extra):
                 o = self.ollama([chat_reply("x")])
                 code, _, err = self.main(self.argv(o.server.url) + extra, None)
                 self.assertEqual(code, 2)
-                self.assertIn("agent_loop:", err)
+                self.assertEqual(err.strip(), said)
                 self.assertEqual(o.server.requests, [])
 
 

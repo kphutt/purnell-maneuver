@@ -129,7 +129,8 @@ class Response:
 # A sender makes one HTTP request: (method, url, body or None, timeout) -> Response, and
 # takes extra request headers as the keyword `headers` only when a credential is sent.
 # It raises TransportError, and nothing else, when no status code came back.
-Sender = Callable[..., Response]
+# A type alias for readers; nothing reads it at run time.
+Sender = Callable[..., Response]  # pragma: no mutate
 
 TUNNEL_FAILED = re.compile(r"^Tunnel connection failed: (\d{3})\b")
 
@@ -880,8 +881,9 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--instruction", required=True, choices=sorted(INSTRUCTIONS))
     p.add_argument("--task", required=True)
     p.add_argument("--ollama", default="http://127.0.0.1:11434")
-    p.add_argument("--credential-for", help="HOST:PORT, the one authority the token goes to")
-    p.add_argument("--credential-file", help="a file holding the token, sent as a Bearer token")
+    # The two help texts are read by people only.
+    p.add_argument("--credential-for", help="HOST:PORT, the one authority the token goes to")  # nomut: String
+    p.add_argument("--credential-file", help="a file holding the token, sent as a Bearer token")  # nomut: String
     return p.parse_args(argv)
 
 
