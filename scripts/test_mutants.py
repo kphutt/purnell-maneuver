@@ -159,11 +159,12 @@ class ClassifyPython(unittest.TestCase):
     def test_reason_codes(self):
         report = {"mutant_trials": [
             self.trial(1, "Mutant Found"), self.trial(2, "Mutant Not Found"),
-            self.trial(3, "Trial Exceeded Timeout"), self.trial(4, "Other, See Description", "environment fault"),
+            self.trial(3, "Trial Exceeded Timeout"),
+            self.trial(4, "Other, See Description", "E\n" + "=" * 300 + "\nenvironment fault: test_bind: OSError(98)"),
         ]}
         got = mu.classify_python("lab/x/x.py", report, [])
         self.assertEqual([g.status for g in got], [mu.KILLED, mu.SURVIVED, mu.TIMEOUT, mu.ERROR])
-        self.assertIn("environment fault", got[3].detail)
+        self.assertEqual(got[3].detail, "environment fault: test_bind: OSError(98)")
 
     def test_a_planned_mutant_with_no_trial_has_no_result(self):
         got = mu.classify_python("lab/x/x.py", {"mutant_trials": [self.trial(1, "Mutant Found")]},

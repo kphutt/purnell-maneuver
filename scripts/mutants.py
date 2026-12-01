@@ -399,7 +399,9 @@ def classify_python(unit: str, report: dict, planned: list[list]) -> list[Mutant
         key = json.dumps([m["lineno"], m["col_offset"], m["end_lineno"], m["end_col_offset"], m["text"], m["mutator_name"]])
         code = r.get("reason_code")
         status = {"Mutant Found": KILLED, "Mutant Not Found": SURVIVED, "Trial Exceeded Timeout": TIMEOUT}.get(code, ERROR)
-        detail = "" if status != ERROR else _short(f"{code}: {r.get('reason_desc') or ''}", 200)
+        desc = r.get("reason_desc") or ""
+        fault = [line for line in desc.splitlines() if line.startswith("environment fault:")]
+        detail = "" if status != ERROR else _short(fault[0] if fault else f"{code}: {desc}", 200)
         what = f"{m['mutator_name']} -> {m['text']!r}"
         seen[key] = Mutant("python", unit, key, unit, m["lineno"], what, status, detail)
     for k in planned:
