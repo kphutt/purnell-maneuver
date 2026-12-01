@@ -579,7 +579,8 @@ def copy_tree(root: Path, dest: Path) -> None:
 
 
 def _git(root: Path, *args: str) -> str:
-    return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    # An encoding already means text mode, so text=True would be a no-op.
+    return subprocess.run(["git", *args], cwd=root, capture_output=True, encoding="utf-8", check=True).stdout
 
 
 def git_diff(root: Path, base: str, paths: list[str]) -> str:
