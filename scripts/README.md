@@ -70,8 +70,9 @@ the mutants would land on the wrong lines. Write them as escapes instead.
 
 Fix it with a test that fails on that mutation. If the mutation cannot change behaviour (an
 equivalent mutant), skip it by its exact name in `.cargo/mutants.toml`'s `exclude_re`, with a
-one-line reason above it. In Python, put `# pragma: no mutate` on the line, with the reason in
-the same comment. Never skip a whole file or function.
+one-line reason above it. In Python, put poodle's `# nomut: <Mutator>` on the line (such as
+`# nomut: String`), which skips only that kind of mutant there, or `# pragma: no mutate` to skip
+them all, with the reason in a comment just above. Never skip a whole file or function.
 
 ### Why poodle, and the two small additions
 

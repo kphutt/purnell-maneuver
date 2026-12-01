@@ -6,6 +6,7 @@ Run with `python -m unittest discover -s scripts -p "test_*.py"`.
 from __future__ import annotations
 
 import ast
+import datetime
 import errno
 import io
 import json
@@ -619,9 +620,9 @@ class EnvironmentFaults(unittest.TestCase):
                         raise OSError(errno.ENOSPC, "full")
             """), mu.UNITTEST_ENV_ERROR)
 
-    def run_dir(self, body: str) -> int:
+    def run_dir(self, body: str, name: str = "test_case.py") -> int:
         with tempfile.TemporaryDirectory() as tmp:
-            Path(tmp, "test_case.py").write_text(textwrap.dedent(body), encoding="utf-8")
+            Path(tmp, name).write_text(textwrap.dedent(body), encoding="utf-8")
             with redirect_stderr(io.StringIO()):
                 code = mu.run_unittest(tmp)
             for name in [n for n in sys.modules if n == "test_case"]:
@@ -632,6 +633,33 @@ class EnvironmentFaults(unittest.TestCase):
         self.assertEqual(self.run_dir("import unittest\nclass T(unittest.TestCase):\n def test_ok(self): pass\n"), 0)
         self.assertEqual(self.run_dir(
             "import unittest\nclass T(unittest.TestCase):\n def test_bad(self): self.assertEqual(1, 2)\n"), 1)
+        self.assertEqual(self.run_dir(
+            "import unittest\nclass T(unittest.TestCase):\n def test_raises(self): raise ValueError('x')\n"), 1)
+        self.assertEqual(self.run_dir("""
+            import unittest
+            class T(unittest.TestCase):
+                def test_sub(self):
+                    with self.subTest(n=1):
+                        raise ValueError("x")
+            """), 1)
+        # Only test_*.py files are tests.
+        self.assertEqual(self.run_dir("import unittest\nclass T(unittest.TestCase):\n def test_bad(self): self.fail()\n",
+                                      name="helper.py"), 0)
+
+    def test_an_environment_fault_is_named_on_stderr(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "test_case.py").write_text("import errno, unittest\nclass T(unittest.TestCase):\n"
+                                                 " def test_full(self): raise OSError(errno.ENOSPC, 'full')\n",
+                                                 encoding="utf-8")
+            with redirect_stderr(err):
+                code = mu.run_unittest(tmp)
+            sys.modules.pop("test_case", None)
+        self.assertEqual(code, 3)
+        fault = [line for line in err.getvalue().splitlines() if line.startswith("environment fault: ")]
+        self.assertEqual(len(fault), 1)
+        self.assertIn("test_full", fault[0])
+        self.assertTrue(fault[0].endswith(f": {OSError(errno.ENOSPC, 'full')!r}"), fault[0])
 
     def test_a_port_that_cannot_bind_is_an_environment_fault(self):
         holder = socket.socket()
@@ -1337,6 +1365,30 @@ class MainRun(SharedRepo):
                 self.run_main(["--diff", "no-such-base"], [])
         self.assertEqual(stop.exception.code, 2)
         self.assertRegex(err.getvalue(), r"error: git diff against no-such-base failed: fatal: \S")
+
+    def test_two_runs_in_one_second_share_its_folder(self):
+        class Clock(datetime.datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return cls(2026, 1, 2, 3, 4, 5)
+
+        with mock.patch.object(mu.datetime, "datetime", Clock):
+            self.assertEqual(self.run_main(["--diff", "HEAD", "docs"], [])[-1].name, "20260102-030405")
+            self.assertEqual(self.run_main(["--diff", "HEAD", "docs"], [])[0], mu.NOTHING_SELECTED)
+
+
+class RunAsAScript(unittest.TestCase):
+    """poodle starts `python mutants.py --unittest DIR` for each mutant."""
+
+    STARTS_PROCESSES = True
+
+    def test_the_exit_code_reaches_the_shell(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "test_one.py").write_text("import unittest\nclass T(unittest.TestCase):\n"
+                                                " def test_bad(self): self.fail()\n", encoding="utf-8")
+            proc = subprocess.run([sys.executable, mu.__file__, "--unittest", tmp], capture_output=True, text=True)
+        self.assertEqual(proc.returncode, 1, proc.stderr)
+        self.assertIn("Ran 1 test", proc.stderr)
 
 
 def load_tests(loader, tests, pattern):

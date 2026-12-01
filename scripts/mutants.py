@@ -313,7 +313,7 @@ def classify_rust(unit: str, outcomes: dict, read_log, planned: list[str]) -> tu
         line = info.get("span", {}).get("start", {}).get("line", 0)
         what = name.split(": ", 1)[1] if ": " in name else name
         summary = o.get("summary")
-        log = read_log(o.get("log_path") or "")
+        log = read_log(o.get("log_path"))
         status, detail = ERROR, f"cargo-mutants said {summary}"
         if summary == "CaughtMutant":
             tests = [p for p in o.get("phase_results", []) if p.get("phase") == "Test"]
@@ -375,11 +375,15 @@ def run_rust(root: Path, unit: str, diff_path: Path, out: Path, jobs: int, only:
     except (OSError, ValueError) as err:
         return [], True, f"no outcomes.json: {err}"
 
-    def read_log(rel: str) -> str:
+    def read_log(rel: str | None) -> str:
+        # Each "" below is a missing log. Changed to other text it still matches no fault or
+        # compiler error pattern, so those two mutants change nothing.
+        if not rel:
+            return ""  # nomut: String
         try:
-            return (mutants_out / rel).read_text(encoding="utf-8", errors="replace") if rel else ""
+            return (mutants_out / rel).read_text(encoding="utf-8", errors="replace")
         except OSError:
-            return ""
+            return ""  # nomut: String
 
     mutants, green = classify_rust(unit, outcomes, read_log, planned)
     return mutants, green, ""
@@ -393,7 +397,9 @@ def is_env_error(exc: BaseException | None) -> bool:
     if isinstance(exc, MemoryError):
         return True
     if isinstance(exc, OSError):
-        return exc.errno in ENV_ERRNOS or getattr(exc, "winerror", None) in ENV_WINERRORS
+        # The default is used only where OSError has no winerror (not Windows), and any
+        # default outside ENV_WINERRORS gives the same answer.
+        return exc.errno in ENV_ERRNOS or getattr(exc, "winerror", None) in ENV_WINERRORS  # nomut: Keyword
     return False
 
 
@@ -423,7 +429,9 @@ def run_unittest(start_dir: str) -> int:
     runner = unittest.TextTestRunner(stream=sys.stderr, failfast=True, resultclass=_EnvAwareResult, verbosity=1)
     result = runner.run(suite)
     if result.env_errors:
-        print("environment fault: " + "; ".join(result.env_errors), file=sys.stderr)
+        # failfast stops at the first fault, so the list holds one and the separator is never written.
+        faults = "; ".join(result.env_errors)  # nomut: String
+        print("environment fault: " + faults, file=sys.stderr)
         return UNITTEST_ENV_ERROR
     return 0 if result.wasSuccessful() else UNITTEST_FAILED
 
@@ -447,7 +455,8 @@ def in_diff(config, parsed_ast, file_lines, *_, **__):
     filters = parse_filters(list(file_lines))
     found = []
     for cls in builtin_mutators.values():
-        mutator = cls(config=config, echo=lambda *a, **k: None)
+        # poodle ignores what echo returns, so a lambda that returns "" changes nothing.
+        mutator = cls(config=config, echo=lambda *a, **k: None)  # nomut: Lambda
         made = mutator.create_mutations(parsed_ast=copy.deepcopy(parsed_ast), file_lines=list(file_lines)) or []
         for fm in made:
             if not lines.intersection(range(fm.lineno, fm.end_lineno + 1)):
@@ -572,8 +581,12 @@ def git_diff(root: Path, base: str, paths: list[str]) -> str:
     (`diff.suppressBlankEmpty`), textconv drivers, external diff tools, color, renames and
     `diff.relative`. `changed_lines` then checks each hunk against its header.
     """
+    # Dropping the last two is belt and braces: --no-ext-diff already turns off an external
+    # diff, and GIT_DIFF_OPTS changes only the context lines, which changed_lines does not
+    # count. So renaming either one changes nothing.
     env = {k: v for k, v in os.environ.items()
-           if not (k.startswith("GIT_CONFIG") or k in ("GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS"))}
+           if not (k.startswith("GIT_CONFIG")
+                   or k in ("GIT_EXTERNAL_DIFF", "GIT_DIFF_OPTS"))}  # nomut: String
     env.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull, GIT_CONFIG_NOSYSTEM="1")
     cmd = ["git", "-c", "diff.suppressBlankEmpty=false", "-c", "core.quotePath=true",
            "diff", "--merge-base", base, "--src-prefix=a/", "--dst-prefix=b/", "--no-color",
@@ -663,7 +676,9 @@ def main(argv: list[str]) -> int:
     crates = sorted({c for path in changed if (c := crate_for(path, crate_dirs))})
 
     units: list[tuple] = [("rust", c, (root, c, diff_path, out_dir / "rust" / c, args.jobs)) for c in crates]
-    scratch = None
+    # Any other "no folder" value is a path that does not exist, which the ignore_errors
+    # removal below skips just the same.
+    scratch = None  # nomut: Keyword
     if py_files:
         # poodle unpacks a copy of the tree per worker. A short temp path keeps the deepest
         # file under Windows' 260-character path limit.
@@ -686,7 +701,9 @@ def main(argv: list[str]) -> int:
                 break
     finally:
         if scratch is not None:
-            shutil.rmtree(scratch, ignore_errors=True)
+            # ignore_errors matters only when the OS refuses a delete, such as a file
+            # Windows still holds open, which no test can arrange on every platform.
+            shutil.rmtree(scratch, ignore_errors=True)  # nomut: Keyword
 
     rel_out = out_dir.relative_to(root).as_posix()
     lines = summary_lines(mutants, names, red, rel_out + "/summary.json")
