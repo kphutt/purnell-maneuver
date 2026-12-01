@@ -14,8 +14,8 @@ The rules, which `scripts/test_mutants.py` tests:
   scored and the run exits 3.
 - Only an exit code that means a test failed counts as a catch: 100 from nextest, 1 from
   the unittest runner below. Any other result is an error. So is a catch whose test output
-  shows an environment fault, such as a port already in use, a full disk or no memory, and
-  so is a build that fails without a compiler error in the source. Each error is rerun once.
+  shows an environment fault, such as a port already in use, a full disk or no memory, so
+  is a catch whose test log is missing, unreadable or empty, and so is a build that fails without a compiler error in the source. Each error is rerun once.
   If any remain, no score is printed and the run exits 3.
 - A timeout is its own bucket, never a catch. Each timed-out mutant is retested once with
   three times the limit.
@@ -323,6 +323,10 @@ def classify_rust(unit: str, outcomes: dict, read_log, planned: list[str]) -> tu
             code = tests[-1].get("process_status") if tests else None
             if code != {"Failure": NEXTEST_TEST_FAILED}:
                 status, detail = ERROR, f"test exit {code}, not a test failure"
+            elif not log.strip():
+                # With no log the fault check has nothing to read, and a full disk is the likeliest
+                # cause. A catch needs evidence that the test failure was not the machine's.
+                status, detail = ERROR, "caught, but its test log is missing, unreadable or empty"
             elif ENV_FAULT.search(_test_output(log)):
                 status, detail = ERROR, "environment fault in the test output"
             else:
@@ -383,14 +387,14 @@ def run_rust(root: Path, unit: str, diff_path: Path, out: Path, jobs: int, only:
         return [], True, f"no outcomes.json: {err}"
 
     def read_log(rel: str | None) -> str:
-        # Each "" below is a missing log. Changed to other text it still matches no fault or
-        # compiler error pattern, so those two mutants change nothing.
+        # A missing or unreadable log reads as "". classify_rust scores a caught mutant with
+        # such a log as an error, never a kill.
         if not rel:
-            return ""  # nomut: String
+            return ""
         try:
             return (mutants_out / rel).read_text(encoding="utf-8", errors="replace")
         except OSError:
-            return ""  # nomut: String
+            return ""
 
     mutants, green = classify_rust(unit, outcomes, read_log, planned)
     return mutants, green, ""

@@ -158,6 +158,14 @@ class ClassifyRust(unittest.TestCase):
         (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], log)
         self.assertEqual(got.status, mu.KILLED)
 
+    def test_a_catch_with_no_readable_log_is_an_error(self):
+        # Missing, unreadable, empty and no path all reach classify_rust as an empty log.
+        for log in ("", "  " + chr(10)):
+            with self.subTest(log=log):
+                (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], log)
+                self.assertEqual((got.status, got.detail),
+                                 (mu.ERROR, "caught, but its test log is missing, unreadable or empty"))
+
     def test_no_baseline_outcome_is_not_green(self):
         _, green = mu.classify_rust("seal", {"outcomes": []}, lambda _: "", [])
         self.assertFalse(green)
@@ -1089,9 +1097,10 @@ class RunRust(unittest.TestCase):
         fake = FakeRun(listed, self.cargo_mutants(outcomes=outcomes, logs=logs))
         found, green, error = self.run_rust(fake)
         self.assertEqual((green, error), (True, ""))
-        # A log that cannot be read, or has no path, reads as empty.
+        # A caught mutant whose log cannot be read, or has no path, is an error, never a kill.
         self.assertEqual([(x.key, x.status) for x in found],
-                         [(NAME, mu.KILLED), (NAME_2, mu.ERROR), (NAME_3, mu.KILLED), ("x:1:1: y", mu.KILLED)])
+                         [(NAME, mu.KILLED), (NAME_2, mu.ERROR), (NAME_3, mu.ERROR), ("x:1:1: y", mu.ERROR)])
+        self.assertEqual(found[2].detail, "caught, but its test log is missing, unreadable or empty")
         base = ["cargo", "mutants", "-p", "seal", "--in-diff", "d.patch"]
         self.assertEqual(fake.calls[0], (base + ["--list", "--json"],
                                          {"cwd": self.root, "capture_output": True, "text": True, "encoding": "utf-8"}))
@@ -1122,6 +1131,20 @@ class RunRust(unittest.TestCase):
                 fake = FakeRun(done(stdout=stdout))
                 self.assertEqual(self.run_rust(fake), ([], True, ""))
                 self.assertEqual(len(fake.calls), 1)
+
+    def test_a_catch_with_an_unreadable_or_empty_log_file_is_an_error(self):
+        listed = done(stdout=json.dumps([{"name": NAME}, {"name": NAME_2}]))
+        outcomes = [BASELINE_OK, outcome(NAME, "CaughtMutant", {"Failure": 100}, "log/dir"),
+                    outcome(NAME_2, "CaughtMutant", {"Failure": 100}, "log/empty.log")]
+
+        def reply(cmd, kwargs):
+            out = self.cargo_mutants(outcomes=outcomes, logs={"log/empty.log": b""})(cmd, kwargs)
+            (self.out / "mutants.out" / "log" / "dir").mkdir()  # a folder cannot be read as a file
+            return out
+
+        found, _, error = self.run_rust(FakeRun(listed, reply))
+        self.assertEqual(error, "")
+        self.assertEqual([(x.key, x.status) for x in found], [(NAME, mu.ERROR), (NAME_2, mu.ERROR)])
 
     def test_the_exit_code_of_the_run(self):
         listed = done(stdout=json.dumps([{"name": NAME}]))
