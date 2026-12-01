@@ -635,7 +635,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--diff", metavar="BASE", help="mutate the lines changed since the merge base with BASE")
     parser.add_argument("--jobs", type=int, default=2, help="parallel builds or test runs (default 2)")
-    parser.add_argument("--unittest", metavar="DIR", help=argparse.SUPPRESS)
+    parser.add_argument("--unittest", help=argparse.SUPPRESS)
     parser.add_argument("paths", nargs="*", help="limit the diff to these paths")
     args = parser.parse_args(argv)
     if args.unittest:
