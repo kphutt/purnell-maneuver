@@ -65,8 +65,11 @@ The seven records `docs/run-record.md` lists, and nothing else, so the reader ac
 
 - the test-API's access-log, and the gate's spans
 - the agent loop's spans, copied from its own file once it ends. A line is copied only when
-  every resource in it is the agent loop's, so nothing the agent writes inside srt can stand
-  in for the gate's or the test-API's records. The launcher's span counts the lines dropped.
+  every resource in it has exactly one `service.name`, the agent loop's, and the run-record
+  reader would accept the line. So nothing the agent writes inside srt can stand in for the
+  gate's or the test-API's records, not even a resource that names a second service. The
+  launcher's span counts the lines dropped. The loop's printed result is read only when it is
+  strict JSON with exactly the loop's five keys.
 - the model traffic: one span per request the relay recorded, with `service.name` `relay`,
   named by the method and path, with `purnell.relay.forwarded` saying whether the relay passed
   it to the model. These sit apart from the gate's decision-log, which is `logs.jsonl`.

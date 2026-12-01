@@ -63,6 +63,10 @@ SERVICE = "launcher"
 # How a run ended, besides the loop's own stop reasons.
 TIMEOUT, INTERRUPTED, NO_RESULT = "timeout", "interrupted", "no_result"
 LOOP_REASONS = ("answered", "step_cap", "model_error")
+# The keys of the line the loop prints, and no others (lab/agent/README.md).
+RESULT_KEYS = frozenset({"run_id", "answer", "stop_reason", "steps", "tool_calls"})
+# The one service.name entry a resource of the agent loop's carries.
+AGENT_SERVICE = {"key": "service.name", "value": {"stringValue": agent_loop.SERVICE_NAME}}
 NOT_STARTED = "interrupted before the run started; no run folder made"
 
 
@@ -480,15 +484,19 @@ def run_agent(cfg: Config, run: Run, srt: tuple[Path, Path], traceparent: str) -
 
 
 def last_result(out: str, run_id: str) -> dict | None:
-    """The loop's printed result: its last stdout line, for this run, with a known reason."""
+    """The loop's printed result: its last stdout line, for this run, with a known reason.
+
+    The line must be strict JSON with exactly the loop's keys, so it holds no second value,
+    a repeated key included, beside the one read.
+    """
     lines = out.strip().splitlines()
     if not lines:
         return None
     try:
-        result = json.loads(lines[-1])
-    except ValueError:
+        result = run_record._strict_json(lines[-1], "the loop's result")
+    except run_record.Refused:
         return None
-    if not isinstance(result, dict) or result.get("run_id") != run_id:
+    if not isinstance(result, dict) or set(result) != RESULT_KEYS or result["run_id"] != run_id:
         return None
     if result.get("stop_reason") not in LOOP_REASONS:
         return None
@@ -499,8 +507,11 @@ def last_result(out: str, run_id: str) -> dict | None:
 def agent_lines(path: Path) -> tuple[list[str], int]:
     """The agent loop's span lines to keep, and how many were dropped.
 
-    Only a TracesData line whose every resource is the agent loop's is kept, so nothing the
-    agent writes inside srt can stand in for the gate's or the test-API's records.
+    Only a TracesData line whose every resource names exactly one service, the agent loop, is
+    kept, so nothing the agent writes inside srt can stand in for the gate's or the test-API's
+    records. A resource that also names another service is dropped, since a reader takes the
+    first entry, and so is a line the run-record reader would refuse, such as one that repeats
+    a key.
     """
     kept, dropped = [], 0
     try:
@@ -509,14 +520,14 @@ def agent_lines(path: Path) -> tuple[list[str], int]:
         return [], 0
     for line in text.splitlines():
         try:
-            data = json.loads(line)
+            data = run_record._strict_json(line, "an agent span line")
             resources = data["resourceSpans"]
             ok = set(data) == {"resourceSpans"} and bool(resources) and all(
-                {"key": "service.name", "value": {"stringValue": agent_loop.SERVICE_NAME}}
-                in rs["resource"]["attributes"]
+                [a for a in rs["resource"]["attributes"] if a["key"] == "service.name"]
+                == [AGENT_SERVICE]
                 for rs in resources
             )
-        except (ValueError, TypeError, KeyError):
+        except (run_record.Refused, TypeError, KeyError):
             ok = False
         if ok:
             kept.append(line)

@@ -223,7 +223,9 @@ class Pieces(unittest.TestCase):
                              reason)
         for out in ("", "\n", "not json", json.dumps({**good, "run_id": "f" * 32}),
                     json.dumps({**good, "stop_reason": "other"}), json.dumps({**good, "answer": 5}),
-                    json.dumps([good]), json.dumps(good) + "\ntrailing"):
+                    json.dumps([good]), json.dumps(good) + "\ntrailing",
+                    json.dumps({**good, "extra": 1}), json.dumps({k: v for k, v in good.items() if k != "steps"}),
+                    json.dumps(good)[:-1] + ', "answer": "y"}', json.dumps({**good, "steps": float("nan")})):
             with self.subTest(out=out):
                 self.assertIsNone(launch.last_result(out, RUN_ID))
 
@@ -234,16 +236,30 @@ class Pieces(unittest.TestCase):
             data.update(extra or {})
             return json.dumps(data)
 
+        def named(*services: str, other: list | None = None) -> str:
+            entries = [{"key": "service.name", "value": {"stringValue": s}} for s in services]
+            return json.dumps({"resourceSpans": [{"resource": {"attributes": (other or []) + entries},
+                                                  "scopeSpans": []}]})
+
         mixed = json.loads(line("agent-loop"))
         mixed["resourceSpans"].append(json.loads(line("test-api"))["resourceSpans"][0])
+        run = {"key": "purnell.run.id", "value": {"stringValue": RUN_ID}}
         path = self.tmp / "agent.jsonl"
         lines = [line("agent-loop"), line("gate"), line("test-api"), json.dumps(mixed), "garbage",
                  line("agent-loop", {"resourceLogs": []}), json.dumps({"resourceSpans": []}),
-                 json.dumps({"resourceSpans": [{}]}), "[1]", line("agent-loop")]
+                 json.dumps({"resourceSpans": [{}]}), "[1]",
+                 # A second service.name, in either order, reads as the other service's.
+                 named("test-api", "agent-loop"), named("agent-loop", "test-api"),
+                 named("agent-loop", "agent-loop"), named(),
+                 json.dumps({"resourceSpans": [{"resource": {"attributes": ["x"]}}]}),
+                 # A line the reader would refuse: a repeated key, or NaN.
+                 line("agent-loop").replace('"scopeSpans": []', '"scopeSpans": [], "scopeSpans": []'),
+                 named("agent-loop", other=[{"key": "n", "value": {"doubleValue": "NAN"}}]).replace('"NAN"', "NaN"),
+                 named("agent-loop", other=[run]), line("agent-loop")]
         path.write_text("\n".join(lines) + "\n", encoding="utf-8")
         kept, dropped = launch.agent_lines(path)
-        self.assertEqual(kept, [lines[0], lines[-1]])
-        self.assertEqual(dropped, 8)
+        self.assertEqual(kept, [lines[0], lines[-2], lines[-1]])
+        self.assertEqual(dropped, 15)
         self.assertEqual(launch.agent_lines(self.tmp / "none"), ([], 0))
         (self.tmp / "bad").write_bytes(b"\xff")
         self.assertEqual(launch.agent_lines(self.tmp / "bad"), ([], 0))
