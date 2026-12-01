@@ -671,6 +671,19 @@ class RelayRefusal(unittest.TestCase):
         self.assertEqual(self.relay.requests, ["POST /api/pull"])
         self.assertEqual(self.started, [])
 
+    def test_a_refused_head_that_never_ends_cleanly_gets_no_answer(self):
+        got = self.send(("POST /api/pull HTTP/1.1" + CRLF + "X-Pad: " + "a" * 9000 + CRLF
+                         + CRLF).encode())
+        self.assertEqual(got, b"")
+        self.wait_idle()
+        c = socket.create_connection(("127.0.0.1", self.relay.port), timeout=10)
+        self.addCleanup(c.close)
+        c.sendall(b"DELETE /api/delete HTTP/1.1\r\nX: a\nb\r\n")
+        self.assertEqual(c.recv(100), b"")
+        self.wait_idle()
+        self.assertEqual(self.relay.requests, ["POST /api/pull", "DELETE /api/delete"])
+        self.assertEqual(self.started, [])
+
     def test_a_refused_body_is_read_so_the_answer_arrives(self):
         body = "x" * 300000
         got = self.send(("POST /api/pull HTTP/1.1" + CRLF + "Content-Length: " + str(len(body))
