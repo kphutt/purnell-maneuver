@@ -418,6 +418,20 @@ class RelayLifecycle(unittest.TestCase):
         self.assertEqual(self.relay.active, [])
         self.assertEqual(self.relay.requests, ["GET /api/tags"])
 
+    def test_on_request_sees_each_recorded_request_refused_or_not(self):
+        seen = []
+        hooked = relay.Relay(sys.executable, self.echo, port=0, on_request=seen.append).start()
+        self.addCleanup(hooked.stop)
+        for head in ("GET /api/tags HTTP/1.1", "POST /api/pull HTTP/1.1"):
+            c = socket.create_connection(("127.0.0.1", hooked.port), timeout=10)
+            self.addCleanup(c.close)
+            c.sendall((head + CRLF + CRLF).encode())
+            self.assertNotEqual(c.recv(100), b"")
+        self.wait_for(lambda: len(seen) == 2)
+        self.assertEqual(seen, ["GET /api/tags", "POST /api/pull"])
+        self.assertEqual(seen, hooked.requests)
+        self.assertIsNone(self.relay.on_request)
+
     def test_a_second_request_on_a_connection_is_recorded_not_forwarded(self):
         c = self.client()
         c.sendall(("POST /api/show HTTP/1.1" + CRLF + "Content-Length: 2" + CRLF + CRLF + "{}"

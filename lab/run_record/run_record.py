@@ -97,10 +97,15 @@ def _strict_json(text: str, where: str) -> object:
 
     try:
         return json.loads(text, object_pairs_hook=pairs, parse_constant=constant)
+    except Refused:
+        raise
     except json.JSONDecodeError as err:
         raise Refused(f"{where}: not JSON ({err.msg})") from None
     except RecursionError:
         raise Refused(f"{where}: nested too deeply") from None
+    except ValueError:
+        # Python refuses to turn an integer of more than 4300 digits into a number.
+        raise Refused(f"{where}: a number too long to read") from None
 
 
 def _read_text(path: Path) -> str:
@@ -165,39 +170,77 @@ def _check_attributes(holder: dict, run_id: str, where: str) -> None:
             raise Refused(f"{where}: {RUN_ID_ATTRIBUTE} differs from the folder's {run_id}")
 
 
+# The deepest nesting an OTLP line may have, counting each object and list. A span or log
+# record from the lab sits 7 levels down and its attribute values a few more, so 64 is far above
+# any real line and far below Python's parser limit. A fixed limit, unlike the parser's, does not
+# depend on how deep the call stack already is (it does on Python 3.11), so a line gets the same
+# verdict wherever it is checked.
+MAX_DEPTH = 64
+
+
+def _depth(value: object) -> int:
+    """How deeply objects and lists nest in a parsed value, by an iterative walk."""
+    deepest, stack = 0, [(value, 1)]
+    while stack:
+        item, level = stack.pop()
+        if isinstance(item, dict):
+            children = list(item.values())
+        elif isinstance(item, list):
+            children = item
+        else:
+            continue
+        deepest = max(deepest, level)
+        stack.extend((child, level + 1) for child in children)
+    return deepest
+
+
+def check_line(name: str, line: str, run_id: str, where: str | None = None) -> list[Entry]:
+    """One line of an OTLP record, `traces.jsonl` or `logs.jsonl`, checked by the reader's
+    rules for this run. Returns its spans or log records, or raises Refused.
+
+    The reader checks every line with it, and a launcher uses it to keep only lines the reader
+    would accept. `where` names the line in a refusal; the file name by default.
+    """
+    top, scope_key, record_key = OTLP_RECORDS[name]
+    where = name if where is None else where
+    data = _strict_json(line, where)
+    if _depth(data) > MAX_DEPTH:
+        raise Refused(f"{where}: nested deeper than {MAX_DEPTH}")
+    if not isinstance(data, dict) or set(data) != {top}:
+        raise Refused(f"{where}: must be an object holding only {top}")
+    entries: list[Entry] = []
+    for resource_entry in _objects(data, top, where):
+        resource = resource_entry.get("resource", {})
+        if not isinstance(resource, dict):
+            raise Refused(f"{where}: resource must be an object")
+        _check_attributes(resource, run_id, f"{where} resource")
+        for scope_entry in _objects(resource_entry, scope_key, where):
+            scope = scope_entry.get("scope", {})
+            if not isinstance(scope, dict):
+                raise Refused(f"{where}: scope must be an object")
+            _check_attributes(scope, run_id, f"{where} scope")
+            for record in _objects(scope_entry, record_key, where):
+                if record.get("traceId") != run_id:
+                    raise Refused(
+                        f"{where}: traceId {record.get('traceId')!r}"
+                        f" differs from the folder's {run_id}"
+                    )
+                _check_attributes(record, run_id, where)
+                for event in _objects(record, "events", where):
+                    _check_attributes(event, run_id, f"{where} event")
+                for link in _objects(record, "links", where):
+                    _check_attributes(link, run_id, f"{where} link")
+                entries.append(Entry(resource, scope, record))
+    return entries
+
+
 def _read_otlp(path: Path, run_id: str) -> list[Entry]:
-    top, scope_key, record_key = OTLP_RECORDS[path.name]
     lines = _read_text(path).split("\n")
     if lines[-1] == "":
         lines.pop()
     entries: list[Entry] = []
     for number, line in enumerate(lines, start=1):
-        where = f"{path.name} line {number}"
-        data = _strict_json(line, where)
-        if not isinstance(data, dict) or set(data) != {top}:
-            raise Refused(f"{where}: must be an object holding only {top}")
-        for resource_entry in _objects(data, top, where):
-            resource = resource_entry.get("resource", {})
-            if not isinstance(resource, dict):
-                raise Refused(f"{where}: resource must be an object")
-            _check_attributes(resource, run_id, f"{where} resource")
-            for scope_entry in _objects(resource_entry, scope_key, where):
-                scope = scope_entry.get("scope", {})
-                if not isinstance(scope, dict):
-                    raise Refused(f"{where}: scope must be an object")
-                _check_attributes(scope, run_id, f"{where} scope")
-                for record in _objects(scope_entry, record_key, where):
-                    if record.get("traceId") != run_id:
-                        raise Refused(
-                            f"{where}: traceId {record.get('traceId')!r}"
-                            f" differs from the folder's {run_id}"
-                        )
-                    _check_attributes(record, run_id, where)
-                    for event in _objects(record, "events", where):
-                        _check_attributes(event, run_id, f"{where} event")
-                    for link in _objects(record, "links", where):
-                        _check_attributes(link, run_id, f"{where} link")
-                    entries.append(Entry(resource, scope, record))
+        entries += check_line(path.name, line, run_id, f"{path.name} line {number}")
     return entries
 
 

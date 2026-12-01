@@ -1097,5 +1097,95 @@ class Command(Loop):
         self.assertIn("weights", err)
 
 
+SEALED = "v3;test-only-principal;1;" + RUN_ID + ";http GET http 127.0.0.1:8401 /orders/4471;sig"
+
+
+class Credential(Loop):
+    """The token goes only to the one authority it is for, and never into a span."""
+
+    def authority(self) -> str:
+        return self.api.url.removeprefix("http://")
+
+    def test_credential_for_needs_the_exact_authority_over_http(self) -> None:
+        cred = ("127.0.0.1:8401", SEALED)
+        self.assertEqual(al.credential_for("http://127.0.0.1:8401/orders/4471", cred), SEALED)
+        self.assertEqual(al.credential_for("http://127.0.0.1:8401", cred), SEALED)
+        for url in ("https://127.0.0.1:8401/orders/4471", "http://127.0.0.1:8403/orders/4471",
+                    "http://localhost:8401/orders/4471", "http://127.0.0.1:84011/x",
+                    "http://user@127.0.0.1:8401/x", "http://127.0.0.1/x", "http://[::1/x"):
+            with self.subTest(url=url):
+                self.assertIsNone(al.credential_for(url, cred))
+        self.assertIsNone(al.credential_for("http://127.0.0.1:8401/x", None))
+
+    def test_the_token_is_sent_to_its_authority_only_and_never_recorded(self) -> None:
+        other = Server(api_handler)
+        self.addCleanup(other.close)
+        o = self.ollama([
+            chat_reply("", [tool_call(self.api.url + "/orders/4471"), tool_call(other.url + "/orders/4471")]),
+            chat_reply("Shipped."),
+        ])
+        self.run_loop(o, credential=(self.authority(), SEALED))
+        self.assertEqual(self.api.headers[0].get("Authorization"), f"Bearer {SEALED}")
+        self.assertNotIn("Authorization", other.headers[0])
+        self.assertTrue(all("Authorization" not in h for h in o.server.headers))
+        sent = [self.attrs(s)["purnell.tool.credential_sent"] for s in self.by_name("execute_tool")]
+        self.assertEqual(sent, [True, False])
+        self.assertNotIn(SEALED, self.traces.read_text(encoding="utf-8"))
+
+    def test_without_a_credential_no_token_is_sent(self) -> None:
+        o = self.ollama([chat_reply("", [tool_call(self.api.url + "/orders/4471")]), chat_reply("x")])
+        self.run_loop(o)
+        self.assertNotIn("Authorization", self.api.headers[0])
+        self.assertIs(self.attrs(self.by_name("execute_tool")[0])["purnell.tool.credential_sent"], False)
+
+    def test_a_call_the_loop_does_not_send_records_no_credential_flag(self) -> None:
+        o = self.ollama([chat_reply("", [tool_call("ftp://127.0.0.1/x")]), chat_reply("x")])
+        self.run_loop(o, credential=(self.authority(), SEALED))
+        self.assertNotIn("purnell.tool.credential_sent", self.attrs(self.by_name("execute_tool")[0]))
+
+    def test_bad_credentials_are_settings_errors(self) -> None:
+        for cred in (("127.0.0.1:8401",), ("127.0.0.1:8401", ""), ("127.0.0.1:8401", " a"), ("127.0.0.1:8401", "a "), ("127.0.0.1:8401", "a\tb"),
+                     ("http://127.0.0.1:8401", SEALED), ("127.0.0.1", SEALED), ("Host:1", SEALED),
+                     ("127.0.0.1:8401", "tok\n"), ["127.0.0.1:8401", SEALED], (1, SEALED),
+                     ("127.0.0.1:8401", 5), ("127.0.0.1:123456", SEALED),
+                     ("127.0.0.1:8401\n", SEALED)):
+            with self.subTest(cred=cred):
+                with self.assertRaisesRegex(al.SettingsError, r"^credential must be \(host:port, token\)"):
+                    settings(credential=cred)
+        self.assertEqual(settings(credential=("a-b.c:1", "x")).credential, ("a-b.c:1", "x"))
+        self.assertEqual(settings(credential=("a:1", "v3;k;1;a b;c")).credential[1], "v3;k;1;a b;c")
+
+
+class CredentialCommand(Command):
+    def test_the_credential_flags_send_the_token_from_its_file(self) -> None:
+        token_file = self.tmp / "token"
+        token_file.write_text(SEALED + "\n", encoding="ascii")
+        o = self.ollama([chat_reply("", [tool_call(self.api.url + "/orders/4471")]), chat_reply("x")])
+        argv = self.argv(o.server.url) + ["--credential-for", self.api.url.removeprefix("http://"),
+                                          "--credential-file", str(token_file)]
+        code, _, _ = self.main(argv, None)
+        self.assertEqual(code, 0)
+        self.assertEqual(self.api.headers[0].get("Authorization"), f"Bearer {SEALED}")
+
+    def test_the_credential_flags_come_together_and_need_a_readable_file(self) -> None:
+        token_file = self.tmp / "token"
+        token_file.write_text(SEALED, encoding="ascii")
+        bad = self.tmp / "bad"
+        bad.write_bytes(b"\xff\xfe")
+        together = "agent_loop: --credential-for and --credential-file come together"
+        for extra, said in ((["--credential-for", "127.0.0.1:8401"], together),
+                            (["--credential-file", str(token_file)], together),
+                            (["--credential-for", "127.0.0.1:8401", "--credential-file", str(self.tmp / "none")],
+                             "agent_loop: cannot read the credential file: FileNotFoundError"),
+                            (["--credential-for", "127.0.0.1:8401", "--credential-file", str(bad)],
+                             "agent_loop: cannot read the credential file: UnicodeDecodeError")):
+            with self.subTest(extra=extra):
+                o = self.ollama([chat_reply("x")])
+                code, _, err = self.main(self.argv(o.server.url) + extra, None)
+                self.assertEqual(code, 2)
+                self.assertEqual(err.strip(), said)
+                self.assertEqual(o.server.requests, [])
+
+
 if __name__ == "__main__":
     unittest.main()

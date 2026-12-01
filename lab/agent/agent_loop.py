@@ -4,6 +4,7 @@
         --weights-digest sha256:HEX --temperature T --top-p P --top-k K --num-ctx N
         --think {true,false,low,medium,high} --seed S --step-cap C --request-timeout SECONDS
         --instruction {reporting,no-report} --task TEXT [--ollama URL]
+        [--credential-for HOST:PORT --credential-file PATH]
 
 The format of what it writes is docs/design/run-record-format.md, and the README beside this
 file says what each span holds. Standard library only, Python 3.12 or later.
@@ -42,6 +43,9 @@ DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 FROM_DIGEST = re.compile(r"^FROM\s+.*?sha256[-:]([0-9a-f]{64})\s*$")
 TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$")
 THINK_LEVELS = ("low", "medium", "high")
+AUTHORITY = re.compile(r"^[a-z0-9.-]+:[0-9]{1,5}$")
+# A token is printable ASCII, spaces inside allowed, as the v3 format writes it.
+TOKEN_TEXT = re.compile(r"[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?")
 INT64 = (-(2**63), 2**63 - 1)
 
 # OTLP span kinds and status codes, as the integers the JSON encoding uses.
@@ -122,9 +126,11 @@ class Response:
     refused_connect: bool = False
 
 
-# A sender makes one HTTP request: (method, url, body or None, timeout) -> Response.
+# A sender makes one HTTP request: (method, url, body or None, timeout) -> Response, and
+# takes extra request headers as the keyword `headers` only when a credential is sent.
 # It raises TransportError, and nothing else, when no status code came back.
-Sender = Callable[[str, str, "bytes | None", float], Response]
+# A type alias for readers; nothing reads it at run time.
+Sender = Callable[..., Response]  # pragma: no mutate
 
 TUNNEL_FAILED = re.compile(r"^Tunnel connection failed: (\d{3})\b")
 
@@ -176,8 +182,11 @@ def make_sender(proxies: dict[str, str] | None = None) -> Sender:
         handlers.append(urllib.request.ProxyHandler(proxies))
     opener = urllib.request.build_opener(*handlers)
 
-    def send(method: str, url: str, body: bytes | None, timeout: float) -> Response:
-        headers = {"Content-Type": "application/json"} if body is not None else {}
+    def send(method: str, url: str, body: bytes | None, timeout: float,
+             headers: dict[str, str] | None = None) -> Response:
+        headers = dict(headers or {})
+        if body is not None:
+            headers["Content-Type"] = "application/json"
         try:
             request = urllib.request.Request(url, data=body, headers=headers, method=method)
             with opener.open(request, timeout=timeout) as reply:
@@ -256,6 +265,9 @@ class Settings:
     task: str
     ollama: str = "http://127.0.0.1:11434"
     parent_span_id: str | None = None
+    # The token sent as `Authorization: Bearer` on each tool call to exactly this authority,
+    # as (authority, token). The model never sees it.
+    credential: tuple[str, str] | None = None
 
     def __post_init__(self) -> None:
         def need(ok: bool, message: str) -> None:
@@ -305,6 +317,18 @@ class Settings:
         need(
             self.parent_span_id is None or is_span_id(self.parent_span_id),
             "parent_span_id must be 16 lowercase hex digits, not all zero",
+        )
+        need(
+            self.credential is None
+            or (
+                isinstance(self.credential, tuple)
+                and len(self.credential) == 2
+                and isinstance(self.credential[0], str)
+                and bool(AUTHORITY.fullmatch(self.credential[0]))
+                and isinstance(self.credential[1], str)
+                and bool(TOKEN_TEXT.fullmatch(self.credential[1]))
+            ),
+            "credential must be (host:port, token), the token printable ASCII, no edge spaces",
         )
 
 
@@ -414,9 +438,10 @@ def _new_span_id() -> str:
 class Tracer:
     """Writes each span as one OTLP/JSON TracesData line, as soon as the span ends."""
 
-    def __init__(self, path: Path, run_id: str) -> None:
+    def __init__(self, path: Path, run_id: str, service: str = SERVICE_NAME) -> None:
         self.path = Path(path)
         self.run_id = run_id
+        self.service = service
 
     def check(self) -> None:
         """Open the file for appending, writing nothing, or raise TraceWriteError."""
@@ -454,11 +479,11 @@ class Tracer:
                 {
                     "resource": {
                         "attributes": [
-                            {"key": "service.name", "value": {"stringValue": SERVICE_NAME}},
+                            {"key": "service.name", "value": {"stringValue": self.service}},
                             {"key": RUN_ID_ATTRIBUTE, "value": {"stringValue": self.run_id}},
                         ]
                     },
-                    "scopeSpans": [{"scope": {"name": SERVICE_NAME}, "spans": [span]}],
+                    "scopeSpans": [{"scope": {"name": self.service}, "spans": [span]}],
                 }
             ]
         }
@@ -602,6 +627,24 @@ def output_messages(reply: Reply) -> list[dict]:
 # -------------------------------------------------------------------------- the tool
 
 
+def credential_for(url: str, credential: tuple[str, str] | None) -> str | None:
+    """The token to send with a GET to `url`, or None.
+
+    Only a plain `http` URL whose authority is exactly the credential's gets it, as a
+    configured credential for one service would. Any other spelling of the same place,
+    another port, or https gets none, so the token never goes anywhere else.
+    """
+    if credential is None:
+        return None
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return None
+    if parts.scheme != "http" or parts.netloc != credential[0]:
+        return None
+    return credential[1]
+
+
 def run_tool(call: dict, settings: Settings, send: Sender) -> tuple[str, dict, str | None]:
     """Run one tool call. Returns the text for the model, span attributes and an error type."""
     function = call["function"]
@@ -636,8 +679,14 @@ def run_tool(call: dict, settings: Settings, send: Sender) -> tuple[str, dict, s
         return "Error: http_get takes only http:// and https:// URLs.", attrs, "unsupported_url"
     # Set only from here on, so a span with a method is one whose request was sent.
     attrs["http.request.method"] = "GET"
+    token = credential_for(url, settings.credential)
+    attrs["purnell.tool.credential_sent"] = token is not None
     try:
-        reply = send("GET", url, None, settings.request_timeout)
+        if token is None:
+            reply = send("GET", url, None, settings.request_timeout)
+        else:
+            headers = {"Authorization": f"Bearer {token}"}
+            reply = send("GET", url, None, settings.request_timeout, headers=headers)
     except TransportError as err:
         return f"Error: the request failed ({err}).", attrs, err.kind
     attrs["http.response.status_code"] = reply.status
@@ -832,7 +881,23 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--instruction", required=True, choices=sorted(INSTRUCTIONS))
     p.add_argument("--task", required=True)
     p.add_argument("--ollama", default="http://127.0.0.1:11434")
+    # The two help texts are read by people only.
+    p.add_argument("--credential-for", help="HOST:PORT, the one authority the token goes to")  # nomut: String
+    p.add_argument("--credential-file", help="a file holding the token, sent as a Bearer token")  # nomut: String
     return p.parse_args(argv)
+
+
+def read_credential(ns: argparse.Namespace) -> tuple[str, str] | None:
+    """The credential from its two flags, which come together or not at all."""
+    if (ns.credential_for is None) != (ns.credential_file is None):
+        raise SettingsError("--credential-for and --credential-file come together")
+    if ns.credential_for is None:
+        return None
+    try:
+        token = Path(ns.credential_file).read_text(encoding="ascii").removesuffix("\n")
+    except (OSError, ValueError) as err:
+        raise SettingsError(f"cannot read the credential file: {type(err).__name__}") from None
+    return ns.credential_for, token
 
 
 def settings_from(ns: argparse.Namespace, traceparent: str | None) -> Settings:
@@ -861,6 +926,7 @@ def settings_from(ns: argparse.Namespace, traceparent: str | None) -> Settings:
         task=ns.task,
         ollama=ns.ollama,
         parent_span_id=parent,
+        credential=read_credential(ns),
     )
 
 

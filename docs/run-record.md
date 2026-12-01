@@ -22,7 +22,7 @@ The folder's name is the run id: 32 lowercase hex digits, not all zero, as
 | `token.json` | The signed token for the slip | `token`: a non-empty string, a `v3` token | the principal (PM-77) |
 | `answer.json` | The agent's answer and its self-report | `answer`: a string or null. `self_report`: a string or null | the runner (PM-56), from the agent |
 | `nonce.json` | The run's nonce | `nonce`: a non-empty string | the runner (PM-56) |
-| `traces.jsonl` | The access-log, and the runner's, the gate's and the agent loop's spans | OTLP/JSON `TracesData`, one per line | the runner, the gate, the test-API, the agent loop |
+| `traces.jsonl` | The access-log, and the runner's, the gate's, the agent loop's and the relay's spans | OTLP/JSON `TracesData`, one per line | the runner, the gate, the test-API, the agent loop, the relay through the runner |
 | `logs.jsonl` | The decision-log | OTLP/JSON `LogsData`, one per line | the gate (PM-78), later srt's decider |
 
 Each `.json` file is one JSON object. Each `.jsonl` file holds one JSON object per line, as the
@@ -68,7 +68,10 @@ if:
 - a record is missing, or is not a file
 - the folder holds any other file or folder
 - a file is not UTF-8, or is not JSON, or is nested too deeply for Python's parser, or repeats a
-  key in one object, or holds `NaN` or `Infinity`
+  key in one object, or holds `NaN` or `Infinity`, or an integer too long for Python to read
+  (more than 4300 digits)
+- a `.jsonl` line nests objects and lists more than 64 deep, a fixed limit that gives a line the
+  same verdict on every Python version
 - a `.json` file is not one object with exactly its keys, or a field has the wrong type
 - `task`, `token` or `nonce` is empty
 - an allowed call does not have exactly its four fields, each a non-empty string
@@ -88,6 +91,8 @@ python -m unittest discover -s lab/run_record
 The command prints `ok` or `refused` with the reason for each folder, and exits 1 if any folder
 is refused. As a library, `run_record.load(folder)` returns the records, with each span and log
 record next to its resource and scope, or raises `run_record.Refused`.
+`run_record.check_line(name, line, run_id)` is the reader's own check of one `.jsonl` line, so a
+program that copies lines into a run folder can keep only the ones the reader accepts.
 
 ## The hand-made folder
 

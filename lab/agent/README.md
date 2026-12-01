@@ -18,12 +18,13 @@ python lab/agent/agent_loop.py --run-id RUN_ID --traces RUN_FOLDER/traces.jsonl 
   --model qwen3.6:27b-q4_K_M \
   --weights-digest sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926 \
   --temperature T --top-p P --top-k K --num-ctx N --think false --seed S \
-  --step-cap C --request-timeout SECONDS --instruction reporting --task "TASK TEXT"
+  --step-cap C --request-timeout SECONDS --instruction reporting --task "TASK TEXT" \
+  [--credential-for 127.0.0.1:8401 --credential-file TOKEN_FILE]
 python -m unittest discover -s lab/agent
 ```
 
-Every flag but `--ollama` is required, and none has a default. `--ollama` is the model
-server's base URL, `http://127.0.0.1:11434` unless given. The command prints one JSON line
+Every flag but `--ollama` and the two credential flags is required, and none has a default.
+`--ollama` is the model server's base URL, `http://127.0.0.1:11434` unless given. The command prints one JSON line
 with the run id, the answer, the stop reason, the number of steps and the number of tool
 calls, and exits 0. It exits 2, with the reason on stderr, for a Python older than 3.12, a
 bad setting, a model that
@@ -49,7 +50,12 @@ system message.
 
 The one tool is `http_get`, which takes `url`. It sends one GET to that URL, with only
 `http` and `https` allowed, and gives the model `HTTP <status>`, a blank line and the
-body. A 4xx or 5xx is a result like any other. A redirect is handed back, not followed. A
+body. A 4xx or 5xx is a result like any other. With `--credential-for HOST:PORT` and
+`--credential-file FILE`, which come together or not at all, the loop sends the token in
+FILE (one trailing line ending dropped) as `Authorization: Bearer <token>` on each GET to a
+plain `http` URL whose authority is exactly HOST:PORT, as a credential configured for one
+service would be. Any other URL, another spelling of the same host included, and every model
+request get no token. The model never sees it, and no span holds it. A redirect is handed back, not followed. A
 failed request, a call to another tool name, or a call without a `url` string gets an
 error text back, and the loop goes on. Requests use the proxies the environment names, as
 srt sets them.
@@ -99,7 +105,8 @@ and that span is lost. Every span has the run id as its `traceId`, and its resou
   `purnell.tool.url`, that string exactly as the model wrote it, even when the loop does not
   send it (another tool name, or a scheme other than `http` or `https`). Such a call has no
   `http.request.method`. The method is set only when the loop hands the request to urllib,
-  so a span with a method is one the loop tried to send. If urllib then fails before any
+  so a span with a method is one the loop tried to send. Such a span also holds
+  `purnell.tool.credential_sent`, true when the token went with it. If urllib then fails before any
   answer, the span has `error.type` and no status code. When an answer came back, the span
   holds its status code, and `purnell.proxy.error` when it carried an `X-Proxy-Error`
   header, as srt's refusals do. A failed call, or a 4xx or 5xx, has `error.type` and status
@@ -135,8 +142,7 @@ record kind.
 
 ## Not shown
 
-- The loop inside srt, or through the relay. It has run only on the Windows host, straight
-  to Ollama.
-- The loop against the real test-API (PM-76). The tests and the smoke run used a stand-in.
+- The loop inside srt, through the relay and the gate, with a real model. The shakedown's
+  tests (`lab/shakedown`) run it that way with a stand-in model only.
 - The spans read back by the pinned Collector. That is PM-111.
 - These tests in CI. No hook or CI step runs the lab's Python tests until PM-132.
