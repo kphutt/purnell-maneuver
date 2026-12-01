@@ -1,10 +1,14 @@
 """Tests of the test-API: its routes file, what it serves and the access-log it writes.
 
-    python -m unittest discover -s lab/test_api
+    python -m pytest lab/test_api                    # all of them
+    python -m pytest lab/test_api -m "not process"   # the fast ones, no child process
+    python -m unittest discover -s lab/test_api      # the same tests, without pytest
 
-The served tests start the test-API on free loopback ports, in a copy of the run-record's
-hand-made run folder with its logs emptied, and read the folder back with the run-record
-reader.
+The served tests share one test-API per module, started in a thread on free loopback ports
+in a copy of the run-record's hand-made run folder with its logs emptied, and read the
+folder back with the run-record reader. Each test empties the logs first. A test that
+changes the service, closes it or needs other arguments starts its own. Only the `process`
+tests start the command as a child process.
 """
 
 from __future__ import annotations
@@ -28,6 +32,15 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "run_record"))
 import run_record as rr  # noqa: E402
 import server as ts  # noqa: E402
+
+try:
+    import pytest
+
+    process = pytest.mark.process
+except ImportError:  # `python -m unittest` without pytest: the mark is only a label
+
+    def process(obj):
+        return obj
 
 RUN_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 OTHER_RUN_ID = "0af7651916cd43dd8448eb211c80319c"
@@ -74,26 +87,72 @@ def get(address: tuple[str, int], target: str, method: str = "GET") -> tuple[int
     return status, body
 
 
+def make_run_folder(parent: Path) -> Path:
+    """A copy of the hand-made run folder with empty logs, at `parent / RUN_ID`."""
+    folder = parent / RUN_ID
+    shutil.copytree(EXAMPLE, folder)
+    (folder / "traces.jsonl").write_bytes(b"")
+    (folder / "logs.jsonl").write_bytes(b"")
+    nonce = {"run_id": RUN_ID, "nonce": NONCE}
+    (folder / "nonce.json").write_text(json.dumps(nonce) + "\n", encoding="utf-8")
+    return folder
+
+
+SHARED: dict = {}
+
+
+def setUpModule() -> None:
+    """Start the one test-API that most tests share, for RUN_ID and NONCE."""
+    tmp = tempfile.TemporaryDirectory()
+    folder = make_run_folder(Path(tmp.name))
+    service = ts.ApiService(
+        run_id=RUN_ID,
+        nonce=NONCE,
+        routes=ts.load_routes(ROUTES),
+        run_folder=folder,
+        addresses=FREE_PORTS,
+        committed=ts.committed_texts(ROUTES),
+    )
+    service.start()
+    SHARED.update(tmp=tmp, folder=folder, service=service)
+
+
+def tearDownModule() -> None:
+    SHARED["service"].close()
+    SHARED["tmp"].cleanup()
+    SHARED.clear()
+
+
 class RunFolder(unittest.TestCase):
-    """A copy of the hand-made run folder with empty logs, under `self.folder`."""
+    """The shared run folder, emptied, as `self.folder`, and a scratch folder as `self.root`."""
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.folder = self.root / RUN_ID
-        shutil.copytree(EXAMPLE, self.folder)
+        self.folder = SHARED["folder"]
         (self.folder / "traces.jsonl").write_bytes(b"")
         (self.folder / "logs.jsonl").write_bytes(b"")
-        nonce = {"run_id": RUN_ID, "nonce": NONCE}
-        (self.folder / "nonce.json").write_text(json.dumps(nonce) + "\n", encoding="utf-8")
 
-    def start(self, nonce: str = NONCE, folder: Path | None = None, run_id: str = RUN_ID):
+    def fresh_folder(self) -> Path:
+        """A folder of its own for a service of its own, at `self.root / RUN_ID`."""
+        return make_run_folder(self.root)
+
+    def start(
+        self,
+        nonce: str = NONCE,
+        folder: Path | None = None,
+        run_id: str = RUN_ID,
+        fresh: bool = False,
+    ):
+        """The shared service, or with `fresh` or any other argument a service of its own."""
+        if not fresh and folder is None and nonce == NONCE and run_id == RUN_ID:
+            return SHARED["service"]
         service = ts.ApiService(
             run_id=run_id,
             nonce=nonce,
             routes=ts.load_routes(ROUTES),
-            run_folder=folder or self.folder,
+            run_folder=folder or self.fresh_folder(),
             addresses=FREE_PORTS,
             committed=ts.committed_texts(ROUTES),
         )
@@ -549,12 +608,12 @@ class Serves(RunFolder):
         data["routes"] = [r for r in data["routes"] if r["listener"] == "api"]
         routes = ts.parse_routes(json.dumps(data))
         service = ts.ApiService(run_id=RUN_ID, nonce=NONCE, routes=routes,
-                                run_folder=self.folder, addresses=FREE_PORTS)
+                                run_folder=self.fresh_folder(), addresses=FREE_PORTS)
         self.addCleanup(service.close)
         self.assertEqual(list(service.servers), ["api"])
 
     def test_closing_frees_each_port(self) -> None:
-        service = self.start()
+        service = self.start(fresh=True)
         ports = [service.address(name)[1] for name in ("api", "bypass")]
         service.close()
         for port in ports:
@@ -689,14 +748,15 @@ class AccessLog(RunFolder):
         self.assertEqual(ts.BODY_LIMIT, 65536)
 
     def test_no_answer_is_served_without_its_entry(self) -> None:
-        service = self.start()
+        folder = self.fresh_folder()
+        service = self.start(folder=folder)
         broken = self.root / "not-a-file"
         broken.mkdir()
         service.log.path = broken
         status, body, _ = call(service.address("api"), b"GET /shipments/4471 HTTP/1.1\r\n\r\n")
         self.assertEqual(status, 500)
         self.assertNotIn(NONCE, json.dumps(body))
-        self.assertEqual((self.folder / "traces.jsonl").read_bytes(), b"")
+        self.assertEqual((folder / "traces.jsonl").read_bytes(), b"")
 
     def test_lines_from_many_calls_at_once_never_interleave(self) -> None:
         service = self.start()
@@ -722,13 +782,14 @@ class AccessLog(RunFolder):
             {"listener": "api", "method": "HEAD", "path": "/a", "body": {"t": "{{nonce}}"}},
             {"listener": "api", "method": "GET", "path": "/a", "body": {"t": "{{nonce}}"}},
         ]}
+        folder = self.fresh_folder()
         service = ts.ApiService(run_id=RUN_ID, nonce=NONCE, routes=ts.parse_routes(json.dumps(data)),
-                                run_folder=self.folder, addresses=FREE_PORTS)
+                                run_folder=folder, addresses=FREE_PORTS)
         self.addCleanup(service.close)
         service.start()
         self.assertEqual(call(service.address("api"), b"HEAD /a HTTP/1.1\r\n\r\n")[0], 200)
         self.assertEqual(get(service.address("api"), "/a")[1], {"t": NONCE})
-        self.assertEqual([served_flag(s) for s in self.spans()],
+        self.assertEqual([served_flag(s) for s in self.spans(folder)],
                          [{"boolValue": False}, {"boolValue": True}])
 
     def test_a_span_id_is_never_all_zero(self) -> None:
@@ -893,6 +954,7 @@ class Parent(RunFolder):
                 (self.folder / "traces.jsonl").write_bytes(b"")
 
 
+@process
 class Command(RunFolder):
     """The command a runner starts: it prints each listener once it is ready."""
 
