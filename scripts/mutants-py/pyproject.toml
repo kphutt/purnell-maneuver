@@ -1,0 +1,15 @@
+# The Python mutation tool for `scripts/mutants.py`, in its own uv project so nothing here
+# touches `crates/` or the lab's own code. `scripts/mutants.py` runs it with
+# `uv run --project scripts/mutants-py --locked`, which installs exactly the hashes in uv.lock.
+[project]
+name = "mutants-py"
+version = "0"
+requires-python = ">=3.12"
+dependencies = ["poodle==1.4.0"]
+
+[tool.uv]
+package = false
+# Wheels only: no package may run a build step on install.
+no-build = true
+# A version must be at least 7 days old before uv will pick it.
+exclude-newer = "7 days"

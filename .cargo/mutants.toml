@@ -1,0 +1,22 @@
+# cargo-mutants settings (pinned in AGENTS.md, "Mutation tests"). `scripts/mutants.py` runs
+# it once per changed crate. Command-line options win over these, which is how a timed-out
+# mutant gets its one retest with a longer limit.
+
+# nextest exits 100 only when a test failed, so `scripts/mutants.py` scores that exit code
+# alone as a catch. cargo test exits 101 for a test failure and for other failures alike.
+# No crate here has doctests, which nextest would skip.
+test_tool = "nextest"
+
+# The light build profile in Cargo.toml: no debug info, no LTO.
+profile = "mutants"
+
+# Every cargo command runs against the committed lockfile.
+additional_cargo_args = ["--locked"]
+
+# A test run may take 5 times the baseline's time, and never less than 45 seconds.
+timeout_multiplier = 5
+minimum_test_timeout = 45
+
+# Each skipped equivalent mutant gets its own line here, an exact name regex, with a
+# one-line reason above it. No blanket skips. There are none yet.
+exclude_re = []
