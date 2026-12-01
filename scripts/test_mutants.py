@@ -5,18 +5,24 @@ Run with `python -m unittest discover -s scripts -p "test_*.py"`.
 
 from __future__ import annotations
 
+import ast
 import errno
 import io
+import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
 import tempfile
 import textwrap
+import tomllib
+import types
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -280,26 +286,15 @@ class RunWithReruns(unittest.TestCase):
         self.assertEqual(found[0].status, mu.ERROR)
 
 
-class GitDiffIgnoresUserConfig(unittest.TestCase):
-    """git_diff reads the same paths whatever the user's git config says."""
+class SharedRepo(unittest.TestCase):
+    """A test on the one shared temp repo (shared_repo below). Each test reads its own folder
+    by passing paths to the diff, and puts back any setting it adds."""
 
     STARTS_PROCESSES = True
-    CONFIGS = [("diff.mnemonicPrefix", "true"), ("diff.noprefix", "true"), ("color.diff", "always"),
-               ("color.ui", "always"), ("diff.relative", "true"), ("diff.suppressBlankEmpty", "true")]
-    # The base file has a blank line 2, and the working tree adds line 4.
-    BASE = "a = 1\n\nb = 2\n"
-    WANT = {"lab/x/x.py": {4}}
 
-    @classmethod
-    def setUpClass(cls):
-        # One repo for the class: each test puts back any setting it adds.
-        cls.tmp = temp_repo({"lab/x/x.py": cls.BASE.encode()}, {"lab/x/x.py": (cls.BASE + "c = 3\n").encode()})
-        cls.root = Path(cls.tmp.name)
-        cls.config_file = cls.root / ".git" / "config"
-
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
+    def setUp(self):
+        self.root = shared_repo()
+        self.config_file = self.root / ".git" / "config"
 
     def git(self, *args: str, config=()) -> str:
         flags = [part for key, value in config for part in ("-c", f"{key}={value}")]
@@ -317,11 +312,22 @@ class GitDiffIgnoresUserConfig(unittest.TestCase):
         with open(self.config_file, "a", encoding="utf-8") as f:
             f.write(f"[{header}]\n\t{name} = {value}\n")
 
+
+class GitDiffIgnoresUserConfig(SharedRepo):
+    """git_diff reads the same paths whatever the user's git config says."""
+
+    CONFIGS = [("diff.mnemonicPrefix", "true"), ("diff.noprefix", "true"), ("color.diff", "always"),
+               ("color.ui", "always"), ("diff.relative", "true"), ("diff.suppressBlankEmpty", "true"),
+               ("diff.external", "false")]
+    # lab/x/x.py has a blank line 2, and the working tree adds line 4.
+    PATH = ["lab/x/x.py"]
+    WANT = {"lab/x/x.py": {4}}
+
     def diff_with_env(self, env: dict) -> str:
         saved = {k: os.environ.get(k) for k in env}
         os.environ.update(env)
         try:
-            return mu.git_diff(self.root, "HEAD", [])
+            return mu.git_diff(self.root, "HEAD", self.PATH)
         finally:
             for k, v in saved.items():
                 if v is None:
@@ -340,13 +346,14 @@ class GitDiffIgnoresUserConfig(unittest.TestCase):
         self.addCleanup(attributes.unlink)
 
     def test_the_settings_do_change_a_plain_diff(self):
-        plain = self.git("diff", "--merge-base", "HEAD", config=[("diff.mnemonicPrefix", "true")])
+        plain = self.git("diff", "--merge-base", "HEAD", "--", *self.PATH, config=[("diff.mnemonicPrefix", "true")])
         self.assertIn("+++ w/lab/x/x.py", plain)
-        blank = self.git("diff", "--merge-base", "HEAD", config=[("diff.suppressBlankEmpty", "true")])
+        blank = self.git("diff", "--merge-base", "HEAD", "--", *self.PATH, config=[("diff.suppressBlankEmpty", "true")])
         self.assertIn("\n a = 1\n\n b = 2\n+c = 3\n", blank)
         self.add_textconv()
         # The driver shifts every line by one, so a plain diff names the wrong line.
-        self.assertEqual(mu.changed_lines(self.git("diff", "--merge-base", "HEAD")), {"lab/x/x.py": {5}})
+        self.assertEqual(mu.changed_lines(self.git("diff", "--merge-base", "HEAD", "--", *self.PATH)),
+                         {"lab/x/x.py": {5}})
 
     def test_repo_config_is_overridden(self):
         for key, value in self.CONFIGS:
@@ -354,9 +361,23 @@ class GitDiffIgnoresUserConfig(unittest.TestCase):
                 saved = self.config_file.read_bytes()
                 self.with_repo_config(key, value)
                 try:
-                    self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", [])), self.WANT)
+                    self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", self.PATH)), self.WANT)
                 finally:
                     self.config_file.write_bytes(saved)
+
+    def test_paths_are_from_the_top_even_from_a_subfolder(self):
+        self.with_repo_config("diff.relative", "true")
+        self.assertEqual(mu.changed_lines(mu.git_diff(self.root / "lab", "HEAD", ["x/x.py"])), self.WANT)
+
+    def test_user_and_system_config_files_are_not_read(self):
+        with tempfile.TemporaryDirectory() as home:
+            bad = Path(home, ".gitconfig")
+            bad.write_text("[[[ not a config file\n", encoding="utf-8")
+            # git stops on a config file it cannot parse, so reading either one fails the diff.
+            env = {"HOME": home, "XDG_CONFIG_HOME": home, "GIT_CONFIG_GLOBAL": str(bad), "GIT_CONFIG_SYSTEM": str(bad)}
+            self.assertEqual(mu.changed_lines(self.diff_with_env(env)), self.WANT)
+            del env["GIT_CONFIG_GLOBAL"], env["GIT_CONFIG_SYSTEM"]
+            self.assertEqual(mu.changed_lines(self.diff_with_env(env)), self.WANT)
 
     def test_config_from_the_environment_is_dropped(self):
         for key, value in self.CONFIGS:
@@ -366,7 +387,10 @@ class GitDiffIgnoresUserConfig(unittest.TestCase):
 
     def test_a_textconv_driver_is_not_used(self):
         self.add_textconv()
-        self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", [])), self.WANT)
+        self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", self.PATH)), self.WANT)
+
+    def test_a_renamed_file_counts_as_all_new(self):
+        self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", ["lab/r"])), {"lab/r/new.py": set(range(1, 7))})
 
 
 def temp_repo(base: dict[str, bytes], new: dict[str, bytes]) -> tempfile.TemporaryDirectory:
@@ -395,26 +419,45 @@ ODD_CHARACTERS = [("form feed", b"\x0c"), ("\\x1c", b"\x1c"), ("\\x1e", b"\x1e")
                          ("U+2029", "\u2029".encode()), ("lone CR", b"\r")]
 
 
-class GitDiffBytes(unittest.TestCase):
-    """Characters that str.splitlines() or text mode would split on stay inside their line."""
+# The shared repo's files at HEAD, and the working tree's changes to them.
+SHARED_BASE = {
+    "lab/x/x.py": b"a = 1\n\nb = 2\n", "lab/x/test_x.py": b"\n", "lab/q/café.py": b"a = 1\n", "lab/h/h.py": b"a = 1\n",
+    "lab/r/old.py": b"1\n2\n3\n4\n5\n6\n", "crates/seal/Cargo.toml": b"[package]\n",
+    "crates/seal/src/lib.rs": b"fn a() {}\n", "docs/d.py": b"\n", "notes.txt": b"n\n",
+    "other/gone.py": b"2\n", "other/deep/b.py": b"3\n", "other/deep/c.py": b"4\n",
+}
+SHARED_NEW = {
+    "lab/x/x.py": b"a = 1\n\nb = 2\nc = 3\n", "lab/x/test_x.py": b"x = 1\n", "lab/q/café.py": b"a = 1\nb = 2\n",
+    "lab/h/h.py": b"a = 1\n# x\ry\nb = 2\n", "crates/seal/src/lib.rs": b"fn a() {}\nfn b() {}\n",
+    "docs/d.py": b"x = 1\n", "notes.txt": b"n\n\xe9\n", "other/untracked.py": b"5\n",
+}
+_shared: list[tempfile.TemporaryDirectory] = []
 
-    STARTS_PROCESSES = True
 
-    @classmethod
-    def setUpClass(cls):
-        # One repo: a file per odd character, and a file whose name git quotes.
-        base, new = {}, {}
+def shared_repo() -> Path:
+    """One temp repo for every test that needs git, built on first use: git processes are
+    the slow part of this suite, and the suite runs once per mutant."""
+    if not _shared:
+        base, new = dict(SHARED_BASE), dict(SHARED_NEW)
         for i, (_, ch) in enumerate(ODD_CHARACTERS):
             base[f"lab/odd/x{i}.py"] = b"a = 1\n# x" + ch + b"y\nb = 2\n"
             new[f"lab/odd/x{i}.py"] = base[f"lab/odd/x{i}.py"] + b"c = 3\n"
-        base["lab/q/café.py"] = b"a = 1\n"
-        new["lab/q/café.py"] = b"a = 1\nb = 2\n"
-        cls.tmp = temp_repo(base, new)
-        cls.root = Path(cls.tmp.name)
+        tmp = temp_repo(base, new)
+        root = Path(tmp.name)
+        (root / "other" / "gone.py").unlink()  # tracked, gone from the working tree
+        subprocess.run(["git", "mv", "lab/r/old.py", "lab/r/new.py"], cwd=root, capture_output=True, check=True)
+        (root / "lab" / "r" / "new.py").write_bytes(b"1\n2\nthree\n4\n5\n6\n")
+        _shared.append(tmp)
+    return Path(_shared[0].name)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.tmp.cleanup()
+
+def tearDownModule():
+    for tmp in _shared:
+        tmp.cleanup()
+
+
+class GitDiffBytes(SharedRepo):
+    """Characters that str.splitlines() or text mode would split on stay inside their line."""
 
     def test_odd_characters_in_a_changed_hunk_still_add_up(self):
         got = mu.changed_lines(mu.git_diff(self.root, "HEAD", ["lab/odd"]))
@@ -428,6 +471,14 @@ class GitDiffBytes(unittest.TestCase):
         with self.assertRaises(mu.DiffMismatch) as caught:
             mu.changed_lines(diff)
         self.assertIn('"a/lab/q/caf\\303\\251.py"', str(caught.exception))
+
+    def test_a_repo_that_turns_off_path_quoting_still_quotes(self):
+        self.with_repo_config("core.quotePath", "false")
+        with self.assertRaises(mu.DiffMismatch):
+            mu.changed_lines(mu.git_diff(self.root, "HEAD", ["lab/q"]))
+
+    def test_bytes_that_are_not_utf_8_survive(self):
+        self.assertIn("+\udce9\n", mu.git_diff(self.root, "HEAD", ["notes.txt"]))
 
 
 class LineHazards(unittest.TestCase):
@@ -453,27 +504,6 @@ class LineHazards(unittest.TestCase):
             ast_line = [n.lineno for n in ast.walk(ast.parse(src.encode())) if getattr(n, "id", "") == "b"][0]
             self.assertTrue(ast_line != 3 or len(src.splitlines()) != 3, hex(ord(ch)))
         self.assertEqual(len("a\x1fb\n".splitlines()), 1)  # \x1f is not a line break
-
-
-class Main(unittest.TestCase):
-    """main() on a real temp repo."""
-
-    STARTS_PROCESSES = True
-
-    def test_main_stops_with_exit_3_and_names_the_file(self):
-        base = {"lab/x/x.py": b"a = 1\n"}
-        tmp = temp_repo(base, {"lab/x/x.py": b"a = 1\n# x\ry\nb = 2\n"})
-        with tmp:
-            cwd = os.getcwd()
-            os.chdir(tmp.name)
-            try:
-                out = io.StringIO()
-                with redirect_stdout(out):
-                    code = mu.main(["--diff", "HEAD"])
-            finally:
-                os.chdir(cwd)
-        self.assertEqual(code, 3)
-        self.assertIn("error: lab/x/x.py: line 2 holds a lone carriage return", out.getvalue())
 
 
 class Diff(unittest.TestCase):
@@ -622,6 +652,691 @@ class EnvironmentFaults(unittest.TestCase):
         finally:
             holder.close()
         self.assertEqual(code, mu.UNITTEST_ENV_ERROR)
+
+
+class Vocabulary(unittest.TestCase):
+    """The words and numbers summary.json, the summary and the exit code are read by."""
+
+    def test_status_words(self):
+        self.assertEqual([mu.KILLED, mu.SURVIVED, mu.TIMEOUT, mu.ERROR, mu.UNVIABLE, mu.MISSING],
+                         ["killed", "survived", "timeout", "error", "unviable", "missing"])
+
+    def test_documented_numbers(self):
+        self.assertEqual((mu.NOTHING_SELECTED, mu.UNITTEST_FAILED, mu.UNITTEST_ENV_ERROR, mu.MAX_LINES), (4, 1, 3, 10))
+
+    def test_a_new_mutant_has_no_detail(self):
+        self.assertEqual(mu.Mutant("rust", "seal", "k", "f.rs", 1, "w", mu.KILLED).detail, "")
+
+
+class SummaryText(unittest.TestCase):
+    """Each line of the printed summary, word for word, and the widths it is cut to."""
+
+    def test_short_collapses_space_and_cuts_to_the_width(self):
+        self.assertEqual(mu._short(" a \n b\t", 10), "a b")
+        self.assertEqual(mu._short("x" * 10, 10), "x" * 10)
+        self.assertEqual(mu._short("x" * 11, 10), "xxxxxxx...")
+
+    def test_long_lines_are_cut_to_160(self):
+        unit = "rust " + "u" * 200
+        lines = mu.summary_lines([m(mu.SURVIVED, "a", 7)], [unit, "b"], [], "o")
+        self.assertEqual(lines[0], ("mutants on: " + unit)[:157] + "...")
+        long = mu.Mutant("rust", "seal", "k", "f.rs", 7, "w" * 300, mu.SURVIVED)
+        lines = mu.summary_lines([long], ["rust seal"], [], "o")
+        self.assertEqual(lines[3], "  " + ("survived: f.rs:7 " + "w" * 300)[:155] + "...")
+        lines = mu.summary_lines([], ["rust seal"], ["rust " + "r" * 200], "o")
+        self.assertEqual(lines[1], ("baseline not green, nothing scored: rust " + "r" * 200)[:157] + "...")
+
+    def test_every_line_word_for_word(self):
+        mutants = [m(mu.KILLED, "k"), m(mu.SURVIVED, "s", 2), m(mu.TIMEOUT, "t", 3), m(mu.MISSING, "n", 4),
+                   m(mu.UNVIABLE, "u", 5)]
+        self.assertEqual(mu.summary_lines(mutants, ["rust seal", "python x.py"], [], "out/summary.json"), [
+            "mutants on: rust seal, python x.py",
+            "score: at least 25.0% (1 killed of 4; 1 with no result)",
+            "survived 1, timeouts 1 (retested once), errors 0, no result 1, unviable 1 (not scored)",
+            "  survived: f.rs:2 replace x",
+            "  timeout: f.rs:3 replace x",
+            "  missing: f.rs:4 replace x",
+            "full output: out/summary.json",
+        ])
+        self.assertEqual(mu.summary_lines([m(mu.ERROR, "e", 9)], ["rust seal"], [], "o"), [
+            "mutants on: rust seal",
+            "score: none, 1 error(s) remain after one rerun",
+            "survived 0, timeouts 0 (retested once), errors 1, no result 0, unviable 0 (not scored)",
+            "  error: f.rs:9 replace x",
+            "full output: o",
+        ])
+        self.assertEqual(mu.summary_lines([], [], [], "o"), [
+            "mutants on: nothing",
+            "nothing to mutate: the diff changes no Rust crate source and no Python file",
+            "under lab/ or scripts/ (check the base and the paths); exit 4",
+            "full output: o",
+        ])
+        self.assertEqual(mu.summary_lines([], ["rust a", "rust b"], ["rust a", "rust b"], "o"),
+                         ["mutants on: rust a, rust b", "baseline not green, nothing scored: rust a, rust b", "full output: o"])
+
+    def test_seven_shown_leave_room_for_five_and_a_more_line(self):
+        lines = mu.summary_lines([m(mu.SURVIVED, str(i), i) for i in range(7)], ["rust seal"], [], "o")
+        self.assertEqual(len(lines), mu.MAX_LINES)
+        self.assertEqual(lines[-2], "  ... and 2 more")
+        self.assertEqual(lines[-3], "  survived: f.rs:4 replace x")
+
+
+class DiffDetails(unittest.TestCase):
+    def test_the_messages(self):
+        head = "--- a/x.py\n+++ b/x.py\n"
+        for body, message in [
+            ("@@ -1,2 +1,2 @@\n a\n?b\n", "unexpected line inside hunk '@@ -1,2 +1,2 @@': '?b'"),
+            ("@@ -1 +1 @@\n-a\n-b\n+c\n", "hunk '@@ -1 +1 @@' has more lines than its header counts"),
+            ("@@ -1 +1 @@\n-a\n+b\n\n", "line outside any hunk, after '@@ -1 +1 @@': ''"),
+            ("@@ -1,3 +1,4 @@\n a = 1\n", "hunk '@@ -1,3 +1,4 @@' ends before its header counts"),
+        ]:
+            with self.subTest(message):
+                with self.assertRaises(mu.DiffMismatch) as caught:
+                    mu.changed_lines(head + body)
+                self.assertEqual(str(caught.exception), message)
+        with self.assertRaises(mu.DiffMismatch) as caught:
+            mu.changed_lines('--- "a/q\\"x.py"\n')
+        self.assertEqual(str(caught.exception), 'git quoted the path "a/q\\"x.py", which this tool does not read; rename the file')
+
+    def test_a_long_odd_line_is_cut_to_80_characters(self):
+        raw = "?" + "b" * 100
+        with self.assertRaises(mu.DiffMismatch) as caught:
+            mu.changed_lines(f"--- a/x.py\n+++ b/x.py\n@@ -1,2 +1,2 @@\n a\n{raw}\n")
+        self.assertTrue(str(caught.exception).endswith(repr(raw[:80])), str(caught.exception))
+
+    def test_each_kind_of_line_outside_a_hunk_is_refused(self):
+        for stray in ("+x", "-x", " x", ""):
+            with self.subTest(stray=stray):
+                with self.assertRaises(mu.DiffMismatch):
+                    mu.changed_lines(f"--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n-a\n+b\n{stray}\n")
+
+    def test_names_without_a_prefix_and_names_ending_in_x(self):
+        self.assertEqual(mu.changed_lines("--- x.py\n+++ x.py\n@@ -0,0 +1 @@\n+x\n"), {"x.py": {1}})
+        self.assertEqual(mu.changed_lines("--- a/a bX\t\n+++ b/a bX\t\n@@ -0,0 +1 @@\n+x\n"), {"a bX": {1}})
+
+    def test_a_file_with_only_deleted_lines_is_left_out(self):
+        self.assertEqual(mu.changed_lines("--- a/x.py\n+++ b/x.py\n@@ -1,2 +1 @@\n a\n-b\n"), {})
+
+    def test_hunk_line_numbers(self):
+        diff = "--- a/x.py\n+++ b/x.py\n@@ -5,2 +7,3 @@\n a\n+b\n c\n@@ -20 +30 @@\n-d\n+e\n"
+        self.assertEqual(mu.changed_lines(diff), {"x.py": {8, 30}})
+
+    def test_targets_and_crates(self):
+        self.assertFalse(mu.is_python_target("scripts/mutants-py/x.py"))
+        self.assertFalse(mu.is_python_target("lab/x/x.pyc"))
+        self.assertEqual(mu.crate_for("crates/fooX/src/lib.rs", {"foo": "crates/fooX"}), "foo")
+        self.assertEqual(mu.crate_for("crates/foo/src/lib.rs", {"foo": "crates/foo/"}), "foo")
+
+
+class LineHazardMessages(unittest.TestCase):
+    NAMES = {"\r": "a lone carriage return", "\x0b": "a vertical tab", "\x0c": "a form feed", "\x1c": "\\x1c",
+             "\x1d": "\\x1d", "\x1e": "\\x1e", "\x85": "\\x85", "\u2028": "U+2028", "\u2029": "U+2029"}
+
+    def test_each_hazard_by_name(self):
+        self.assertEqual(len(mu.LINE_HAZARDS), len(self.NAMES))
+        for ch, name in self.NAMES.items():
+            with self.subTest(name):
+                got = mu.line_hazard(("a = 1\nb = 2\n# x" + ch + "y\n").encode())
+                self.assertEqual(got, f"line 3 holds {name}, so Python's line numbers differ from git's")
+
+    def test_bytes_that_are_not_utf_8(self):
+        self.assertIsNone(mu.line_hazard(b"a = 1\n# \xff\n"))
+        self.assertEqual(mu.line_hazard(b"# \xff\n\r"), "line 2 holds a lone carriage return, so Python's line numbers "
+                                                        "differ from git's")
+
+
+class ClassifyDetails(unittest.TestCase):
+    def test_rust_details(self):
+        cases = [
+            (outcome(NAME, "Weird"), mu.ERROR, "cargo-mutants said Weird"),
+            (outcome(NAME, "CaughtMutant", {"Failure": 101}), mu.ERROR, "test exit {'Failure': 101}, not a test failure"),
+            (outcome(NAME, "CaughtMutant"), mu.ERROR, "test exit None, not a test failure"),
+            (outcome(NAME, "MissedMutant", "Success"), mu.SURVIVED, ""),
+            (outcome(NAME, "Timeout"), mu.TIMEOUT, ""),
+        ]
+        for o, status, detail in cases:
+            with self.subTest(detail):
+                (got,), _ = rust([o], TEST_HEADER)
+                self.assertEqual((got.status, got.detail), (status, detail))
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER + "os error 10048")
+        self.assertEqual(got.detail, "environment fault in the test output")
+        (got,), _ = rust([outcome(NAME, "Unviable")], "error: linking failed\n")
+        self.assertEqual(got.detail, "build failed without a compiler error in the source")
+
+    def test_rust_names_and_the_last_test_phase(self):
+        o = outcome(NAME, "CaughtMutant", {"Failure": 100})
+        o["phase_results"].insert(1, {"phase": "Test", "process_status": {"Failure": 101}})
+        (got,), _ = rust([o], TEST_HEADER)
+        self.assertEqual((got.status, got.what), (mu.KILLED, "replace seal_signed -> Result<String, SealError> with Ok(String::new())"))
+        (got,), _ = rust([{"scenario": {"Mutant": {}}, "summary": "MissedMutant"}])
+        self.assertEqual((got.key, got.file, got.line, got.what), ("?", "?", 0, "?"))
+        (got,), _ = rust([{"scenario": "Other", "summary": "MissedMutant"}])
+        self.assertEqual((got.key, got.status), ("?", mu.SURVIVED))
+        got, _ = rust([], planned=["weird"])
+        self.assertEqual([(g.file, g.line, g.what, g.status, g.detail) for g in got], [("weird", 0, "weird", mu.MISSING, "no result")])
+        got, _ = rust([], planned=["a.rs:x:1: y"])
+        self.assertEqual([(g.file, g.line, g.what) for g in got], [("a.rs", 0, "y")])
+
+    def test_only_the_last_test_run_in_the_log_is_read(self):
+        second = "*** cargo nextest run --locked --package=seal@0.1.0 --retries 0\n"
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER + "os error 28\n" + second + "FAILED")
+        self.assertEqual(got.status, mu.KILLED)
+        build = "*** cargo nextest run --no-run --package=seal@0.1.0\n"
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER + "os error 28\n" + build + "ok")
+        self.assertEqual(got.status, mu.ERROR)
+        # With no test command in the log, all of it is read.
+        (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], "os error 28\n")
+        self.assertEqual(got.status, mu.ERROR)
+
+    def test_python_details(self):
+        long = "x" * 300
+        report = {"mutant_trials": [
+            ClassifyPython.trial(1, "Mutant Found"), ClassifyPython.trial(2, "Other, See Description", None),
+            ClassifyPython.trial(3, "Other, See Description", long),
+        ]}
+        got = mu.classify_python("lab/x/x.py", report, [[9, 0, 9, 3, "y", "Number"]])
+        self.assertEqual([(g.file, g.line, g.what, g.status, g.detail) for g in got], [
+            ("lab/x/x.py", 1, "Compare -> 'x'", mu.KILLED, ""),
+            ("lab/x/x.py", 2, "Compare -> 'x'", mu.ERROR, "Other, See Description:"),
+            ("lab/x/x.py", 3, "Compare -> 'x'", mu.ERROR, ("Other, See Description: " + long)[:197] + "..."),
+            ("lab/x/x.py", 9, "Number -> 'y'", mu.MISSING, "no result"),
+        ])
+        self.assertEqual(got[0].key, json.dumps([1, 0, 1, 3, "x", "Compare"]))
+
+
+class RerunDetails(unittest.TestCase):
+    def run_fake(self, *results):
+        return RunWithReruns.run_fake(self, *results)
+
+    def test_each_pass_writes_to_its_own_folder(self):
+        _, _, calls = self.run_fake(([], True, "crashed"), ([m(mu.ERROR, "a"), m(mu.TIMEOUT, "b")], True, ""),
+                                    ([m(mu.ERROR, "a")], True, ""), ([m(mu.TIMEOUT, "b")], True, ""))
+        self.assertEqual([c[2] for c in calls], ["out", "out-rerun-tool", "out-rerun", "out-retest"])
+
+    def test_a_tool_that_fails_twice_is_one_error(self):
+        found, _, _ = self.run_fake(([], True, "crashed"), ([], True, "crashed again"))
+        self.assertEqual([vars(x) for x in found], [vars(mu.Mutant("rust", "seal", "tool", "seal", 0, "the tool failed twice",
+                                                                   mu.ERROR, "crashed again"))])
+
+
+class EnvironmentDetails(unittest.TestCase):
+    def test_each_windows_error(self):
+        class WindowsFault(OSError):
+            winerror = None
+
+        for code in (10048, 10049, 10013, 10055, 112, 8, 1455):
+            with self.subTest(code=code):
+                fault = WindowsFault(None, "x")
+                fault.winerror = code
+                self.assertTrue(mu.is_env_error(fault))
+        fault = WindowsFault(None, "x")
+        fault.winerror = 5
+        self.assertFalse(mu.is_env_error(fault))
+
+    def test_each_errno(self):
+        for code in (errno.EADDRINUSE, errno.EADDRNOTAVAIL, errno.EMFILE, errno.ENFILE, errno.ENOSPC, errno.ENOMEM):
+            self.assertTrue(mu.is_env_error(OSError(code, "x")), code)
+
+    def test_fault_texts(self):
+        for text in ("Address already in use", "AddrInUse", "os error 98", "os error 99", "os error 10048",
+                     "os error 10049", "os error 10013", "os error 10055", "os error 24", "os error 23", "os error 28",
+                     "os error 112", "os error 1455", "Too many open files", "No space left on device",
+                     "There is not enough space on the disk", "memory allocation of 64 bytes failed",
+                     "Cannot allocate memory", "The paging file is too small"):
+            self.assertTrue(mu.ENV_FAULT.search(text), text)
+        self.assertFalse(mu.ENV_FAULT.search("os error 2"))
+
+
+class FakeRun:
+    """Stands in for subprocess.run: records each call and answers with the next reply."""
+
+    def __init__(self, *replies):
+        self.calls = []
+        self.replies = list(replies)
+
+    def __call__(self, cmd, **kwargs):
+        self.calls.append((cmd, kwargs))
+        reply = self.replies.pop(0)
+        return reply(cmd, kwargs) if callable(reply) else reply
+
+
+def done(code: int = 0, stdout: str = "", stderr: str = "") -> subprocess.CompletedProcess:
+    return subprocess.CompletedProcess([], code, stdout, stderr)
+
+
+NAME_3 = "crates/seal/src/lib.rs:60:1: replace check -> bool with true"
+
+
+class RunRust(unittest.TestCase):
+    """run_rust against a fake cargo-mutants."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.out = self.root / "o" / "seal"  # two folders that do not exist yet
+
+    def run_rust(self, fake, only=None, longer=False):
+        with mock.patch.object(mu.subprocess, "run", fake):
+            return mu.run_rust(self.root, "seal", Path("d.patch"), self.out, 3, only, longer)
+
+    def cargo_mutants(self, code=2, outcomes=(), logs=None):
+        """A reply that writes outcomes.json and the logs, as cargo-mutants does."""
+
+        def reply(cmd, kwargs):
+            if outcomes:
+                (self.out / "mutants.out" / "log").mkdir(parents=True, exist_ok=True)
+                (self.out / "mutants.out" / "outcomes.json").write_text(json.dumps({"outcomes": list(outcomes)}))
+            for rel, data in (logs or {}).items():
+                (self.out / "mutants.out" / rel).write_bytes(data)
+            kwargs["stdout"].write("cargo-mutants says hi\n")
+            return done(code)
+
+        return reply
+
+    def test_lists_then_runs_and_reads_each_log(self):
+        listed = done(stdout=json.dumps([{"name": n} for n in (NAME, NAME_2, NAME_3, "x:1:1: y")]))
+        outcomes = [BASELINE_OK, outcome(NAME, "CaughtMutant", {"Failure": 100}, "log/a.log"),
+                    outcome(NAME_2, "CaughtMutant", {"Failure": 100}, "log/b.log"),
+                    outcome(NAME_3, "CaughtMutant", {"Failure": 100}, "log/none.log"),
+                    outcome("x:1:1: y", "CaughtMutant", {"Failure": 100}, None)]
+        logs = {"log/a.log": TEST_HEADER.encode() + b"test x ... FAILED \xff\n",
+                "log/b.log": TEST_HEADER.encode() + b"No space left on device (os error 28)\n"}
+        fake = FakeRun(listed, self.cargo_mutants(outcomes=outcomes, logs=logs))
+        found, green, error = self.run_rust(fake)
+        self.assertEqual((green, error), (True, ""))
+        # A log that cannot be read, or has no path, reads as empty.
+        self.assertEqual([(x.key, x.status) for x in found],
+                         [(NAME, mu.KILLED), (NAME_2, mu.ERROR), (NAME_3, mu.KILLED), ("x:1:1: y", mu.KILLED)])
+        base = ["cargo", "mutants", "-p", "seal", "--in-diff", "d.patch"]
+        self.assertEqual(fake.calls[0], (base + ["--list", "--json"],
+                                         {"cwd": self.root, "capture_output": True, "text": True, "encoding": "utf-8"}))
+        cmd, kwargs = fake.calls[1]
+        self.assertEqual(cmd, base + ["-o", str(self.out), "-j", "3"])
+        self.assertEqual(sorted(kwargs), ["cwd", "stderr", "stdout"])
+        self.assertEqual((kwargs["cwd"], kwargs["stderr"]), (self.root, subprocess.STDOUT))
+        self.assertEqual(Path(kwargs["stdout"].name), self.out / "cargo-mutants.log")
+        self.assertEqual((self.out / "cargo-mutants.log").read_text(encoding="utf-8"), "cargo-mutants says hi\n")
+
+    def test_only_and_a_longer_limit(self):
+        fake = FakeRun(done(stdout=json.dumps([{"name": NAME}])), self.cargo_mutants(outcomes=[BASELINE_OK]))
+        found, green, _ = self.run_rust(fake, only=[NAME, NAME_2], longer=True)
+        self.assertEqual(([x.status for x in found], green), ([mu.MISSING], True))
+        picks = ["--re", mu.exact_regex(NAME), "--re", mu.exact_regex(NAME_2)]
+        self.assertEqual(fake.calls[0][0][6:], picks + ["--list", "--json"])
+        self.assertEqual(fake.calls[1][0][6:], picks + ["-o", str(self.out), "-j", "3", "--minimum-test-timeout", "135",
+                                                        "--timeout-multiplier", "15"])
+
+    def test_a_failed_listing_is_a_tool_error(self):
+        fake = FakeRun(done(1, stderr="  " + "s" * 50 + "e" * 290 + "0123456789\n"))
+        self.assertEqual(self.run_rust(fake), ([], True, "cargo mutants --list exited 1: " + "e" * 290 + "0123456789"))
+        self.assertEqual(len(fake.calls), 1)
+
+    def test_nothing_listed_runs_nothing(self):
+        for stdout in ("[]", ""):
+            with self.subTest(stdout=stdout):
+                fake = FakeRun(done(stdout=stdout))
+                self.assertEqual(self.run_rust(fake), ([], True, ""))
+                self.assertEqual(len(fake.calls), 1)
+
+    def test_the_exit_code_of_the_run(self):
+        listed = done(stdout=json.dumps([{"name": NAME}]))
+        # The same output folder each time, as a rerun of one unit could meet it again.
+        self.assertEqual(self.run_rust(FakeRun(listed, self.cargo_mutants(4))), ([], False, ""))
+        for code in (1, 5, 101):
+            with self.subTest(code=code):
+                got = self.run_rust(FakeRun(listed, self.cargo_mutants(code)))
+                self.assertEqual(got, ([], True, f"cargo mutants exited {code}, see {self.out / 'cargo-mutants.log'}"))
+        found, green, error = self.run_rust(FakeRun(listed, self.cargo_mutants(0)))
+        self.assertEqual((found, green), ([], True))
+        self.assertTrue(error.startswith("no outcomes.json: "), error)
+        for code in (0, 2, 3):
+            with self.subTest(code=code):
+                outcomes = [BASELINE_OK, outcome(NAME, "MissedMutant", "Success")]
+                found, green, error = self.run_rust(FakeRun(listed, self.cargo_mutants(code, outcomes)))
+                self.assertEqual(([x.status for x in found], green, error), ([mu.SURVIVED], True, ""))
+
+
+class RunPython(unittest.TestCase):
+    """run_python against a fake poodle."""
+
+    KEY = [3, 0, 3, 3, "x", "Compare"]
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name) / "root"
+        self.tree = Path(tmp.name) / "scratch" / "t"
+        self.out = Path(tmp.name) / "o" / "lab_x_x.py"  # two folders that do not exist yet
+
+    def run_python(self, reply, only=None, longer=False):
+        fake = FakeRun(reply)
+        with mock.patch.object(mu.subprocess, "run", fake):
+            got = mu.run_python(self.root, self.tree, "lab/x/x.py", {7, 3}, self.out, 2, only, longer)
+        return got, fake
+
+    def poodle(self, code=0, log=b"", report=None, planned=None):
+        """A reply that writes poodle's log, report and the planned list."""
+
+        def reply(cmd, kwargs):
+            kwargs["stdout"].flush()
+            kwargs["stdout"].buffer.write(log)
+            if report is not None:
+                (self.out / "poodle.json").write_text(json.dumps(report), encoding="utf-8")
+            if planned is not None:
+                (self.out / "planned.json").write_text(json.dumps(planned), encoding="utf-8")
+            return done(code)
+
+        return reply
+
+    def config(self) -> dict:
+        return tomllib.loads((self.out / "poodle.toml").read_text(encoding="utf-8"))["poodle"]
+
+    def test_the_config_the_command_and_the_result(self):
+        report = {"mutant_trials": [ClassifyPython.trial(3, "Mutant Found")]}
+        (found, green, error), fake = self.run_python(
+            self.poodle(report=report, planned=[self.KEY, [7, 0, 7, 1, "y", "Number"]]), only=[json.dumps(self.KEY)])
+        self.assertEqual(([(x.line, x.status) for x in found], green, error), ([(3, mu.KILLED), (7, mu.MISSING)], True, ""))
+        shim = Path(mu.__file__).resolve().as_posix()
+        self.assertEqual(self.config(), {
+            "source_folders": ["."], "only_files": ["lab/x/x.py"],
+            "work_folder": (self.tree.parent / "work-lab_x_x.py").as_posix(),
+            "max_workers": 2, "min_timeout": 45, "timeout_multiplier": 5,
+            "runner": "command_line", "skip_mutators": ["all"], "add_mutators": ["mutants.in_diff"],
+            "reporters": ["summary", "json"],
+            "runner_opts": {"command_line": f"python {shim} --unittest lab/x"},
+            "reporter_opts": {"json_report_file": (self.out / "poodle.json").as_posix(),
+                              "json_report_found": True, "json_report_not_found": True},
+            "mutator_opts": {"in_diff_lines": [3, 7], "in_diff_keep": [self.KEY],
+                             "in_diff_planned": (self.out / "planned.json").as_posix()},
+        })
+        cmd, kwargs = fake.calls[0]
+        self.assertEqual(cmd, ["uv", "run", "--project", str(self.root / "scripts" / "mutants-py"), "--locked",
+                               "--quiet", "poodle", "-c", str(self.out / "poodle.toml")])
+        self.assertEqual(sorted(kwargs), ["cwd", "env", "stderr", "stdout"])
+        self.assertEqual((kwargs["cwd"], kwargs["stderr"]), (self.tree, subprocess.STDOUT))
+        self.assertEqual(Path(kwargs["stdout"].name), self.out / "poodle.log")
+        env = kwargs["env"]
+        self.assertEqual(env.pop("PYTHONPATH"), str(Path(mu.__file__).resolve().parent))
+        self.assertEqual(env.pop("UV_PROJECT_ENVIRONMENT"), str(self.root / "target" / f"mutants-py-venv-{sys.platform}"))
+        rest = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "UV_PROJECT_ENVIRONMENT")}
+        self.assertEqual(env, rest)
+
+    def test_a_retest_has_three_times_the_limits(self):
+        self.run_python(self.poodle(5), longer=True)
+        self.assertEqual((self.config()["min_timeout"], self.config()["timeout_multiplier"]), (135, 15))
+        self.assertEqual(self.config()["mutator_opts"]["in_diff_keep"], [])
+
+    def test_the_exit_code_of_the_run(self):
+        self.assertEqual(self.run_python(self.poodle(5))[0], ([], True, ""))
+        # The log is read as bytes that need not be UTF-8.
+        self.assertEqual(self.run_python(self.poodle(3, b"\xff Clean Run Failed\n"))[0], ([], False, ""))
+        for code, log in ((3, b"other\n"), (1, b""), (4, b"Clean Run Failed")):
+            with self.subTest(code=code):
+                got = self.run_python(self.poodle(code, log))[0]
+                self.assertEqual(got, ([], True, f"poodle exited {code}, see {self.out / 'poodle.log'}"))
+        for report, planned in ((None, []), ({"mutant_trials": []}, None)):
+            with self.subTest(report=report):
+                for name in ("poodle.json", "planned.json"):
+                    (self.out / name).unlink(missing_ok=True)
+                found, green, error = self.run_python(self.poodle(0, report=report, planned=planned))[0]
+                self.assertEqual((found, green), ([], True))
+                self.assertTrue(error.startswith("no poodle report: "), error)
+
+
+def file_mutation(line: int, end: int, text: str) -> types.SimpleNamespace:
+    return types.SimpleNamespace(lineno=line, col_offset=0, end_lineno=end, end_col_offset=1, text=text,
+                                 mutator_name="Fake")
+
+
+class Spoiler:
+    """A mutator that changes the ast and the lines it is given, as poodle's own mutators do."""
+
+    def __init__(self, config, echo):
+        self.config = config
+        echo("made")
+
+    def create_mutations(self, parsed_ast, file_lines):
+        parsed_ast.body.clear()
+        file_lines.clear()
+        return [file_mutation(1, 1, "filtered"), file_mutation(2, 3, "ends on a changed line"),
+                file_mutation(4, 4, "unchanged"), file_mutation(5, 6, "the line after is changed"),
+                file_mutation(1, 1, "kept")]
+
+
+class Checker:
+    """A mutator that records what it was given and makes nothing."""
+
+    seen = None
+
+    def __init__(self, config, echo):
+        pass
+
+    def create_mutations(self, parsed_ast, file_lines):
+        Checker.seen = (len(parsed_ast.body), file_lines)
+        return None
+
+
+class InDiff(unittest.TestCase):
+    """in_diff, poodle's mutator hook, against a stand-in for poodle.mutate."""
+
+    LINES = ["a = 1", "b = 2"]
+
+    def run_in_diff(self, keep=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        planned = Path(tmp.name) / "planned.json"
+        filters_from = []
+
+        def parse_filters(lines):
+            filters_from.append(lines)
+            return "the filters"
+
+        def is_filtered(filters, fm):
+            self.assertEqual(filters, "the filters")
+            return fm.text == "filtered"
+
+        module = types.ModuleType("poodle.mutate")
+        module.builtin_mutators = {"Spoiler": Spoiler, "Checker": Checker}
+        module.parse_filters = parse_filters
+        module.is_filtered = is_filtered
+        package = types.ModuleType("poodle")
+        package.mutate = module
+        opts = {"in_diff_lines": [1, 3, 7], "in_diff_planned": str(planned)}
+        if keep is not None:
+            opts["in_diff_keep"] = keep
+        config = types.SimpleNamespace(mutator_opts=opts)
+        lines = list(self.LINES)
+        with mock.patch.dict(sys.modules, {"poodle": package, "poodle.mutate": module}):
+            found = mu.in_diff(config, ast.parse("a = 1\nb = 2\n"), lines, "extra", extra=1)
+        self.assertEqual(lines, self.LINES)
+        self.assertEqual(filters_from, [self.LINES])
+        # Each mutator gets its own copy of the ast and the lines.
+        self.assertEqual(Checker.seen, (2, self.LINES))
+        return [fm.text for fm in found], json.loads(planned.read_text(encoding="utf-8"))
+
+    def test_keeps_the_changed_lines(self):
+        texts, planned = self.run_in_diff()
+        self.assertEqual(texts, ["ends on a changed line", "kept"])
+        self.assertEqual(planned, [[2, 0, 3, 1, "ends on a changed line", "Fake"], [1, 0, 1, 1, "kept", "Fake"]])
+
+    def test_keeps_only_the_listed_mutants(self):
+        texts, planned = self.run_in_diff(keep=[[1, 0, 1, 1, "kept", "Fake"]])
+        self.assertEqual(texts, ["kept"])
+        self.assertEqual(planned, [[1, 0, 1, 1, "kept", "Fake"]])
+
+
+def tree_files(tree: Path) -> dict[str, bytes]:
+    return {p.relative_to(tree).as_posix(): p.read_bytes() for p in tree.rglob("*") if p.is_file()}
+
+
+class CopyTree(SharedRepo):
+    def test_copies_the_tracked_files_as_they_are_in_the_working_tree(self):
+        with tempfile.TemporaryDirectory() as dest:
+            mu.copy_tree(self.root, Path(dest) / "t")
+            got = tree_files(Path(dest) / "t")
+        # Not the untracked file, nor the tracked one gone from the working tree.
+        self.assertNotIn("other/untracked.py", got)
+        self.assertNotIn("other/gone.py", got)
+        self.assertEqual({k: got[k] for k in ("other/deep/b.py", "other/deep/c.py", "lab/x/x.py", "lab/r/new.py")},
+                         {"other/deep/b.py": b"3\n", "other/deep/c.py": b"4\n", "lab/x/x.py": SHARED_NEW["lab/x/x.py"],
+                          "lab/r/new.py": b"1\n2\nthree\n4\n5\n6\n"})
+        self.assertEqual(len(got), len(SHARED_BASE) + len(ODD_CHARACTERS) - 1)
+
+
+class MainArguments(unittest.TestCase):
+    """main()'s command line, which it reads before touching git."""
+
+    def run_main(self, argv):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            try:
+                code = mu.main(argv)
+            except SystemExit as stop:
+                code = stop.code
+        return code, out.getvalue(), err.getvalue()
+
+    def test_a_base_and_at_least_one_job_are_required(self):
+        for argv in ([], ["--diff", "HEAD", "--jobs", "0"], ["--jobs", "2"]):
+            with self.subTest(argv=argv):
+                code, _, err = self.run_main(argv)
+                self.assertEqual(code, 2)
+                self.assertIn("error: --diff BASE is required, and --jobs must be at least 1", err)
+
+    def test_help(self):
+        code, out, _ = self.run_main(["--help"])
+        self.assertEqual(code, 0)
+        out = " ".join(out.split())  # argparse wraps to the terminal's width
+        self.assertIn("Run mutation tests on the code a diff changes, and print a summary of at most 10 lines.", out)
+        self.assertNotIn("Usage: python", out)
+        for text in ("--diff BASE", "mutate the lines changed since the merge base with BASE", "--jobs JOBS",
+                     "parallel builds or test runs (default 2)", "limit the diff to these paths"):
+            self.assertIn(text, out)
+        self.assertNotIn("--unittest", out)
+
+    def test_unittest_runs_one_folder_and_stops_at_the_first_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "test_one.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n def test_a(self): self.assertEqual(1, 2)\n"
+                " def test_b(self): self.assertEqual(1, 2)\n", encoding="utf-8")
+            code, _, err = self.run_main(["--unittest", tmp])
+            sys.modules.pop("test_one", None)
+        self.assertEqual(code, mu.UNITTEST_FAILED)
+        self.assertTrue(err.startswith("F\n"), err[:20])
+        self.assertIn("Ran 1 test", err)
+
+
+class MainRun(SharedRepo):
+    """main() on the shared repo, with cargo metadata and each unit's run faked."""
+
+    # The crate, the Python file and two files that are not targets, all changed.
+    PATHS = ["crates", "lab/x", "docs", "notes.txt"]
+
+    def run_main(self, argv, results):
+        root = self.root.resolve()
+        self.addCleanup(shutil.rmtree, root / "target", True)
+        units, scratch = [], []
+        real_run, real_mkdtemp = subprocess.run, tempfile.mkdtemp
+
+        def run(cmd, **kwargs):
+            if cmd[0] != "cargo":
+                return real_run(cmd, **kwargs)
+            self.assertEqual(cmd, ["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"])
+            self.assertEqual(kwargs, {"cwd": root, "capture_output": True, "text": True, "encoding": "utf-8", "check": True})
+            packages = [{"name": name, "manifest_path": str(root / "crates" / name / "Cargo.toml")} for name in ("seal", "gate")]
+            return done(stdout=json.dumps({"packages": packages}))
+
+        def mkdtemp(**kwargs):
+            scratch.append(Path(real_mkdtemp(**kwargs)))
+            return str(scratch[-1])
+
+        def run_with_reruns(kind, name, unit_args):
+            units.append((kind, name, unit_args, tree_files(unit_args[1]) if kind == "python" else {}))
+            return results.pop(0)
+
+        out = io.StringIO()
+        cwd = os.getcwd()
+        os.chdir(root / "lab")  # main finds the top of the repo from a subfolder
+        try:
+            with mock.patch.object(mu.subprocess, "run", run), mock.patch.object(mu.tempfile, "mkdtemp", mkdtemp), \
+                    mock.patch.object(mu, "run_with_reruns", run_with_reruns), redirect_stdout(out):
+                code = mu.main(argv)
+        finally:
+            os.chdir(cwd)
+        runs = list((root / "target" / "mutants").iterdir())
+        self.assertEqual(len(runs), 1)
+        self.assertRegex(runs[0].name, r"^\d{8}-\d{6}$")
+        return code, out.getvalue().splitlines(), units, scratch, root, runs[0]
+
+    def test_runs_each_changed_crate_and_python_file_then_writes_the_summary(self):
+        python = mu.Mutant("python", "lab/x/x.py", "p", "lab/x/x.py", 4, "Number -> '4'", mu.SURVIVED)
+        code, lines, units, scratch, root, out_dir = self.run_main(
+            ["--diff", "HEAD", "--jobs", "1", *self.PATHS], [([m(mu.KILLED, "r")], True), ([python], True)])
+        self.assertEqual(code, 1)
+        self.assertEqual(units[0], ("rust", "seal", (root, "seal", out_dir / "diff.patch", out_dir / "rust" / "seal", 1), {}))
+        kind, name, (r, tree, f, changed, o, jobs), files = units[1]
+        self.assertEqual((kind, name, r, f, changed, o, jobs),
+                         ("python", "lab/x/x.py", root, "lab/x/x.py", {4}, out_dir / "python" / "lab_x_x.py", 1))
+        # The tree is a short temp path, removed after the run, holding the working tree's files.
+        self.assertEqual((len(scratch), tree), (1, scratch[0] / "t"))
+        self.assertTrue(scratch[0].name.startswith("pm-mut-"))
+        self.assertFalse(scratch[0].exists())
+        self.assertEqual(files["lab/x/x.py"], SHARED_NEW["lab/x/x.py"])
+        self.assertEqual(files["crates/seal/Cargo.toml"], SHARED_BASE["crates/seal/Cargo.toml"])
+        rel = out_dir.relative_to(root).as_posix()
+        self.assertEqual(lines, [
+            "mutants on: rust seal, python lab/x/x.py",
+            "score: at least 50.0% (1 killed of 2; 0 with no result)",
+            "survived 1, timeouts 0 (retested once), errors 0, no result 0, unviable 0 (not scored)",
+            "  survived: lab/x/x.py:4 Number -> '4'",
+            f"full output: {rel}/summary.json",
+        ])
+        text = (out_dir / "summary.json").read_text(encoding="utf-8")
+        self.assertTrue(text.startswith('{\n "units": [\n  "rust seal",'), text[:40])
+        self.assertEqual(json.loads(text), {"units": ["rust seal", "python lab/x/x.py"], "baseline_red": [], "lines": lines,
+                                            "mutants": [vars(m(mu.KILLED, "r")), vars(python)]})
+        # Written as git gave it: the byte in notes.txt that is not UTF-8 is kept.
+        patch = (out_dir / "diff.patch").read_bytes()
+        self.assertEqual(patch, mu.git_diff(root, "HEAD", self.PATHS).encode("utf-8", errors="surrogateescape"))
+        self.assertIn(b"\n+\xe9\n", patch)
+
+    def test_a_red_baseline_stops_the_run(self):
+        code, lines, units, scratch, root, out_dir = self.run_main(["--diff", "HEAD", *self.PATHS], [([], False)])
+        self.assertEqual(code, 3)
+        self.assertEqual([(kind, name, args[-1]) for kind, name, args, _ in units], [("rust", "seal", 2)])
+        self.assertEqual(lines[1:], ["baseline not green, nothing scored: rust seal",
+                                     f"full output: {out_dir.relative_to(root).as_posix()}/summary.json"])
+        self.assertFalse(scratch[0].exists())
+        self.assertEqual(json.loads((out_dir / "summary.json").read_text(encoding="utf-8"))["baseline_red"], ["rust seal"])
+
+    def test_paths_limit_the_diff(self):
+        code, lines, units, scratch, root, out_dir = self.run_main(["--diff", "HEAD", "docs", "notes.txt"], [])
+        self.assertEqual((code, units, scratch), (mu.NOTHING_SELECTED, [], []))
+        self.assertEqual(lines[0], "mutants on: nothing")
+
+    def test_a_diff_it_cannot_read_stops_with_exit_3(self):
+        code, lines, units, _, root, out_dir = self.run_main(["--diff", "HEAD", "lab/q"], [])
+        self.assertEqual((code, units), (3, []))
+        self.assertEqual(lines, ["mutants on: nothing, the diff could not be read",
+                                 'error: git quoted the path "a/lab/q/caf\\303\\251.py", which this tool does not read; '
+                                 "rename the file",
+                                 f"full output: {out_dir.relative_to(root).as_posix()}/diff.patch"])
+
+    def test_a_line_hazard_stops_with_exit_3_and_names_the_file(self):
+        code, lines, units, _, root, out_dir = self.run_main(["--diff", "HEAD", "lab/h"], [])
+        self.assertEqual((code, units), (3, []))
+        self.assertEqual(lines, ["mutants on: nothing, lab/h/h.py cannot be mutated",
+                                 "error: lab/h/h.py: line 2 holds a lone carriage return, so Python's line numbers "
+                                 "differ from git's; remove it or escape it",
+                                 f"full output: {out_dir.relative_to(root).as_posix()}/diff.patch"])
+
+    def test_a_base_git_cannot_find_is_a_usage_error(self):
+        err = io.StringIO()
+        with redirect_stderr(err):
+            with self.assertRaises(SystemExit) as stop:
+                self.run_main(["--diff", "no-such-base"], [])
+        self.assertEqual(stop.exception.code, 2)
+        self.assertRegex(err.getvalue(), r"error: git diff against no-such-base failed: fatal: \S")
 
 
 def load_tests(loader, tests, pattern):

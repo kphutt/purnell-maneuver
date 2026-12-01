@@ -547,9 +547,7 @@ def run_python(root: Path, tree: Path, unit: str, lines: set[int], out: Path, jo
 def copy_tree(root: Path, dest: Path) -> None:
     """Copy the tracked files, as they are in the working tree, for poodle to mutate."""
     files = subprocess.run(["git", "ls-files", "-z"], cwd=root, capture_output=True, check=True).stdout
-    for name in files.decode("utf-8").split("\0"):
-        if not name:
-            continue
+    for name in filter(None, files.decode("utf-8").split("\0")):
         src = root / name
         if src.is_file():
             target = dest / name
@@ -639,7 +637,7 @@ def main(argv: list[str]) -> int:
     try:
         diff = git_diff(root, args.diff, args.paths)
     except subprocess.CalledProcessError as err:
-        parser.error(f"git diff against {args.diff} failed: {err.stderr.strip()}")
+        parser.error(f"git diff against {args.diff} failed: {err.stderr.decode('utf-8', errors='replace').strip()}")
     diff_path = out_dir / "diff.patch"
     diff_path.write_text(diff, encoding="utf-8", errors="surrogateescape", newline="\n")
     try:
