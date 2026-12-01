@@ -9,15 +9,42 @@ description = "purnell-maneuver gate service: the HTTP server that runs the gate
 [lib]
 name = "gate_service"
 
+[[bin]]
+name = "gate-service"
+path = "src/main.rs"
+
 # The HTTP server stack, measured in the notes ("The check service's HTTP server is
 # `hyper`"). Every feature set is spelled out and `default-features = false`, so nothing
 # else comes in. `tokio`'s `macros` feature stays off on purpose: it adds `tokio-macros`,
 # a proc-macro, and two more build-script crates. `crates/gate/tests/no_proc_macros.rs`
 # fails if that ever changes.
 [dependencies]
-hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server"] }
+# `client` forwards an allowed call to the test-API over the same HTTP/1 stack. It adds
+# `want` and `try-lock`, which have no build script and no proc-macro.
+hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server", "client"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["server", "tokio"] }
-tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net", "io-util", "time"] }
+# hyper's own body helpers: a whole body in memory, and a size limit on one read.
+http-body-util = { version = "=0.1.5", default-features = false }
+# The decision-log entry's `purnell.input.sha256` (docs/design/run-record-format.md).
+# RustCrypto's SHA-256, with its default features (an OID table, `alloc`) off.
+sha2 = { version = "=0.11.1", default-features = false }
+# Span and decision ids. They name records and are not secrets, so a fast seeded generator
+# is enough (docs/design/run-record-format.md asks for random ids, not for a secret).
+fastrand = { version = "=2.5.0", default-features = false, features = ["std"] }
+# The command line: a small parser with no dependencies of its own.
+lexopt = "=0.3.2"
+# The gate trusts the principal's key and checks the run id the way the principal makes it.
+principal = { path = "../principal", version = "0.1.0" }
+gate = { path = "../../crates/gate", version = "0.1.0" }
+
+[dev-dependencies]
+# Test-only: reads the written records back as JSON. Already in the graph (`gate`,
+# `principal`); no build script, no proc-macro (AGENTS.md).
+tinyjson = "2"
+# Test-only: resets a connection (linger 0), which std cannot do on stable. Already in the
+# graph through tokio; no build script, no proc-macro.
+socket2 = "=0.6.5"
 
 [lints]
 workspace = true

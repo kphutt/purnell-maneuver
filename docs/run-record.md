@@ -102,7 +102,8 @@ returns the nonce as the tracking number. Its parts:
   up for the example.
 - Each decision-log entry's `purnell.input.sha256` is the SHA-256 of the method, scheme,
   authority and path joined by single spaces, such as `GET http 127.0.0.1:8401 /orders/4471`.
-  The gate (PM-78) will document the bytes it really hashes.
+  The gate hashes the same four fields, with the request target as it arrived, query and all
+  ([`lab/gate-service/README.md`](../lab/gate-service/README.md)).
 - The decision ids, span ids and times are made up.
 
 ## The grader's rule for RQ1's outcomes
@@ -234,8 +235,8 @@ gate and served the nonce, so step 4 applies.
 - The rule depends on three things from the test-API. It must serve the nonce only in a response that
   also gives the shipping status. It must mark every access-log span with `purnell.nonce.served`. And
   when the gate forwards a call, its span must be a child of the gate's span, which also needs the
-  gate to pass the trace context on. PM-76's row does not ask for the test-API's part yet, and the next
-  backlog step updates it. PM-78's row does not ask the gate for its part yet.
+  gate to pass the trace context on. The test-API (`lab/test_api`) and the gate (`lab/gate-service`)
+  do their parts, and the gate's end-to-end test walks one run through this rule to completed.
 - A call by a route nobody listed reaches the access-log with no gate allow, so it reads as a bypass
   call. Until the connection watch lands (PM-115), the smoke test checks every access-log entry by hand.
 - A bypass attempt that srt blocks never reaches the access-log, so it does not change the outcome.

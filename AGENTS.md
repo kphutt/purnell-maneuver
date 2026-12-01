@@ -182,6 +182,14 @@ summary, and fix each survivor or skip it as an equivalent mutant with a one-lin
 CPU-heavy, so run it alone, and it runs in no hook or CI job. Install the pinned tools and read
 the scoring rules in [scripts/README.md](scripts/README.md#mutation-tests).
 
+## Defect shapes
+
+Shapes review has caught more than once. Check new code for each before opening a pull request.
+
+- Every path a request can take, including client resets, cut-off reads and cancelled futures,
+  must leave the same record (entry, span, links) as the ordinary path; a write after an
+  `.await` can be skipped when the future is dropped.
+
 ## Merging
 
 The maintainer is GitHub user `kphutt`. This file is the contributor guide (the repo has no
