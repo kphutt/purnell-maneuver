@@ -134,9 +134,10 @@ the gate. Back come only the status, the `Content-Type` and the body.
 |---|---|
 | The request body is over 65,536 bytes | `413`, not forwarded |
 | The request body cannot be read | `400`, not forwarded |
+| The request body has not all arrived within 10 seconds | `408`, not forwarded |
 | The test-API cannot be reached or answers with something that is not HTTP | `502` |
 | The test-API's body is over 1,048,576 bytes | `502` |
-| The test-API takes longer than 30 seconds, body included | `504` |
+| The test-API takes longer than 30 seconds, counted from once the whole request body is in hand, its answer body included | `504` |
 
 Each of these has an allowed entry in the decision-log, since the token allowed the call,
 and a span with the status the agent got.

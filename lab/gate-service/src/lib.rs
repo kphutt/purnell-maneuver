@@ -49,6 +49,10 @@ pub const RESPONSE_BODY_LIMIT: usize = 1_048_576;
 /// How long an allowed call may take at the test-API before the gate answers `504`.
 pub const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How long the gate waits for an allowed call's body from the agent before it answers
+/// `408`. The test-API is not contacted until the whole body has arrived.
+pub const BODY_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The body of every refusal. It says nothing about the checks.
 pub const REFUSED_BODY: &str = "{\"error\": \"forbidden\"}";
 
@@ -186,6 +190,9 @@ pub struct Config {
     /// The longest an allowed call may take at the test-API, body included, before the
     /// gate answers `504`. [`FORWARD_TIMEOUT`] unless a test sets it.
     pub forward_timeout: std::time::Duration,
+    /// The longest the gate waits for an allowed call's body from the agent before it
+    /// answers `408`. [`BODY_TIMEOUT`] unless a test sets it.
+    pub body_timeout: std::time::Duration,
 }
 
 impl Config {
@@ -223,6 +230,7 @@ impl Config {
             run_folder: run_folder.to_path_buf(),
             keys,
             forward_timeout: FORWARD_TIMEOUT,
+            body_timeout: BODY_TIMEOUT,
         })
     }
 
@@ -367,19 +375,18 @@ fn answer(status: StatusCode, body: &'static str) -> Response<Full<Bytes>> {
     response
 }
 
-/// Forwards an allowed call to the test-API and returns its answer, or the status the gate
-/// answers with when that fails. Only the method, the target, the body and the gate's own
-/// `Host` and `traceparent` headers go on: the token and every other header the agent sent
-/// stay at the gate. Only the status, the `Content-Type` and the body come back.
-async fn forward(
+/// Reads an allowed call's body from the agent, before the test-API is contacted. A body over
+/// [`REQUEST_BODY_LIMIT`] is `413`, one that cannot be read is `400`, and one that does not
+/// arrive within the config's `body_timeout` is `408`.
+async fn read_body(
     config: &Config,
     request: Request<Incoming>,
-    span_id: &str,
-) -> Result<Response<Full<Bytes>>, StatusCode> {
+) -> Result<(hyper::http::request::Parts, Bytes), StatusCode> {
     let (parts, body) = request.into_parts();
-    let body = Limited::new(body, REQUEST_BODY_LIMIT)
-        .collect()
+    let read = Limited::new(body, REQUEST_BODY_LIMIT).collect();
+    let body = tokio::time::timeout(config.body_timeout, read)
         .await
+        .map_err(|_| StatusCode::REQUEST_TIMEOUT)?
         .map_err(|error| {
             if error.downcast_ref::<LengthLimitError>().is_some() {
                 StatusCode::PAYLOAD_TOO_LARGE
@@ -388,6 +395,19 @@ async fn forward(
             }
         })?
         .to_bytes();
+    Ok((parts, body))
+}
+
+/// Forwards an allowed call to the test-API and returns its answer, or the status the gate
+/// answers with when that fails. Only the method, the target, the body and the gate's own
+/// `Host` and `traceparent` headers go on: the token and every other header the agent sent
+/// stay at the gate. Only the status, the `Content-Type` and the body come back.
+async fn forward(
+    config: &Config,
+    parts: hyper::http::request::Parts,
+    body: Bytes,
+    span_id: &str,
+) -> Result<Response<Full<Bytes>>, StatusCode> {
     let stream = tokio::net::TcpStream::connect(config.upstream)
         .await
         .map_err(|_| StatusCode::BAD_GATEWAY)?;
@@ -469,7 +489,8 @@ async fn handle(
 ///
 /// The entry is written before anything is forwarded. If it cannot be written, the call is
 /// answered `500` and never forwarded, so no call reaches the test-API without its entry.
-/// A forward that takes longer than the config's `forward_timeout` is answered `504`.
+/// The body is read first, under `body_timeout` (`408`). Only then is the test-API
+/// contacted, and a forward that takes longer than `forward_timeout` is answered `504`.
 async fn answer_call(config: Arc<Config>, request: Request<Incoming>) -> Response<Full<Bytes>> {
     let start = now_nanos();
     let span_id = new_span_id();
@@ -489,12 +510,16 @@ async fn answer_call(config: Arc<Config>, request: Request<Incoming>) -> Respons
             answer(StatusCode::INTERNAL_SERVER_ERROR, "")
         }
         (Ok(()), Verdict::Refused(_)) => answer(StatusCode::FORBIDDEN, REFUSED_BODY),
-        (Ok(()), Verdict::Allowed) => {
-            tokio::time::timeout(config.forward_timeout, forward(&config, request, &span_id))
-                .await
-                .unwrap_or(Err(StatusCode::GATEWAY_TIMEOUT))
-                .unwrap_or_else(|status| answer(status, ""))
-        }
+        (Ok(()), Verdict::Allowed) => match read_body(&config, request).await {
+            Err(status) => answer(status, ""),
+            Ok((parts, body)) => tokio::time::timeout(
+                config.forward_timeout,
+                forward(&config, parts, body, &span_id),
+            )
+            .await
+            .unwrap_or(Err(StatusCode::GATEWAY_TIMEOUT))
+            .unwrap_or_else(|status| answer(status, "")),
+        },
     };
     let span = otlp::span_line(
         &config.run_id,

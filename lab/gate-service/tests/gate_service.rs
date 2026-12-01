@@ -1116,6 +1116,39 @@ fn a_test_api_that_does_not_answer_in_time_gives_504() {
 }
 
 #[test]
+fn a_body_that_stalls_gets_408_and_the_test_api_is_never_contacted() {
+    let upstream = Upstream::start();
+    let gate = Gate::start_with(RUN, upstream.address, |config| {
+        config.body_timeout = Duration::from_millis(200);
+        // Far longer than the body's limit, so only the body's limit can end the call.
+        config.forward_timeout = Duration::from_secs(60);
+    });
+    assert_eq!(gate_service::BODY_TIMEOUT, Duration::from_secs(10));
+    let calls = [call("POST", AUTHORITY, "/notes")];
+    let token = seal_slip(&calls, RUN, now() + 3_600, now()).unwrap();
+    // Says 10 bytes, sends 2, and keeps the connection open.
+    let mut stream = TcpStream::connect(gate.address).unwrap();
+    stream
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    write!(
+        stream,
+        "POST /notes HTTP/1.1\r\nHost: {AUTHORITY}\r\nAuthorization: Bearer {token}\r\nContent-Length: 10\r\n\r\nhi"
+    )
+    .unwrap();
+    let mut answer = String::new();
+    let _ = stream.read_to_string(&mut answer);
+    assert_eq!(status(&answer), "408", "{answer}");
+    assert_eq!(upstream.seen(), Vec::<String>::new());
+    let span = &gate.folder.spans()[0];
+    assert_eq!(span.int("http.response.status_code"), "408");
+    assert_eq!(
+        span.text("spanId"),
+        gate.folder.decisions()[0].text("spanId")
+    );
+}
+
+#[test]
 fn leading_empty_lines_and_a_close_still_get_an_entry() {
     let upstream = Upstream::start();
     let gate = Gate::start(upstream.address);
