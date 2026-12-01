@@ -355,6 +355,9 @@ class Pieces(unittest.TestCase):
                 out = bad.decode("utf-8", errors="replace")
                 self.assertIsNone(launch.last_result(out, RUN_ID))
         self.assertEqual(launch.last_result(json.dumps(result), RUN_ID), result)
+        # A blank line is skipped, never copied, and the lines after it still count.
+        path.write_bytes(good_line + b"\n\n" + good_line + b"\n")
+        self.assertEqual(launch.agent_lines(path, RUN_ID), ([good_line.decode()] * 2, 0))
 
     def test_a_number_too_long_to_read_is_a_refused_result(self) -> None:
         line = '{"run_id": "%s", "answer": null, "stop_reason": "answered", "steps": %s, "tool_calls": 0}'
