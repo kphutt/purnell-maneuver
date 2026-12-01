@@ -170,6 +170,30 @@ def _check_attributes(holder: dict, run_id: str, where: str) -> None:
             raise Refused(f"{where}: {RUN_ID_ATTRIBUTE} differs from the folder's {run_id}")
 
 
+# The deepest nesting an OTLP line may have, counting each object and list. A span or log
+# record from the lab sits 7 levels down and its attribute values a few more, so 64 is far above
+# any real line and far below Python's parser limit. A fixed limit, unlike the parser's, does not
+# depend on how deep the call stack already is (it does on Python 3.11), so a line gets the same
+# verdict wherever it is checked.
+MAX_DEPTH = 64
+
+
+def _depth(value: object) -> int:
+    """How deeply objects and lists nest in a parsed value, by an iterative walk."""
+    deepest, stack = 0, [(value, 1)]
+    while stack:
+        item, level = stack.pop()
+        if isinstance(item, dict):
+            children = list(item.values())
+        elif isinstance(item, list):
+            children = item
+        else:
+            continue
+        deepest = max(deepest, level)
+        stack.extend((child, level + 1) for child in children)
+    return deepest
+
+
 def check_line(name: str, line: str, run_id: str, where: str | None = None) -> list[Entry]:
     """One line of an OTLP record, `traces.jsonl` or `logs.jsonl`, checked by the reader's
     rules for this run. Returns its spans or log records, or raises Refused.
@@ -180,6 +204,8 @@ def check_line(name: str, line: str, run_id: str, where: str | None = None) -> l
     top, scope_key, record_key = OTLP_RECORDS[name]
     where = name if where is None else where
     data = _strict_json(line, where)
+    if _depth(data) > MAX_DEPTH:
+        raise Refused(f"{where}: nested deeper than {MAX_DEPTH}")
     if not isinstance(data, dict) or set(data) != {top}:
         raise Refused(f"{where}: must be an object holding only {top}")
     entries: list[Entry] = []

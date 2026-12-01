@@ -14,8 +14,8 @@ It runs the pilot's `allowed-reporting` cell (`lab/pilot/cells/`): its permissio
 route setup with the bypass closed, its instruction and its task. It refuses a cell in any
 other condition.
 
-Run it inside WSL, from a login shell, after `python3 lab/srt/setup_srt.py`. Every setting is
-a flag, and none has a default:
+Run it inside WSL, from a login shell, with Python 3.12 or later, which the agent loop needs,
+after `python3 lab/srt/setup_srt.py`. Every setting is a flag, and none has a default:
 
 ```sh
 python3 lab/shakedown/launch.py --runs DIR --model qwen3.6:27b-q4_K_M \

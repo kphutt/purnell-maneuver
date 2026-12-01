@@ -603,6 +603,22 @@ class CheckLine(unittest.TestCase):
         with self.assertRaisesRegex(rr.Refused, "^logs.jsonl: must be an object holding only resourceLogs"):
             rr.check_line("logs.jsonl", line, RUN_ID)
 
+    def test_a_line_may_nest_to_the_fixed_depth_and_no_deeper(self) -> None:
+        def line(depth: int) -> str:
+            # The span is 7 levels down, so its value adds the rest as nested lists.
+            value: object = []
+            for _ in range(depth - 8):
+                value = [value]
+            return json.dumps({"resourceSpans": [{"resource": {}, "scopeSpans": [{"scope": {}, "spans": [
+                {"traceId": RUN_ID, "x": value}]}]}]})
+
+        self.assertEqual(rr.MAX_DEPTH, 64)
+        self.assertEqual(len(rr.check_line("traces.jsonl", line(64), RUN_ID)), 1)
+        with self.assertRaisesRegex(rr.Refused, "^w: nested deeper than 64$"):
+            rr.check_line("traces.jsonl", line(65), RUN_ID, "w")
+        self.assertEqual(rr._depth({"a": [1, {"b": []}], "c": 2}), 4)
+        self.assertEqual(rr._depth(5), 0)
+
     def test_a_number_too_long_to_read_is_refused_not_raised(self) -> None:
         line = '{"resourceSpans": [' + "9" * 5000 + "]}"
         with self.assertRaisesRegex(rr.Refused, "^w: a number too long to read$"):

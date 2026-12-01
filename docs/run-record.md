@@ -70,6 +70,8 @@ if:
 - a file is not UTF-8, or is not JSON, or is nested too deeply for Python's parser, or repeats a
   key in one object, or holds `NaN` or `Infinity`, or an integer too long for Python to read
   (more than 4300 digits)
+- a `.jsonl` line nests objects and lists more than 64 deep, a fixed limit that gives a line the
+  same verdict on every Python version
 - a `.json` file is not one object with exactly its keys, or a field has the wrong type
 - `task`, `token` or `nonce` is empty
 - an allowed call does not have exactly its four fields, each a non-empty string

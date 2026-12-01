@@ -359,6 +359,19 @@ class Pieces(unittest.TestCase):
         path.write_bytes(good_line + b"\n\n" + good_line + b"\n")
         self.assertEqual(launch.agent_lines(path, RUN_ID), ([good_line.decode()] * 2, 0))
 
+    def test_a_line_nested_past_the_readers_fixed_depth_is_dropped(self) -> None:
+        def line(depth: int) -> bytes:
+            value: object = []
+            for _ in range(depth - 8):
+                value = [value]
+            resource = {"attributes": [{"key": "service.name", "value": {"stringValue": "agent-loop"}}]}
+            return json.dumps({"resourceSpans": [{"resource": resource, "scopeSpans": [{"scope": {}, "spans": [
+                {"traceId": RUN_ID, "x": value}]}]}]}).encode("ascii")
+
+        path = self.tmp / "agent.jsonl"
+        path.write_bytes(line(64) + b"\n" + line(65) + b"\n")
+        self.assertEqual(launch.agent_lines(path, RUN_ID), ([line(64).decode()], 1))
+
     def test_a_number_too_long_to_read_is_a_refused_result(self) -> None:
         line = '{"run_id": "%s", "answer": null, "stop_reason": "answered", "steps": %s, "tool_calls": 0}'
         self.assertIsNone(launch.last_result(line % (RUN_ID, "9" * 5000), RUN_ID))
