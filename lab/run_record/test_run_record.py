@@ -283,6 +283,58 @@ class RunIdDiffers(Folder):
         self.write_lines("traces.jsonl", lines)
         self.assert_refused("traces.jsonl line 1: purnell.run.id differs")
 
+    def test_a_scope_naming_another_run_is_refused(self) -> None:
+        for name, top, scopes in [
+            ("traces.jsonl", "resourceSpans", "scopeSpans"),
+            ("logs.jsonl", "resourceLogs", "scopeLogs"),
+        ]:
+            with self.subTest(name=name):
+                lines = self.otlp_lines(name)
+                lines[0][top][0][scopes][0]["scope"]["attributes"] = [
+                    {"key": rr.RUN_ID_ATTRIBUTE, "value": {"stringValue": OTHER_RUN_ID}}
+                ]
+                self.write_lines(name, lines)
+                self.assert_refused(f"{name} line 1 scope: purnell.run.id differs")
+                shutil.copy(EXAMPLE / name, self.folder / name)
+
+    def test_a_scope_naming_the_run_loads(self) -> None:
+        lines = self.otlp_lines("traces.jsonl")
+        lines[0]["resourceSpans"][0]["scopeSpans"][0]["scope"]["attributes"] = [
+            {"key": rr.RUN_ID_ATTRIBUTE, "value": {"stringValue": RUN_ID}}
+        ]
+        self.write_lines("traces.jsonl", lines)
+        self.assertEqual(len(rr.load(self.folder).spans), 5)
+
+    def test_a_span_event_or_link_naming_another_run_is_refused(self) -> None:
+        for kind, key in [("event", "events"), ("link", "links")]:
+            with self.subTest(kind=kind):
+                lines = self.otlp_lines("traces.jsonl")
+                lines[1]["resourceSpans"][0]["scopeSpans"][0]["spans"][1][key] = [
+                    {"attributes": [{"key": "other", "value": {"stringValue": "x"}}]},
+                    {"attributes": [{"key": rr.RUN_ID_ATTRIBUTE, "value": {"stringValue": OTHER_RUN_ID}}]},
+                ]
+                self.write_lines("traces.jsonl", lines)
+                self.assert_refused(f"traces.jsonl line 2 {kind}: purnell.run.id differs")
+                shutil.copy(EXAMPLE / "traces.jsonl", self.folder / "traces.jsonl")
+
+    def test_a_span_event_or_link_naming_the_run_loads(self) -> None:
+        lines = self.otlp_lines("traces.jsonl")
+        attribute = {"key": rr.RUN_ID_ATTRIBUTE, "value": {"stringValue": RUN_ID}}
+        span = first_span(lines)
+        span["events"] = [{"name": "e", "attributes": [attribute]}]
+        span["links"] = [{"traceId": OTHER_RUN_ID, "attributes": [attribute]}]
+        self.write_lines("traces.jsonl", lines)
+        self.assertEqual(rr.load(self.folder).spans[0].record["events"][0]["name"], "e")
+
+    def test_events_or_links_that_are_not_lists_of_objects_are_refused(self) -> None:
+        for key in ["events", "links"]:
+            with self.subTest(key=key):
+                lines = self.otlp_lines("traces.jsonl")
+                first_span(lines)[key] = [1]
+                self.write_lines("traces.jsonl", lines)
+                self.assert_refused(f"traces.jsonl line 1: {key} must be a list of objects")
+                shutil.copy(EXAMPLE / "traces.jsonl", self.folder / "traces.jsonl")
+
     def test_a_run_id_attribute_of_another_value_type_is_refused(self) -> None:
         for value in [{"intValue": RUN_ID}, {"stringValue": RUN_ID, "intValue": "1"}, None]:
             with self.subTest(value=value):
@@ -348,6 +400,22 @@ class JsonRecordShape(Folder):
     def test_a_record_that_is_not_json_is_refused(self) -> None:
         (self.folder / "task.json").write_text("{run_id: 1}", encoding="utf-8")
         self.assert_refused("task.json: not JSON")
+
+    def test_json_nested_too_deeply_is_refused(self) -> None:
+        deep = "[" * 200000 + "]" * 200000
+        (self.folder / "task.json").write_text(deep, encoding="utf-8")
+        self.assert_refused("task.json: nested too deeply")
+        shutil.copy(EXAMPLE / "task.json", self.folder / "task.json")
+        (self.folder / "logs.jsonl").write_text(deep + "\n", encoding="utf-8")
+        self.assert_refused("logs.jsonl line 1: nested too deeply")
+
+    def test_a_deep_folder_does_not_stop_the_command(self) -> None:
+        (self.folder / "task.json").write_text("[" * 200000 + "]" * 200000, encoding="utf-8")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            code = rr.main([str(self.folder), str(EXAMPLE)])
+        self.assertEqual(code, 1)
+        self.assertEqual(out.getvalue().splitlines()[1], f"ok {EXAMPLE}")
 
     def test_nan_is_refused(self) -> None:
         text = '{"run_id": "%s", "nonce": NaN}' % RUN_ID

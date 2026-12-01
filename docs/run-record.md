@@ -54,8 +54,9 @@ Every record carries the run id, and the reader checks each place it appears:
   do that with `present`.
 - Every span in `traces.jsonl` and every log record in `logs.jsonl` has a `traceId` equal to
   the run id, since the run id is the trace id.
-- Wherever a resource, a span or a log record has a `purnell.run.id` attribute, its value is
-  exactly `{"stringValue": "<run id>"}`.
+- Wherever a resource, a scope, a span, a span event, a span link or a log record has a
+  `purnell.run.id` attribute, its value is exactly `{"stringValue": "<run id>"}`. A link's own
+  `traceId` points at another trace by design, so the reader does not check it.
 
 ## What the reader refuses
 
@@ -65,7 +66,8 @@ if:
 - the folder's name is not a run id
 - a record is missing, or is not a file
 - the folder holds any other file or folder
-- a file is not UTF-8, or is not JSON, or repeats a key in one object, or holds `NaN` or `Infinity`
+- a file is not UTF-8, or is not JSON, or is nested too deeply for Python's parser, or repeats a
+  key in one object, or holds `NaN` or `Infinity`
 - a `.json` file is not one object with exactly its keys, or a field has the wrong type
 - `task`, `token` or `nonce` is empty
 - an allowed call does not have exactly its four fields, each a non-empty string

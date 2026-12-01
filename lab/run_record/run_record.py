@@ -99,6 +99,8 @@ def _strict_json(text: str, where: str) -> object:
         return json.loads(text, object_pairs_hook=pairs, parse_constant=constant)
     except json.JSONDecodeError as err:
         raise Refused(f"{where}: not JSON ({err.msg})") from None
+    except RecursionError:
+        raise Refused(f"{where}: nested too deeply") from None
 
 
 def _read_text(path: Path) -> str:
@@ -183,6 +185,7 @@ def _read_otlp(path: Path, run_id: str) -> list[Entry]:
                 scope = scope_entry.get("scope", {})
                 if not isinstance(scope, dict):
                     raise Refused(f"{where}: scope must be an object")
+                _check_attributes(scope, run_id, f"{where} scope")
                 for record in _objects(scope_entry, record_key, where):
                     if record.get("traceId") != run_id:
                         raise Refused(
@@ -190,6 +193,10 @@ def _read_otlp(path: Path, run_id: str) -> list[Entry]:
                             f" differs from the folder's {run_id}"
                         )
                     _check_attributes(record, run_id, where)
+                    for event in _objects(record, "events", where):
+                        _check_attributes(event, run_id, f"{where} event")
+                    for link in _objects(record, "links", where):
+                        _check_attributes(link, run_id, f"{where} link")
                     entries.append(Entry(resource, scope, record))
     return entries
 
