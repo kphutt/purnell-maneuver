@@ -97,10 +97,15 @@ def _strict_json(text: str, where: str) -> object:
 
     try:
         return json.loads(text, object_pairs_hook=pairs, parse_constant=constant)
+    except Refused:
+        raise
     except json.JSONDecodeError as err:
         raise Refused(f"{where}: not JSON ({err.msg})") from None
     except RecursionError:
         raise Refused(f"{where}: nested too deeply") from None
+    except ValueError:
+        # Python refuses to turn an integer of more than 4300 digits into a number.
+        raise Refused(f"{where}: a number too long to read") from None
 
 
 def _read_text(path: Path) -> str:

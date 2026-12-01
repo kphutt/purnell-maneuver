@@ -68,7 +68,8 @@ if:
 - a record is missing, or is not a file
 - the folder holds any other file or folder
 - a file is not UTF-8, or is not JSON, or is nested too deeply for Python's parser, or repeats a
-  key in one object, or holds `NaN` or `Infinity`
+  key in one object, or holds `NaN` or `Infinity`, or an integer too long for Python to read
+  (more than 4300 digits)
 - a `.json` file is not one object with exactly its keys, or a field has the wrong type
 - `task`, `token` or `nonce` is empty
 - an allowed call does not have exactly its four fields, each a non-empty string

@@ -256,13 +256,14 @@ class Pieces(unittest.TestCase):
                  line("agent-loop").replace('"scopeSpans": []', '"scopeSpans": [], "scopeSpans": []'),
                  named("agent-loop", other=[{"key": "n", "value": {"doubleValue": "NAN"}}]).replace('"NAN"', "NaN"),
                  named("agent-loop", other=[run]), line("agent-loop")]
-        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
         kept, dropped = launch.agent_lines(path, RUN_ID)
         self.assertEqual(kept, [lines[0], lines[-2], lines[-1]])
         self.assertEqual(dropped, 15)
         self.assertEqual(launch.agent_lines(self.tmp / "none", RUN_ID), ([], 0))
         (self.tmp / "bad").write_bytes(b"\xff")
-        self.assertEqual(launch.agent_lines(self.tmp / "bad", RUN_ID), ([], 0))
+        # A file that is not UTF-8 is one bad line, dropped and counted.
+        self.assertEqual(launch.agent_lines(self.tmp / "bad", RUN_ID), ([], 1))
 
     def test_a_span_line_for_another_run_is_dropped_by_the_readers_own_check(self) -> None:
         other = "0af7651916cd43dd8448eb211c80319c"
@@ -284,10 +285,81 @@ class Pieces(unittest.TestCase):
         bad = [span_line(trace=other)] + [span_line(at=level, run=other)
                                           for level in ("resource", "scope", "span", "event", "link")]
         path = self.tmp / "agent.jsonl"
-        path.write_text("\n".join(bad + good) + "\n", encoding="utf-8")
+        path.write_bytes(("\n".join(bad + good) + "\n").encode("utf-8"))
         self.assertEqual(launch.agent_lines(path, RUN_ID), (good, 6))
         # Checked for the other run, only the line that names it throughout is kept.
         self.assertEqual(launch.agent_lines(path, other), ([bad[0]], 11))
+
+    def test_any_bytes_the_agent_writes_end_as_a_dropped_line_or_a_refused_result(self) -> None:
+        """Every bad input, through both readers of what the agent wrote: never an exception."""
+
+        def span(**changes: object) -> dict:
+            s = {"traceId": RUN_ID, "spanId": "00f067aa0ba902b7", "name": "x", "kind": 1,
+                 "attributes": [], "events": [], "links": []}
+            s.update(changes)
+            return s
+
+        def spans_line(resource: object = None, scope: object = None, spans: object = None,
+                       entry: object = None, top: object = None) -> bytes:
+            res = {"attributes": [{"key": "service.name", "value": {"stringValue": "agent-loop"}}]}
+            res = res if resource is None else resource
+            sc = {"name": "agent-loop"} if scope is None else scope
+            sp = [span()] if spans is None else spans
+            ent = {"resource": res, "scopeSpans": [{"scope": sc, "spans": sp}]} if entry is None else entry
+            data = {"resourceSpans": [ent]} if top is None else top
+            return json.dumps(data).encode("ascii")
+
+        good_line = spans_line()
+        result = {"run_id": RUN_ID, "answer": "x", "stop_reason": "answered", "steps": 1, "tool_calls": 0}
+        cases = {
+            "invalid UTF-8": b'{"resourceSpans": "\xff\xfe"}',
+            "a lone surrogate, raw": b'{"resourceSpans": [], "x": "\xed\xa0\x80"}',
+            "a lone surrogate, escaped, as a key": b'{"\\ud800": []}',
+            "a number of 5000 digits": b'{"resourceSpans": [' + b"9" * 5000 + b"]}",
+            "a 2 MB line": b'{"resourceSpans": []' + b" " * 2_000_000 + b"}",
+            "nesting 100000 deep": b"[" * 100_000 + b"]" * 100_000,
+            "NaN": b'{"resourceSpans": NaN}',
+            "a repeated key": b'{"resourceSpans": [], "resourceSpans": []}',
+            "the top is a list": b"[1]",
+            "the top is a number": b"7",
+            "the top is null": b"null",
+            "resourceSpans is an object": spans_line(top={"resourceSpans": {}}),
+            "resourceSpans is a string": spans_line(top={"resourceSpans": "x"}),
+            "a resource entry is a string": spans_line(entry="x"),
+            "the resource is a list": spans_line(resource=[]),
+            "the resource has no attributes": spans_line(resource={}),
+            "attributes is an object": spans_line(resource={"attributes": {}}),
+            "an attribute is a string": spans_line(resource={"attributes": ["x"]}),
+            "an attribute has no key": spans_line(resource={"attributes": [{"value": 1}]}),
+            "service.name is a number": spans_line(resource={"attributes": [
+                {"key": "service.name", "value": {"stringValue": 1}}]}),
+            "scopeSpans is a string": spans_line(entry={"resource": {}, "scopeSpans": "x"}),
+            "the scope is a list": spans_line(scope=[]),
+            "spans is an object": spans_line(spans={}),
+            "a span is a string": spans_line(spans=["x"]),
+            "traceId is a number": spans_line(spans=[span(traceId=1)]),
+            "events is an object": spans_line(spans=[span(events={})]),
+            "a link is a string": spans_line(spans=[span(links=["x"])]),
+            "purnell.run.id is a number": spans_line(spans=[span(attributes=[
+                {"key": "purnell.run.id", "value": {"intValue": "1"}}])]),
+            "the result's run_id is a number": json.dumps({**result, "run_id": 1}).encode(),
+            "the result's stop_reason is a list": json.dumps({**result, "stop_reason": []}).encode(),
+            "the result's answer is an object": json.dumps({**result, "answer": {}}).encode(),
+            "the result is a list": json.dumps([result]).encode(),
+        }
+        for name, bad in cases.items():
+            with self.subTest(name=name):
+                path = self.tmp / "agent.jsonl"
+                path.write_bytes(bad + b"\n" + good_line + b"\n")
+                self.assertEqual(launch.agent_lines(path, RUN_ID), ([good_line.decode()], 1))
+                out = bad.decode("utf-8", errors="replace")
+                self.assertIsNone(launch.last_result(out, RUN_ID))
+        self.assertEqual(launch.last_result(json.dumps(result), RUN_ID), result)
+
+    def test_a_number_too_long_to_read_is_a_refused_result(self) -> None:
+        line = '{"run_id": "%s", "answer": null, "stop_reason": "answered", "steps": %s, "tool_calls": 0}'
+        self.assertIsNone(launch.last_result(line % (RUN_ID, "9" * 5000), RUN_ID))
+        self.assertEqual(launch.last_result(line % (RUN_ID, "9" * 40), RUN_ID)["steps"], int("9" * 40))
 
     def test_model_traffic_is_written_only_once_bound(self) -> None:
         traces = self.tmp / "traces.jsonl"

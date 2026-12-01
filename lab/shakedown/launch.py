@@ -514,22 +514,30 @@ def agent_lines(path: Path, run_id: str) -> tuple[list[str], int]:
     first entry. So is any line the run-record reader would refuse for this run, by the
     reader's own per-line check: a repeated key, or a traceId or `purnell.run.id` that names
     another run. One stray line then costs only itself, not the whole folder.
+
+    The file is split on the reader's line end, LF, and each line is decoded on its own, so a
+    line that is not UTF-8 is dropped alone. Whatever bytes the agent wrote, each line ends kept
+    or dropped, and no exception reaches the caller.
     """
     kept, dropped = [], 0
     try:
-        text = path.read_text(encoding="utf-8")
-    except (OSError, ValueError):
+        raw = path.read_bytes()
+    except OSError:
         return [], 0
-    for line in text.splitlines():
+    for chunk in raw.split(b"\n"):
+        if not chunk:
+            continue
         try:
+            line = chunk.decode("utf-8")
             run_record.check_line("traces.jsonl", line, run_id)
+            # check_line has read the same text, so this parse cannot fail.
             resources = json.loads(line)["resourceSpans"]
             ok = bool(resources) and all(
                 [a for a in rs["resource"]["attributes"] if a["key"] == "service.name"]
                 == [AGENT_SERVICE]
                 for rs in resources
             )
-        except (run_record.Refused, TypeError, KeyError):
+        except (UnicodeDecodeError, run_record.Refused, TypeError, KeyError):
             ok = False
         if ok:
             kept.append(line)

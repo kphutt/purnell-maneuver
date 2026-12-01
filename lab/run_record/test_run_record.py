@@ -603,6 +603,11 @@ class CheckLine(unittest.TestCase):
         with self.assertRaisesRegex(rr.Refused, "^logs.jsonl: must be an object holding only resourceLogs"):
             rr.check_line("logs.jsonl", line, RUN_ID)
 
+    def test_a_number_too_long_to_read_is_refused_not_raised(self) -> None:
+        line = '{"resourceSpans": [' + "9" * 5000 + "]}"
+        with self.assertRaisesRegex(rr.Refused, "^w: a number too long to read$"):
+            rr.check_line("traces.jsonl", line, RUN_ID, "w")
+
     def test_a_resource_or_scope_that_is_not_an_object_is_named(self) -> None:
         for bad, said in (({"resource": [], "scopeSpans": []}, "^w: resource must be an object$"),
                           ({"resource": {}, "scopeSpans": [{"scope": "x"}]}, "^w: scope must be an object$")):
