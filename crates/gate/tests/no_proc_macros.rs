@@ -15,11 +15,11 @@
 //! This test finds a proc-macro only after it has run: `cargo clippy` and the test
 //! build compile and expand it first, so it stops a merge, not the first run on the
 //! machine or CI runner that runs the checks. `cargo deny` has the same limit for
-//! build scripts.
+//! an unlisted build script.
 //!
 //! Build scripts (`custom-build` targets) are not checked here: `cargo deny --locked
-//! check` already fails on any of them, and a second copy of that rule could drift from
-//! `deny.toml`.
+//! check` already fails on any build script not listed in `allow-build-scripts`, and a
+//! second copy of that rule could drift from `deny.toml`.
 
 // A test binary: panicking is how a test fails. clippy.toml already exempts `#[test]`
 // functions from the panic lints; this extends that to the helpers they call.
@@ -37,8 +37,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use tinyjson::JsonValue;
 
-/// Proc-macro packages allowed by name. Empty on purpose, like `allow-build-scripts` in
-/// `deny.toml`: adding a name here is its own reviewed change.
+/// Proc-macro packages allowed by name. Empty on purpose: adding a name here is its own
+/// reviewed change, as with `allow-build-scripts` in `deny.toml`.
 const ALLOWED_PROC_MACROS: &[&str] = &[];
 
 /// The workspace root: this crate's directory, two levels up.
