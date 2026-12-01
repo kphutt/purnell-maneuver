@@ -305,23 +305,17 @@ def stop_group(proc: subprocess.Popen | None) -> None:
     """Stop a part started in its own session, and everything it started, then reap it."""
     if proc is None:
         return
-    for sig in (signal.SIGTERM, signal.SIGKILL):
-        try:
-            os.killpg(proc.pid, sig)
-        except ProcessLookupError:
-            break
-        try:
-            proc.wait(timeout=STOP_WAIT)
-            # The leader is gone; kill what it may have left in its group.
-            os.killpg(proc.pid, signal.SIGKILL)
-        except ProcessLookupError:
-            break
-        except subprocess.TimeoutExpired:
-            continue
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+        proc.wait(timeout=STOP_WAIT)
+    except (ProcessLookupError, subprocess.TimeoutExpired):
+        pass
+    try:
+        # Whatever is still in the group, the leader included if it ignored SIGTERM.
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
     proc.wait()
-    for pipe in (proc.stdout, proc.stderr):
-        if pipe is not None:
-            pipe.close()
 
 
 class ModelTraffic:
