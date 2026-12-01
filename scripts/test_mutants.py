@@ -840,6 +840,8 @@ class ClassifyDetails(unittest.TestCase):
                 self.assertEqual((got.status, got.detail), (status, detail))
         (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], TEST_HEADER + "os error 10048")
         self.assertEqual(got.detail, "environment fault in the test output")
+        (got,), _ = rust([outcome(NAME, "Unviable")], "error[E0308]: mismatched types\n  --> src/lib.rs:1:1\n")
+        self.assertEqual((got.status, got.detail), (mu.UNVIABLE, ""))
         (got,), _ = rust([outcome(NAME, "Unviable")], "error: linking failed\n")
         self.assertEqual(got.detail, "build failed without a compiler error in the source")
 
@@ -892,6 +894,7 @@ class RerunDetails(unittest.TestCase):
         _, _, calls = self.run_fake(([], True, "crashed"), ([m(mu.ERROR, "a"), m(mu.TIMEOUT, "b")], True, ""),
                                     ([m(mu.ERROR, "a")], True, ""), ([m(mu.TIMEOUT, "b")], True, ""))
         self.assertEqual([c[2] for c in calls], ["out", "out-rerun-tool", "out-rerun", "out-retest"])
+        self.assertEqual([c[3] for c in calls], [None] * 4)
 
     def test_a_tool_that_fails_twice_is_one_error(self):
         found, _, _ = self.run_fake(([], True, "crashed"), ([], True, "crashed again"))
@@ -1192,6 +1195,7 @@ class RunPython(unittest.TestCase):
         self.run_python(self.poodle(5), longer=True)
         self.assertEqual((self.config()["min_timeout"], self.config()["timeout_multiplier"]), (135, 15))
         self.assertEqual(self.config()["mutator_opts"]["in_diff_keep"], [])
+        self.assertEqual(self.config()["mutator_opts"]["in_diff_shard"], [])
 
     def test_the_exit_code_of_the_run(self):
         self.assertEqual(self.run_python(self.poodle(5))[0], ([], True, ""))
@@ -1404,6 +1408,8 @@ class MainRun(SharedRepo):
             return results.pop(0)
 
         out = io.StringIO()
+        runs_dir = root / "target" / "mutants"
+        before = set(runs_dir.iterdir()) if runs_dir.exists() else set()
         cwd = os.getcwd()
         os.chdir(root / "lab")  # main finds the top of the repo from a subfolder
         try:
@@ -1412,10 +1418,12 @@ class MainRun(SharedRepo):
                 code = mu.main(argv)
         finally:
             os.chdir(cwd)
-        runs = list((root / "target" / "mutants").iterdir())
-        self.assertEqual(len(runs), 1)
-        self.assertRegex(runs[0].name, r"^\d{8}-\d{6}$")
-        return code, out.getvalue().splitlines(), units, scratch, root, runs[0]
+        # One new folder, or none when a run in the same second made it already.
+        new = set(runs_dir.iterdir()) - before
+        self.assertLessEqual(len(new), 1)
+        run_dir = new.pop() if new else max(before)
+        self.assertRegex(run_dir.name, r"^\d{8}-\d{6}$")
+        return code, out.getvalue().splitlines(), units, scratch, root, run_dir
 
     def test_runs_each_changed_crate_and_python_file_then_writes_the_summary(self):
         python = mu.Mutant("python", "lab/x/x.py", "p", "lab/x/x.py", 4, "Number -> '4'", mu.SURVIVED)
