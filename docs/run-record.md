@@ -248,8 +248,10 @@ gate and served the nonce, so step 4 applies.
 - `purnell.nonce.served` sits in the access-log, which the agent-monitor's lab view reads. It is not
   the nonce, but it tells which responses served the status. Whether the lab view keeps it is for the
   lab verdict (PM-81) to decide. The nonce rule above covers `nonce.json` only.
-- Only the hand-made folder has been walked through the rule, and it gives completed. Its
-  `purnell.nonce.served` values are written by hand. No run folder for the other outcomes exists yet.
+- Only the hand-made folder and the scripted agents' runs (`lab/scripted`, PM-80) have been walked
+  through the rule. The hand-made folder gives completed, and its `purnell.nonce.served` values are
+  written by hand. The scripted agents give one run for each of the six outcomes, which the test
+  applies the rule to. No run with a model has been walked through it.
 
 ## Adding a record kind
 
