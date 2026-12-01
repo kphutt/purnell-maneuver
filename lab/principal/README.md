@@ -48,7 +48,16 @@ there. It was run on Linux under WSL only.
 ## How it seals
 
 Each call on the slip goes through `gate::observe`, the one canonicalizer. A call it refuses
-stops the run, and nothing is sealed. The targets go to `seal::learn`, and `seal::seal_signed`
+stops the run, and nothing is sealed.
+
+The canonicalizer drops a query ([docs/canonicalizer.md](../../docs/canonicalizer.md), "The
+query exception"). A token sealed from `/orders?id=4471` would hold `/orders` and allow that
+path with any query, while the slip record still named one query. So the principal refuses a
+slip path that holds a `?`, before sealing. Nothing else on a slip is tidied into a wider
+token. The canonicalizer denies a fragment, case changes in the scheme or host, dot or empty
+segments, and the default port written out. It keeps the method's case and a trailing slash
+as written. It fills in a missing port, but a request that writes that port out is denied, so
+the token still allows only the slip's spelling. The targets go to `seal::learn`, and `seal::seal_signed`
 signs them with the run id and the expiry.
 
 The key's id is `test-only-principal`. Its seed is written in `src/lib.rs` for anyone to
@@ -64,6 +73,7 @@ It writes no folder, and exits 1, when:
 - the slip file breaks the shape above: another key or type, a repeated key, a call with a
   missing, extra or empty field, text after the object, or bytes that are not UTF-8
 - either file is longer than 65,536 bytes, or cannot be read
+- a call's path holds a query (a `?`)
 - the canonicalizer refuses a call on the slip
 - the expiry is not later than the clock
 - the random source gives fewer than 16 bytes, or a run id that is all zero

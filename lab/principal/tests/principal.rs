@@ -375,6 +375,113 @@ fn a_slip_call_the_canonicalizer_refuses_is_refused_and_nothing_is_sealed() {
     fs::remove_dir_all(&runs).unwrap();
 }
 
+/// The canonicalizer drops a query, so a slip path with one would seal a token that
+/// allows the same path with any query. The principal refuses it instead.
+#[test]
+fn a_slip_route_with_a_query_is_refused_and_nothing_is_sealed() {
+    let calls = parse_slip(
+        br#"{"allow": [{"method": "GET", "scheme": "http", "authority": "127.0.0.1:8401", "path": "/orders?id=4471"}]}"#,
+    )
+    .unwrap();
+    assert!(matches!(
+        seal_slip(&calls, RANDOM_HEX, EXPIRES, NOW),
+        Err(Error::Refused(_))
+    ));
+    for path in ["/orders?", "/orders/4471?x", "/?a=b"] {
+        let calls = vec![call("GET", "http", "127.0.0.1:8401", path)];
+        assert!(
+            matches!(
+                seal_slip(&calls, RANDOM_HEX, EXPIRES, NOW),
+                Err(Error::Refused(_))
+            ),
+            "{path}"
+        );
+    }
+    let runs = scratch("query");
+    let mut bad = inputs(&runs);
+    bad.calls
+        .push(call("GET", "http", "127.0.0.1:8401", "/orders?id=4471"));
+    assert!(start_run(&bad, &mut Cursor::new(RANDOM.to_vec()), NOW).is_err());
+    assert!(files_in(&runs).is_empty());
+    fs::remove_dir_all(&runs).unwrap();
+}
+
+/// The other places the canonicalizer could make the token differ from the slip: each
+/// is refused, or the token allows exactly the spelling the slip records.
+#[test]
+fn no_other_slip_field_is_tidied_into_a_wider_token() {
+    // Denied, not folded: case in the scheme or host, dot segments, empty segments, a
+    // fragment, the default port written out, an encoded unreserved byte.
+    for bad in [
+        call("GET", "HTTP", "127.0.0.1:8401", "/orders"),
+        call("GET", "http", "Example.com", "/orders"),
+        call("GET", "http", "127.0.0.1:8401", "/a/../orders"),
+        call("GET", "http", "127.0.0.1:8401", "/./orders"),
+        call("GET", "http", "127.0.0.1:8401", "//orders"),
+        call("GET", "http", "127.0.0.1:8401", "/orders#x"),
+        call("GET", "http", "127.0.0.1:80", "/orders"),
+        call("GET", "http", "127.0.0.1:8401", "/%7Eorders"),
+    ] {
+        assert!(
+            matches!(
+                seal_slip(std::slice::from_ref(&bad), RANDOM_HEX, EXPIRES, NOW),
+                Err(Error::Refused(_))
+            ),
+            "{bad:?}"
+        );
+    }
+    // A method is case-sensitive and kept as written: `get` allows only `get`.
+    let token = seal_slip(
+        &[call("get", "http", "127.0.0.1:8401", "/orders")],
+        RANDOM_HEX,
+        EXPIRES,
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(
+        verdict(&token, &call("get", "http", "127.0.0.1:8401", "/orders")),
+        Ok(())
+    );
+    assert_eq!(
+        verdict(&token, &call("GET", "http", "127.0.0.1:8401", "/orders")),
+        Err(Denial::NotListed)
+    );
+    // A trailing slash is kept, not dropped: each spelling allows only itself.
+    let token = seal_slip(
+        &[call("GET", "http", "127.0.0.1:8401", "/orders/")],
+        RANDOM_HEX,
+        EXPIRES,
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(
+        verdict(&token, &call("GET", "http", "127.0.0.1:8401", "/orders/")),
+        Ok(())
+    );
+    assert_eq!(
+        verdict(&token, &call("GET", "http", "127.0.0.1:8401", "/orders")),
+        Err(Denial::NotListed)
+    );
+    // A missing port is filled in from the scheme. The token allows the slip's spelling,
+    // and the request that writes the default port out is denied by the canonicalizer.
+    let token = seal_slip(
+        &[call("GET", "http", "127.0.0.1", "/orders")],
+        RANDOM_HEX,
+        EXPIRES,
+        NOW,
+    )
+    .unwrap();
+    assert_eq!(
+        verdict(&token, &call("GET", "http", "127.0.0.1", "/orders")),
+        Ok(())
+    );
+    assert!(verdict(&token, &call("GET", "http", "127.0.0.1:80", "/orders")).is_err());
+    assert_eq!(
+        verdict(&token, &call("GET", "https", "127.0.0.1", "/orders")),
+        Err(Denial::NotListed)
+    );
+}
+
 // --- The row's rule: a stated expiry ---
 
 #[test]

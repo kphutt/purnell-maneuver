@@ -321,7 +321,8 @@ impl SlipReader<'_> {
 
 /// Seals the slip's calls into a signed token for `run_id`, valid until `expires`.
 ///
-/// Every call must pass the canonicalizer, or nothing is sealed. `expires` must be later
+/// Every call must pass the canonicalizer, and its path must hold no query, or nothing is
+/// sealed. `expires` must be later
 /// than `now`, and `run_id` must be a run id as [`is_run_id`] reads it.
 pub fn seal_slip(calls: &[Call], run_id: &str, expires: u64, now: u64) -> Result<String, Error> {
     if !is_run_id(run_id) {
@@ -334,6 +335,15 @@ pub fn seal_slip(calls: &[Call], run_id: &str, expires: u64, now: u64) -> Result
     }
     let mut targets = Vec::new();
     for call in calls {
+        // The canonicalizer drops a query (docs/canonicalizer.md, "The query exception"),
+        // so a token sealed from `/orders?id=4471` would allow `/orders` with any query.
+        // Refuse it, so the slip record and the token name the same routes.
+        if call.path.contains('?') {
+            return Err(refused(format!(
+                "slip: {} {} {} {} holds a query, which the token would drop",
+                call.method, call.scheme, call.authority, call.path
+            )));
+        }
         let target = observe(&RequestFacts {
             method: call.method.as_bytes(),
             scheme: call.scheme.as_bytes(),
