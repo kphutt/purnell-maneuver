@@ -84,8 +84,8 @@ class RunRecord:
     nonce: str
     spans: list[Entry] = field(default_factory=list)
     log_records: list[Entry] = field(default_factory=list)
-    # None for a folder with no manifest.json.
-    manifest: dict | None = None
+    # None for a folder with no manifest.json. load always passes it, so the default is unread.
+    manifest: dict | None = None  # nomut: Keyword
 
 
 def is_run_id(value: object) -> bool:
@@ -182,7 +182,7 @@ def _read_manifest(path: Path, run_id: str) -> dict:
     if not isinstance(created, str) or not CREATED.fullmatch(created):
         raise Refused(f"{where}: created must be a UTC time, YYYY-MM-DDTHH:MM:SS.ffffffZ")
     try:
-        datetime.fromisoformat(created[:-1])
+        datetime.fromisoformat(created)
     except ValueError:
         raise Refused(f"{where}: created {created!r} is not a real time") from None
     revision = data["revision"]

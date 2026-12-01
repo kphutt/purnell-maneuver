@@ -231,7 +231,8 @@ def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
     if reply.status != 200:
         raise Refused(f"the model did not load: status {reply.status}")
     try:
-        data = run_record._strict_json(reply.body.decode("utf-8"), "the load's answer")
+        # The label names the text only in a refusal this function replaces.
+        data = run_record._strict_json(reply.body.decode("utf-8"), "the load's answer")  # nomut: String
     except (UnicodeDecodeError, run_record.Refused):
         raise Refused("the model did not load: its answer is not JSON") from None
     if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "load":
@@ -395,9 +396,11 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
         (run.folder / "manifest.json").write_text(json.dumps(manifest(
             run.run_id, datetime.now(timezone.utc), revision, params(cfg, index))),
             encoding="utf-8")
-        # A run no call reached has no spans yet, and the reader needs both logs to exist.
+        # A run no call reached has no spans yet, and the reader needs both logs to exist. The
+        # real gate makes logs.jsonl as it starts and finish appends to traces.jsonl, so this
+        # guards only a gate that writes nothing before its first call.
         for log in ("traces.jsonl", "logs.jsonl"):
-            (run.folder / log).touch()
+            (run.folder / log).touch()  # nomut: FuncCall
         if traffic is not None:
             # Each run counts only its own model requests; none arrives before its agent starts.
             traffic.count = 0
@@ -421,7 +424,9 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
             run.stop_parts()  # pragma: no mutate
         return finish(cfg, run, index, span_id, started_ns, revision, traffic), run
     finally:
-        signals.hold()
+        # Held already on every path but a refusal while armed; this keeps a Ctrl-C from cutting
+        # the clean-up below short, a moment no test can time a signal into.
+        signals.hold()  # nomut: FuncCall
         # Stopped already on every path but an interrupt between start_lab returning and
         # run.lab being set, a window no test can hit.
         run.stop_parts()  # pragma: no mutate

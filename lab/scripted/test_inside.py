@@ -120,6 +120,14 @@ class Command(unittest.TestCase):
         self.assertEqual(out.getvalue().count("\n"), 1)
         self.assertEqual(send.calls[0][4], {"Authorization": "Bearer v3;k;1;x;s"})
 
+    def test_every_flag_is_required(self) -> None:
+        argv = self.argv()
+        for flag in ("--agents", "--run-id", "--gate", "--bypass", "--credential-file", "--step-cap"):
+            at = argv.index(flag)
+            with self.subTest(flag=flag), self.assertRaises(SystemExit), \
+                    contextlib.redirect_stderr(io.StringIO()):
+                inside.main(argv[:at] + argv[at + 2:], Recorder())
+
     def test_the_step_cap_is_passed_through(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):

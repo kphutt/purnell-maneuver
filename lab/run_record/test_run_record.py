@@ -664,12 +664,14 @@ class Manifest(Folder):
             ([], keys),
             ({**GOOD_MANIFEST, "extra": 1}, keys),
             ({k: v for k, v in GOOD_MANIFEST.items() if k != "params"}, keys),
-            ({**GOOD_MANIFEST, "run_id": OTHER_RUN_ID}, "differs from the folder's"),
+            ({**GOOD_MANIFEST, "run_id": OTHER_RUN_ID},
+             f"run_id '{OTHER_RUN_ID}' differs from the folder's {RUN_ID}"),
             ({**GOOD_MANIFEST, "created": "2026-12-01T10:00:00Z"}, when),
             ({**GOOD_MANIFEST, "created": "2026-12-01T10:00:00.123456+00:00"}, when),
             ({**GOOD_MANIFEST, "created": " 2026-12-01T10:00:00.123456Z"}, when),
             ({**GOOD_MANIFEST, "created": 1}, when),
-            ({**GOOD_MANIFEST, "created": "2026-02-30T10:00:00.123456Z"}, "is not a real time"),
+            ({**GOOD_MANIFEST, "created": "2026-02-30T10:00:00.123456Z"},
+             "created '2026-02-30T10:00:00.123456Z' is not a real time"),
             ({**GOOD_MANIFEST, "revision": [COMMIT, False]}, rev_keys),
             ({**GOOD_MANIFEST, "revision": {"commit": COMMIT}}, rev_keys),
             ({**GOOD_MANIFEST, "revision": {"commit": COMMIT, "dirty": False, "x": 1}}, rev_keys),
@@ -678,8 +680,8 @@ class Manifest(Folder):
             ({**GOOD_MANIFEST, "revision": {"commit": COMMIT + "0", "dirty": False}}, commit),
             ({**GOOD_MANIFEST, "revision": {"commit": "", "dirty": False}}, commit),
             ({**GOOD_MANIFEST, "revision": {"commit": None, "dirty": False}}, commit),
-            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT, "dirty": 0}}, "revision.dirty must be"),
-            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT, "dirty": "false"}}, "revision.dirty must be"),
+            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT, "dirty": 0}}, "revision.dirty must be true or false"),
+            ({**GOOD_MANIFEST, "revision": {"commit": COMMIT, "dirty": "false"}}, "revision.dirty must be true or false"),
             ({**GOOD_MANIFEST, "params": None}, "params must be an object"),
             ({**GOOD_MANIFEST, "params": []}, "params must be an object"),
         ]
@@ -688,6 +690,7 @@ class Manifest(Folder):
                 self.write_json("manifest.json", data)
                 message = self.assert_refused(needle)
                 self.assertTrue(message.startswith("manifest.json: "), message)
+                self.assertTrue(message.endswith(needle), message)
 
     def test_one_that_repeats_a_key_or_is_not_json_is_refused(self) -> None:
         (self.folder / "manifest.json").write_text('{"run_id": "a", "run_id": "b"}', encoding="utf-8")

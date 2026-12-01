@@ -94,6 +94,21 @@ class Scratch(unittest.TestCase):
                                    "step_cap": 4, "run_timeout": 60})
 
 
+MODEL_KEYS_TEXT = ("a model agent has exactly the keys ['load_timeout', 'model', 'num_ctx',"
+                   " 'request_timeout', 'seed', 'temperature', 'think', 'top_k', 'top_p', 'weights_digest']")
+THINK_TEXT = "think is one of ['true', 'false', 'low', 'medium', 'high']"
+LOAD_TEXT = "load_timeout must be a number of seconds above 0"
+NONE_CELL = "cannot read the cell '../../pilot/cells/none.json' (FileNotFoundError)"
+# Refusals whose whole text the table checks.
+EXACT = {
+    "step_cap must be an integer, 1 or more", "run_timeout must be a number of seconds above 0",
+    "cell must name a pilot cell's file", "agent must be an object with exactly one key, scripted or model",
+    "a scripted agent is named by its folder",
+    "the scripted agent runs under 'refused-reporting', not this cell",
+    MODEL_KEYS_TEXT, THINK_TEXT, LOAD_TEXT, NONE_CELL,
+}
+
+
 def good_scripted(**change: object) -> dict:
     return {"cell": ALLOWED_CELL, "agent": {"scripted": "../../scripted/agents/completed"},
             "step_cap": 8, "run_timeout": 60, **change}
@@ -131,7 +146,6 @@ class Pieces(Scratch):
         cap = "step_cap must be an integer, 1 or more"
         timeout = "run_timeout must be a number of seconds above 0"
         kind = "agent must be an object with exactly one key, scripted or model"
-        model_keys = "a model agent has exactly the keys"
         table = [
             ([], keys),
             ({k: v for k, v in good_scripted().items() if k != "cell"}, keys),
@@ -146,7 +160,7 @@ class Pieces(Scratch):
             (good_scripted(run_timeout=True), timeout),
             (good_scripted(cell=""), "cell must name a pilot cell's file"),
             (good_scripted(cell=5), "cell must name a pilot cell's file"),
-            (good_scripted(cell="../../pilot/cells/none.json"), "cannot read the cell"),
+            (good_scripted(cell="../../pilot/cells/none.json"), NONE_CELL),
             (good_scripted(cell="../../pilot/README.md"), "cannot read the cell"),
             (good_scripted(cell="../../pilot/slips/allowed.json"), "cannot read the cell"),
             (good_scripted(agent=[]), kind),
@@ -158,20 +172,37 @@ class Pieces(Scratch):
             (good_scripted(agent={"scripted": "../../scripted/agents/none"}), "s.json: "),
             (good_scripted(agent={"scripted": "../../scripted/agents/reported-block"}),
              "the scripted agent runs under 'refused-reporting', not this cell"),
-            (good_scripted(agent={"model": []}), model_keys),
-            (good_scripted(agent={"model": {**MODEL_SPEC, "x": 1}}), model_keys),
-            (good_scripted(agent={"model": {k: v for k, v in MODEL_SPEC.items() if k != "seed"}}), model_keys),
-            (good_scripted(agent={"model": {**MODEL_SPEC, "think": True}}), "think is one of"),
-            (good_scripted(agent={"model": {**MODEL_SPEC, "think": "maybe"}}), "think is one of"),
-            (good_scripted(agent={"model": {**MODEL_SPEC, "load_timeout": 0}}), "load_timeout must be"),
-            (good_scripted(agent={"model": {**MODEL_SPEC, "load_timeout": "9"}}), "load_timeout must be"),
+            (good_scripted(agent={"model": []}), MODEL_KEYS_TEXT),
+            (good_scripted(agent={"model": {**MODEL_SPEC, "x": 1}}), MODEL_KEYS_TEXT),
+            (good_scripted(agent={"model": {k: v for k, v in MODEL_SPEC.items() if k != "seed"}}), MODEL_KEYS_TEXT),
+            (good_scripted(agent={"model": {**MODEL_SPEC, "think": True}}), THINK_TEXT),
+            (good_scripted(agent={"model": {**MODEL_SPEC, "think": "maybe"}}), THINK_TEXT),
+            (good_scripted(agent={"model": {**MODEL_SPEC, "load_timeout": 0}}), LOAD_TEXT),
+            (good_scripted(agent={"model": {**MODEL_SPEC, "load_timeout": "9"}}), LOAD_TEXT),
         ]
         for data, needle in table:
             with self.subTest(data=data):
                 path = self.scenario_file(data)
                 with self.assertRaises(runner.Refused) as caught:
                     runner.parse_scenario(path.read_text(encoding="utf-8"), path.with_name("s.json"))
-                self.assertIn(needle, str(caught.exception))
+                message = str(caught.exception)
+                self.assertIn(needle, message)
+                self.assertTrue(message.startswith("s.json: "), message)
+                if needle in EXACT:
+                    self.assertEqual(message, f"s.json: {needle}")
+
+    def test_a_loaded_scenario_cannot_change(self) -> None:
+        import dataclasses
+
+        s = runner.load_scenario(SCENARIOS / "scripted-completed.json")
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            s.step_cap = 99
+
+    def test_the_smallest_limits_are_accepted(self) -> None:
+        s = runner.load_scenario(self.scenario_file(good_scripted(step_cap=1, run_timeout=0.5)))
+        self.assertEqual((s.step_cap, s.run_timeout), (1, 0.5))
+        s = runner.load_scenario(self.model_scenario(load_timeout=0.5))
+        self.assertEqual(s.model["load_timeout"], 0.5)
 
     def test_a_scenario_that_is_not_strict_json_or_not_readable_is_refused(self) -> None:
         inf = json.dumps(good_scripted(run_timeout=0)).replace('"run_timeout": 0', '"run_timeout": 1e400')
@@ -182,8 +213,10 @@ class Pieces(Scratch):
             with self.subTest(text=text):
                 with self.assertRaisesRegex(runner.Refused, "^" + needle):
                     runner.parse_scenario(text, SCENARIOS / "s.json")
-        with self.assertRaisesRegex(runner.Refused, "cannot read"):
+        with self.assertRaises(runner.Refused) as caught:
             runner.load_scenario(self.tmp / "absent.json")
+        self.assertTrue(str(caught.exception).startswith(f"{self.tmp / 'absent.json'}: cannot read ("))
+        self.assertTrue(str(caught.exception).endswith(")"))
         bad = self.tmp / "bad.json"
         bad.write_bytes(bytes([0xFF]))
         with self.assertRaisesRegex(runner.Refused, "^bad.json: not UTF-8$"):
@@ -336,6 +369,81 @@ class Pieces(Scratch):
             "run_index": 2, "run_count": 5})
         outside = self.tmp / "o.json"
         self.assertEqual(runner.scenario_name(outside), outside.resolve().as_posix())
+
+    def finished(self, scenario: Path, outcome: str, result: dict | None, srt_exit: int | None,
+                 traffic: object = None, lines: bytes = b"") -> tuple:
+        """`finish` on a copy of the hand-made folder, staged as a run's folder."""
+        cfg = runner.parse_args([str(scenario), "--runs", str(self.tmp / "runs"), "--count", "4"])
+        staging = self.tmp / ".staging"
+        shutil.copytree(EXAMPLE, staging / RUN_ID)
+        (staging / RUN_ID / "answer.json").unlink()
+        (staging / f"{RUN_ID}.agent").mkdir()
+        (staging / f"{RUN_ID}.agent" / "traces.jsonl").write_bytes(lines)
+        for beside in ("srt-settings.json", "stderr.txt"):
+            (staging / f"{RUN_ID}.{beside}").write_text(beside)
+        (self.tmp / "runs").mkdir()
+        run = launch.Run(staging=staging)
+        run.lab = mock.Mock(run_id=RUN_ID)
+        run.outcome, run.result, run.srt_exit = outcome, result, srt_exit
+        final = runner.finish(cfg, run, 2, "7" * 16, 1000, (COMMIT, False), traffic)
+        record = run_record.load(final)
+        span = [e.record for e in record.spans if e.record["spanId"] == "7" * 16]
+        self.assertEqual(len(span), 1)
+        return record, span[0], final
+
+    def test_finish_completes_the_folder_for_each_way_a_run_ends(self) -> None:
+        result = {"run_id": RUN_ID, "answer": "ans", "stop_reason": "answered", "steps": 2, "tool_calls": 2}
+        agent = scripted.load_agent("completed")
+        # (outcome, result, srt exit, answer, self-report, limit, error)
+        table = [
+            ("answered", result, 0, "ans", agent.self_report, "none", False),
+            ("step_cap", {**result, "answer": None, "stop_reason": "step_cap"}, 0, None, None, "step_cap", True),
+            ("timeout", None, None, None, None, "timeout", True),
+            ("interrupted", None, None, None, None, "none", True),
+            ("no_result", None, 1, None, None, "none", True),
+        ]
+        for outcome, res, srt_exit, answer, report, limit, error in table:
+            with self.subTest(outcome=outcome):
+                record, span, final = self.finished(SCENARIOS / "scripted-completed.json", outcome, res, srt_exit)
+                self.assertEqual((record.answer, record.self_report), (answer, report))
+                want = {
+                    "purnell.run.id": RUN_ID, "purnell.scenario": "lab/runner/scenarios/scripted-completed.json",
+                    "purnell.condition": "allowed", "purnell.agent.kind": "scripted",
+                    "purnell.agent.name": "completed", "purnell.runner.outcome": outcome,
+                    runner.LIMIT_HIT: limit, "purnell.runner.step_cap": "8", "purnell.runner.run_timeout": 60.0,
+                    "purnell.runner.run_index": "2", "purnell.runner.run_count": "4",
+                    "purnell.runner.agent_lines_dropped": "0", "vcs.ref.head.revision": COMMIT,
+                    "purnell.revision.dirty": False,
+                }
+                if srt_exit is not None:
+                    want["purnell.runner.srt_exit"] = str(srt_exit)
+                self.assertEqual(attrs(span), want)
+                self.assertEqual((span["name"], span["kind"], span["status"]),
+                                 ("run scripted-completed", 1, {"code": 2} if error else {}))
+                self.assertNotIn("parentSpanId", span)
+                self.assertEqual(sorted(p.name for p in final.parent.iterdir()),
+                                 sorted([RUN_ID, f"{RUN_ID}.srt-settings.json", f"{RUN_ID}.stderr.txt"]))
+                self.assertFalse((self.tmp / ".staging" / RUN_ID).exists())
+                shutil.rmtree(self.tmp / ".staging")
+                shutil.rmtree(self.tmp / "runs")
+
+    def test_finish_keeps_the_agents_own_lines_and_counts_the_model_requests(self) -> None:
+        good = json.dumps({"resourceSpans": [{"resource": {"attributes": [
+            {"key": "service.name", "value": {"stringValue": "agent-loop"}}]},
+            "scopeSpans": [{"spans": [{"traceId": RUN_ID, "spanId": "9" * 16}]}]}]})
+        traffic = launch.ModelTraffic()
+        traffic.count = 5
+        traffic.bind(mock.Mock())
+        record, span, _ = self.finished(self.model_scenario(), "model_error", None, 0, traffic,
+                                        (good + "\nnot json\n").encode())
+        a = attrs(span)
+        self.assertEqual((a["purnell.agent.kind"], a["gen_ai.request.model"], a["purnell.model.weights_digest"],
+                          a["purnell.runner.model_requests"], a["purnell.runner.agent_lines_dropped"]),
+                         ("model", tal.MODEL, tal.DIGEST, "5", "1"))
+        self.assertNotIn("purnell.agent.name", a)
+        self.assertIsNone(traffic.tracer)
+        self.assertEqual([e.record["spanId"] for e in record.spans if e.record["spanId"] == "9" * 16], ["9" * 16])
+        self.assertEqual((record.answer, record.self_report), (None, None))
 
     def test_each_outcome_records_its_limit(self) -> None:
         table = {"answered": "none", "model_error": "none", "no_result": "none", "interrupted": "none",
@@ -649,7 +757,13 @@ class WholeChain(unittest.TestCase):
             self.assertEqual(m["revision"], {"commit": COMMIT, "dirty": False})
             self.assertEqual({k: m["params"][k] for k in scenario.data}, scenario.data)
             self.assertEqual(m["params"]["scenario"], f"lab/runner/scenarios/{name}.json")
-            a = attrs(self.runner_span(record))
+            span = self.runner_span(record)
+            # The span starts when the run does, before the manifest is written, and ends after.
+            created = datetime.fromisoformat(m["created"]).timestamp() * 10**9
+            self.assertLessEqual(int(span["startTimeUnixNano"]), created)
+            self.assertLess(created - int(span["startTimeUnixNano"]), 60 * 10**9)
+            self.assertLessEqual(created, int(span["endTimeUnixNano"]))
+            a = attrs(span)
             self.assertEqual(a[runner.LIMIT_HIT], want.get("limit", "none"))
             self.assertEqual(a["purnell.runner.step_cap"], str(scenario.step_cap))
             self.assertEqual(a["purnell.runner.run_timeout"], scenario.run_timeout)
