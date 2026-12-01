@@ -60,6 +60,8 @@ means the diff selected no crate or file, or no mutant on its lines could be sco
 the base and the paths. The diff is read in one fixed form whatever git config says: no user
 or system config is read, and the command line sets every diff option the repo's own config
 could change. Each hunk must add up to the counts in its header, or the run stops with exit 3.
+A path git has to quote (a non-ASCII byte, a quote, a backslash or a control character) also
+stops the run with exit 3 and names the path, rather than skipping the file.
 
 ### A survivor
 

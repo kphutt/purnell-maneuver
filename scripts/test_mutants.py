@@ -360,7 +360,63 @@ class GitDiffIgnoresUserConfig(unittest.TestCase):
         self.assertEqual(mu.changed_lines(mu.git_diff(self.root, "HEAD", [])), self.WANT)
 
 
+def temp_repo(base: dict[str, bytes], new: dict[str, bytes]) -> tempfile.TemporaryDirectory:
+    """A git repo whose HEAD holds `base` and whose working tree holds `new`."""
+    tmp = tempfile.TemporaryDirectory()
+    root = Path(tmp.name)
+
+    def git(*args: str) -> str:
+        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                              cwd=root, capture_output=True, text=True, check=True).stdout
+
+    git("init", "-q")
+    for files in (base, new):
+        for name, data in files.items():
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes(data)
+        if files is base:
+            git("add", "-A")
+            # Plumbing commands, so no commit hook or signing setting of the machine applies.
+            git("update-ref", "HEAD", git("commit-tree", git("write-tree").strip(), "-m", "base").strip())
+    return tmp
+
+
+class GitDiffBytes(unittest.TestCase):
+    """Characters that str.splitlines() or text mode would split on stay inside their line."""
+
+    def test_odd_characters_in_a_changed_hunk_still_add_up(self):
+        for name, ch in [("form feed", b"\x0c"), ("\\x1c", b"\x1c"), ("\\x1e", b"\x1e"),
+                         ("\\x85", "\x85".encode()), ("U+2028", " ".encode()),
+                         ("U+2029", " ".encode()), ("lone CR", b"\r")]:
+            with self.subTest(name):
+                base = b"a = 1\n# x" + ch + b"y\nb = 2\n"
+                tmp = temp_repo({"lab/x/x.py": base}, {"lab/x/x.py": base + b"c = 3\n"})
+                with tmp:
+                    diff = mu.git_diff(Path(tmp.name), "HEAD", [])
+                    self.assertEqual(mu.changed_lines(diff), {"lab/x/x.py": {4}})
+
+    def test_a_quoted_path_stops_the_run_and_names_it(self):
+        tmp = temp_repo({"lab/x/café.py": b"a = 1\n"},
+                        {"lab/x/café.py": b"a = 1\nb = 2\n"})
+        with tmp:
+            diff = mu.git_diff(Path(tmp.name), "HEAD", [])
+            with self.assertRaises(mu.DiffMismatch) as caught:
+                mu.changed_lines(diff)
+        self.assertIn('"a/lab/x/caf\\303\\251.py"', str(caught.exception))
+
+
 class Diff(unittest.TestCase):
+    def test_quoted_header_paths_are_refused(self):
+        for header in ['--- "a/x\\303\\251.py"\n+++ "b/x\\303\\251.py"\n', '--- "a/q\\"x.py"\n+++ /dev/null\n']:
+            with self.subTest(header):
+                with self.assertRaises(mu.DiffMismatch) as caught:
+                    mu.changed_lines(header + "@@ -1 +1 @@\n-a\n+b\n")
+                self.assertIn("quoted the path", str(caught.exception))
+
+    def test_a_space_in_a_name_drops_git_trailing_tab(self):
+        diff = "--- a/a b.py\t\n+++ b/a b.py\t\n@@ -0,0 +1 @@\n+x\n"
+        self.assertEqual(mu.changed_lines(diff), {"a b.py": {1}})
+
     def test_new_side_lines(self):
         diff = textwrap.dedent("""\
             diff --git a/lab/x/x.py b/lab/x/x.py

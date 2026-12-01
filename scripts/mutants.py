@@ -201,7 +201,12 @@ def changed_lines(diff_text: str) -> dict[str, set[int]]:
     current: set[int] | None = None
     line_no = old_left = new_left = 0
     hunk_header = ""
-    for raw in diff_text.splitlines():
+    # Split on newlines only: str.splitlines() also breaks on a form feed, \x1c to \x1e,
+    # \x85, U+2028 and U+2029, all of which a source line may hold.
+    rows = diff_text.split("\n")
+    if rows and rows[-1] == "":
+        rows.pop()
+    for raw in rows:
         if old_left > 0 or new_left > 0:
             kind = raw[:1]
             if kind == "+":
@@ -227,8 +232,12 @@ def changed_lines(diff_text: str) -> dict[str, set[int]]:
             new_left = int(hunk.group(3) if hunk.group(3) is not None else 1)
             hunk_header = raw
             continue
+        if raw.startswith(("--- ", "+++ ")) and raw[4:].startswith('"'):
+            # git quotes a path with a non-ASCII byte, a quote, a backslash or a control
+            # character. This tool does not unquote, so it stops rather than skip the file.
+            raise DiffMismatch(f"git quoted the path {raw[4:]}, which this tool does not read; rename the file")
         if raw.startswith("+++ "):
-            path = raw[4:].strip()
+            path = raw[4:].rstrip("\t")  # git ends a name holding a space with a tab
             if path == "/dev/null":
                 current = None
             else:
@@ -552,8 +561,9 @@ def git_diff(root: Path, base: str, paths: list[str]) -> str:
     cmd = ["git", "-c", "diff.suppressBlankEmpty=false", "-c", "core.quotePath=true",
            "diff", "--merge-base", base, "--src-prefix=a/", "--dst-prefix=b/", "--no-color",
            "--no-ext-diff", "--no-textconv", "--no-relative", "--no-renames", "--", *paths]
-    return subprocess.run(cmd, cwd=root, env=env, capture_output=True, text=True, encoding="utf-8",
-                          check=True).stdout
+    # Bytes, not text mode, so a lone carriage return in a file stays inside its line.
+    out = subprocess.run(cmd, cwd=root, env=env, capture_output=True, check=True).stdout
+    return out.decode("utf-8", errors="surrogateescape")
 
 
 def run_unit(kind, *args, only=None, longer=False):
@@ -612,7 +622,7 @@ def main(argv: list[str]) -> int:
     except subprocess.CalledProcessError as err:
         parser.error(f"git diff against {args.diff} failed: {err.stderr.strip()}")
     diff_path = out_dir / "diff.patch"
-    diff_path.write_text(diff, encoding="utf-8", newline="\n")
+    diff_path.write_text(diff, encoding="utf-8", errors="surrogateescape", newline="\n")
     try:
         changed = changed_lines(diff)
     except DiffMismatch as err:
