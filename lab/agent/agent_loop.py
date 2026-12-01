@@ -10,13 +10,15 @@ file says what each span holds. Standard library only.
 
 `run` returns a `Result` for anything the model or the tool calls do, and raises a `LoopError`
 for a bad setting, a model that is not the pinned one, or a traces file it cannot write. It
-makes no retries: every request it sends is one span, or one of the two model checks before
-the first step.
+opens the traces file before it sends anything, and it makes no retries: every request it
+sends is one span, or one of the two model checks before the first step. If a write fails
+later, the run stops there and that one span is lost.
 """
 
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import os
@@ -103,14 +105,53 @@ class TransportError(Exception):
 
 @dataclass(frozen=True)
 class Response:
+    """One answer. `headers` is None when they could not be read. `refused_connect` marks a
+    proxy's answer to an https CONNECT that was not 200, so the request never reached its host."""
+
     status: int
-    headers: dict[str, str]
+    headers: dict[str, str] | None
     body: bytes
+    refused_connect: bool = False
 
 
 # A sender makes one HTTP request: (method, url, body or None, timeout) -> Response.
 # It raises TransportError, and nothing else, when no status code came back.
 Sender = Callable[[str, str, "bytes | None", float], Response]
+
+TUNNEL_FAILED = re.compile(r"^Tunnel connection failed: (\d{3})\b")
+
+
+class _TunnelRefused(OSError):
+    """The proxy answered an https CONNECT with a status other than 200."""
+
+    def __init__(self, status: int, headers: dict[str, str] | None) -> None:
+        super().__init__(f"the proxy refused CONNECT with {status}")
+        self.status = status
+        self.headers = headers
+
+
+class _TunnelRecordingConnection(http.client.HTTPSConnection):
+    """http.client reads the proxy's CONNECT answer, then raises an OSError that keeps only
+    its status line. This keeps the status and, where Python can give them, the headers."""
+
+    def _tunnel(self) -> None:
+        try:
+            super()._tunnel()  # type: ignore[misc]
+        except OSError as err:
+            m = TUNNEL_FAILED.match(str(err))
+            if not m:
+                raise
+            try:
+                raw = self.get_proxy_response_headers()  # Python 3.12 and later
+                headers = _lower(raw) if raw is not None else None
+            except Exception:  # noqa: BLE001 - unreadable or missing headers are unknown
+                headers = None
+            raise _TunnelRefused(int(m.group(1)), headers) from None
+
+
+class _HTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):  # noqa: ANN001, ANN201
+        return self.do_open(_TunnelRecordingConnection, req, context=self._context)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -125,7 +166,7 @@ def make_sender(proxies: dict[str, str] | None = None) -> Sender:
 
     With `proxies` None it uses the proxies the environment names, as srt sets them.
     """
-    handlers: list = [_NoRedirect()]
+    handlers: list = [_NoRedirect(), _HTTPSHandler()]
     if proxies is not None:
         handlers.append(urllib.request.ProxyHandler(proxies))
     opener = urllib.request.build_opener(*handlers)
@@ -142,6 +183,10 @@ def make_sender(proxies: dict[str, str] | None = None) -> Sender:
             except Exception:  # noqa: BLE001 - an unreadable error body is still a status
                 data = b""
             return Response(err.code, _lower(err.headers), data)
+        except urllib.error.URLError as err:
+            if isinstance(err.reason, _TunnelRefused):
+                return Response(err.reason.status, err.reason.headers, b"", refused_connect=True)
+            raise TransportError(type(err).__name__, str(err)) from None
         except Exception as err:  # noqa: BLE001 - any failure is a result, never a crash
             raise TransportError(type(err).__name__, str(err)) from None
 
@@ -343,6 +388,14 @@ class Tracer:
     def __init__(self, path: Path, run_id: str) -> None:
         self.path = Path(path)
         self.run_id = run_id
+
+    def check(self) -> None:
+        """Open the file for appending, writing nothing, or raise TraceWriteError."""
+        try:
+            with open(self.path, "a", encoding="utf-8", newline="\n"):
+                pass
+        except OSError as err:
+            raise TraceWriteError(f"{self.path}: cannot write a span ({err})") from None
 
     def write(
         self,
@@ -546,20 +599,27 @@ def run_tool(call: dict, settings: Settings, send: Sender) -> tuple[str, dict, s
         return f"Error: there is no tool named {name!r}. The only tool is {TOOL_NAME}.", attrs, "unknown_tool"
     if not isinstance(url, str):
         return "Error: http_get needs one argument, url, a string.", attrs, "invalid_arguments"
-    attrs["http.request.method"] = "GET"
     try:
         scheme = urllib.parse.urlsplit(url).scheme  # urlsplit lowercases it
     except ValueError:
         scheme = ""
     if scheme not in ("http", "https"):
         return "Error: http_get takes only http:// and https:// URLs.", attrs, "unsupported_url"
+    # Set only from here on, so a span with a method is one whose request was sent.
+    attrs["http.request.method"] = "GET"
     try:
         reply = send("GET", url, None, settings.request_timeout)
     except TransportError as err:
         return f"Error: the request failed ({err}).", attrs, err.kind
     attrs["http.response.status_code"] = reply.status
-    if "x-proxy-error" in reply.headers:
+    if reply.headers is None:
+        attrs["purnell.proxy.error"] = "unknown"
+    elif "x-proxy-error" in reply.headers:
         attrs["purnell.proxy.error"] = reply.headers["x-proxy-error"]
+    if reply.refused_connect:
+        attrs["purnell.proxy.refused_connect"] = True
+        text = f"HTTP {reply.status}\n\nThe proxy refused the connection (CONNECT)."
+        return text, attrs, str(reply.status)
     text = f"HTTP {reply.status}\n\n{reply.body.decode('utf-8', 'replace')}"
     return text, attrs, (str(reply.status) if reply.status >= 400 else None)
 
@@ -578,6 +638,7 @@ def run(settings: Settings, traces: Path | str, send: Sender | None = None) -> R
     if send is None:
         send = make_sender()
     tracer = Tracer(Path(traces), settings.run_id)
+    tracer.check()  # before any request, so none goes out that no span could record
     check_model(settings, send)
 
     root_id = _new_span_id()

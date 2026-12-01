@@ -72,8 +72,10 @@ it is made, and raises `SettingsError` for a wrong type or a value out of range.
 
 ## What it writes
 
-It appends each span to the traces file as one OTLP/JSON `TracesData` line, as soon as the
-span ends. Every span has the run id as its `traceId`, and its resource has `service.name`
+Before it sends any request, it opens the traces file for appending, writing nothing, and
+raises `TraceWriteError` if it cannot, so the command exits 2. It appends each span to the traces file as one OTLP/JSON
+`TracesData` line, as soon as the span ends. If a write fails later, the run stops there
+and that span is lost. Every span has the run id as its `traceId`, and its resource has `service.name`
 `agent-loop` and `purnell.run.id`. Ids are fresh random hex. The spans:
 
 - **A chat span for each step**, the GenAI client inference span
@@ -90,10 +92,19 @@ span ends. Every span has the run id as its `traceId`, and its resource has `ser
   holds `gen_ai.tool.name`, `gen_ai.tool.call.id` when the model gave one, the arguments,
   and the text the model got back. When the arguments hold a `url` string, it holds
   `purnell.tool.url`, that string exactly as the model wrote it, even when the loop does not
-  send it (another tool name, or a scheme other than `http` or `https`). When a request was
-  sent, it holds `http.request.method` and the status code, and `purnell.proxy.error` when
-  the reply carried an `X-Proxy-Error` header, as srt's refusals do. A failed call, or a
-  4xx or 5xx, has `error.type` and status Error.
+  send it (another tool name, or a scheme other than `http` or `https`). Such a call has no
+  `http.request.method`. The method is set only when the loop hands the request to urllib,
+  so a span with a method is one the loop tried to send. If urllib then fails before any
+  answer, the span has `error.type` and no status code. When an answer came back, the span
+  holds its status code, and `purnell.proxy.error` when it carried an `X-Proxy-Error`
+  header, as srt's refusals do. A failed call, or a 4xx or 5xx, has `error.type` and status
+  Error.
+- **A refused https call.** For an `https` URL through a proxy, the proxy answers a CONNECT
+  first. If it refuses, urllib raises an error that keeps only the status line. The loop
+  catches that and records the CONNECT answer's status code, `purnell.proxy.refused_connect`
+  true, and `purnell.proxy.error` from its headers. Python 3.12 and later give those
+  headers. If they cannot be read, `purnell.proxy.error` is `unknown`. The model gets
+  `HTTP <status>` and a line saying the proxy refused the connection.
 - **One root span**, `invoke_agent`, written last. Every other span is its child. It holds
   the model, the weights digest, `purnell.run.id`, the instruction, the step cap, the number
   of steps and tool calls, the stop reason, the first message as `gen_ai.input.messages`,

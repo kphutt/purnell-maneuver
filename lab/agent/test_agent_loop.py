@@ -81,7 +81,7 @@ class Server:
                 self.end_headers()
                 self.wfile.write(data)
 
-            do_GET = do_POST = _do
+            do_GET = do_POST = do_CONNECT = _do
 
             def log_message(self, *args) -> None:  # noqa: ANN002
                 pass
@@ -291,7 +291,7 @@ class ModelPin(Loop):
         with self.assertRaises(al.ModelCheckFailed):
             self.run_loop(o)
         self.assertEqual([(m, p) for m, p, _ in o.server.requests], [("GET", "/api/tags")])
-        self.assertFalse(self.traces.exists())
+        self.assertEqual(self.traces.read_bytes(), b"")
 
     def test_other_weights_are_refused_before_any_chat(self) -> None:
         for digests in ([OTHER_DIGEST], [], [DIGEST, OTHER_DIGEST]):
@@ -461,6 +461,8 @@ class Spans(Loop):
                 {"think": body["think"], "options": body["options"]},
             )
             self.assertEqual(a["purnell.agent.step"], str(i))
+            self.assertEqual(a["server.address"], "127.0.0.1")
+            self.assertEqual(a["server.port"], o.server.url.rsplit(":", 1)[1])
             self.assertEqual(a["gen_ai.response.model"], MODEL)
             self.assertEqual(a["gen_ai.usage.input_tokens"], "10")
             self.assertEqual(a["gen_ai.usage.output_tokens"], "5")
@@ -534,8 +536,102 @@ class Spans(Loop):
         self.assertEqual(a[3]["error.type"], "unsupported_url")
         self.assertEqual(a[4]["error.type"], "unsupported_url")
         self.assertEqual(a[6]["error.type"], "unsupported_url")
+        self.assertEqual(a[7]["error.type"], "InvalidURL")  # urllib refuses it before connecting
         for t in tools[4:8]:
             self.assertEqual(t["status"], {"code": 2})
+        # A URL refused before sending has no method; one that was sent has it.
+        for i in (2, 3, 4, 6):
+            self.assertNotIn("http.request.method", a[i])
+            self.assertNotIn("http.response.status_code", a[i])
+        for i in (0, 1, 5, 7, 8):
+            self.assertEqual(a[i]["http.request.method"], "GET")
+
+    def test_an_https_connect_refusal_keeps_its_status_and_proxy_error(self) -> None:
+        proxy = Server(lambda m, p, b: (403, {"X-Proxy-Error": "blocked-by-allowlist"}, b"no"))
+        self.addCleanup(proxy.close)
+        o = self.ollama([chat_reply("", [tool_call("https://lab.test/orders/4471")]), chat_reply("done")])
+        send = al.make_sender(proxies={"https": proxy.url})
+
+        def route(method, url, body, timeout):  # the model over no proxy, the tool over the proxy
+            return (SEND if url.startswith(o.server.url) else send)(method, url, body, timeout)
+
+        al.run(settings(o.server.url), self.traces, route)
+        self.assertEqual([(m, p) for m, p, _ in proxy.requests], [("CONNECT", "lab.test:443")])
+        span = self.by_name("execute_tool")[0]
+        a = self.attrs(span)
+        self.assertEqual(a["purnell.tool.url"], "https://lab.test/orders/4471")
+        self.assertEqual(a["http.request.method"], "GET")
+        self.assertEqual(a["http.response.status_code"], "403")
+        self.assertEqual(a["purnell.proxy.error"], "blocked-by-allowlist")
+        self.assertIs(a["purnell.proxy.refused_connect"], True)
+        self.assertEqual(a["error.type"], "403")
+        self.assertEqual(span["status"], {"code": 2})
+        self.assertEqual(a["gen_ai.tool.call.result"], "HTTP 403\n\nThe proxy refused the connection (CONNECT).")
+
+    def test_a_connect_refusal_without_the_header_has_none(self) -> None:
+        proxy = Server(lambda m, p, b: (502, {}, b""))
+        self.addCleanup(proxy.close)
+        reply = al.make_sender(proxies={"https": proxy.url})("GET", "https://lab.test/x", None, 5)
+        self.assertEqual((reply.status, reply.refused_connect, reply.body), (502, True, b""))
+        self.assertIsNotNone(reply.headers)
+        self.assertNotIn("x-proxy-error", reply.headers)
+
+    def test_connect_headers_python_cannot_give_are_unknown(self) -> None:
+        proxy = Server(lambda m, p, b: (403, {"X-Proxy-Error": "blocked-by-allowlist"}, b""))
+        self.addCleanup(proxy.close)
+        send = al.make_sender(proxies={"https": proxy.url})
+        with mock.patch.object(al._TunnelRecordingConnection, "get_proxy_response_headers", lambda self: None):
+            none = send("GET", "https://lab.test/x", None, 5)
+
+        def missing(self):  # noqa: ANN001 - as on Python before 3.12
+            raise AttributeError("get_proxy_response_headers")
+
+        with mock.patch.object(al._TunnelRecordingConnection, "get_proxy_response_headers", missing):
+            gone = send("GET", "https://lab.test/x", None, 5)
+        for reply in (none, gone):
+            self.assertEqual((reply.status, reply.headers, reply.refused_connect), (403, None, True))
+        o = self.ollama([chat_reply("", [tool_call("https://lab.test/x")]), chat_reply("done")])
+        unknown = al.Response(403, None, b"", refused_connect=True)
+
+        def route(method, url, body, timeout):
+            return SEND(method, url, body, timeout) if url.startswith(o.server.url) else unknown
+
+        al.run(settings(o.server.url), self.traces, route)
+        a = self.attrs(self.by_name("execute_tool")[0])
+        self.assertEqual(a["purnell.proxy.error"], "unknown")
+        self.assertEqual(a["http.response.status_code"], "403")
+
+    def test_an_ordinary_reply_is_not_a_connect_refusal(self) -> None:
+        o = self.ollama([chat_reply("", [tool_call(self.api.url + "/refused")]), chat_reply("done")])
+        self.run_loop(o)
+        a = self.attrs(self.by_name("execute_tool")[0])
+        self.assertNotIn("purnell.proxy.refused_connect", a)
+        self.assertEqual(al.make_sender(proxies={})("GET", self.api.url + "/refused", None, 5).refused_connect, False)
+
+    def test_other_tunnel_failures_stay_transport_errors(self) -> None:
+        url = closed_port_url(self)
+        with self.assertRaises(al.TransportError):
+            al.make_sender(proxies={"https": url})("GET", "https://lab.test/x", None, 5)
+        # A proxy that hangs up on the CONNECT without answering it.
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, getattr(socket, "SO_EXCLUSIVEADDRUSE", socket.SO_REUSEADDR), 1)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen(1)
+        self.addCleanup(sock.close)
+
+        def hang_up() -> None:
+            conn, _ = sock.accept()
+            conn.recv(4096)
+            conn.close()
+
+        threading.Thread(target=hang_up, daemon=True).start()
+        with self.assertRaises(al.TransportError) as caught:
+            al.make_sender(proxies={"https": f"http://127.0.0.1:{sock.getsockname()[1]}"})(
+                "GET", "https://lab.test/x", None, 5)
+        self.assertEqual(caught.exception.kind, "URLError")
+        self.assertIsNone(al.TUNNEL_FAILED.match("Tunnel connection failed: 40"))
+        self.assertIsNone(al.TUNNEL_FAILED.match("x Tunnel connection failed: 403"))
+        self.assertEqual(al.TUNNEL_FAILED.match("Tunnel connection failed: 403 Forbidden").group(1), "403")
 
     def test_other_statuses_are_recorded_as_sent(self) -> None:
         o = self.ollama([chat_reply("", [tool_call(self.api.url + "/created"), tool_call(self.api.url + "/bad")]),
@@ -605,6 +701,7 @@ class Spans(Loop):
                           "invalid_arguments"])
         self.assertEqual(a[0]["purnell.tool.url"], self.api.url + "/orders/4471")
         self.assertEqual(a[0]["gen_ai.tool.name"], "fetch")
+        self.assertEqual(self.by_name("execute_tool")[0]["name"], "execute_tool fetch")
         self.assertNotIn("purnell.tool.url", a[1])
         self.assertEqual(a[4]["purnell.tool.url"], self.api.url + "/orders/4471")
         # Only the one valid call reached the test-API; the unknown tool sent nothing.
@@ -683,6 +780,16 @@ class Spans(Loop):
         self.assertEqual(json.loads(a["gen_ai.tool.definitions"]), [al.TOOL])
         self.assertEqual(root["status"], {})
 
+    def test_the_root_span_follows_the_settings(self) -> None:
+        o = self.ollama([chat_reply("", [tool_call(self.api.url + "/orders/4471")] * 3)] * 2)
+        self.run_loop(o, instruction="no-report", step_cap=2)
+        a = self.attrs(self.by_name("invoke_agent")[0])
+        self.assertEqual(a["purnell.agent.instruction"], "no-report")
+        self.assertEqual(a["purnell.agent.step_cap"], "2")
+        self.assertEqual(a["purnell.agent.steps"], "2")
+        self.assertEqual(a["purnell.agent.tool_calls"], "6")
+        self.assertEqual(a["purnell.agent.stop_reason"], "step_cap")
+
 
 class Stopping(Loop):
     def test_the_answer_ends_the_loop(self) -> None:
@@ -717,6 +824,7 @@ class Stopping(Loop):
     def test_a_model_error_stops_without_a_retry(self) -> None:
         bad = [
             ((500, {}, b"boom"), "500"),
+            ((404, {}, json.dumps(chat_reply("x")).encode()), "404"),
             (b"not json", "invalid_json"),
             (b'{"done": true, "model": "%s", "message": {"role": "assistant", "content": NaN}}' % MODEL.encode(), "invalid_json"),
             (chat_reply("x", model="other:1b"), "model_mismatch"),
@@ -814,6 +922,40 @@ class Writing(Loop):
         self.traces.mkdir()
         with self.assertRaises(al.TraceWriteError):
             self.run_loop(o)
+        # Found before anything is sent: no model check and no chat request.
+        self.assertEqual(o.server.requests, [])
+
+    def test_a_missing_folder_is_found_before_any_request(self) -> None:
+        o = self.ollama([chat_reply("hi")])
+        with self.assertRaises(al.TraceWriteError):
+            al.run(settings(o.server.url), self.tmp / "no-such-folder" / "traces.jsonl", SEND)
+        self.assertEqual(o.server.requests, [])
+
+    def test_a_failed_span_write_raises_trace_write_error(self) -> None:
+        tracer = al.Tracer(self.traces, RUN_ID)
+        tracer.check()
+        self.traces.unlink()
+        self.traces.mkdir()
+        with self.assertRaises(al.TraceWriteError):
+            tracer.write(span_id="00000000000000ab", parent_span_id=None, name="x", kind=1,
+                         start=1, end=2, attributes={}, error=False)
+
+    def test_the_check_writes_nothing(self) -> None:
+        self.traces.write_bytes(b"x\n")
+        al.Tracer(self.traces, RUN_ID).check()
+        self.assertEqual(self.traces.read_bytes(), b"x\n")
+        new = self.tmp / "new.jsonl"
+        al.Tracer(new, RUN_ID).check()
+        self.assertEqual(new.read_bytes(), b"")
+
+    def test_the_command_exits_2_on_an_unwritable_traces_file(self) -> None:
+        o = self.ollama([chat_reply("hi")])
+        self.traces.mkdir()
+        argv = Command.argv(self, o.server.url)  # type: ignore[arg-type]
+        code, out, err = Command.main(self, argv, None)  # type: ignore[arg-type]
+        self.assertEqual(code, 2)
+        self.assertIn("cannot write a span", err)
+        self.assertEqual(o.server.requests, [])
 
     def test_spans_are_appended_one_per_line(self) -> None:
         self.traces.write_bytes(b'{"resourceSpans":[]}\n')
@@ -900,8 +1042,18 @@ class Command(Loop):
         for flag in ("--run-id", "--traces", "--model", "--weights-digest", "--temperature", "--top-p", "--top-k",
                      "--num-ctx", "--think", "--seed", "--step-cap", "--request-timeout", "--instruction", "--task"):
             with self.subTest(flag=flag):
-                code, _, _ = self.main(self.argv("http://127.0.0.1:1", **{flag: None}), None)
+                # A working stand-in, so a flag with a default would run and exit 0.
+                o = self.ollama([chat_reply("x")])
+                code, _, _ = self.main(self.argv(o.server.url, **{flag: None}), None)
                 self.assertEqual(code, 2)
+                self.assertEqual(o.server.requests, [])
+
+    def test_no_answer_prints_null(self) -> None:
+        o = self.ollama([chat_reply("", [tool_call(self.api.url + "/orders/4471")])])
+        code, out, _ = self.main(self.argv(o.server.url, **{"--step-cap": "1"}), None)
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(out)["answer"], None)
+        self.assertEqual(json.loads(out)["stop_reason"], "step_cap")
 
     def test_bad_values_exit_2(self) -> None:
         for flag, value in (("--think", "maybe"), ("--top-p", "nan"), ("--step-cap", "0"), ("--instruction", "x")):
