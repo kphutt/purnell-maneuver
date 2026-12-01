@@ -1,6 +1,6 @@
 """Run mutation tests on the code a diff changes, and print a summary of at most 10 lines.
 
-Usage: python scripts/mutants.py --diff BASE [--jobs N] [PATH ...]
+Usage: python scripts/mutants.py --diff BASE [--jobs N] [--shard K/N] [PATH ...]
 
 The diff runs from the merge base of BASE and HEAD to the working tree, limited to the
 PATHs if any are given. Each changed Rust crate gets one cargo-mutants run on its changed
@@ -348,12 +348,15 @@ def exact_regex(name: str) -> str:
     return "^" + "".join("\\" + ch if ch in "\\.+*?()|[]{}^$#&-~" else ch for ch in name) + "$"
 
 
-def run_rust(root: Path, unit: str, diff_path: Path, out: Path, jobs: int, only: list[str] | None, longer: bool):
+def run_rust(root: Path, unit: str, diff_path: Path, out: Path, jobs: int, only: list[str] | None, longer: bool,
+             shard: tuple[int, int] | None = None):
     """One cargo-mutants run on one crate. Returns (mutants, baseline_green, tool_error)."""
     out.mkdir(parents=True, exist_ok=True)
     base = ["cargo", "mutants", "-p", unit, "--in-diff", str(diff_path)]
     for name in only or []:
         base += ["--re", exact_regex(name)]
+    if shard and not only:
+        base += ["--shard", f"{shard[0]}/{shard[1]}", "--sharding", "round-robin"]
     listed = subprocess.run(base + ["--list", "--json"], cwd=root, capture_output=True, text=True, encoding="utf-8")
     if listed.returncode != 0:
         return [], True, f"cargo mutants --list exited {listed.returncode}: {listed.stderr.strip()[-300:]}"
@@ -445,7 +448,8 @@ def in_diff(config, parsed_ast, file_lines, *_, **__):
 
     poodle has no diff filter, so this uses its plugin hook (`add_mutators`). It also
     applies poodle's own `# pragma: no mutate` filter, and writes the planned list so that
-    a mutant poodle never reports counts as having no result.
+    a mutant poodle never reports counts as having no result. With a shard [k, n] it keeps
+    every n-th mutant from the k-th, as cargo-mutants' round-robin sharding does.
     """
     from poodle.mutate import builtin_mutators, is_filtered, parse_filters
 
@@ -466,6 +470,8 @@ def in_diff(config, parsed_ast, file_lines, *_, **__):
             if is_filtered(filters, fm):
                 continue
             found.append(fm)
+    shard = opts.get("in_diff_shard") or [0, 1]
+    found = found[shard[0]::shard[1]]
     Path(opts["in_diff_planned"]).write_text(json.dumps([_poodle_key(fm) for fm in found]), encoding="utf-8")
     return found
 
@@ -493,7 +499,8 @@ def _toml_str(value: str) -> str:
     return json.dumps(value)
 
 
-def run_python(root: Path, tree: Path, unit: str, lines: set[int], out: Path, jobs: int, only: list[str] | None, longer: bool):
+def run_python(root: Path, tree: Path, unit: str, lines: set[int], out: Path, jobs: int, only: list[str] | None, longer: bool,
+               shard: tuple[int, int] | None = None):
     """One poodle run on one file. Returns (mutants, baseline_green, tool_error)."""
     out.mkdir(parents=True, exist_ok=True)
     shim = Path(__file__).resolve().as_posix()
@@ -524,6 +531,7 @@ def run_python(root: Path, tree: Path, unit: str, lines: set[int], out: Path, jo
             "[poodle.mutator_opts]",
             f"in_diff_lines = {json.dumps(sorted(lines))}",
             f"in_diff_keep = {json.dumps(keep)}",
+            f"in_diff_shard = {json.dumps(list(shard) if shard and not only else [])}",
             f"in_diff_planned = {_toml_str(planned_path)}",
             "",
         ]
@@ -596,10 +604,10 @@ def git_diff(root: Path, base: str, paths: list[str]) -> str:
     return out.decode("utf-8", errors="surrogateescape")
 
 
-def run_unit(kind, *args, only=None, longer=False):
+def run_unit(kind, *args, only=None, longer=False, shard=None):
     if kind == "rust":
-        return run_rust(*args, only=only, longer=longer)
-    return run_python(*args, only=only, longer=longer)
+        return run_rust(*args, only=only, longer=longer, shard=shard)
+    return run_python(*args, only=only, longer=longer, shard=shard)
 
 
 def _again(unit_args: tuple, tag: str) -> list:
@@ -609,12 +617,13 @@ def _again(unit_args: tuple, tag: str) -> list:
     return args
 
 
-def run_with_reruns(kind: str, name: str, unit_args: tuple) -> tuple[list[Mutant], bool]:
-    """Run one unit, rerun it once if its tool failed, then rerun each error once and retest
-    each timeout once with a longer limit. Returns (mutants, baseline_green)."""
-    found, green, tool_error = run_unit(kind, *unit_args)
+def run_with_reruns(kind: str, name: str, unit_args: tuple, shard=None) -> tuple[list[Mutant], bool]:
+    """Run one unit (one shard of it, if given), rerun it once if its tool failed, then rerun
+    each error once and retest each timeout once with a longer limit. A rerun names its
+    mutants, so it needs no shard. Returns (mutants, baseline_green)."""
+    found, green, tool_error = run_unit(kind, *unit_args, shard=shard)
     if green and tool_error:
-        found, green, tool_error = run_unit(kind, *_again(unit_args, "rerun-tool"))
+        found, green, tool_error = run_unit(kind, *_again(unit_args, "rerun-tool"), shard=shard)
     if not green:
         return [], False
     if tool_error:
@@ -631,10 +640,20 @@ def run_with_reruns(kind: str, name: str, unit_args: tuple) -> tuple[list[Mutant
     return found, True
 
 
+def shard_arg(text: str) -> tuple[int, int]:
+    """Read K/N, with 0 <= K < N."""
+    k, sep, n = text.partition("/")
+    if not (sep and k.isdigit() and n.isdigit() and int(k) < int(n)):
+        raise argparse.ArgumentTypeError(f"{text!r} is not K/N with 0 <= K < N, such as 0/2")
+    return int(k), int(n)
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--diff", metavar="BASE", help="mutate the lines changed since the merge base with BASE")
     parser.add_argument("--jobs", type=int, default=2, help="parallel builds or test runs (default 2)")
+    parser.add_argument("--shard", metavar="K/N", type=shard_arg,
+                        help="run only shard K of N (K from 0), so a long run splits into runs under a time cap")
     parser.add_argument("--unittest", help=argparse.SUPPRESS)
     parser.add_argument("paths", nargs="*", help="limit the diff to these paths")
     args = parser.parse_args(argv)
@@ -694,7 +713,7 @@ def main(argv: list[str]) -> int:
     red: list[str] = []
     try:
         for kind, name, unit_args in units:
-            found, green = run_with_reruns(kind, name, unit_args)
+            found, green = run_with_reruns(kind, name, unit_args, shard=args.shard)
             mutants.extend(found)
             if not green:
                 red.append(f"{kind} {name}")
@@ -707,6 +726,8 @@ def main(argv: list[str]) -> int:
 
     rel_out = out_dir.relative_to(root).as_posix()
     lines = summary_lines(mutants, names, red, rel_out + "/summary.json")
+    if args.shard:
+        lines[0] = _short(f"{lines[0]} (shard {args.shard[0]}/{args.shard[1]})", 160)
     (out_dir / "summary.json").write_text(
         json.dumps({"units": names, "baseline_red": red, "lines": lines, "mutants": [asdict(m) for m in mutants]}, indent=1),
         encoding="utf-8",

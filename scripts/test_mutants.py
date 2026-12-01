@@ -233,17 +233,17 @@ class Rerun(unittest.TestCase):
 class RunWithReruns(unittest.TestCase):
     """run_with_reruns against a fake tool that returns scripted results in order."""
 
-    def run_fake(self, *results):
+    def run_fake(self, *results, shard=None):
         calls = []
         script = list(results)
 
-        def fake(kind, *args, only=None, longer=False):
-            calls.append((only, longer, str(args[-2])))
+        def fake(kind, *args, only=None, longer=False, shard=None):
+            calls.append((only, longer, str(args[-2]), shard))
             return script.pop(0)
 
         real, mu.run_unit = mu.run_unit, fake
         try:
-            found, green = mu.run_with_reruns("rust", "seal", ("root", "seal", "diff", Path("out"), 2))
+            found, green = mu.run_with_reruns("rust", "seal", ("root", "seal", "diff", Path("out"), 2), shard=shard)
         finally:
             mu.run_unit = real
         return found, green, calls
@@ -280,6 +280,11 @@ class RunWithReruns(unittest.TestCase):
     def test_a_failed_tool_on_a_rerun_keeps_the_error(self):
         found, _, _ = self.run_fake(([m(mu.ERROR, "a")], True, ""), ([m(mu.KILLED, "a")], True, "crashed"))
         self.assertEqual(found[0].status, mu.ERROR)
+
+    def test_a_shard_goes_to_the_first_run_and_its_rerun_only(self):
+        _, _, calls = self.run_fake(([], True, "crashed"), ([m(mu.ERROR, "a"), m(mu.TIMEOUT, "b")], True, ""),
+                                    ([m(mu.KILLED, "a")], True, ""), ([m(mu.KILLED, "b")], True, ""), shard=(1, 3))
+        self.assertEqual([c[3] for c in calls], [(1, 3), (1, 3), None, None])
 
     def test_a_red_baseline_on_a_rerun_keeps_the_error(self):
         found, green, _ = self.run_fake(([m(mu.ERROR, "a")], True, ""), ([], False, ""))
@@ -944,9 +949,17 @@ class RunRust(unittest.TestCase):
         self.root = Path(tmp.name)
         self.out = self.root / "o" / "seal"  # two folders that do not exist yet
 
-    def run_rust(self, fake, only=None, longer=False):
+    def run_rust(self, fake, only=None, longer=False, shard=None):
         with mock.patch.object(mu.subprocess, "run", fake):
-            return mu.run_rust(self.root, "seal", Path("d.patch"), self.out, 3, only, longer)
+            return mu.run_rust(self.root, "seal", Path("d.patch"), self.out, 3, only, longer, shard=shard)
+
+    def test_a_shard_uses_cargo_mutants_round_robin_sharding(self):
+        fake = FakeRun(done(stdout="[]"))
+        self.run_rust(fake, shard=(1, 3))
+        self.assertEqual(fake.calls[0][0][6:], ["--shard", "1/3", "--sharding", "round-robin", "--list", "--json"])
+        fake = FakeRun(done(stdout="[]"))
+        self.run_rust(fake, only=[NAME], shard=(1, 3))
+        self.assertEqual(fake.calls[0][0][6:], ["--re", mu.exact_regex(NAME), "--list", "--json"])
 
     def cargo_mutants(self, code=2, outcomes=(), logs=None):
         """A reply that writes outcomes.json and the logs, as cargo-mutants does."""
@@ -1037,10 +1050,10 @@ class RunPython(unittest.TestCase):
         self.tree = Path(tmp.name) / "scratch" / "t"
         self.out = Path(tmp.name) / "o" / "lab_x_x.py"  # two folders that do not exist yet
 
-    def run_python(self, reply, only=None, longer=False):
+    def run_python(self, reply, only=None, longer=False, shard=None):
         fake = FakeRun(reply)
         with mock.patch.object(mu.subprocess, "run", fake):
-            got = mu.run_python(self.root, self.tree, "lab/x/x.py", {7, 3}, self.out, 2, only, longer)
+            got = mu.run_python(self.root, self.tree, "lab/x/x.py", {7, 3}, self.out, 2, only, longer, shard=shard)
         return got, fake
 
     def poodle(self, code=0, log=b"", report=None, planned=None):
@@ -1075,7 +1088,7 @@ class RunPython(unittest.TestCase):
             "runner_opts": {"command_line": f"python {shim} --unittest lab/x"},
             "reporter_opts": {"json_report_file": (self.out / "poodle.json").as_posix(),
                               "json_report_found": True, "json_report_not_found": True},
-            "mutator_opts": {"in_diff_lines": [3, 7], "in_diff_keep": [self.KEY],
+            "mutator_opts": {"in_diff_lines": [3, 7], "in_diff_keep": [self.KEY], "in_diff_shard": [],
                              "in_diff_planned": (self.out / "planned.json").as_posix()},
         })
         cmd, kwargs = fake.calls[0]
@@ -1089,6 +1102,12 @@ class RunPython(unittest.TestCase):
         self.assertEqual(env.pop("UV_PROJECT_ENVIRONMENT"), str(self.root / "target" / f"mutants-py-venv-{sys.platform}"))
         rest = {k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "UV_PROJECT_ENVIRONMENT")}
         self.assertEqual(env, rest)
+
+    def test_a_shard_goes_to_in_diff_unless_mutants_are_named(self):
+        self.run_python(self.poodle(5), shard=(1, 3))
+        self.assertEqual(self.config()["mutator_opts"]["in_diff_shard"], [1, 3])
+        self.run_python(self.poodle(5), only=[json.dumps(self.KEY)], shard=(1, 3))
+        self.assertEqual(self.config()["mutator_opts"]["in_diff_shard"], [])
 
     def test_a_retest_has_three_times_the_limits(self):
         self.run_python(self.poodle(5), longer=True)
@@ -1150,7 +1169,7 @@ class InDiff(unittest.TestCase):
 
     LINES = ["a = 1", "b = 2"]
 
-    def run_in_diff(self, keep=None):
+    def run_in_diff(self, keep=None, shard=None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         planned = Path(tmp.name) / "planned.json"
@@ -1173,6 +1192,8 @@ class InDiff(unittest.TestCase):
         opts = {"in_diff_lines": [1, 3, 7], "in_diff_planned": str(planned)}
         if keep is not None:
             opts["in_diff_keep"] = keep
+        if shard is not None:
+            opts["in_diff_shard"] = shard
         config = types.SimpleNamespace(mutator_opts=opts)
         lines = list(self.LINES)
         with mock.patch.dict(sys.modules, {"poodle": package, "poodle.mutate": module}):
@@ -1187,6 +1208,12 @@ class InDiff(unittest.TestCase):
         texts, planned = self.run_in_diff()
         self.assertEqual(texts, ["ends on a changed line", "kept"])
         self.assertEqual(planned, [[2, 0, 3, 1, "ends on a changed line", "Fake"], [1, 0, 1, 1, "kept", "Fake"]])
+
+    def test_a_shard_keeps_every_nth_mutant(self):
+        self.assertEqual(self.run_in_diff(shard=[0, 2])[0], ["ends on a changed line"])
+        texts, planned = self.run_in_diff(shard=[1, 2])
+        self.assertEqual((texts, planned), (["kept"], [[1, 0, 1, 1, "kept", "Fake"]]))
+        self.assertEqual(self.run_in_diff(shard=[])[0], ["ends on a changed line", "kept"])
 
     def test_keeps_only_the_listed_mutants(self):
         texts, planned = self.run_in_diff(keep=[[1, 0, 1, 1, "kept", "Fake"]])
@@ -1231,6 +1258,15 @@ class MainArguments(unittest.TestCase):
                 self.assertEqual(code, 2)
                 self.assertIn("error: --diff BASE is required, and --jobs must be at least 1", err)
 
+    def test_a_shard_is_k_of_n_counting_from_0(self):
+        for bad in ("2/2", "a/2", "1", "-1/2", "1/0", "1/2/3"):
+            with self.subTest(bad):
+                code, _, err = self.run_main(["--diff", "HEAD", f"--shard={bad}"])
+                self.assertEqual(code, 2)
+                self.assertIn(f"argument --shard: {bad!r} is not K/N with 0 <= K < N, such as 0/2", err)
+        self.assertEqual(mu.shard_arg("0/1"), (0, 1))
+        self.assertEqual(mu.shard_arg("10/12"), (10, 12))
+
     def test_help(self):
         code, out, _ = self.run_main(["--help"])
         self.assertEqual(code, 0)
@@ -1261,6 +1297,7 @@ class MainRun(SharedRepo):
     PATHS = ["crates", "lab/x", "docs", "notes.txt"]
 
     def run_main(self, argv, results):
+        self.shards = []
         root = self.root.resolve()
         self.addCleanup(shutil.rmtree, root / "target", True)
         units, scratch = [], []
@@ -1278,7 +1315,8 @@ class MainRun(SharedRepo):
             scratch.append(Path(real_mkdtemp(**kwargs)))
             return str(scratch[-1])
 
-        def run_with_reruns(kind, name, unit_args):
+        def run_with_reruns(kind, name, unit_args, shard):
+            self.shards.append(shard)
             units.append((kind, name, unit_args, tree_files(unit_args[1]) if kind == "python" else {}))
             return results.pop(0)
 
@@ -1327,6 +1365,14 @@ class MainRun(SharedRepo):
         patch = (out_dir / "diff.patch").read_bytes()
         self.assertEqual(patch, mu.git_diff(root, "HEAD", self.PATHS).encode("utf-8", errors="surrogateescape"))
         self.assertIn(b"\n+\xe9\n", patch)
+
+    def test_a_shard_reaches_each_unit_and_the_summary(self):
+        code, lines, units, _, root, _ = self.run_main(["--diff", "HEAD", "--shard", "1/3", *self.PATHS],
+                                                       [([m(mu.KILLED, "r")], True), ([m(mu.KILLED, "p")], True)])
+        self.assertEqual((code, self.shards), (0, [(1, 3), (1, 3)]))
+        self.assertEqual(lines[0], "mutants on: rust seal, python lab/x/x.py (shard 1/3)")
+        self.run_main(["--diff", "HEAD", "docs"], [])
+        self.assertEqual(self.shards, [])
 
     def test_a_red_baseline_stops_the_run(self):
         code, lines, units, scratch, root, out_dir = self.run_main(["--diff", "HEAD", *self.PATHS], [([], False)])

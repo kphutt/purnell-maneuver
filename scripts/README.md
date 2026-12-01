@@ -28,6 +28,12 @@ own folder run by unittest. poodle and its dependencies are pinned in `scripts/m
 `--jobs N` sets how many builds or test runs go at once (default 2). A run is CPU-heavy: run one
 at a time, never beside other heavy work.
 
+`--shard K/N` runs only shard K of N, counting from 0, so a run too long for a time cap splits
+into N runs: `--shard 0/2`, then `--shard 1/2`. Each shard holds every N-th mutant
+(cargo-mutants' own `--shard` with `--sharding round-robin`, and the same split of poodle's
+list in `in_diff`), so the shards share the slow mutants evenly. Each shard is scored on its
+own; the code is fully checked only when every shard has run.
+
 ### Install
 
 ```sh
