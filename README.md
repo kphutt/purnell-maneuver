@@ -17,7 +17,7 @@ request, it checks the signature, then answers allowed or denied, and your serve
 - The gate's check: a request is allowed only if a valid token lists it, and every other answer is one of the [named refusals](docs/what-it-does.md#every-refusal-it-can-name).
 - The [signed tokens demo](docs/signed-tokens-demo.md), whose commands a test reruns, failing if the output drifts (`crates/gate/tests/signed_tokens_demo.rs`).
 - Shared test vectors in `testdata/vectors/`, and the Wycheproof Ed25519 vectors in `testdata/wycheproof/`.
-- Supply-chain checks: no build scripts or proc-macros in the dependency graph (`deny.toml`, `crates/gate/tests/no_proc_macros.rs`), a pinned Rust 1.100, and Cargo's 7-day wait on new crate versions (`.cargo/config.toml`).
+- Supply-chain checks: no build scripts in the core crates' dependency graph and no proc-macros anywhere (`deny.toml`, `crates/gate/tests/no_proc_macros.rs`), a pinned Rust 1.100, and Cargo's 7-day wait on new crate versions (`.cargo/config.toml`).
 - A pure core with no files, network, clock or threads ([Design rules](#design-rules)).
 
 **Planned, not yet in this repo** (see the [backlog's features](purnell-maneuver-backlog.md#features)): running AI agents in a sandbox and recording what the gate decided. [srt](https://github.com/anthropics/sandbox-runtime), an existing open-source sandbox, is being tried as the sandbox around the agent (PM-55), and the gate will sit in front of the test-APIs. Nothing has run through srt here yet. After that come a scenario runner that keeps the gate's log and a log of what reached the test endpoint, both outside the agent; a check that flags a run that was refused but still returned an answer it could only have fetched; and a first experiment with one real agent.
@@ -105,7 +105,7 @@ These apply to all three crates:
 - Plain data in and out. A failed call returns one of a fixed list of named cases.
 - The secret-comparison helper compares equal-length raw bytes, up to 4,096, in constant time. It does not hide lengths.
 - Every core dependency must build for `wasm32v1-none`.
-- No build scripts anywhere in the dependency graph. No proc-macros either: a test fails on any in the graph (`crates/gate/tests/no_proc_macros.rs`).
+- No build scripts in the core crates' dependency graph. A crate outside the core may have one only if `deny.toml` lists it by name and exact version. No proc-macros anywhere: a test fails on any in the graph (`crates/gate/tests/no_proc_macros.rs`).
 
 ## Build and test
 

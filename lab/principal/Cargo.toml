@@ -1,0 +1,30 @@
+[package]
+name = "principal"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+description = "purnell-maneuver lab principal: makes a run id, seals one hand-written permission-slip and writes the run's first records."
+
+# Outside the three core crates on purpose: this command reads files, the clock and the
+# OS's random source, which the core never does (AGENTS.md). It adds no package to the
+# graph: `gate` and `seal` are this workspace's own crates, and `tinyjson` is already a
+# dev-dependency of `gate` and `token`.
+[lib]
+name = "principal"
+
+[[bin]]
+name = "principal"
+path = "src/main.rs"
+
+[dependencies]
+gate = { path = "../../crates/gate", version = "0.1.0" }
+seal = { path = "../../crates/seal", version = "0.1.0" }
+
+[dev-dependencies]
+# Test-only: reads the written records back as JSON. No build script, no proc-macro
+# (AGENTS.md).
+tinyjson = "2"
+
+[lints]
+workspace = true
