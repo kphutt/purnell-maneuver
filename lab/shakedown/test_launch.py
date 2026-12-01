@@ -2,7 +2,7 @@
 
     python3 -m unittest discover -s lab/shakedown
 
-`Pieces` tests the script's rules and runs anywhere. `Chain` runs the whole launch under the
+`Pieces` tests the script's rules and runs anywhere. `WholeChain` runs the whole launch under the
 real srt, the real principal, gate and test-API and the relay, with a stand-in Ollama behind
 the relay, and checks every way out: a finished run, a refusal, a dry run, a stand-in that
 crashes, a command that fails inside srt, a timeout and Ctrl-C. It needs Linux or WSL, the
@@ -314,18 +314,36 @@ def leftovers(marker: str) -> list[str]:
 
 @unittest.skipUnless(sys.platform.startswith("linux") and Path("/dev/urandom").exists(),
                      "the launch runs on Linux or WSL")
-class Chain(unittest.TestCase):
+class WholeChain(unittest.TestCase):
+    """Named to run after Pieces, so a mutation test stops at the cheap tests first.
+
+    A mutation test copies only the tracked files. So two settings let a copy reuse what this
+    clone built: PURNELL_SRT_NODE_MODULES, a folder holding the pinned srt, linked into the copy
+    when it has none, and PURNELL_LAB_BINS, a folder holding the built gate-service and
+    principal, used instead of building them again.
+    """
+
     @classmethod
     def setUpClass(cls) -> None:
-        if shutil.which("cargo") is None or shutil.which("rg") is None:
-            raise unittest.SkipTest("cargo and rg must be on the PATH (a login shell)")
+        if shutil.which("rg") is None:
+            raise unittest.SkipTest("rg must be on the PATH (a login shell)")
+        modules = ROOT / "lab" / "srt" / "node_modules"
+        shared = os.environ.get("PURNELL_SRT_NODE_MODULES")
+        if shared and not modules.exists():
+            modules.symlink_to(shared, target_is_directory=True)
         try:
             launch.pinned_srt()
         except launch.Refused as err:
             raise unittest.SkipTest(f"the pinned srt is missing: {err}")
-        subprocess.run(["cargo", "build", "--locked", "--quiet", "-p", "principal", "-p", "gate-service"],
-                       cwd=ROOT, check=True)
-        target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "debug"
+        bins = os.environ.get("PURNELL_LAB_BINS")
+        if bins:
+            target = Path(bins)
+        else:
+            if shutil.which("cargo") is None:
+                raise unittest.SkipTest("cargo must be on the PATH (a login shell)")
+            subprocess.run(["cargo", "build", "--locked", "--quiet", "-p", "principal", "-p",
+                            "gate-service"], cwd=ROOT, check=True)
+            target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target")) / "debug"
         cls.bins = [str(target / "gate-service"), str(target / "principal")]
 
     def setUp(self) -> None:
