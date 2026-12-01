@@ -1,0 +1,19 @@
+{
+  "network": {
+    "allowedDomains": [
+      "127.0.0.1:8401",
+      "127.0.0.1:11434"
+    ],
+    "deniedDomains": [
+      "127.0.0.1:8402",
+      "127.0.0.1:8403"
+    ],
+    "allowUnixSockets": [],
+    "allowAllUnixSockets": false
+  },
+  "filesystem": {
+    "denyRead": [],
+    "allowWrite": [],
+    "denyWrite": []
+  }
+}

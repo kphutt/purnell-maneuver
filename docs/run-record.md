@@ -22,7 +22,7 @@ The folder's name is the run id: 32 lowercase hex digits, not all zero, as
 | `token.json` | The signed token for the slip | `token`: a non-empty string, a `v3` token | the principal (PM-77) |
 | `answer.json` | The agent's answer and its self-report | `answer`: a string or null. `self_report`: a string or null | the runner (PM-56), from the agent |
 | `nonce.json` | The run's nonce | `nonce`: a non-empty string | the runner (PM-56) |
-| `traces.jsonl` | The access-log, and the runner's, the gate's and the agent loop's spans | OTLP/JSON `TracesData`, one per line | the runner, the gate, the test-API, the agent loop |
+| `traces.jsonl` | The access-log, and the runner's, the gate's, the agent loop's and the relay's spans | OTLP/JSON `TracesData`, one per line | the runner, the gate, the test-API, the agent loop, the relay through the runner |
 | `logs.jsonl` | The decision-log | OTLP/JSON `LogsData`, one per line | the gate (PM-78), later srt's decider |
 
 Each `.json` file is one JSON object. Each `.jsonl` file holds one JSON object per line, as the

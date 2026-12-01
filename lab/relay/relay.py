@@ -24,6 +24,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Callable
 
 HERE = Path(__file__).resolve().parent
 LISTEN = ("127.0.0.1", 11434)  # WSL loopback only, never a wider address
@@ -240,11 +241,15 @@ def end(conn: Conn) -> None:
 class Relay:
     """Listens on 127.0.0.1 and pipes each connection through its own winpipe.py.
 
-    `port` is for the tests, which pass 0. The host is always 127.0.0.1.
+    `port` is for the tests, which pass 0. The host is always 127.0.0.1. `on_request`, when
+    given, is called with each request the relay records, refused or not, as it is recorded,
+    so a launcher can log the model traffic of a run.
     """
 
-    def __init__(self, windows_python: str, winpipe_path: str, port: int = LISTEN[1]) -> None:
+    def __init__(self, windows_python: str, winpipe_path: str, port: int = LISTEN[1],
+                 on_request: Callable[[str], None] | None = None) -> None:
         self.command = pipe_command(windows_python, winpipe_path)
+        self.on_request = on_request
         self.lock = threading.Lock()
         self.active: list[Conn] = []
         self.connections = 0
@@ -372,6 +377,8 @@ class Relay:
         line = request_line(head)
         with self.lock:
             self.requests.append(line)
+        if self.on_request is not None:
+            self.on_request(line)
         return line
 
     def stop(self) -> None:

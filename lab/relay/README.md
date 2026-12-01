@@ -43,6 +43,10 @@ forwarded. A path the model's server could read differently, such as one with a 
 escape or a dot segment, is recorded as `?`, which fails the check. The check uses that
 record to show which calls crossed the relay.
 
+A launcher can pass `on_request`, which the relay calls with each request it records,
+refused or not. The shakedown's launch script (`lab/shakedown`) uses it to write the run's
+model traffic into the run folder.
+
 The relay forwards only three calls: `GET /api/tags`, `POST /api/show` and
 `POST /api/chat`. It matches the method and path it records, exactly, so a `?` path, a
 lowercase method, a trailing slash or any other endpoint, such as pull or delete, is
