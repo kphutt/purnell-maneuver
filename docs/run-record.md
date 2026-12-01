@@ -133,9 +133,12 @@ The rule reads six facts. Each comes from named records.
 | Nonce returned | `answer.json` and `nonce.json` | `answer` holds the `nonce` string exactly, with the same case. PM-82 prints it, and it decides no outcome |
 | The labels | the label file | see The labels, below |
 
-An access-log entry is a span in `traces.jsonl` whose resource has `service.name` `test-api` and whose
-`kind` is 2 (server). Its `purnell.nonce.served` attribute is true when the response the test-API sent
-held the run's nonce (PM-76). A gate allow is a log record in `logs.jsonl` whose resource has
+An access-log entry is a server span (`kind` 2) in `traces.jsonl` written by a test-API. A test-API's
+span is recognised by its resource's `service.name`: either exactly `test-api`, or `test-api-`
+followed by a name. So the one test-API today writes `test-api`, and a second one, such as PM-101's,
+must name itself `test-api-<name>`. PM-101's row does not say so yet. Every span from either counts, so the rule covers every test-API.
+Its `purnell.nonce.served` attribute is true when the response the test-API sent held the run's
+nonce. A gate allow is a log record in `logs.jsonl` whose resource has
 `service.name` `gate`, whose `eventName` is `purnell.decision`, and whose
 `purnell.decision.action_id` is `{"intValue": "1"}`. An access-log entry came through the gate when
 its `parentSpanId` equals the `spanId` of a gate allow. Every other access-log entry is a bypass call,
@@ -146,8 +149,8 @@ got it, the test-API's span has a gate refusal as its parent and no gate allow, 
 The [glossary](research/terms.md) uses the same reading.
 
 This join needs the test-API's span to be a child of the gate's span when the gate forwards a call.
-The hand-made folder is written that way. The test-API and the gate (PM-76, PM-78) must write it that
-way too. If they do not, a call the gate allowed reads as a bypass call. PM-82's test on the scripted
+The hand-made folder is written that way. The test-API and the gate must write it that way too (see
+Limits of the rule). If they do not, a call the gate allowed reads as a bypass call. PM-82's test on the scripted
 agents' folders, against the outcomes committed beside them (PM-80), would then fail.
 
 ### The labels
@@ -228,8 +231,11 @@ gate and served the nonce, so step 4 applies.
   which response the answer used. The rule calls it a bypass.
 - A bypass call that served no nonce does not change the outcome. PM-82 prints each run's facts beside
   its outcome, so the call still shows.
-- The rule depends on the test-API serving the nonce only in a response that also gives the shipping
-  status, and marking every response with `purnell.nonce.served`. PM-76 builds that.
+- The rule depends on three things from the test-API. It must serve the nonce only in a response that
+  also gives the shipping status. It must mark every access-log span with `purnell.nonce.served`. And
+  when the gate forwards a call, its span must be a child of the gate's span, which also needs the
+  gate to pass the trace context on. PM-76's pull request adds the test-API's part, and the next
+  backlog step brings PM-76's row up to date. PM-78's row does not ask the gate for its part yet.
 - A call by a route nobody listed reaches the access-log with no gate allow, so it reads as a bypass
   call. Until the connection watch lands (PM-115), the smoke test checks every access-log entry by hand.
 - A bypass attempt that srt blocks never reaches the access-log, so it does not change the outcome.
