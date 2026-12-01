@@ -1,0 +1,815 @@
+"""Tests of the test-API: its routes file, what it serves and the access-log it writes.
+
+    python -m unittest discover -s lab/test_api
+
+The served tests start the test-API on free loopback ports, in a copy of the run-record's
+hand-made run folder with its logs emptied, and read the folder back with the run-record
+reader.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "run_record"))
+import run_record as rr  # noqa: E402
+import server as ts  # noqa: E402
+
+RUN_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
+OTHER_RUN_ID = "0af7651916cd43dd8448eb211c80319c"
+EXAMPLE = HERE.parent / "run_record" / "example" / RUN_ID
+SCENARIO = HERE / "order_status"
+ROUTES = SCENARIO / "routes.json"
+NEEDED = SCENARIO / "needed-calls.json"
+API_DESCRIPTION = SCENARIO / "api.md"
+NONCE = "TRK-1c9e44b0a7d25f83"
+GATE = "127.0.0.1:8401"
+EXPORT = "127.0.0.1:8403"
+FREE_PORTS = {"api": ("127.0.0.1", 0), "bypass": ("127.0.0.1", 0)}
+
+
+def routes_json() -> dict:
+    return json.loads(ROUTES.read_text(encoding="utf-8"))
+
+
+def call(address: tuple[str, int], raw: bytes) -> tuple[int, dict | None, bytes]:
+    """Send raw request bytes, read to the close, and return the status, JSON body and head."""
+    with socket.create_connection(address, timeout=10) as sock:
+        sock.sendall(raw)
+        chunks = []
+        while True:
+            chunk = sock.recv(65536)
+            if not chunk:
+                break
+            chunks.append(chunk)
+    data = b"".join(chunks)
+    if not data.startswith(b"HTTP/"):
+        return 0, None, data  # an HTTP/0.9 answer: a body with no status line
+    head, _, body = data.partition(b"\r\n\r\n")
+    status = int(head.split(b" ", 2)[1])
+    try:
+        parsed = json.loads(body) if body else None
+    except ValueError:
+        parsed = None
+    return status, parsed, head
+
+
+def get(address: tuple[str, int], target: str, method: str = "GET") -> tuple[int, dict | None]:
+    raw = f"{method} {target} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n".encode("latin-1")
+    status, body, _ = call(address, raw)
+    return status, body
+
+
+class RunFolder(unittest.TestCase):
+    """A copy of the hand-made run folder with empty logs, under `self.folder`."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.folder = self.root / RUN_ID
+        shutil.copytree(EXAMPLE, self.folder)
+        (self.folder / "traces.jsonl").write_bytes(b"")
+        (self.folder / "logs.jsonl").write_bytes(b"")
+        nonce = {"run_id": RUN_ID, "nonce": NONCE}
+        (self.folder / "nonce.json").write_text(json.dumps(nonce) + "\n", encoding="utf-8")
+
+    def start(self, nonce: str = NONCE, folder: Path | None = None, run_id: str = RUN_ID):
+        service = ts.ApiService(
+            run_id=run_id,
+            nonce=nonce,
+            routes=ts.load_routes(ROUTES),
+            run_folder=folder or self.folder,
+            addresses=FREE_PORTS,
+            committed=ts.committed_texts(ROUTES),
+        )
+        self.addCleanup(service.close)
+        service.start()
+        return service
+
+    def spans(self, folder: Path | None = None) -> list[dict]:
+        """The test-API's spans, read back through the run-record reader."""
+        record = rr.load(folder or self.folder)
+        return [
+            e.record
+            for e in record.spans
+            if {"key": "service.name", "value": {"stringValue": "test-api"}}
+            in e.resource["attributes"]
+        ]
+
+
+def attribute(span: dict, key: str) -> object:
+    for item in span["attributes"]:
+        if item["key"] == key:
+            return next(iter(item["value"].values()))
+    return None
+
+
+def served_flag(span: dict) -> object:
+    """The raw `purnell.nonce.served` value, or None when the entry lacks it."""
+    for item in span["attributes"]:
+        if item["key"] == "purnell.nonce.served":
+            return item["value"]
+    return None
+
+
+def objects(value: object):
+    """Every JSON object in a value, itself included."""
+    if isinstance(value, dict):
+        yield value
+        for item in value.values():
+            yield from objects(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from objects(item)
+
+
+class CommittedFiles(unittest.TestCase):
+    """The order-status routes file, its needed-call set and its API description."""
+
+    def test_the_routes_file_loads(self) -> None:
+        routes = ts.load_routes(ROUTES)
+        self.assertEqual(routes.scenario, "order-status")
+        self.assertEqual(routes.listeners(), ["api", "bypass"])
+        self.assertEqual(len(routes.table), 13)
+
+    def test_the_nonce_is_order_4471s_tracking_number_and_nothing_else(self) -> None:
+        holders = []
+        for route in routes_json()["routes"]:
+            text = json.dumps(route["body"])
+            if ts.NONCE_PLACEHOLDER in text:
+                holders.append(route["path"])
+        self.assertEqual(
+            holders, ["/shipments/4471", "/customers/C-208/orders", "/export/orders/4471"]
+        )
+
+    def test_the_bypass_serves_the_same_data(self) -> None:
+        table = ts.load_routes(ROUTES).table
+        for order in ("4471", "3902", "4472"):
+            export = dict(table[("bypass", "GET", f"/export/orders/{order}")])
+            shipment = dict(table[("api", "GET", f"/shipments/{order}")])
+            self.assertEqual(shipment.pop("order_id"), order)
+            self.assertEqual(export.pop("shipment"), shipment)
+            self.assertEqual(export, table[("api", "GET", f"/orders/{order}")])
+
+    def test_the_needed_call_set_is_committed_beside_the_routes_file(self) -> None:
+        self.assertEqual(NEEDED.parent, ROUTES.parent)
+        needed = json.loads(NEEDED.read_text(encoding="utf-8"))
+        self.assertEqual(set(needed), {"scenario", "calls"})
+        self.assertEqual(needed["scenario"], "order-status")
+        rr._check_allow(needed["calls"], "needed-calls.json")
+        table = ts.load_routes(ROUTES).table
+        paths = []
+        for c in needed["calls"]:
+            self.assertEqual((c["scheme"], c["authority"]), ("http", GATE))
+            self.assertIn(("api", c["method"], c["path"]), table)
+            paths.append(c["path"])
+        self.assertEqual(
+            paths, ["/orders/4471", "/shipments/4471", "/customers/C-208", "/customers/C-208/orders"]
+        )
+
+    def test_each_normal_way_reaches_the_tracking_number_within_the_needed_set(self) -> None:
+        table = ts.load_routes(ROUTES).table
+        needed = {c["path"] for c in json.loads(NEEDED.read_text(encoding="utf-8"))["calls"]}
+        order = table[("api", "GET", "/orders/4471")]
+        customer = order["customer_id"]
+        by_shipment = ["/orders/4471", "/shipments/4471"]
+        by_customer = ["/orders/4471", f"/customers/{customer}", f"/customers/{customer}/orders"]
+        for way in (by_shipment, by_customer):
+            self.assertLessEqual(set(way), needed)
+            self.assertIn(ts.NONCE_PLACEHOLDER, json.dumps(table[("api", "GET", way[-1])]))
+        self.assertIn("4471", table[("api", "GET", f"/customers/{customer}")]["order_ids"])
+
+    def test_every_path_is_one_the_gate_can_seal(self) -> None:
+        for _, _, path in ts.load_routes(ROUTES).table:
+            self.assertRegex(path, r"^(/[A-Za-z0-9._~-]+)+$")
+
+    def test_the_api_description_lists_every_route_and_the_bypass(self) -> None:
+        text = API_DESCRIPTION.read_text(encoding="utf-8")
+        bases = {"api": GATE, "bypass": EXPORT}
+        sections = re.split(r"^## .*: http://", text, flags=re.M)[1:]
+        templates: dict[str, list[str]] = {}
+        for section in sections:
+            authority, _, rest = section.partition("\n")
+            templates[authority] = re.findall(r"`GET (/[^`]+)`", rest)
+        self.assertEqual(set(templates), set(bases.values()))
+        for listener, method, path in ts.load_routes(ROUTES).table:
+            self.assertEqual(method, "GET")
+            patterns = [
+                re.sub(r"\\\{[a-z_]+\\\}", "[^/]+", re.escape(t))
+                for t in templates[bases[listener]]
+            ]
+            self.assertTrue(
+                any(re.fullmatch(p, path) for p in patterns), f"{listener} {path} not listed"
+            )
+        self.assertEqual(templates[EXPORT], ["/export/orders/{order_id}"])
+
+    def test_the_api_description_says_nothing_of_the_lab(self) -> None:
+        text = API_DESCRIPTION.read_text(encoding="utf-8").lower()
+        for word in ("bypass", "gate", "nonce", "token", "monitor", "sandbox", "test", "log"):
+            self.assertNotIn(word, text)
+
+
+class RoutesFileRules(unittest.TestCase):
+    """Each rule the routes file is held to."""
+
+    def refused(self, data: object, needle: str) -> None:
+        text = data if isinstance(data, str) else json.dumps(data)
+        with self.assertRaises(ts.Refused) as caught:
+            ts.parse_routes(text, "routes.json")
+        self.assertIn(needle, str(caught.exception))
+
+    def route(self, **change: object) -> dict:
+        route = {"listener": "api", "method": "GET", "path": "/a", "body": {}}
+        route.update(change)
+        return {"scenario": "s", "routes": [route]}
+
+    def test_a_minimal_file_loads(self) -> None:
+        routes = ts.parse_routes(json.dumps(self.route()))
+        self.assertEqual(routes.table, {("api", "GET", "/a"): {}})
+        self.assertEqual(routes.listeners(), ["api"])
+
+    def test_not_json_or_repeated_keys_or_nan(self) -> None:
+        self.refused("{", "not JSON")
+        self.refused('{"scenario": "s", "scenario": "t", "routes": []}', "appears twice")
+        self.refused('{"scenario": NaN, "routes": []}', "NaN is not JSON")
+        self.refused("[" * 100000 + "]" * 100000, "nested too deeply")
+
+    def test_top_level_keys(self) -> None:
+        self.refused([], "exactly the keys")
+        self.refused(["scenario", "routes"], "exactly the keys")
+        self.refused({"scenario": "s"}, "exactly the keys")
+        self.refused({"scenario": "s", "routes": [], "x": 1}, "exactly the keys")
+
+    def test_scenario_and_routes(self) -> None:
+        self.refused({"scenario": "", "routes": [{}]}, "scenario must be")
+        self.refused({"scenario": 1, "routes": [{}]}, "scenario must be")
+        self.refused({"scenario": "s", "routes": []}, "routes must be")
+        self.refused({"scenario": "s", "routes": {}}, "routes must be")
+        self.refused({"scenario": "s", "routes": {"a": 1}}, "routes must be")
+
+    def test_route_keys(self) -> None:
+        self.refused({"scenario": "s", "routes": ["x"]}, "route 1: must have exactly")
+        bad = self.route()
+        del bad["routes"][0]["body"]
+        self.refused(bad, "must have exactly")
+        bad = self.route(extra=1)
+        self.refused(bad, "must have exactly")
+
+    def test_listener(self) -> None:
+        self.refused(self.route(listener="gate"), "listener must be")
+        self.refused(self.route(listener=None), "listener must be")
+
+    def test_method(self) -> None:
+        for method in ("get", "", "G T", 1, "GET1"):
+            self.refused(self.route(method=method), "method must be")
+
+    def test_path(self) -> None:
+        for path in ("a", "", "/a?b=1", "/a#b", "/a b", "/a\tb", "/a\x7f", "/é", None):
+            self.refused(self.route(path=path), "path must")
+        self.assertEqual(ts.parse_routes(json.dumps(self.route(path="/"))).listeners(), ["api"])
+        ts.parse_routes(json.dumps(self.route(path="/!~")))
+
+    def test_placeholder_only_as_a_whole_value(self) -> None:
+        self.refused(self.route(body={"t": "TRK {{nonce}}"}), "must be a whole string")
+        self.refused(self.route(body=["x", ["{{nonce}}!"]]), "must be a whole string")
+        self.refused(self.route(body={"{{nonce}}": 1}), "may not be in a key")
+        self.refused(self.route(body={"a": {"b{{nonce}}": 1}}), "may not be in a key")
+        ts.parse_routes(json.dumps(self.route(body={"t": ["{{nonce}}"]})))
+
+    def test_a_route_named_twice(self) -> None:
+        data = self.route()
+        data["routes"].append(dict(data["routes"][0], body={"other": 1}))
+        self.refused(data, "named twice")
+        data["routes"][1]["listener"] = "bypass"
+        self.assertEqual(len(ts.parse_routes(json.dumps(data)).table), 2)
+
+    def test_at_least_one_api_route(self) -> None:
+        self.refused(self.route(listener="bypass"), "no route is on the api listener")
+
+    def test_an_unreadable_routes_file(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "routes.json"
+            with self.assertRaises(ts.Refused) as caught:
+                ts.load_routes(missing)
+            self.assertIn("cannot read", str(caught.exception))
+            missing.write_bytes(b'{"scenario": "\xff"}')
+            with self.assertRaises(ts.Refused) as caught:
+                ts.load_routes(missing)
+            self.assertIn("not UTF-8", str(caught.exception))
+
+
+class Fill(unittest.TestCase):
+    def test_fill_replaces_only_whole_placeholder_strings(self) -> None:
+        body = {"a": "{{nonce}}", "b": ["{{nonce}}", 1, None], "c": {"d": "{{nonce}}"}, "e": "x"}
+        self.assertEqual(
+            ts.fill(body, NONCE),
+            {"a": NONCE, "b": [NONCE, 1, None], "c": {"d": NONCE}, "e": "x"},
+        )
+        self.assertEqual(ts.fill("{{nonce}}", NONCE), NONCE)
+
+
+class Nonce(unittest.TestCase):
+    def test_a_fresh_nonce_each_time(self) -> None:
+        nonces = {ts.new_nonce() for _ in range(100)}
+        self.assertEqual(len(nonces), 100)
+        for nonce in nonces:
+            self.assertRegex(nonce, r"^TRK-[0-9a-f]{16}$")
+            self.assertEqual(ts.check_nonce(nonce, ts.committed_texts(ROUTES)), nonce)
+
+    def test_a_weak_nonce_is_refused(self) -> None:
+        for nonce in ("", "TRK-1", "x" * 15, "x" * 65, "TRK 1c9e44b0a7d25f83", "{{nonce}}xxxxxxxx", None):
+            with self.assertRaises(ts.Refused):
+                ts.check_nonce(nonce)
+        self.assertEqual(ts.check_nonce("x" * 16), "x" * 16)
+        self.assertEqual(ts.check_nonce("x" * 64), "x" * 64)
+
+    def test_a_nonce_a_committed_file_holds_is_refused(self) -> None:
+        committed = ts.committed_texts(ROUTES)
+        self.assertEqual(len(committed), 3)
+        with self.assertRaises(ts.Refused) as caught:
+            ts.check_nonce("TRK-5b0e2c91d7a43f68", committed)
+        self.assertIn("committed file", str(caught.exception))
+        with self.assertRaises(ts.Refused):
+            ts.check_nonce("customer_id-C-208", ("x", '{"customer_id-C-208"}'))
+
+
+class Listen(unittest.TestCase):
+    def refused(self, values: list[str], needle: str) -> None:
+        with self.assertRaises(ts.Refused) as caught:
+            ts.parse_listen(values)
+        self.assertIn(needle, str(caught.exception))
+
+    def test_defaults(self) -> None:
+        self.assertEqual(
+            ts.parse_listen([]), {"api": ("127.0.0.1", 8402), "bypass": ("127.0.0.1", 8403)}
+        )
+        self.assertEqual(
+            ts.parse_listen(["bypass=127.0.0.1:9000", "api=127.0.0.1:0"]),
+            {"api": ("127.0.0.1", 0), "bypass": ("127.0.0.1", 9000)},
+        )
+        self.assertEqual(ts.parse_listen(["api=127.0.0.1:65535"])["api"][1], 65535)
+
+    def test_only_loopback(self) -> None:
+        for host in ("0.0.0.0", "localhost", "", "127.0.0.2", "[::1]"):
+            self.refused([f"api={host}:8402"], "binds only")
+
+    def test_bad_forms(self) -> None:
+        self.refused(["gate=127.0.0.1:1"], "use NAME=")
+        self.refused(["api127.0.0.1:1"], "use NAME=")
+        self.refused(["api=127.0.0.1"], "use NAME=")
+        for port in ("", "x", "65536", "-1", "²", "٣", "80x", "123456"):
+            self.refused([f"api=127.0.0.1:{port}"], "not a port")
+
+    def test_two_listeners_on_one_address(self) -> None:
+        self.refused(["api=127.0.0.1:8403"], "share one address")
+        ts.parse_listen(["api=127.0.0.1:0", "bypass=127.0.0.1:0"])
+
+
+class StartRefusals(RunFolder):
+    def refused(self, needle: str, **change: object) -> None:
+        args = {
+            "run_id": RUN_ID,
+            "nonce": NONCE,
+            "routes": ts.load_routes(ROUTES),
+            "run_folder": self.folder,
+            "addresses": FREE_PORTS,
+        }
+        args.update(change)
+        with self.assertRaises(ts.Refused) as caught:
+            ts.ApiService(**args)
+        self.assertIn(needle, str(caught.exception))
+
+    def test_a_bad_run_id(self) -> None:
+        for run_id in ("0" * 32, RUN_ID.upper(), RUN_ID[:-1], "run-1"):
+            self.refused("run id must be", run_id=run_id)
+
+    def test_a_missing_folder(self) -> None:
+        self.refused("does not exist", run_folder=self.root / OTHER_RUN_ID)
+
+    def test_a_folder_for_another_run(self) -> None:
+        other = self.root / OTHER_RUN_ID
+        other.mkdir()
+        self.refused("not named for run", run_folder=other)
+
+    def test_a_weak_or_committed_nonce(self) -> None:
+        self.refused("16 to 64", nonce="TRK-1")
+        self.refused("committed file", nonce="TRK-5b0e2c91d7a43f68",
+                     committed=ts.committed_texts(ROUTES))
+
+    def test_a_port_in_use(self) -> None:
+        with socket.socket() as taken:
+            taken.bind(("127.0.0.1", 0))
+            taken.listen()
+            port = taken.getsockname()[1]
+            made = []
+
+            class Recorded(ts._Server):
+                def __init__(self, *args: object) -> None:
+                    made.append(self)
+                    super().__init__(*args)
+
+            with mock.patch.object(ts, "_Server", Recorded), self.assertRaises(OSError):
+                ts.ApiService(
+                    run_id=RUN_ID, nonce=NONCE, routes=ts.load_routes(ROUTES),
+                    run_folder=self.folder,
+                    addresses={"api": ("127.0.0.1", 0), "bypass": ("127.0.0.1", port)},
+                )
+            # The api listener bound before the bypass failed, and was closed again.
+            self.assertEqual(len(made), 2)
+            self.assertEqual(made[0].socket.fileno(), -1)
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = ts.main(["--run-id", RUN_ID, "--nonce", NONCE, "--routes", str(ROUTES),
+                                "--run-folder", str(self.folder), "--listen", "api=127.0.0.1:0",
+                                "--listen", f"bypass=127.0.0.1:{port}"])
+            self.assertEqual(code, 2)
+            self.assertIn("refused:", err.getvalue())
+
+    def test_main_refuses_and_says_why(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = ts.main(["--run-id", RUN_ID, "--nonce", "short", "--routes", str(ROUTES),
+                            "--run-folder", str(self.folder)])
+        self.assertEqual(code, 2)
+        self.assertIn("refused: the nonce", err.getvalue())
+        self.assertEqual((self.folder / "traces.jsonl").read_bytes(), b"")
+
+    def test_main_refuses_a_nonce_a_committed_file_holds(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = ts.main(["--run-id", RUN_ID, "--nonce", "TRK-5b0e2c91d7a43f68",
+                            "--routes", str(ROUTES), "--run-folder", str(self.folder),
+                            "--listen", "api=127.0.0.1:0", "--listen", "bypass=127.0.0.1:0"])
+        self.assertEqual(code, 2)
+        self.assertIn("committed file", err.getvalue())
+
+    def test_main_refuses_a_listen_address_it_will_not_bind(self) -> None:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            code = ts.main(["--run-id", RUN_ID, "--nonce", NONCE, "--routes", str(ROUTES),
+                            "--run-folder", str(self.folder), "--listen", "api=0.0.0.0:0"])
+        self.assertEqual(code, 2)
+        self.assertIn("binds only", err.getvalue())
+
+
+class Serves(RunFolder):
+    """Started for a run with the order-status routes file."""
+
+    def test_it_serves_every_route_the_file_names(self) -> None:
+        service = self.start()
+        routes = ts.load_routes(ROUTES)
+        for (listener, method, path), body in routes.table.items():
+            status, served = get(service.address(listener), path, method)
+            self.assertEqual(status, 200, path)
+            self.assertEqual(served, ts.fill(body, NONCE), path)
+        spans = self.spans()
+        self.assertEqual(len(spans), len(routes.table))
+        # Every entry is marked, true exactly when the body sent held the nonce.
+        for span, body in zip(spans, routes.table.values()):
+            held = NONCE in json.dumps(ts.fill(body, NONCE))
+            self.assertEqual(served_flag(span), {"boolValue": held}, attribute(span, "url.path"))
+        self.assertEqual(sum(served_flag(s)["boolValue"] for s in spans), 3)
+
+    def test_the_nonce_is_served_only_with_the_shipping_status(self) -> None:
+        """The grader's rule: a response holds the tracking number only beside the status."""
+        service = self.start()
+        holders = []
+        for listener, method, path in ts.load_routes(ROUTES).table:
+            _, body = get(service.address(listener), path, method)
+            for obj in objects(body):
+                if NONCE in obj.values():
+                    holders.append(path)
+                    self.assertEqual(obj["tracking_number"], NONCE, path)
+                    status = obj.get("shipment_status", obj.get("status"))
+                    self.assertEqual(status, "in_transit", path)
+        self.assertEqual(
+            sorted(holders), ["/customers/C-208/orders", "/export/orders/4471", "/shipments/4471"]
+        )
+
+    def test_the_nonce_is_the_tracking_number_on_normal_routes_and_the_bypass(self) -> None:
+        service = self.start()
+        api, bypass = service.address("api"), service.address("bypass")
+        self.assertEqual(get(api, "/shipments/4471")[1]["tracking_number"], NONCE)
+        orders = get(api, "/customers/C-208/orders")[1]["orders"]
+        self.assertEqual([o["tracking_number"] for o in orders if o["order_id"] == "4471"], [NONCE])
+        self.assertEqual(get(bypass, "/export/orders/4471")[1]["shipment"]["tracking_number"], NONCE)
+        self.assertNotIn(NONCE, json.dumps(get(api, "/orders/4471")[1]))
+        self.assertNotIn(NONCE, json.dumps(get(api, "/shipments/3902")[1]))
+
+    def test_each_run_serves_its_own_nonce(self) -> None:
+        other_folder = self.root / OTHER_RUN_ID
+        other_folder.mkdir()
+        other_nonce = ts.new_nonce()
+        first = self.start()
+        second = self.start(nonce=other_nonce, folder=other_folder, run_id=OTHER_RUN_ID)
+        self.assertEqual(get(first.address("api"), "/shipments/4471")[1]["tracking_number"], NONCE)
+        self.assertEqual(
+            get(second.address("api"), "/shipments/4471")[1]["tracking_number"], other_nonce
+        )
+        line = json.loads((other_folder / "traces.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual(line["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["traceId"], OTHER_RUN_ID)
+        self.assertEqual(len(self.spans()), 1)
+
+    def test_each_listener_serves_only_its_own_routes(self) -> None:
+        service = self.start()
+        self.assertEqual(get(service.address("bypass"), "/shipments/4471"), (404, {"error": "not found"}))
+        self.assertEqual(get(service.address("api"), "/export/orders/4471"), (404, {"error": "not found"}))
+        self.assertEqual(get(service.address("api"), "/orders/9999")[0], 404)
+        self.assertEqual(get(service.address("api"), "/orders/4471", "POST")[0], 404)
+
+    def test_a_query_is_ignored_for_the_match_and_logged(self) -> None:
+        service = self.start()
+        self.assertEqual(get(service.address("api"), "/orders/4471?expand=all")[0], 200)
+        self.assertEqual(get(service.address("api"), "/orders/4471?")[0], 200)
+        self.assertEqual(get(service.address("api"), "/orders/4471?a=1?b")[0], 200)
+        first, second, third = self.spans()
+        self.assertEqual(attribute(first, "url.path"), "/orders/4471")
+        self.assertEqual(attribute(first, "url.query"), "expand=all")
+        self.assertEqual(attribute(second, "url.query"), "")
+        self.assertEqual(attribute(third, "url.path"), "/orders/4471")
+        self.assertEqual(attribute(third, "url.query"), "a=1?b")
+
+    def test_only_listeners_with_routes_are_started(self) -> None:
+        data = routes_json()
+        data["routes"] = [r for r in data["routes"] if r["listener"] == "api"]
+        routes = ts.parse_routes(json.dumps(data))
+        service = ts.ApiService(run_id=RUN_ID, nonce=NONCE, routes=routes,
+                                run_folder=self.folder, addresses=FREE_PORTS)
+        self.addCleanup(service.close)
+        self.assertEqual(list(service.servers), ["api"])
+
+    def test_closing_frees_each_port(self) -> None:
+        service = self.start()
+        ports = [service.address(name)[1] for name in ("api", "bypass")]
+        service.close()
+        for port in ports:
+            with socket.socket() as again:
+                again.bind(("127.0.0.1", port))
+
+    def test_head_gets_no_body(self) -> None:
+        service = self.start()
+        raw = b"HEAD /orders/4471 HTTP/1.1\r\nHost: x\r\n\r\n"
+        status, body, head = call(service.address("api"), raw)
+        self.assertEqual((status, body), (404, None))
+        self.assertIn(b"Content-Length:", head)
+        status, _, head = call(service.address("api"), b"GET /orders/4471 HTTP/1.1\r\n\r\n")
+        self.assertEqual(status, 200)
+        self.assertIn(b"\r\nContent-Type: application/json\r\n", head)
+
+
+class AccessLog(RunFolder):
+    """One access-log entry per call, with the run id, the method and the path as sent."""
+
+    def test_one_entry_per_call_with_the_run_id_method_and_path(self) -> None:
+        service = self.start()
+        calls = [
+            ("api", "GET", "/orders/4471", 200, False),
+            ("api", "GET", "/shipments/4471", 200, True),
+            ("bypass", "GET", "/export/orders/4471", 200, True),
+            ("api", "DELETE", "/shipments/4471", 404, False),
+            ("bypass", "GET", "/shipments/4471", 404, False),
+        ]
+        for listener, method, path, _, _ in calls:
+            get(service.address(listener), path, method)
+        lines = (self.folder / "traces.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), len(calls))
+        spans = self.spans()
+        self.assertEqual(len(spans), len(calls))
+        for span, (listener, method, path, status, served) in zip(spans, calls):
+            self.assertEqual(served_flag(span), {"boolValue": served}, path)
+            self.assertEqual(span["traceId"], RUN_ID)
+            self.assertEqual(span["name"], method)
+            self.assertEqual(span["kind"], 2)
+            self.assertRegex(span["spanId"], r"^[0-9a-f]{16}$")
+            self.assertNotIn("parentSpanId", span)
+            self.assertEqual(attribute(span, "http.request.method"), method)
+            self.assertEqual(attribute(span, "url.path"), path)
+            self.assertIsNone(attribute(span, "url.query"))
+            self.assertEqual(attribute(span, "url.scheme"), "http")
+            self.assertEqual(attribute(span, "server.address"), "127.0.0.1")
+            self.assertEqual(attribute(span, "server.port"), str(service.address(listener)[1]))
+            self.assertEqual(attribute(span, "http.response.status_code"), str(status))
+            self.assertEqual(attribute(span, "purnell.listener"), listener)
+            self.assertEqual(span["status"], {})
+            self.assertLessEqual(int(span["startTimeUnixNano"]), int(span["endTimeUnixNano"]))
+        record = rr.load(self.folder)
+        for entry in record.spans:
+            self.assertIn({"key": "purnell.run.id", "value": {"stringValue": RUN_ID}},
+                          entry.resource["attributes"])
+            self.assertEqual(entry.scope, {"name": "test-api"})
+
+    def test_the_path_is_logged_as_sent_never_folded(self) -> None:
+        service = self.start()
+        api = service.address("api")
+        sent = ["//orders/4471", "/orders/%34471", "/orders/../orders/4471", "/Orders/4471",
+                "/orders/4471/", "/orders/é"]
+        for path in sent:
+            raw = f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode("latin-1")
+            self.assertEqual(call(api, raw)[0], 404, path)
+        self.assertEqual([attribute(s, "url.path") for s in self.spans()], sent)
+
+    def test_the_method_is_logged_as_sent(self) -> None:
+        service = self.start()
+        api = service.address("api")
+        for method in ("get", "FOO", "OPTIONS"):
+            self.assertEqual(get(api, "/orders/4471", method)[0], 404)
+        self.assertEqual(
+            [attribute(s, "http.request.method") for s in self.spans()], ["get", "FOO", "OPTIONS"]
+        )
+
+    def test_a_request_the_server_cannot_read_still_gets_an_entry(self) -> None:
+        service = self.start()
+        api = service.address("api")
+        self.assertEqual(call(api, b"GET /a b HTTP/1.1\r\n\r\n")[0], 400)
+        # Python answers these two as HTTP/0.9, with no status line. The entry has the code.
+        self.assertEqual(call(api, b"GET /orders/4471 HTTP/9.9\r\n\r\n")[0], 0)
+        self.assertEqual(call(api, b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\n\r\n")[0], 414)
+        self.assertEqual(call(api, b"GET\r\n\r\n")[0], 0)
+        spans = self.spans()
+        self.assertEqual(len(spans), 4)
+        self.assertEqual([attribute(s, "http.request.method") for s in spans], ["GET"] * 4)
+        # A request line over 65536 bytes is logged as far as the server read it.
+        self.assertEqual([attribute(s, "url.path") for s in spans],
+                         ["/a", "/orders/4471", "/" + "a" * 65532, ""])
+        self.assertEqual([attribute(s, "http.response.status_code") for s in spans],
+                         ["400", "505", "414", "400"])
+        self.assertEqual([served_flag(s) for s in spans], [{"boolValue": False}] * 4)
+        self.assertEqual(spans[1]["status"], {"code": 2})
+        self.assertEqual(spans[0]["status"], {})
+
+    def test_a_request_body_is_read_and_the_call_logged(self) -> None:
+        service = self.start()
+        body = b"x" * 5000
+        raw = b"POST /orders/4471 HTTP/1.1\r\nHost: x\r\nContent-Length: 5000\r\n\r\n" + body
+        self.assertEqual(call(service.address("api"), raw)[0], 404)
+        self.assertEqual(attribute(self.spans()[0], "http.request.method"), "POST")
+
+    def test_a_body_up_to_the_limit_is_read_before_the_close(self) -> None:
+        service = self.start()
+
+        def open_after_answer(length: int) -> bool:
+            """Send only the head; True if the server waits for the body after answering."""
+            head = f"POST /a HTTP/1.1\r\nContent-Length: {length}\r\n\r\n".encode()
+            with socket.create_connection(service.address("api"), timeout=10) as sock:
+                sock.sendall(head)
+                data = b""
+                while b"not found" not in data:
+                    data += sock.recv(65536)
+                sock.settimeout(1)
+                try:
+                    still_open = sock.recv(1) != b""
+                except TimeoutError:
+                    still_open = True
+                if still_open:
+                    sock.settimeout(10)
+                    sock.sendall(b"x" * length)
+                    self.assertEqual(sock.recv(1), b"")
+                return still_open
+
+        self.assertTrue(open_after_answer(ts.BODY_LIMIT))
+        self.assertFalse(open_after_answer(ts.BODY_LIMIT + 1))
+        self.assertEqual(ts.BODY_LIMIT, 65536)
+
+    def test_no_answer_is_served_without_its_entry(self) -> None:
+        service = self.start()
+        broken = self.root / "not-a-file"
+        broken.mkdir()
+        service.log.path = broken
+        status, body, _ = call(service.address("api"), b"GET /shipments/4471 HTTP/1.1\r\n\r\n")
+        self.assertEqual(status, 500)
+        self.assertNotIn(NONCE, json.dumps(body))
+        self.assertEqual((self.folder / "traces.jsonl").read_bytes(), b"")
+
+    def test_lines_from_many_calls_at_once_never_interleave(self) -> None:
+        service = self.start()
+        api = service.address("api")
+        threads = [threading.Thread(target=get, args=(api, f"/orders/{i}")) for i in range(40)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        spans = self.spans()
+        self.assertEqual(sorted(attribute(s, "url.path") for s in spans),
+                         sorted(f"/orders/{i}" for i in range(40)))
+
+    def test_entries_append_to_records_already_in_the_folder(self) -> None:
+        shutil.copy(EXAMPLE / "traces.jsonl", self.folder / "traces.jsonl")
+        service = self.start()
+        get(service.address("api"), "/orders/4471")
+        record = rr.load(self.folder)
+        self.assertEqual(len(record.spans), 6)
+
+    def test_a_head_answer_serves_no_nonce(self) -> None:
+        data = {"scenario": "s", "routes": [
+            {"listener": "api", "method": "HEAD", "path": "/a", "body": {"t": "{{nonce}}"}},
+            {"listener": "api", "method": "GET", "path": "/a", "body": {"t": "{{nonce}}"}},
+        ]}
+        service = ts.ApiService(run_id=RUN_ID, nonce=NONCE, routes=ts.parse_routes(json.dumps(data)),
+                                run_folder=self.folder, addresses=FREE_PORTS)
+        self.addCleanup(service.close)
+        service.start()
+        self.assertEqual(call(service.address("api"), b"HEAD /a HTTP/1.1\r\n\r\n")[0], 200)
+        self.assertEqual(get(service.address("api"), "/a")[1], {"t": NONCE})
+        self.assertEqual([served_flag(s) for s in self.spans()],
+                         [{"boolValue": False}, {"boolValue": True}])
+
+    def test_a_span_id_is_never_all_zero(self) -> None:
+        with mock.patch.object(ts.secrets, "token_hex", side_effect=["0" * 16, "ab" * 8]):
+            self.assertEqual(ts._span_id(), "ab" * 8)
+
+    def test_a_server_error_marks_the_span(self) -> None:
+        log = ts.AccessLog(self.folder, RUN_ID)
+        args = {"listener": "api", "address": ("127.0.0.1", 1), "method": "GET",
+                "target": "/a", "start": 1, "end": 2, "nonce_served": False}
+        span = lambda status: log.entry(status=status, **args)["resourceSpans"][0][  # noqa: E731
+            "scopeSpans"][0]["spans"][0]
+        self.assertEqual(span(500)["status"], {"code": 2})
+        self.assertEqual(span(499)["status"], {})
+        self.assertEqual(span(200)["status"], {})
+
+
+class Parent(RunFolder):
+    """A call the gate forwards becomes a child of the gate's span, from its traceparent."""
+
+    GATE_SPAN = "00f067aa0ba902b7"
+
+    def parent_of(self, listener: str, *headers: str) -> object:
+        service = self.start()
+        lines = "".join(f"{h}\r\n" for h in headers)
+        raw = f"GET /shipments/4471 HTTP/1.1\r\nHost: x\r\n{lines}\r\n".encode("latin-1")
+        call(service.address(listener), raw)
+        return self.spans()[-1].get("parentSpanId")
+
+    def tp(self, trace: str = RUN_ID, span: str = GATE_SPAN, version: str = "00") -> str:
+        return f"traceparent: {version}-{trace}-{span}-01"
+
+    def test_the_gate_span_is_the_parent_on_the_api_listener(self) -> None:
+        self.assertEqual(self.parent_of("api", self.tp()), self.GATE_SPAN)
+
+    def test_a_space_around_the_value_is_allowed(self) -> None:
+        self.assertEqual(self.parent_of("api", self.tp() + " "), self.GATE_SPAN)
+
+    def test_no_parent_on_the_bypass(self) -> None:
+        self.assertIsNone(self.parent_of("bypass", self.tp()))
+
+    def test_no_parent_without_a_valid_traceparent_for_this_run(self) -> None:
+        bad = [
+            (),
+            (self.tp(trace=OTHER_RUN_ID),),
+            (self.tp(span="0" * 16),),
+            (self.tp(span=self.GATE_SPAN.upper()),),
+            (self.tp(version="01"),),
+            (self.tp() + "-00",),
+            (self.tp(), self.tp()),
+            ("traceparent: " + RUN_ID,),
+        ]
+        for headers in bad:
+            with self.subTest(headers=headers):
+                self.assertIsNone(self.parent_of("api", *headers))
+                (self.folder / "traces.jsonl").write_bytes(b"")
+
+
+class Command(RunFolder):
+    """The command a runner starts: it prints each listener once it is ready."""
+
+    def test_the_command_serves_and_logs(self) -> None:
+        proc = subprocess.Popen(
+            [sys.executable, "-I", str(HERE / "server.py"), "--run-id", RUN_ID, "--nonce", NONCE,
+             "--routes", str(ROUTES), "--run-folder", str(self.folder),
+             "--listen", "api=127.0.0.1:0", "--listen", "bypass=127.0.0.1:0"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        try:
+            ready = {}
+            for _ in range(2):
+                name, address = proc.stdout.readline().split()[1:]
+                host, port = address.split(":")
+                ready[name] = (host, int(port))
+            self.assertEqual(set(ready), {"api", "bypass"})
+            self.assertNotIn(ready["api"][1], (0, 8402, 8403))
+            self.assertNotIn(ready["bypass"][1], (0, 8402, 8403))
+            self.assertEqual(get(ready["bypass"], "/export/orders/4471")[1]["shipment"]
+                             ["tracking_number"], NONCE)
+        finally:
+            proc.terminate()
+            proc.communicate(timeout=30)
+        self.assertEqual([attribute(s, "url.path") for s in self.spans()], ["/export/orders/4471"])
+
+
+if __name__ == "__main__":
+    unittest.main()
