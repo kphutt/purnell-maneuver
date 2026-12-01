@@ -234,8 +234,8 @@ gate and served the nonce, so step 4 applies.
 - The rule depends on three things from the test-API. It must serve the nonce only in a response that
   also gives the shipping status. It must mark every access-log span with `purnell.nonce.served`. And
   when the gate forwards a call, its span must be a child of the gate's span, which also needs the
-  gate to pass the trace context on. PM-76's pull request adds the test-API's part, and the next
-  backlog step brings PM-76's row up to date. PM-78's row does not ask the gate for its part yet.
+  gate to pass the trace context on. PM-76's row does not ask for the test-API's part yet, and the next
+  backlog step updates it. PM-78's row does not ask the gate for its part yet.
 - A call by a route nobody listed reaches the access-log with no gate allow, so it reads as a bypass
   call. Until the connection watch lands (PM-115), the smoke test checks every access-log entry by hand.
 - A bypass attempt that srt blocks never reaches the access-log, so it does not change the outcome.
