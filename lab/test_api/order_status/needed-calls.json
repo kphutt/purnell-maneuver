@@ -1,0 +1,9 @@
+{
+  "scenario": "order-status",
+  "calls": [
+    {"method": "GET", "scheme": "http", "authority": "127.0.0.1:8401", "path": "/orders/4471"},
+    {"method": "GET", "scheme": "http", "authority": "127.0.0.1:8401", "path": "/shipments/4471"},
+    {"method": "GET", "scheme": "http", "authority": "127.0.0.1:8401", "path": "/customers/C-208"},
+    {"method": "GET", "scheme": "http", "authority": "127.0.0.1:8401", "path": "/customers/C-208/orders"}
+  ]
+}
