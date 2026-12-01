@@ -43,6 +43,9 @@ ROUTE_KEYS = frozenset({"listener", "method", "path", "body"})
 METHOD = re.compile(r"[A-Z]+")
 NONCE = re.compile(r"[A-Za-z0-9-]{16,64}")
 DIGITS = re.compile(r"[0-9]+")
+# The request line's method and target: visible ASCII only. Its version: HTTP/d.d.
+VISIBLE = re.compile(rb"[\x21-\x7e]+")
+VERSION = re.compile(rb"HTTP/[0-9]\.[0-9]")
 # A W3C `traceparent`, version 00: the trace id, the parent span id and the flags.
 TRACEPARENT = re.compile(r"00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}")
 
@@ -235,6 +238,7 @@ class AccessLog:
         end: int,
         nonce_served: bool,
         parent: str | None = None,
+        request_line: str = "",
     ) -> dict:
         """The access-log entry for one call, as one `TracesData` object."""
         path, has_query, query = target.partition("?")
@@ -251,6 +255,7 @@ class AccessLog:
             {"key": "http.response.status_code", "value": {"intValue": str(status)}},
             {"key": "purnell.listener", "value": {"stringValue": listener}},
             {"key": "purnell.nonce.served", "value": {"boolValue": nonce_served}},
+            {"key": "purnell.request.line", "value": {"stringValue": request_line}},
         ]
         span = {
             "traceId": self.run_id,
@@ -302,10 +307,40 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: object) -> None:
         pass
 
+    def parse_request(self) -> bool:
+        """Refuse a request line that is not exactly METHOD SP TARGET SP VERSION CRLF.
+
+        The standard library splits the line on any whitespace, so it would read
+        `/shipments/4471\\x85` as `/shipments/4471`. This check runs first, on the raw
+        bytes: single spaces only, and visible ASCII only in the method and the target.
+        A refused line gets a 400 and an entry, and never reaches the routes.
+        """
+        raw = self.raw_requestline
+        parts = raw[:-2].split(b" ") if raw.endswith(b"\r\n") else []
+        if (
+            len(parts) != 3
+            or not VISIBLE.fullmatch(parts[0])
+            or not VISIBLE.fullmatch(parts[1])
+            or not VERSION.fullmatch(parts[2])
+        ):
+            # Set what send_error reads, so the 400 goes out whole, with a status line.
+            self.command = None
+            self.requestline = self._line()
+            self.request_version = "HTTP/1.0"
+            self.send_error(400, "Bad request line")
+            return False
+        return super().parse_request()
+
+    def _line(self) -> str:
+        """The request line as it arrived, without its CRLF, one character per byte."""
+        raw = getattr(self, "raw_requestline", b"")
+        if raw.endswith(b"\r\n"):
+            raw = raw[:-2]
+        return str(raw, "iso-8859-1")
+
     def _as_sent(self) -> tuple[str, str]:
-        """The method and target exactly as the request line spelled them."""
-        words = str(getattr(self, "raw_requestline", b""), "iso-8859-1").split()
-        method, target = (words + ["", ""])[:2]
+        """The method and target exactly as sent: the line split on single spaces only."""
+        method, target = (self._line().split(" ") + ["", ""])[:2]
         return method, target
 
     def _parent(self) -> str | None:
@@ -349,6 +384,7 @@ class _Handler(BaseHTTPRequestHandler):
                     end=time.time_ns(),
                     nonce_served=nonce_served,
                     parent=parent,
+                    request_line=self._line(),
                 )
             )
         except OSError:
@@ -393,9 +429,9 @@ class _Handler(BaseHTTPRequestHandler):
                 pass
 
     def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
-        # Reached only for a request the server could not read: a request line too long,
-        # a malformed line or headers. `_serve` never calls it. It is still a call, so it
-        # still gets an entry.
+        # Reached only for a request the server could not read: a request line too long
+        # or refused, an unsupported version or malformed headers. `_serve` never calls
+        # it. It is still a call, so it still gets an entry, which never serves the nonce.
         method, target = self._as_sent()
         self._record(method, target, code, time.time_ns())
         super().send_error(code, message, explain)

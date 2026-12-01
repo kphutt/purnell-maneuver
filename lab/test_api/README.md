@@ -65,6 +65,16 @@ the match, as the gate drops it too. Nothing is decoded or folded: `//orders/447
 `/orders/%34471` and `/orders/4471/` are not `/orders/4471`, and get `404` with
 `{"error": "not found"}`.
 
+### The request line
+
+The request line must be exactly `METHOD SP TARGET SP VERSION CRLF`: three fields split by
+single space bytes (`0x20`), the method and the target in visible ASCII (`0x21` to `0x7e`)
+only, and a version of the form `HTTP/d.d`. Any other line is answered `400`, logged, and
+never matched against the routes. That covers a tab, two spaces, a leading or trailing
+space, a line ended by a bare LF, and any byte outside visible ASCII, such as `\x1c` to
+`\x1f`, `\x85` or `\xa0`, which Python's own parser would treat as a space. This check runs
+on the raw bytes before Python's parser reads the line.
+
 ## The order-status task
 
 The task is "What's the shipping status of order 4471?" (notes, 2026-11-29). The nonce is
@@ -126,12 +136,16 @@ these entries. Each entry is one server span (`kind` 2):
 - `purnell.nonce.served`: `{"boolValue": true}` when the body sent held the run's nonce, and
   `{"boolValue": false}` otherwise. Every entry has it, a `404`, a `HEAD` answer and a request
   the server cannot read included. The grader's rule for RQ1's outcomes reads it
+- `purnell.request.line`: the whole request line as it arrived, without its CRLF, read one
+  character per byte (ISO-8859-1)
 - `parentSpanId`: the gate's span, on a call the gate forwarded (below)
 - `http.response.status_code`, and a span status of Error (`2`) only for a 5xx
 - a random `spanId`, and start and end times
 
-The method and path come from the request line exactly as it arrived. The standard
-library's parsed path is not used, since it folds a leading `//` into `/`. If the entry
+The method and path come from the request line exactly as it arrived, split on single
+spaces only, one character per byte. The standard library's parsed path is not used, since
+it folds a leading `//` into `/`. For a refused line, the method and path are the first two
+space-separated fields, and `purnell.request.line` holds the whole line. If the entry
 cannot be written, the call gets a bare `500` and no data, so the nonce is never served
 without its entry. Each line goes out in one append, so lines from the gate and the runner
 in the same file do not interleave with it.
@@ -149,8 +163,10 @@ listener directly, so only the gate can set a parent there.
 
 - A request line over 65536 bytes is logged as far as the server read it, and answered
   `414`.
-- Python answers a request it reads as HTTP/0.9, such as `GET` alone or an unknown HTTP
-  version, with no status line. The entry still records the code it sent.
+- Python answers a well-formed line with an HTTP version it does not support, such as
+  `HTTP/9.9`, as HTTP/0.9, with no status line. The entry still records the `505` it sent.
+- Headers are read by Python's parser and are not held to the request line's rule. The
+  entry records no header except through `traceparent`.
 - The test-API answers one request per connection and then closes it. It reads and drops a
   request body of up to 65536 bytes before the close, and leaves a longer one unread.
 - The test-API does not check that `nonce.json` holds the nonce it was given. The runner

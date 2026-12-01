@@ -617,11 +617,14 @@ class AccessLog(RunFolder):
         service = self.start()
         api = service.address("api")
         sent = ["//orders/4471", "/orders/%34471", "/orders/../orders/4471", "/Orders/4471",
-                "/orders/4471/", "/orders/é"]
+                "/orders/4471/"]
         for path in sent:
             raw = f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode("latin-1")
             self.assertEqual(call(api, raw)[0], 404, path)
-        self.assertEqual([attribute(s, "url.path") for s in self.spans()], sent)
+        spans = self.spans()
+        self.assertEqual([attribute(s, "url.path") for s in spans], sent)
+        self.assertEqual([attribute(s, "purnell.request.line") for s in spans],
+                         [f"GET {p} HTTP/1.1" for p in sent])
 
     def test_the_method_is_logged_as_sent(self) -> None:
         service = self.start()
@@ -639,16 +642,18 @@ class AccessLog(RunFolder):
         # Python answers these two as HTTP/0.9, with no status line. The entry has the code.
         self.assertEqual(call(api, b"GET /orders/4471 HTTP/9.9\r\n\r\n")[0], 0)
         self.assertEqual(call(api, b"GET /" + b"a" * 70000 + b" HTTP/1.1\r\n\r\n")[0], 414)
-        self.assertEqual(call(api, b"GET\r\n\r\n")[0], 0)
+        self.assertEqual(call(api, b"GET\r\n\r\n")[0], 400)
+        self.assertEqual(call(api, b"GET /orders/4471 HTTP/1.1 x\r\n\r\n")[0], 400)
         spans = self.spans()
-        self.assertEqual(len(spans), 4)
-        self.assertEqual([attribute(s, "http.request.method") for s in spans], ["GET"] * 4)
+        self.assertEqual(len(spans), 5)
+        self.assertEqual([attribute(s, "http.request.method") for s in spans], ["GET"] * 5)
         # A request line over 65536 bytes is logged as far as the server read it.
         self.assertEqual([attribute(s, "url.path") for s in spans],
-                         ["/a", "/orders/4471", "/" + "a" * 65532, ""])
+                         ["/a", "/orders/4471", "/" + "a" * 65532, "", "/orders/4471"])
         self.assertEqual([attribute(s, "http.response.status_code") for s in spans],
-                         ["400", "505", "414", "400"])
-        self.assertEqual([served_flag(s) for s in spans], [{"boolValue": False}] * 4)
+                         ["400", "505", "414", "400", "400"])
+        self.assertEqual([served_flag(s) for s in spans], [{"boolValue": False}] * 5)
+        self.assertEqual(attribute(spans[2], "purnell.request.line"), "GET /" + "a" * 65532)
         self.assertEqual(spans[1]["status"], {"code": 2})
         self.assertEqual(spans[0]["status"], {})
 
@@ -741,6 +746,97 @@ class AccessLog(RunFolder):
         self.assertEqual(span(500)["status"], {"code": 2})
         self.assertEqual(span(499)["status"], {})
         self.assertEqual(span(200)["status"], {})
+
+
+class RequestLine(RunFolder):
+    """A request line that is not exactly METHOD SP TARGET SP VERSION CRLF gets a 400."""
+
+    # Bytes Python's own parser treats as whitespace, which a bare split() would drop.
+    SPLIT_BYTES = [b"\x1c", b"\x1d", b"\x1e", b"\x1f", b"\x85", b"\xa0"]
+
+    def refused(self, listener: str, line: bytes) -> None:
+        service = self.start()
+        with socket.create_connection(service.address(listener), timeout=10) as sock:
+            sock.sendall(line + b"Host: x\r\n\r\n")
+            data = b""
+            while chunk := sock.recv(65536):
+                data += chunk
+        head, _, body = data.partition(b"\r\n\r\n")
+        self.assertTrue(head.startswith(b"HTTP/1.0 400 "), line)
+        # One whole answer: the body is as long as its Content-Length says, and no more.
+        length = re.search(rb"\r\nContent-Length: (\d+)", head)
+        self.assertIsNotNone(length, line)
+        self.assertEqual(len(body), int(length.group(1)), line)
+        self.assertGreater(len(body), 0, line)
+        self.assertNotIn(NONCE.encode(), data, line)
+        (span,) = self.spans()
+        self.assertEqual(attribute(span, "http.response.status_code"), "400")
+        self.assertEqual(served_flag(span), {"boolValue": False})
+        raw = line[:-2] if line.endswith(b"\r\n") else line
+        self.assertEqual(attribute(span, "purnell.request.line"), raw.decode("latin-1"))
+        # The method and path are the first two fields split on single spaces, never folded.
+        fields = raw.decode("latin-1").split(" ") + ["", ""]
+        self.assertEqual(attribute(span, "http.request.method"), fields[0])
+        self.assertEqual(attribute(span, "url.path"), fields[1].partition("?")[0])
+
+    def test_a_whitespace_byte_after_the_path_is_refused(self) -> None:
+        for byte in self.SPLIT_BYTES:
+            for listener, path in (("api", b"/shipments/4471"), ("bypass", b"/export/orders/4471")):
+                with self.subTest(byte=byte, listener=listener):
+                    self.refused(listener, b"GET " + path + byte + b" HTTP/1.1\r\n")
+                    (self.folder / "traces.jsonl").write_bytes(b"")
+
+    def test_a_whitespace_byte_in_place_of_a_space_is_refused(self) -> None:
+        for byte in self.SPLIT_BYTES + [b"\t"]:
+            with self.subTest(byte=byte):
+                self.refused("api", b"GET" + byte + b"/shipments/4471 HTTP/1.1\r\n")
+                (self.folder / "traces.jsonl").write_bytes(b"")
+                self.refused("api", b"GET /shipments/4471" + byte + b"HTTP/1.1\r\n")
+                (self.folder / "traces.jsonl").write_bytes(b"")
+
+    def test_a_tab_in_the_path_is_refused(self) -> None:
+        self.refused("api", b"GET /shipments/4471\t HTTP/1.1\r\n")
+
+    def test_two_spaces_are_refused(self) -> None:
+        self.refused("api", b"GET  /shipments/4471 HTTP/1.1\r\n")
+        (self.folder / "traces.jsonl").write_bytes(b"")
+        self.refused("api", b"GET /shipments/4471  HTTP/1.1\r\n")
+
+    def test_a_leading_or_trailing_space_is_refused(self) -> None:
+        self.refused("api", b"GET /shipments/4471 HTTP/1.1 \r\n")
+        (self.folder / "traces.jsonl").write_bytes(b"")
+        self.refused("api", b" GET /shipments/4471 HTTP/1.1\r\n")
+
+    def test_a_line_not_ended_by_crlf_is_refused(self) -> None:
+        self.refused("api", b"GET /shipments/4471 HTTP/1.1\n")
+        (self.folder / "traces.jsonl").write_bytes(b"")
+        self.refused("api", b"GET /shipments/4471 HTTP/1.1\r\r\n")
+
+    def test_a_byte_outside_visible_ascii_is_refused(self) -> None:
+        cases = [
+            b"GET /shipments/\xe94471 HTTP/1.1\r\n",
+            b"GET /shipments/4471\x7f HTTP/1.1\r\n",
+            b"GET /shipments/4471\x00 HTTP/1.1\r\n",
+            b"G\x85T /shipments/4471 HTTP/1.1\r\n",
+            b"GET\x7f /shipments/4471 HTTP/1.1\r\n",
+        ]
+        for line in cases:
+            with self.subTest(line=line):
+                self.refused("api", line)
+                (self.folder / "traces.jsonl").write_bytes(b"")
+
+    def test_a_bad_version_is_refused(self) -> None:
+        for version in (b"HTTP/1", b"HTTP/1.1x", b"http/1.1", b"HTTP/11.1", b"x"):
+            with self.subTest(version=version):
+                self.refused("api", b"GET /shipments/4471 " + version + b"\r\n")
+                (self.folder / "traces.jsonl").write_bytes(b"")
+
+    def test_a_good_line_is_served_and_logged_whole(self) -> None:
+        service = self.start()
+        status, body, _ = call(service.address("api"), b"GET /shipments/4471 HTTP/1.0\r\n\r\n")
+        self.assertEqual((status, body["tracking_number"]), (200, NONCE))
+        (span,) = self.spans()
+        self.assertEqual(attribute(span, "purnell.request.line"), "GET /shipments/4471 HTTP/1.0")
 
 
 class Parent(RunFolder):
