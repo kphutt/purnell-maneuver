@@ -283,7 +283,9 @@ fn refusal<B>(
     now: u64,
 ) -> Result<(), Refusal> {
     let uri = request.uri();
-    if uri.scheme().is_some() || uri.authority().is_some() || !uri.path().starts_with('/') {
+    // Only an origin-form target has no authority and a path that starts with `/`. A full
+    // URL always has an authority in `http::Uri`, so its scheme needs no test of its own.
+    if uri.authority().is_some() || !uri.path().starts_with('/') {
         return Err(Refusal::bad_request());
     }
     let host = at_most_one(request.headers(), &HOST)?.ok_or_else(Refusal::bad_request)?;
