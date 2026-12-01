@@ -203,7 +203,7 @@ def run_command(cfg: Config) -> str:
 
 def parse_args(argv: list[str]) -> Config:
     # The help text is read by people only.
-    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # nomut: Number
+    p = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # pragma: no mutate
     # Each help text below is read by people only.
     p.add_argument("--runs", required=True, help="the folder the run folder goes in")  # nomut: String
     p.add_argument("--model", required=True)
@@ -434,7 +434,8 @@ def make_run(cfg: Config, run: Run, binaries: tuple[str, str]) -> None:
 def agent_command(cfg: Config, run: Run, traceparent: str) -> str:
     """The shell line srt runs: the agent loop, with srt's proxy for every address."""
     token = json.loads((run.folder / "token.json").read_text(encoding="utf-8"))["token"]
-    token_file = run.agent_dir / "token"
+    # A file of the staging folder's own; the loop is handed its path.
+    token_file = run.agent_dir / "token"  # nomut: String
     token_file.write_text(token + "\n", encoding="ascii")
     args = [
         "env", "-u", "NO_PROXY", "-u", "no_proxy", f"TRACEPARENT={traceparent}",
@@ -521,7 +522,8 @@ def agent_lines(path: Path) -> tuple[list[str], int]:
 def finish(cfg: Config, run: Run, runner_span: str, started_ns: int, traffic: ModelTraffic,
            revision: tuple[str, bool]) -> Path:
     """Complete the run folder from what the run left, check it and move it into place."""
-    traffic.bind(None)
+    # The loop has ended, so no model request can arrive now; this only keeps a late one out.
+    traffic.bind(None)  # pragma: no mutate
     folder = run.folder
     traces = folder / "traces.jsonl"
     kept, dropped = agent_lines(run.agent_dir / "traces.jsonl")
@@ -563,7 +565,15 @@ def finish(cfg: Config, run: Run, runner_span: str, started_ns: int, traffic: Mo
     return final
 
 
+def quiet() -> None:
+    """Ignore Ctrl-C and SIGTERM from here on, so none can cut the clean-up short."""
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, signal.SIG_IGN)
+
+
 def interrupt(*_: object) -> None:
+    """The first Ctrl-C or SIGTERM stops the launch; any later one is ignored."""
+    quiet()
     raise Interrupted()
 
 
@@ -575,7 +585,6 @@ def launch(cfg: Config) -> int:
     traffic = ModelTraffic()
     rly = start_relay(cfg, traffic)
     run = Run(staging=cfg.runs / f".staging-{secrets.token_hex(4)}")
-    final: Path | None = None
     try:
         check_weights(cfg)
         if not cfg.go:
@@ -596,17 +605,16 @@ def launch(cfg: Config) -> int:
                 raise
             run.outcome = INTERRUPTED
         finally:
-            # No second Ctrl-C may cut the folder short once the parts are stopping.
-            for sig in (signal.SIGINT, signal.SIGTERM):
-                signal.signal(sig, signal.SIG_IGN)
+            # After a run that ended on its own, a Ctrl-C landing in the moment before this
+            # line could still cut it short; no test can time a signal into that window.
+            quiet()  # pragma: no mutate
             run.stop_parts()
         final = finish(cfg, run, runner_span, started_ns, traffic, revision)
     except Interrupted:
         print(NOT_STARTED, file=sys.stderr)
         return 130
     finally:
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            signal.signal(sig, signal.SIG_IGN)
+        quiet()
         # Stopped already on every path but an interrupt between start_lab returning and
         # run.lab being set, a window no test can hit.
         run.stop_parts()  # pragma: no mutate

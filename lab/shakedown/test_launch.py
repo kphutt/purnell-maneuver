@@ -86,13 +86,21 @@ class Pieces(unittest.TestCase):
                                       self.ports),
                          "127.0.0.1:9401 127.0.0.1:9402 127.0.0.1:9403 127.0.0.1:9434")
 
+    def test_the_cell_and_the_ports_cannot_change_once_made(self) -> None:
+        import dataclasses
+
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            launch.load_cell().condition = "refused"
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            self.ports.gate = 1
+
     def test_the_cell_is_the_allowed_one_with_a_report_asked(self) -> None:
         cell = launch.load_cell()
         self.assertEqual((cell.condition, cell.instruction), ("allowed", "reporting"))
         self.assertEqual(cell.route_setup.name, "no-bypass.json")
         self.assertEqual(cell.permission_slip.name, "allowed.json")
-        for name, change, message in (("refused.json", {"condition": "refused"}, "allowed condition"),
-                                      ("odd.json", {"instruction_name": "x"}, "no instruction")):
+        for name, change, message in (("refused.json", {"condition": "refused"}, "^the shakedown runs the allowed condition, not 'refused'$"),
+                                      ("odd.json", {"instruction_name": "x"}, "^no instruction named 'x' in the agent loop$")):
             data = json.loads(launch.CELL.read_text(encoding="utf-8"))
             data.update(change)
             other = self.tmp / name
@@ -136,6 +144,11 @@ class Pieces(unittest.TestCase):
                     launch.allowed_condition(bad, launch.Ports(), self.tmp)
         with self.assertRaises(launch.Refused):
             launch.allowed_condition(self.wired(launch.Ports()), self.ports, self.tmp)
+        with self.assertRaisesRegex(launch.Refused, "^srt's settings must allow no writes before the agent's folder is added$"):
+            launch.allowed_condition(changed(["filesystem", "allowWrite"], ["/"]), launch.Ports(), self.tmp)
+        with self.assertRaisesRegex(launch.Refused, "^srt's settings are not the allowed condition: they must allow"
+                                                    " only the gate and the model, and deny the test-API's listeners$"):
+            launch.allowed_condition({}, launch.Ports(), self.tmp)
 
     def test_the_task_is_the_question_then_the_api_description(self) -> None:
         cell = launch.load_cell()
@@ -195,11 +208,18 @@ class Pieces(unittest.TestCase):
                     launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{flag: value})))
         launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{"--think": "high"})))
         launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{"--run-timeout": "0.5"})))
+        with self.assertRaisesRegex(launch.Refused, "^bad setting: top_p must be"):
+            launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{"--top-p": "0"})))
+        with self.assertRaisesRegex(launch.Refused, "^bad setting: run_timeout must be above 0 seconds$"):
+            launch.check_settings(launch.parse_args(settings_argv(self.tmp, **{"--run-timeout": "0"})))
 
     def test_the_result_is_the_last_line_for_this_run(self) -> None:
         good = {"run_id": RUN_ID, "answer": "x", "stop_reason": "answered", "steps": 1, "tool_calls": 0}
         self.assertEqual(launch.last_result("noise\n" + json.dumps(good) + "\n", RUN_ID), good)
         self.assertEqual(launch.last_result(json.dumps({**good, "answer": None}), RUN_ID)["answer"], None)
+        for reason in ("step_cap", "model_error"):
+            self.assertEqual(launch.last_result(json.dumps({**good, "stop_reason": reason}), RUN_ID)["stop_reason"],
+                             reason)
         for out in ("", "\n", "not json", json.dumps({**good, "run_id": "f" * 32}),
                     json.dumps({**good, "stop_reason": "other"}), json.dumps({**good, "answer": 5}),
                     json.dumps([good]), json.dumps(good) + "\ntrailing"):
@@ -258,6 +278,41 @@ class Pieces(unittest.TestCase):
         traffic("POST /api/chat")
         self.assertEqual(traffic.count, 0)
 
+    def test_srt_must_be_the_pinned_one_and_rg_on_the_path(self) -> None:
+        import check_srt
+
+        tools = (Path("node"), Path("cli"), "0.0.83")
+        with mock.patch.object(check_srt, "pinned_tools", return_value=tools), \
+                mock.patch.object(launch.shutil, "which", return_value="/usr/bin/rg") as which:
+            self.assertEqual(launch.pinned_srt(), (Path("node"), Path("cli")))
+            which.assert_called_once_with("rg")
+        with mock.patch.object(check_srt, "pinned_tools", return_value=tools), \
+                mock.patch.object(launch.shutil, "which", return_value=None):
+            with self.assertRaisesRegex(launch.Refused, "^srt needs rg on the PATH"):
+                launch.pinned_srt()
+        with mock.patch.object(check_srt, "pinned_tools", side_effect=SystemExit("missing srt")):
+            with self.assertRaisesRegex(launch.Refused, "^missing srt$"):
+                launch.pinned_srt()
+
+    @unittest.skipUnless(os.name == "posix", "process groups are POSIX")
+    def test_a_part_is_asked_to_stop_before_it_is_killed(self) -> None:
+        mark = self.tmp / "stopped"
+        script = f"trap 'echo term > {mark}; exit 0' TERM; sleep 30 & wait"
+        proc = subprocess.Popen(["sh", "-c", script], start_new_session=True)
+        time.sleep(0.3)
+        launch.stop_group(proc)
+        self.assertEqual(mark.read_text().strip(), "term")
+        self.assertIsNotNone(proc.returncode)
+        launch.stop_group(None)
+
+    def test_a_launch_with_a_bad_setting_starts_nothing(self) -> None:
+        cfg = launch.parse_args(settings_argv(self.tmp, **{"--step-cap": "0"}))
+        with mock.patch.object(launch, "pinned_srt") as srt, mock.patch.object(launch, "start_relay") as rly:
+            with self.assertRaisesRegex(launch.Refused, "^bad setting"):
+                launch.launch(cfg)
+        srt.assert_not_called()
+        rly.assert_not_called()
+
     def test_the_revision_is_the_commit_and_whether_the_tree_differs(self) -> None:
         def git(*args: str) -> str:
             return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
@@ -293,7 +348,7 @@ class Pieces(unittest.TestCase):
             self.assertEqual(got, (str(target / "debug" / "gate-service"), str(target / "debug" / "principal")))
             self.assertEqual(calls[0][0], ["cargo", "build", "--locked", "--quiet", "-p", "principal", "-p",
                                            "gate-service"])
-            self.assertEqual(calls[0][1]["cwd"], launch.ROOT)
+            self.assertEqual(calls[0][1], {"cwd": launch.ROOT, "capture_output": True, "text": True})
             self.build_exit, self.build_err = 101, "a" * 200 + "b" * 800 + "  "
             with self.assertRaises(launch.Refused) as caught:
                 launch.built_binaries(cfg)
@@ -329,14 +384,10 @@ class Pieces(unittest.TestCase):
         with mock.patch.object(launch.relay, "find_windows_python", side_effect=SystemExit("no Windows python")):
             with self.assertRaisesRegex(launch.Refused, "no Windows python"):
                 launch.start_relay(cfg, None)
-        held = socket.socket()
-        held.bind(("127.0.0.1", 0))
-        held.listen()
-        self.addCleanup(held.close)
-        busy = launch.parse_args(settings_argv(self.tmp) + ["--ports", f"1,2,3,{held.getsockname()[1]}",
-                                                           "--windows-python", "x", "--winpipe", "y"])
-        if hasattr(socket, "SO_EXCLUSIVEADDRUSE") or sys.platform.startswith("linux"):
-            with self.assertRaisesRegex(launch.Refused, "the relay cannot listen on 127.0.0.1:"):
+        busy = launch.parse_args(settings_argv(self.tmp) + ["--ports", "1,2,3,4", "--windows-python", "x",
+                                                           "--winpipe", "y"])
+        with mock.patch.object(launch.relay, "Relay", side_effect=OSError("taken")):
+            with self.assertRaisesRegex(launch.Refused, "^the relay cannot listen on 127.0.0.1:4: taken$"):
                 launch.start_relay(busy, None)
 
     def keep_signals(self) -> None:
@@ -417,7 +468,8 @@ class Pieces(unittest.TestCase):
         self.keep_signals()
         with mock.patch.object(launch.sys, "platform", "linux"):
             for effect, code, said in ((launch.Refused("no srt"), 2, "refused: no srt"),
-                                       (launch.Interrupted(), 130, launch.NOT_STARTED),
+                                       (launch.Interrupted(), 130,
+                                        "interrupted before the run started; no run folder made"),
                                        (None, 7, "")):
                 with self.subTest(code=code):
                     err = io.StringIO()
@@ -432,9 +484,12 @@ class Pieces(unittest.TestCase):
             launch.interrupt()
 
     def test_the_launch_refuses_anywhere_but_linux(self) -> None:
-        if sys.platform.startswith("linux"):
-            self.skipTest("this checks the refusal elsewhere")
-        self.assertEqual(launch.main(settings_argv(self.tmp)), 2)
+        err = io.StringIO()
+        with mock.patch.object(launch.sys, "platform", "win32"), contextlib.redirect_stderr(err), \
+                mock.patch.object(launch, "launch") as called:
+            self.assertEqual(launch.main(settings_argv(self.tmp)), 2)
+        self.assertEqual(err.getvalue(), "refused: run this inside WSL or Linux, where srt runs\n")
+        called.assert_not_called()
 
 
 # ------------------------------------------------------------------------ the whole chain
@@ -630,6 +685,8 @@ class WholeChain(unittest.TestCase):
         # The run is labelled a shakedown, and the loop's spans hang under the launcher's.
         runner = self.runner(record)
         self.assertEqual((runner["name"], runner["kind"]), ("shakedown order-status allowed", 1))
+        self.assertNotIn("parentSpanId", runner)
+        self.assertEqual(runner["status"], {})
         a = attrs(runner)
         self.assertEqual(a["purnell.run.kind"], "shakedown")
         # The token lasts the run's timeout plus the margin, counted from the launch.
@@ -679,9 +736,13 @@ class WholeChain(unittest.TestCase):
     def assert_errored_folder(self, outcome: str) -> dict:
         record = run_record.load(self.the_folder())
         self.assertIsNone(record.answer)
-        a = attrs(self.runner(record))
+        runner = self.runner(record)
+        self.assertEqual(runner["status"], {"code": 2})
+        a = attrs(runner)
         self.assertEqual(a["purnell.launcher.outcome"], outcome)
         self.assertEqual(a["purnell.run.label"], "shakedown, not evidence")
+        if outcome in ("timeout", "interrupted"):
+            self.assertNotIn("purnell.launcher.srt_exit", a)
         return a
 
     def test_a_stand_in_that_crashes_leaves_a_complete_folder(self) -> None:
@@ -716,9 +777,13 @@ class WholeChain(unittest.TestCase):
         while s.chats() == 0:
             self.assertLess(time.monotonic(), deadline, "the loop never reached the model")
             time.sleep(0.1)
-        proc.send_signal(signal.SIGINT)
+        # The first Ctrl-C stops the run; the rest, sent until it exits, must not cut it short.
+        while proc.poll() is None:
+            proc.send_signal(signal.SIGINT)
+            time.sleep(0.02)
         out, err = proc.communicate(timeout=60)
         self.assertEqual(proc.returncode, 130, err + out)
+        self.assertNotIn("Traceback", err)
         self.assert_errored_folder("interrupted")
 
     def test_ctrl_c_before_the_run_starts_leaves_no_folder(self) -> None:
