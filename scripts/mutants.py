@@ -454,7 +454,8 @@ def run_python(root: Path, tree: Path, unit: str, lines: set[int], out: Path, jo
     config_path.write_text(config, encoding="utf-8")
     env = dict(os.environ)
     env["PYTHONPATH"] = str(Path(__file__).resolve().parent)
-    env["UV_PROJECT_ENVIRONMENT"] = str(root / "target" / "mutants-py-venv")
+    # One venv per platform, so a checkout used from both Windows and WSL keeps both.
+    env["UV_PROJECT_ENVIRONMENT"] = str(root / "target" / f"mutants-py-venv-{sys.platform}")
     cmd = ["uv", "run", "--project", str(root / "scripts" / "mutants-py"), "--locked", "--quiet",
            "poodle", "-c", str(config_path)]
     with open(out / "poodle.log", "w", encoding="utf-8") as log:

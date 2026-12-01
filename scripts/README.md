@@ -37,7 +37,7 @@ cargo install --locked cargo-nextest --version 0.9.152
 
 The Python side needs [uv](https://docs.astral.sh/uv/). On first use, `mutants.py` runs
 `uv run --locked`, which installs the exact wheels and hashes in `scripts/mutants-py/uv.lock`
-into `target/mutants-py-venv/`. That project allows wheels only (`no-build`), and a version must
+into `target/mutants-py-venv-<platform>/`. That project allows wheels only (`no-build`), and a version must
 be 7 days old before `uv lock` picks it (`exclude-newer`).
 
 ### How it scores

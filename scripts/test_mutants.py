@@ -86,6 +86,23 @@ class Summary(unittest.TestCase):
         self.assertTrue(any("more" in line for line in lines))
         self.assertTrue(lines[-1].startswith("full output: "))
 
+    def test_counts_line_and_the_more_count(self):
+        many = [m(mu.SURVIVED, str(i), i) for i in range(40)] + [m(mu.TIMEOUT, "t"), m(mu.UNVIABLE, "u")]
+        lines = mu.summary_lines(many, ["rust seal"], [], "o")
+        self.assertEqual(lines[2], "survived 40, timeouts 1 (retested once), errors 0, no result 0, unviable 1 (not scored)")
+        self.assertEqual(lines[-2], "  ... and 36 more")
+        self.assertEqual(sum(line.startswith("  survived") for line in lines), 5)
+
+    def test_six_survivors_fit_without_a_more_line(self):
+        lines = mu.summary_lines([m(mu.SURVIVED, str(i), i) for i in range(6)], ["rust seal"], [], "o")
+        self.assertEqual(len(lines), mu.MAX_LINES)
+        self.assertFalse(any("more" in line for line in lines))
+
+    def test_only_unviable_mutants_have_no_score(self):
+        self.assertEqual(mu.score([m(mu.UNVIABLE)]), (None, 0, 0))
+        lines = mu.summary_lines([m(mu.UNVIABLE)], [], [], "o")
+        self.assertEqual(lines[:2], ["mutants on: nothing", "score: none, no mutants to score"])
+
     def test_errors_print_no_score(self):
         lines = mu.summary_lines([m(mu.KILLED, "a"), m(mu.ERROR, "b")], ["rust seal"], [], "o")
         self.assertIn("score: none, 1 error(s) remain after one rerun", lines)
@@ -121,6 +138,15 @@ class ClassifyRust(unittest.TestCase):
         (got,), _ = rust([outcome(NAME, "CaughtMutant", {"Failure": 100})], log)
         self.assertEqual(got.status, mu.KILLED)
 
+    def test_no_baseline_outcome_is_not_green(self):
+        _, green = mu.classify_rust("seal", {"outcomes": []}, lambda _: "", [])
+        self.assertFalse(green)
+
+    def test_an_unviable_build_with_an_environment_fault_is_an_error(self):
+        log = "error[E0308]: mismatched types\n  --> crates/seal/src/lib.rs:46:5\nNo space left on device (os error 28)\n"
+        (got,), _ = rust([outcome(NAME, "Unviable")], log)
+        self.assertEqual(got.status, mu.ERROR)
+
     def test_missed_and_timeout(self):
         got, _ = rust([outcome(NAME, "MissedMutant", "Success"), outcome(NAME_2, "Timeout", "Timeout")])
         self.assertEqual([g.status for g in got], [mu.SURVIVED, mu.TIMEOUT])
@@ -147,6 +173,7 @@ class ClassifyRust(unittest.TestCase):
         self.assertTrue(re.fullmatch(pattern, NAME))
         self.assertFalse(re.search(pattern, NAME + "x"))
         self.assertFalse(re.search(pattern, NAME.replace("46:5", "46:6")))
+        self.assertEqual(mu.exact_regex("X-Y"), r"^X\-Y$")
 
 
 class ClassifyPython(unittest.TestCase):
@@ -230,6 +257,10 @@ class RunWithReruns(unittest.TestCase):
         found, green, calls = self.run_fake(([], False, ""))
         self.assertEqual((found, green, len(calls)), ([], False, 1))
 
+    def test_a_failed_tool_on_a_rerun_keeps_the_error(self):
+        found, _, _ = self.run_fake(([m(mu.ERROR, "a")], True, ""), ([m(mu.KILLED, "a")], True, "crashed"))
+        self.assertEqual(found[0].status, mu.ERROR)
+
     def test_a_red_baseline_on_a_rerun_keeps_the_error(self):
         found, green, _ = self.run_fake(([m(mu.ERROR, "a")], True, ""), ([], False, ""))
         self.assertTrue(green)
@@ -258,6 +289,26 @@ class Diff(unittest.TestCase):
             """)
         self.assertEqual(mu.changed_lines(diff), {"lab/x/x.py": {2, 11, 12}})
 
+    def test_a_deleted_file_first_does_not_hide_later_files(self):
+        diff = textwrap.dedent("""\
+            --- a/gone.py
+            +++ /dev/null
+            @@ -1 +0,0 @@
+            -bye
+            --- a/lab/x/x.py
+            +++ b/lab/x/x.py
+            @@ -0,0 +1 @@
+            +new
+            """)
+        self.assertEqual(mu.changed_lines(diff), {"lab/x/x.py": {1}})
+
+    def test_the_deepest_crate_directory_wins(self):
+        dirs = {"outer": "lab", "principal": "lab/principal"}
+        self.assertEqual(mu.crate_for("lab/principal/src/lib.rs", dirs), "principal")
+        self.assertEqual(mu.crate_for("lab/other/src/lib.rs", dirs), "outer")
+        self.assertEqual(mu.crate_for("lab/principal/src/lib.rs", {"principal": "lab/principal", "outer": "lab"}),
+                         "principal")
+
     def test_targets(self):
         self.assertTrue(mu.is_python_target("lab/run_record/run_record.py"))
         self.assertTrue(mu.is_python_target("scripts/mutants.py"))
@@ -276,6 +327,27 @@ class EnvironmentFaults(unittest.TestCase):
         self.assertFalse(mu.is_env_error(PermissionError(errno.EACCES, "denied")))
         self.assertFalse(mu.is_env_error(ValueError("bad")))
         self.assertFalse(mu.is_env_error(None))
+
+        class WindowsFault(OSError):
+            winerror = 10048
+
+        self.assertTrue(mu.is_env_error(WindowsFault(None, "in use")))
+
+    def test_sub_tests(self):
+        self.assertEqual(self.run_dir("""
+            import errno, unittest
+            class T(unittest.TestCase):
+                def test_ok(self):
+                    with self.subTest(n=1):
+                        pass
+            """), 0)
+        self.assertEqual(self.run_dir("""
+            import errno, unittest
+            class T(unittest.TestCase):
+                def test_env(self):
+                    with self.subTest(n=1):
+                        raise OSError(errno.ENOSPC, "full")
+            """), mu.UNITTEST_ENV_ERROR)
 
     def run_dir(self, body: str) -> int:
         with tempfile.TemporaryDirectory() as tmp:
