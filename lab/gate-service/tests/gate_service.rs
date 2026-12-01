@@ -1027,6 +1027,54 @@ fn a_connection_carries_one_call_and_bytes_after_it_are_not_a_call() {
     assert_eq!(decisions[0].string("security_rule.name"), "empty_token");
 }
 
+/// Closes `stream` with a reset (linger 0) instead of a clean close.
+fn reset(stream: TcpStream) {
+    socket2::SockRef::from(&stream)
+        .set_linger(Some(Duration::ZERO))
+        .unwrap();
+    drop(stream);
+}
+
+#[test]
+fn a_connection_reset_before_sending_a_byte_leaves_no_entry() {
+    let upstream = Upstream::start();
+    let gate = Gate::start(upstream.address);
+    reset(TcpStream::connect(gate.address).unwrap());
+    // A call after it, then a pause for any late entry from the reset connection.
+    gate.get("/x", AUTHORITY, None);
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(gate.folder.decisions().len(), 1);
+}
+
+#[test]
+fn a_call_reset_while_the_gate_forwards_it_gets_one_entry() {
+    // A test-API that takes a while to answer.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            read_head(&mut stream);
+            std::thread::sleep(Duration::from_millis(300));
+            let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        }
+    });
+    let gate = Gate::start(address);
+    let mut stream = TcpStream::connect(gate.address).unwrap();
+    let token = token(&["/orders/4471"], RUN);
+    write!(
+        stream,
+        "GET /orders/4471 HTTP/1.1\r\nHost: {AUTHORITY}\r\nAuthorization: Bearer {token}\r\n\r\n"
+    )
+    .unwrap();
+    std::thread::sleep(Duration::from_millis(100));
+    reset(stream);
+    std::thread::sleep(Duration::from_millis(600));
+    let decisions = gate.folder.decisions();
+    assert_eq!(decisions.len(), 1);
+    assert_eq!(decisions[0].int("purnell.decision.action_id"), "1");
+}
+
 #[test]
 fn a_connection_closed_without_a_request_leaves_no_entry() {
     let upstream = Upstream::start();

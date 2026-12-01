@@ -42,6 +42,9 @@ gate = { path = "../../crates/gate", version = "0.1.0" }
 # Test-only: reads the written records back as JSON. Already in the graph (`gate`,
 # `principal`); no build script, no proc-macro (AGENTS.md).
 tinyjson = "2"
+# Test-only: resets a connection (linger 0), which std cannot do on stable. Already in the
+# graph through tokio; no build script, no proc-macro.
+socket2 = "=0.6.5"
 
 [lints]
 workspace = true

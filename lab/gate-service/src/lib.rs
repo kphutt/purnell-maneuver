@@ -17,10 +17,8 @@ use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use std::task::{Context, Poll};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use gate::{check, present, Denial, RequestFacts, TrustedKeys};
@@ -423,81 +421,6 @@ fn report(what: &str, result: io::Result<()>) {
     }
 }
 
-/// What one connection has read, and whether its one call reached [`handle`].
-///
-/// The gate serves one call per connection, so a connection that read bytes and never
-/// reached `handle` carried a call the gate never saw: one hyper could not read, or one the
-/// client cut off before its headers ended. [`serve`] records an entry for it.
-#[derive(Debug, Default)]
-struct Reads {
-    read: AtomicU64,
-    handled: AtomicBool,
-}
-
-impl Reads {
-    /// Marks the connection's call as one `handle` saw, which writes its own entry.
-    fn mark_handled(&self) {
-        self.handled.store(true, Ordering::SeqCst);
-    }
-
-    /// True when bytes arrived and no call reached `handle`.
-    fn unseen_call(&self) -> bool {
-        self.read.load(Ordering::SeqCst) > 0 && !self.handled.load(Ordering::SeqCst)
-    }
-}
-
-/// A connection that counts the bytes it reads into [`Reads`].
-struct Counted {
-    stream: tokio::net::TcpStream,
-    reads: Arc<Reads>,
-}
-
-impl tokio::io::AsyncRead for Counted {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &mut tokio::io::ReadBuf<'_>,
-    ) -> Poll<io::Result<()>> {
-        let before = buf.filled().len();
-        let polled = Pin::new(&mut self.stream).poll_read(cx, buf);
-        let got = buf.filled().len().saturating_sub(before);
-        self.reads
-            .read
-            .fetch_add(u64::try_from(got).unwrap_or(u64::MAX), Ordering::SeqCst);
-        polled
-    }
-}
-
-impl tokio::io::AsyncWrite for Counted {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        buf: &[u8],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.stream).poll_write(cx, buf)
-    }
-
-    fn poll_write_vectored(
-        mut self: Pin<&mut Self>,
-        cx: &mut Context<'_>,
-        bufs: &[io::IoSlice<'_>],
-    ) -> Poll<io::Result<usize>> {
-        Pin::new(&mut self.stream).poll_write_vectored(cx, bufs)
-    }
-
-    fn is_write_vectored(&self) -> bool {
-        self.stream.is_write_vectored()
-    }
-
-    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_flush(cx)
-    }
-
-    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_shutdown(cx)
-    }
-}
-
 /// The status hyper answered a call it could not read with, or `None` when it sent no
 /// answer. hyper 1.13's server answers `431` for a head over its limits (more than 100
 /// headers, or a head too big), `414` for a target over 65,534 bytes and `400` for any other
@@ -523,12 +446,13 @@ pub fn hyper_answer(error: &hyper::Error) -> Option<u16> {
 ///
 /// The entry is written before anything is forwarded. If it cannot be written, the call is
 /// answered `500` and never forwarded, so no call reaches the test-API without its entry.
+/// It marks `handled` first, so [`serve`] knows the connection's call has its entry.
 async fn handle(
     config: Arc<Config>,
-    reads: Arc<Reads>,
+    handled: Arc<AtomicBool>,
     request: Request<Incoming>,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
-    reads.mark_handled();
+    handled.store(true, Ordering::SeqCst);
     let start = now_nanos();
     let span_id = new_span_id();
     let facts = Facts::of(&request);
@@ -590,27 +514,24 @@ pub async fn serve(listener: tokio::net::TcpListener, config: Arc<Config>) -> io
         let (stream, _) = listener.accept().await?;
         let config = Arc::clone(&config);
         tokio::spawn(async move {
-            let reads = Arc::new(Reads::default());
-            let counted = Counted {
-                stream,
-                reads: Arc::clone(&reads),
-            };
+            let handled = Arc::new(AtomicBool::new(false));
             let for_calls = Arc::clone(&config);
-            let for_reads = Arc::clone(&reads);
+            let for_handled = Arc::clone(&handled);
             let service = service_fn(move |request| {
-                handle(Arc::clone(&for_calls), Arc::clone(&for_reads), request)
+                handle(Arc::clone(&for_calls), Arc::clone(&for_handled), request)
             });
             // One call per connection: hyper answers with `Connection: close` and reads no
-            // second call, so every call that sent bytes either reached `handle` or is the
-            // one recorded below.
+            // second call, so every call either reaches `handle` or is the one recorded
+            // below.
             let served = hyper::server::conn::http1::Builder::new()
                 .keep_alive(false)
-                .serve_connection(TokioIo::new(counted), service)
+                .serve_connection(TokioIo::new(stream), service)
                 .await;
-            // A connection that ends in an error after bytes arrived, with no call that
-            // reached `handle`, had a call the gate never saw. A clean close had none.
+            // hyper 1.13 ends a connection with an error before a call reaches `handle` only
+            // when bytes of a head arrived: a close or reset before any byte is a clean end
+            // (`Conn::on_read_head_error`). So such an error is a call the gate never saw.
             if let Err(error) = served {
-                if reads.unseen_call() {
+                if !handled.load(Ordering::SeqCst) {
                     record_unreadable(&config, hyper_answer(&error));
                 }
             }

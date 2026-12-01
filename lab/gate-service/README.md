@@ -114,7 +114,8 @@ named `HTTP` that records what the client got:
 | Any other head hyper cannot parse, such as a malformed header line | `400`, from hyper |
 | An HTTP/2 preface, a call cut off before its headers end, or a failed read | no answer, and the span has no status code |
 
-A connection that closes cleanly before sending a byte is not a call and gets no entry.
+A connection that closes or resets before sending a byte is not a call and gets no entry:
+hyper ends it without an error, as it ends a connection after a call the gate decided.
 
 ## How it forwards
 
