@@ -15,7 +15,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -386,8 +386,8 @@ class GitDiffBytes(unittest.TestCase):
 
     def test_odd_characters_in_a_changed_hunk_still_add_up(self):
         for name, ch in [("form feed", b"\x0c"), ("\\x1c", b"\x1c"), ("\\x1e", b"\x1e"),
-                         ("\\x85", "\x85".encode()), ("U+2028", " ".encode()),
-                         ("U+2029", " ".encode()), ("lone CR", b"\r")]:
+                         ("\\x85", "\x85".encode()), ("U+2028", "\u2028".encode()),
+                         ("U+2029", "\u2029".encode()), ("lone CR", b"\r")]:
             with self.subTest(name):
                 base = b"a = 1\n# x" + ch + b"y\nb = 2\n"
                 tmp = temp_repo({"lab/x/x.py": base}, {"lab/x/x.py": base + b"c = 3\n"})
@@ -403,6 +403,46 @@ class GitDiffBytes(unittest.TestCase):
             with self.assertRaises(mu.DiffMismatch) as caught:
                 mu.changed_lines(diff)
         self.assertIn('"a/lab/x/caf\\303\\251.py"', str(caught.exception))
+
+
+class LineHazards(unittest.TestCase):
+    """A Python file whose line numbers Python or poodle would count differently from git."""
+
+    def test_each_hazard_is_named_with_its_line(self):
+        for ch in mu.LINE_HAZARDS:
+            with self.subTest(hex(ord(ch))):
+                got = mu.line_hazard(("a = 1\n# x" + ch + "y\nb = 2\n").encode())
+                self.assertIsNotNone(got)
+                self.assertTrue(got.startswith("line 2 holds "), got)
+
+    def test_plain_and_crlf_files_pass(self):
+        self.assertIsNone(mu.line_hazard(b"a = 1\nb = '\\r \\x0c'\n"))
+        self.assertIsNone(mu.line_hazard(b"a = 1\r\nb = 2\r\n"))
+
+    def test_the_hazards_are_the_characters_that_shift_lines(self):
+        # A lone CR moves ast's line numbers; the rest split poodle's splitlines() copy.
+        import ast
+
+        for ch in mu.LINE_HAZARDS:
+            src = "a = 1\n# x" + ch + "y\nb = 2\n"
+            ast_line = [n.lineno for n in ast.walk(ast.parse(src.encode())) if getattr(n, "id", "") == "b"][0]
+            self.assertTrue(ast_line != 3 or len(src.splitlines()) != 3, hex(ord(ch)))
+        self.assertEqual(len("a\x1fb\n".splitlines()), 1)  # \x1f is not a line break
+
+    def test_main_stops_with_exit_3_and_names_the_file(self):
+        base = {"lab/x/x.py": b"a = 1\n"}
+        tmp = temp_repo(base, {"lab/x/x.py": b"a = 1\n# x\ry\nb = 2\n"})
+        with tmp:
+            cwd = os.getcwd()
+            os.chdir(tmp.name)
+            try:
+                out = io.StringIO()
+                with redirect_stdout(out):
+                    code = mu.main(["--diff", "HEAD"])
+            finally:
+                os.chdir(cwd)
+        self.assertEqual(code, 3)
+        self.assertIn("error: lab/x/x.py: line 2 holds a lone carriage return", out.getvalue())
 
 
 class Diff(unittest.TestCase):

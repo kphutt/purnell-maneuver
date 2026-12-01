@@ -250,6 +250,25 @@ def changed_lines(diff_text: str) -> dict[str, set[int]]:
     return {path: lines for path, lines in out.items() if lines}
 
 
+# git numbers lines by \n alone. Python's tokenizer also ends a line at a lone \r, so its
+# ast line numbers drift. poodle indexes its own copy of the lines, made with
+# str.splitlines(), by those numbers, and splitlines() also breaks at each of the rest.
+# So a file holding any of them would get mutants on the wrong lines.
+LINE_HAZARDS = {"\r": "a lone carriage return", "\x0b": "a vertical tab", "\x0c": "a form feed",
+                "\x1c": "\\x1c", "\x1d": "\\x1d", "\x1e": "\\x1e", "\x85": "\\x85",
+                "\u2028": "U+2028", "\u2029": "U+2029"}
+
+
+def line_hazard(data: bytes) -> str | None:
+    """Name the first character that would make a Python file's lines differ from git's."""
+    text = data.replace(b"\r\n", b"\n").decode("utf-8", errors="surrogateescape")
+    for no, line in enumerate(text.split("\n"), 1):
+        for ch, name in LINE_HAZARDS.items():
+            if ch in line:
+                return f"line {no} holds {name}, so Python's line numbers differ from git's"
+    return None
+
+
 def is_python_target(path: str) -> bool:
     p = Path(path)
     return (
@@ -630,13 +649,20 @@ def main(argv: list[str]) -> int:
         print(_short(f"error: {err}", 160))
         print(f"full output: {diff_path.relative_to(root).as_posix()}")
         return 3
+    py_files = sorted(p for p in changed if is_python_target(p) and (root / p).is_file())
+    for f in py_files:
+        hazard = line_hazard((root / f).read_bytes())
+        if hazard:
+            print(f"mutants on: nothing, {f} cannot be mutated")
+            print(_short(f"error: {f}: {hazard}; remove it or escape it", 160))
+            print(f"full output: {diff_path.relative_to(root).as_posix()}")
+            return 3
 
     meta = json.loads(subprocess.run(["cargo", "metadata", "--no-deps", "--format-version", "1", "--locked"],
                                      cwd=root, capture_output=True, text=True, encoding="utf-8", check=True).stdout)
     crate_dirs = {p["name"]: Path(p["manifest_path"]).parent.resolve().relative_to(root.resolve()).as_posix()
                   for p in meta["packages"]}
     crates = sorted({c for path in changed if (c := crate_for(path, crate_dirs))})
-    py_files = sorted(p for p in changed if is_python_target(p) and (root / p).is_file())
 
     units: list[tuple] = [("rust", c, (root, c, diff_path, out_dir / "rust" / c, args.jobs)) for c in crates]
     scratch = None

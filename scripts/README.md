@@ -61,7 +61,10 @@ the base and the paths. The diff is read in one fixed form whatever git config s
 or system config is read, and the command line sets every diff option the repo's own config
 could change. Each hunk must add up to the counts in its header, or the run stops with exit 3.
 A path git has to quote (a non-ASCII byte, a quote, a backslash or a control character) also
-stops the run with exit 3 and names the path, rather than skipping the file.
+stops the run with exit 3 and names the path, rather than skipping the file. So does a
+changed Python file holding a lone carriage return, a vertical tab, a form feed, \x1c to \x1e,
+\x85, U+2028 or U+2029. Python or poodle counts lines at those characters and git does not, so
+the mutants would land on the wrong lines. Write them as escapes instead.
 
 ### A survivor
 
