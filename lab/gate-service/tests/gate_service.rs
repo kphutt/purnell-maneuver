@@ -272,8 +272,13 @@ impl Gate {
     }
 
     fn start_for(run: &str, upstream: SocketAddr) -> Gate {
+        Gate::start_with(run, upstream, |_| {})
+    }
+
+    fn start_with(run: &str, upstream: SocketAddr, set: impl FnOnce(&mut Config)) -> Gate {
         let folder = RunFolder::new(run);
-        let config = Config::new(run, AUTHORITY, upstream, &folder.path).unwrap();
+        let mut config = Config::new(run, AUTHORITY, upstream, &folder.path).unwrap();
+        set(&mut config);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         std::thread::spawn(move || gate_service::run(listener, config));
@@ -1073,6 +1078,49 @@ fn a_call_reset_while_the_gate_forwards_it_gets_one_entry() {
     let decisions = gate.folder.decisions();
     assert_eq!(decisions.len(), 1);
     assert_eq!(decisions[0].int("purnell.decision.action_id"), "1");
+    // The forward ran to the end, and the gate's span, which the test-API names as its
+    // parent, was written although the client was gone.
+    let spans = gate.folder.spans();
+    assert_eq!(spans.len(), 1);
+    assert_eq!(spans[0].text("spanId"), decisions[0].text("spanId"));
+    assert_eq!(spans[0].int("http.response.status_code"), "200");
+}
+
+#[test]
+fn a_test_api_that_does_not_answer_in_time_gives_504() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let held = Arc::new(Mutex::new(Vec::new()));
+    let keep = Arc::clone(&held);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            keep.lock().unwrap().push(stream); // read nothing, answer nothing
+        }
+    });
+    let gate = Gate::start_with(RUN, address, |config| {
+        config.forward_timeout = Duration::from_millis(200);
+    });
+    assert_eq!(gate_service::FORWARD_TIMEOUT, Duration::from_secs(30));
+    let answer = gate.get(
+        "/orders/4471",
+        AUTHORITY,
+        Some(&token(&["/orders/4471"], RUN)),
+    );
+    assert_eq!(status(&answer), "504", "{answer}");
+    let span = &gate.folder.spans()[0];
+    assert_eq!(span.int("http.response.status_code"), "504");
+    assert_eq!(
+        span.record["status"],
+        "{\"code\":2}".parse::<JsonValue>().unwrap()
+    );
+}
+
+#[test]
+fn leading_empty_lines_and_a_close_still_get_an_entry() {
+    let upstream = Upstream::start();
+    let gate = Gate::start(upstream.address);
+    let answer = send_and_close(gate.address, b"\r\n\r\n");
+    assert_unreadable(&gate, &upstream, &answer, None);
 }
 
 #[test]

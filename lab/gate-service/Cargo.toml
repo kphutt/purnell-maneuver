@@ -23,7 +23,7 @@ path = "src/main.rs"
 # `want` and `try-lock`, which have no build script and no proc-macro.
 hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server", "client"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["server", "tokio"] }
-tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net"] }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net", "io-util", "time"] }
 # hyper's own body helpers: a whole body in memory, and a size limit on one read.
 http-body-util = { version = "=0.1.5", default-features = false }
 # The decision-log entry's `purnell.input.sha256` (docs/design/run-record-format.md).

@@ -17,7 +17,7 @@ use std::fs::OpenOptions;
 use std::io::{self, Write};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -45,6 +45,9 @@ pub const TRACES_FILE: &str = "traces.jsonl";
 pub const REQUEST_BODY_LIMIT: usize = 65_536;
 /// The most response body bytes the gate reads back from the test-API.
 pub const RESPONSE_BODY_LIMIT: usize = 1_048_576;
+
+/// How long an allowed call may take at the test-API before the gate answers `504`.
+pub const FORWARD_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// The body of every refusal. It says nothing about the checks.
 pub const REFUSED_BODY: &str = "{\"error\": \"forbidden\"}";
@@ -180,6 +183,9 @@ pub struct Config {
     pub run_folder: PathBuf,
     /// The keys a token may be signed with.
     pub keys: TrustedKeys,
+    /// The longest an allowed call may take at the test-API, body included, before the
+    /// gate answers `504`. [`FORWARD_TIMEOUT`] unless a test sets it.
+    pub forward_timeout: std::time::Duration,
 }
 
 impl Config {
@@ -216,6 +222,7 @@ impl Config {
             upstream,
             run_folder: run_folder.to_path_buf(),
             keys,
+            forward_timeout: FORWARD_TIMEOUT,
         })
     }
 
@@ -441,18 +448,29 @@ pub fn hyper_answer(error: &hyper::Error) -> Option<u16> {
     }
 }
 
-/// Answers one call: decides it, appends its decision-log entry, forwards it if allowed,
-/// then appends the gate's span.
-///
-/// The entry is written before anything is forwarded. If it cannot be written, the call is
-/// answered `500` and never forwarded, so no call reaches the test-API without its entry.
-/// It marks `handled` first, so [`serve`] knows the connection's call has its entry.
+/// Takes one call from hyper. It marks `handled`, so [`serve`] knows the connection's call
+/// has its records, then runs [`answer_call`] in its own task. hyper drops this future when
+/// the client resets, and the task runs on regardless, so the call's forward and its span
+/// are never cut short.
 async fn handle(
     config: Arc<Config>,
     handled: Arc<AtomicBool>,
     request: Request<Incoming>,
 ) -> Result<Response<Full<Bytes>>, Infallible> {
     handled.store(true, Ordering::SeqCst);
+    let call = tokio::spawn(answer_call(config, request));
+    Ok(call
+        .await
+        .unwrap_or_else(|_| answer(StatusCode::INTERNAL_SERVER_ERROR, "")))
+}
+
+/// Answers one call: decides it, appends its decision-log entry, forwards it if allowed,
+/// then appends the gate's span.
+///
+/// The entry is written before anything is forwarded. If it cannot be written, the call is
+/// answered `500` and never forwarded, so no call reaches the test-API without its entry.
+/// A forward that takes longer than the config's `forward_timeout` is answered `504`.
+async fn answer_call(config: Arc<Config>, request: Request<Incoming>) -> Response<Full<Bytes>> {
     let start = now_nanos();
     let span_id = new_span_id();
     let facts = Facts::of(&request);
@@ -471,9 +489,12 @@ async fn handle(
             answer(StatusCode::INTERNAL_SERVER_ERROR, "")
         }
         (Ok(()), Verdict::Refused(_)) => answer(StatusCode::FORBIDDEN, REFUSED_BODY),
-        (Ok(()), Verdict::Allowed) => forward(&config, request, &span_id)
-            .await
-            .unwrap_or_else(|status| answer(status, "")),
+        (Ok(()), Verdict::Allowed) => {
+            tokio::time::timeout(config.forward_timeout, forward(&config, request, &span_id))
+                .await
+                .unwrap_or(Err(StatusCode::GATEWAY_TIMEOUT))
+                .unwrap_or_else(|status| answer(status, ""))
+        }
     };
     let span = otlp::span_line(
         &config.run_id,
@@ -484,7 +505,7 @@ async fn handle(
         now_nanos(),
     );
     report("the gate's span", config.append(TRACES_FILE, &span));
-    Ok(response)
+    response
 }
 
 /// Records a call that never reached [`handle`]: one hyper could not read, which it has
@@ -508,6 +529,28 @@ pub fn record_unreadable(config: &Config, status: Option<u16>) {
     report("the gate's span", config.append(TRACES_FILE, &span));
 }
 
+/// A connection's read half, counting the bytes it reads. tokio's `join` pairs it with the
+/// untouched write half.
+struct Counted {
+    stream: tokio::net::tcp::OwnedReadHalf,
+    read: Arc<AtomicU64>,
+}
+
+impl tokio::io::AsyncRead for Counted {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<io::Result<()>> {
+        let before = buf.filled().len();
+        let polled = std::pin::Pin::new(&mut self.stream).poll_read(cx, buf);
+        let got = buf.filled().len().saturating_sub(before);
+        self.read
+            .fetch_add(u64::try_from(got).unwrap_or(u64::MAX), Ordering::SeqCst);
+        polled
+    }
+}
+
 /// Serves calls on `listener` until accepting fails.
 pub async fn serve(listener: tokio::net::TcpListener, config: Arc<Config>) -> io::Result<()> {
     loop {
@@ -515,6 +558,15 @@ pub async fn serve(listener: tokio::net::TcpListener, config: Arc<Config>) -> io
         let config = Arc::clone(&config);
         tokio::spawn(async move {
             let handled = Arc::new(AtomicBool::new(false));
+            let read = Arc::new(AtomicU64::new(0));
+            let (read_half, write_half) = stream.into_split();
+            let io = tokio::io::join(
+                Counted {
+                    stream: read_half,
+                    read: Arc::clone(&read),
+                },
+                write_half,
+            );
             let for_calls = Arc::clone(&config);
             let for_handled = Arc::clone(&handled);
             let service = service_fn(move |request| {
@@ -525,15 +577,14 @@ pub async fn serve(listener: tokio::net::TcpListener, config: Arc<Config>) -> io
             // below.
             let served = hyper::server::conn::http1::Builder::new()
                 .keep_alive(false)
-                .serve_connection(TokioIo::new(stream), service)
+                .serve_connection(TokioIo::new(io), service)
                 .await;
-            // hyper 1.13 ends a connection with an error before a call reaches `handle` only
-            // when bytes of a head arrived: a close or reset before any byte is a clean end
-            // (`Conn::on_read_head_error`). So such an error is a call the gate never saw.
-            if let Err(error) = served {
-                if !handled.load(Ordering::SeqCst) {
-                    record_unreadable(&config, hyper_answer(&error));
-                }
+            // A connection that sent bytes and never reached `handle` carried a call the gate
+            // never saw. That covers an error (hyper raises one before `handle` only once bytes
+            // of a head arrived) and a clean end after bytes hyper threw away as leading empty
+            // lines. A connection that ends before sending a byte carried no call.
+            if !handled.load(Ordering::SeqCst) && read.load(Ordering::SeqCst) > 0 {
+                record_unreadable(&config, served.err().as_ref().and_then(hyper_answer));
             }
         });
     }
@@ -544,6 +595,7 @@ pub fn run(listener: std::net::TcpListener, config: Config) -> io::Result<()> {
     listener.set_nonblocking(true)?;
     tokio::runtime::Builder::new_current_thread()
         .enable_io()
+        .enable_time()
         .build()?
         .block_on(async {
             serve(

@@ -112,10 +112,14 @@ named `HTTP` that records what the client got:
 | More than 100 headers, or a head over hyper's size limit | `431`, from hyper |
 | A target over 65,534 bytes | `414`, from hyper |
 | Any other head hyper cannot parse, such as a malformed header line | `400`, from hyper |
-| An HTTP/2 preface, a call cut off before its headers end, or a failed read | no answer, and the span has no status code |
+| An HTTP/2 preface, a call cut off before its headers end, a failed read, or only empty lines and then a close | no answer, and the span has no status code |
 
-A connection that closes or resets before sending a byte is not a call and gets no entry:
-hyper ends it without an error, as it ends a connection after a call the gate decided.
+The gate counts the bytes each connection reads. A connection that closes or resets before
+sending a byte is not a call and gets no entry.
+
+Once a call reaches the decision, it runs in its own task. If the client resets while the gate
+is forwarding the call, hyper drops the connection, but the task runs on: the forward finishes,
+and the gate's span, which the test-API's access-log names as its parent, is still written.
 
 ## How it forwards
 
@@ -132,6 +136,7 @@ the gate. Back come only the status, the `Content-Type` and the body.
 | The request body cannot be read | `400`, not forwarded |
 | The test-API cannot be reached or answers with something that is not HTTP | `502` |
 | The test-API's body is over 1,048,576 bytes | `502` |
+| The test-API takes longer than 30 seconds, body included | `504` |
 
 Each of these has an allowed entry in the decision-log, since the token allowed the call,
 and a span with the status the agent got.
@@ -176,6 +181,8 @@ is skipped elsewhere. CI runs it on Linux.
 - hyper tells `414` from `431` only by its error message, so the status depends on the pinned
   hyper version; a test holds each. A parse error hyper marks as its own internal fault, which
   answers nothing, would be recorded as `400`. Debug builds of hyper panic there instead.
+- A span records the status the gate sent, even when the client was gone and never got it.
+- If the gate process stops partway through a call, that call may have its entry and no span.
 - The ids come from `fastrand`, a fast generator seeded by the standard library. They name
   records and are not secrets.
 - The gate serves one test-API. Two test-APIs behind one gate is PM-101.
