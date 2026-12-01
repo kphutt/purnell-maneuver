@@ -1,0 +1,44 @@
+//! The principal's command. See `lab/principal/README.md`.
+//!
+//! This file only gathers what the library must not read itself: the arguments, the
+//! clock and the OS's random source. The random source is `/dev/urandom`, so the command
+//! runs on Linux and WSL, where the lab runs. On Windows it refuses, since that file does
+//! not exist there.
+
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use principal::{parse_args, start_run, Error, USAGE};
+
+const RANDOM_SOURCE: &str = "/dev/urandom";
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    if matches!(args.as_slice(), [flag] if flag == "--help" || flag == "-h") {
+        println!("{USAGE}");
+        return;
+    }
+    let result = parse_args(&args).and_then(|inputs| {
+        let now = now()?;
+        let mut random = std::fs::File::open(RANDOM_SOURCE)
+            .map_err(|e| Error::Refused(format!("{RANDOM_SOURCE}: {e}")))?;
+        start_run(&inputs, &mut random, now)
+    });
+    match result {
+        Ok(run_id) => println!("{run_id}"),
+        Err(error) => {
+            eprintln!("principal: {error}");
+            if matches!(error, Error::Usage(_)) {
+                eprintln!("\n{USAGE}");
+                std::process::exit(2);
+            }
+            std::process::exit(1);
+        }
+    }
+}
+
+fn now() -> Result<u64, Error> {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|since| since.as_secs())
+        .map_err(|_| Error::Refused("the clock is before 1970".to_string()))
+}
