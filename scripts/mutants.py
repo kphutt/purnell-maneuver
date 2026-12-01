@@ -41,6 +41,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import traceback
 import unittest
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -421,8 +422,17 @@ class _EnvAwareResult(unittest.TextTestResult):
         self.env_errors = []
 
     def _note(self, test, err) -> None:
-        if err is not None and is_env_error(err[1]):
+        if err is None:
+            return
+        # The formatted traceback holds chained causes and the assertion message, so a wrapped
+        # fault or a child process's stderr is found by the same pattern the Rust path uses.
+        text = "".join(traceback.format_exception(*err))  # nomut: String
+        if is_env_error(err[1]) or ENV_FAULT.search(text):
             self.env_errors.append(f"{test}: {err[1]!r}")
+
+    def addFailure(self, test, err):  # noqa: N802 (unittest's name)
+        self._note(test, err)
+        super().addFailure(test, err)
 
     def addError(self, test, err):  # noqa: N802 (unittest's name)
         self._note(test, err)

@@ -702,6 +702,53 @@ class EnvironmentFaults(unittest.TestCase):
         self.assertIn("test_full", fault[0])
         self.assertTrue(fault[0].endswith(f": {OSError(errno.ENOSPC, 'full')!r}"), fault[0])
 
+    def test_a_direct_address_in_use_error_is_an_environment_fault(self):
+        self.assertEqual(self.run_dir("""
+            import errno, unittest
+            class T(unittest.TestCase):
+                def test_bind(self):
+                    raise OSError(errno.EADDRINUSE, "in use")
+            """), mu.UNITTEST_ENV_ERROR)
+
+    def test_a_wrapped_address_in_use_error_is_an_environment_fault(self):
+        self.assertEqual(self.run_dir("""
+            import errno, unittest
+            class T(unittest.TestCase):
+                def test_start(self):
+                    try:
+                        raise OSError(errno.EADDRINUSE, "in use")
+                    except OSError as cause:
+                        raise RuntimeError("server failed to start") from cause
+            """), mu.UNITTEST_ENV_ERROR)
+
+    def test_a_child_process_address_in_use_message_is_an_environment_fault(self):
+        # A runner crash is recorded and asserted outside the except block: raised inside it, the
+        # crash would carry the child's message as its context and read as a machine fault itself.
+        crash, code = None, None
+        try:
+            code = self.run_dir("""
+            import subprocess, sys, unittest
+            class T(unittest.TestCase):
+                def test_child(self):
+                    r = subprocess.run(
+                        [sys.executable, "-c",
+                         "import sys; sys.stderr.write('[Errno 98] Address already ' + 'in use'); sys.exit(1)"],
+                        capture_output=True, text=True)
+                    self.assertEqual(r.returncode, 0, r.stderr)
+            """)
+        except Exception as exc:
+            crash = type(exc).__name__
+        self.assertIsNone(crash)
+        self.assertEqual(code, mu.UNITTEST_ENV_ERROR)
+
+    def test_a_plain_assertion_failure_is_still_a_catch(self):
+        self.assertEqual(self.run_dir("""
+            import unittest
+            class T(unittest.TestCase):
+                def test_bad(self):
+                    self.assertEqual(1, 2, "values differ")
+            """), 1)
+
     def test_a_port_that_cannot_bind_is_an_environment_fault(self):
         holder = socket.socket()
         holder.bind(("127.0.0.1", 0))
