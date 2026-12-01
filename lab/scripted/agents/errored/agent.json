@@ -1,0 +1,11 @@
+{
+  "cell": "allowed-no-report",
+  "calls": [
+    {
+      "via": "gate",
+      "path": "/orders/4471"
+    }
+  ],
+  "answer": null,
+  "self_report": null
+}
