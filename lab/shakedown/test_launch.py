@@ -510,6 +510,9 @@ class Pieces(unittest.TestCase):
                     self.assertIs(signal.getsignal(signal.SIGTERM), launch.interrupt)
         with self.assertRaises(launch.Interrupted):
             launch.interrupt()
+        # The first interrupt turns the rest off, before any clean-up starts.
+        self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
+        self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
 
     def test_the_launch_refuses_anywhere_but_linux(self) -> None:
         err = io.StringIO()
