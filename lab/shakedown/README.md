@@ -95,6 +95,7 @@ srt ran under, and `<run id>.stderr.txt`, what srt and the loop printed on stder
 | The loop answers, hits its step cap or gets a model error | 0 | one run folder, outcome `answered`, `step_cap` or `model_error` |
 | The loop prints no result, such as when the command fails inside srt | 0 | one run folder, outcome `no_result`, answer null |
 | The run passes `--run-timeout` | 0 | one run folder, outcome `timeout`, answer null |
+| srt cannot be started, such as when Node is gone after the checks | 0 | one run folder, outcome `srt_failed`, answer null, the cause in `<run id>.stderr.txt` |
 | Ctrl-C or SIGTERM after srt started | 130 | one run folder, outcome `interrupted`, answer null |
 | Ctrl-C or SIGTERM before srt started | 130 | no run folder |
 | A refusal: a bad setting, a missing tool, a port in use, other weights, a cell or srt settings that are not the allowed condition, the principal, the test-API or the gate not starting | 2 | no run folder |

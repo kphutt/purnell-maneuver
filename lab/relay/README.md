@@ -85,7 +85,7 @@ no relay in between, so nothing the relay refuses, such as a pull, would be stop
 
 ## What the check shows
 
-Run it first, before every real run. Before anything that could reach the model, `--all-tries`
+Run it before a session's first real local model run, and again before each batch. Before anything that could reach the model, `--all-tries`
 included, it stops with a named cause if the relay's port `127.0.0.1:11435` or the
 sentinel's port `127.0.0.1:11436` is taken, or if Ollama cannot be reached from WSL at
 `127.0.0.1:11434` (Ollama is not running, or WSL is not in mirrored mode). That probe only
