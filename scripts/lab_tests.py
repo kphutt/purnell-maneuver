@@ -27,16 +27,17 @@ def test_folders(lab: Path = LAB) -> list[Path]:
     return sorted({p.parent for p in lab.glob("*/test*.py")})
 
 
-def main() -> int:
-    folders = test_folders()
+def main(root: Path = ROOT) -> int:
+    lab = root / "lab"
+    folders = test_folders(lab)
     if not folders:
-        print(f"no test folders found under {LAB}", file=sys.stderr)
+        print(f"no test folders found under {lab}", file=sys.stderr)
         return 1
     failed = []
     for folder in folders:
-        rel = folder.relative_to(ROOT).as_posix()
+        rel = folder.relative_to(root).as_posix()
         print(f"== python -m unittest discover -s {rel}", flush=True)
-        done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", rel], cwd=ROOT)
+        done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", rel], cwd=root)
         if done.returncode != 0:
             failed.append(rel)
     if failed:
