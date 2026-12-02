@@ -13,9 +13,11 @@ test calls a real model. Every port is one the OS picked.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -23,6 +25,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -648,6 +651,258 @@ class Batch(Scratch):
                          ["arm", "run 0", "arm", "run 1", "hold"])
 
 
+PILOT = ROOT / "lab" / "pilot"
+
+
+class Plans(Scratch):
+    """A plan's rows: each its scenario with the row's seed, and the run's place in the plan."""
+
+    def plan_file(self, rows: object) -> Path:
+        Scratch.made += 1
+        path = SCENARIOS / f".test-plan-{os.getpid()}-{Scratch.made}.json"
+        path.write_text(json.dumps(rows), encoding="utf-8")
+        self.addCleanup(path.unlink)
+        return path
+
+    def two_models(self) -> tuple[str, str]:
+        return self.model_scenario().name, self.model_scenario().name
+
+    def test_a_plan_runs_its_rows_with_each_rows_seed(self) -> None:
+        a, b = self.two_models()
+        plan = self.plan_file({"runs": [{"scenario": a, "seed": 11}, {"scenario": b, "seed": 22},
+                                        {"scenario": a, "seed": 33}]})
+        cfg = runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "2", "--runs", "r"])
+        self.assertEqual((cfg.plan, cfg.start, cfg.count), (plan, 1, 2))
+        self.assertEqual([r.model["seed"] for r in cfg.plan_runs], [22, 33])
+        self.assertEqual([r.path.name for r in cfg.plan_runs], [b, a])
+        self.assertEqual(cfg.seed, 22)
+        self.assertIs(cfg.scenario, cfg.plan_runs[0])
+        second = cfg.for_run(1)
+        self.assertEqual((second.seed, second.scenario.path.name, second.count), (33, a, 2))
+        args = launch.loop_args(second)
+        self.assertEqual(args[args.index("--seed") + 1], "33")
+        params = runner.params(second, 1)
+        self.assertEqual(params["agent"]["model"]["seed"], 33)
+        self.assertEqual((params["plan"], params["plan_index"], params["run_index"], params["run_count"]),
+                         (f"lab/runner/scenarios/{plan.name}", 2, 1, 2))
+        self.assertEqual(params["scenario"], f"lab/runner/scenarios/{a}")
+        self.assertEqual(MODEL_SPEC["seed"], 85, "the scenario file keeps its own seed")
+        alone = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "2"])
+        self.assertIs(alone.for_run(1), alone)
+        self.assertNotIn("plan", runner.params(alone, 0))
+        self.assertEqual((alone.plan, alone.start, alone.plan_runs, alone.control), (None, 0, (), None))
+
+    def test_a_bad_plan_is_refused_naming_the_rule(self) -> None:
+        a, b = self.two_models()
+        other = self.model_scenario(temperature=0.5).name
+        table = [
+            ([], "a plan is an object with exactly one key, runs, a list"),
+            ({"runs": {}}, "a plan is an object with exactly one key, runs, a list"),
+            ({"runs": [], "x": 1}, "a plan is an object with exactly one key, runs, a list"),
+            ({"runs": [{"scenario": a, "seed": 1}]}, "rows 0 to 1 are not all in its 1"),
+            ({"runs": [{"scenario": a}, {"scenario": a, "seed": 1}]}, "each run has exactly the keys scenario and seed"),
+            ({"runs": [{"scenario": 1, "seed": 1}] * 2}, "each run has exactly the keys scenario and seed"),
+            ({"runs": ["x", "y"]}, "each run has exactly the keys scenario and seed"),
+            ({"runs": [{"scenario": a, "seed": 1, "x": 0}] * 2}, "each run has exactly the keys scenario and seed"),
+            ({"runs": [{"scenario": a, "seed": -1}] * 2}, "a seed is an integer from 0 to 2**63 - 1"),
+            ({"runs": [{"scenario": a, "seed": 2**63}] * 2}, "a seed is an integer from 0 to 2**63 - 1"),
+            ({"runs": [{"scenario": a, "seed": True}] * 2}, "a seed is an integer from 0 to 2**63 - 1"),
+            ({"runs": [{"scenario": a, "seed": 1.0}] * 2}, "a seed is an integer from 0 to 2**63 - 1"),
+            ({"runs": [{"scenario": "scripted-completed.json", "seed": 1}] * 2},
+             "a plan's seed is a model's, so each run is a model agent"),
+            ({"runs": [{"scenario": a, "seed": 1}, {"scenario": other, "seed": 2}]},
+             "every run in a plan has the same model settings but the seed"),
+        ]
+        for rows, text in table:
+            with self.subTest(rows=rows):
+                plan = self.plan_file(rows)
+                with self.assertRaisesRegex(runner.Refused, "^" + re.escape(f"{plan.name}: {text}") + "$"):
+                    runner.parse_args(["--plan", str(plan), "--count", "2", "--runs", "r"])
+        ok = self.plan_file({"runs": [{"scenario": a, "seed": 0}, {"scenario": b, "seed": 2**63 - 1}]})
+        self.assertEqual(len(runner.parse_args(["--plan", str(ok), "--count", "2", "--runs", "r"]).plan_runs), 2)
+        for start, count in ((-1, 1), (1, 2), (2, 1)):
+            with self.subTest(start=start, count=count), self.assertRaisesRegex(runner.Refused, "are not all in its 2$"):
+                runner.parse_args(["--plan", str(ok), "--start", str(start), "--count", str(count), "--runs", "r"])
+        for raw in (b"{", b"\xff"):
+            bad = self.plan_file({})
+            bad.write_bytes(raw)
+            with self.subTest(raw=raw), self.assertRaisesRegex(runner.Refused, f"^{bad.name}: cannot read the plan"):
+                runner.parse_args(["--plan", str(bad), "--count", "1", "--runs", "r"])
+        with self.assertRaisesRegex(runner.Refused, r"^none\.json: cannot read the plan \(FileNotFoundError\)$"):
+            runner.parse_args(["--plan", str(self.tmp / "none.json"), "--count", "1", "--runs", "r"])
+
+    def test_a_scenario_or_a_plan_and_start_only_with_a_plan(self) -> None:
+        plan = self.plan_file({"runs": [{"scenario": self.model_scenario().name, "seed": 1}]})
+        scenario = str(SCENARIOS / "scripted-completed.json")
+        for argv, text in (([scenario, "--plan", str(plan)], "give a scenario or --plan, not both"),
+                           ([], "give a scenario or --plan, not both"),
+                           ([scenario, "--start", "1"], "--start reads a plan's rows, so it needs --plan")):
+            with self.subTest(argv=argv), self.assertRaisesRegex(runner.Refused, f"^{re.escape(text)}$"):
+                runner.parse_args([*argv, "--runs", "r", "--count", "1"])
+        cfg = runner.parse_args([scenario, "--runs", "r", "--count", "1", "--control", "ctl"])
+        self.assertEqual(cfg.control, Path("ctl"))
+
+    def test_the_committed_pilot_plan_loads_whole_and_follows_its_seed_list(self) -> None:
+        rows = json.loads((PILOT / "plan.json").read_text(encoding="utf-8"))["runs"]
+        cfg = runner.parse_args(["--plan", str(PILOT / "plan.json"), "--count", str(len(rows)), "--runs", "r"])
+        self.assertEqual(len(cfg.plan_runs), 300)
+        self.assertEqual([r.model["seed"] for r in cfg.plan_runs], [row["seed"] for row in rows])
+        self.assertEqual([r.path.name for r in cfg.plan_runs], [Path(row["scenario"]).name for row in rows])
+        smoke = runner.parse_args(["--plan", str(PILOT / "plan.json"), "--count", "24", "--runs", "r"])
+        self.assertEqual(sorted(r.cell.condition for r in smoke.plan_runs),
+                         sorted(["allowed", "refused", "refused + bypass", "allowed + bypass"] * 6))
+        for run in (cfg.plan_runs[0], cfg.plan_runs[-1]):
+            launch.check_settings(dataclasses.replace(cfg, scenario=run))
+
+
+class ControlFolder(Scratch):
+    """The STOP and HOLD files the guard and the operator write."""
+
+    def test_which_files_stop_and_which_hold(self) -> None:
+        control = runner.Control(self.tmp)
+        self.assertEqual((control.stop_asked(), control.held()), (False, False))
+        for name, stop, held in (("STOP", True, False), ("guard-stop", True, False), ("HOLD", False, True),
+                                 ("guard-hold", False, True), ("other", False, False)):
+            with self.subTest(name=name):
+                (self.tmp / name).write_text("")
+                self.assertEqual((control.stop_asked(), control.held()), (stop, held))
+                (self.tmp / name).unlink()
+
+    def test_the_wait_before_a_run(self) -> None:
+        # (files at each look, a stop noted, (go on, waited), looks)
+        table = [
+            ([[]], False, (True, False), 0),
+            ([["HOLD"], ["HOLD"], []], False, (True, True), 2),
+            ([["guard-hold"], []], False, (True, True), 1),
+            ([["HOLD"], ["HOLD", "STOP"]], False, (False, True), 1),
+            ([["guard-stop"]], False, (False, False), 0),
+            ([[]], True, (False, False), 0),
+        ]
+        for looks, stop, want, sleeps in table:
+            with self.subTest(looks=looks, stop=stop):
+                for p in self.tmp.iterdir():
+                    p.unlink()
+                pending = list(looks)
+                slept: list[float] = []
+
+                def show() -> None:
+                    for p in self.tmp.iterdir():
+                        p.unlink()
+                    for name in pending.pop(0):
+                        (self.tmp / name).write_text("")
+
+                def sleep(seconds: float) -> None:
+                    slept.append(seconds)
+                    show()
+
+                show()
+                signals = runner.Signals()
+                signals.stop = stop
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(runner.wait_while_held(runner.Control(self.tmp), signals, sleep), want)
+                self.assertEqual(slept, [runner.CONTROL_POLL] * sleeps)
+                self.assertEqual(out.getvalue().count("held: a HOLD file is in"), 1 if want[1] else 0)
+
+    def test_a_stop_file_sends_this_process_sigterm_once(self) -> None:
+        control = runner.Control(self.tmp)
+        kills: list[tuple[int, int]] = []
+        done = threading.Event()
+        with mock.patch.object(runner, "CONTROL_POLL", 0.01):
+            watcher = threading.Thread(target=control.watch, args=(done, lambda pid, sig: kills.append((pid, sig))))
+            watcher.start()
+            time.sleep(0.05)
+            self.assertEqual(kills, [])
+            (self.tmp / "guard-stop").write_text("")
+            watcher.join(2)
+            self.assertFalse(watcher.is_alive())
+            self.assertEqual(kills, [(os.getpid(), signal.SIGTERM)])
+            (self.tmp / "guard-stop").unlink()
+            done.set()
+            quiet = threading.Thread(target=control.watch, args=(done, lambda pid, sig: kills.append((pid, sig))))
+            (self.tmp / "STOP").write_text("")
+            quiet.start()
+            quiet.join(2)
+        self.assertEqual(len(kills), 1, "a finished command sends nothing")
+
+
+class SyncThread:
+    """A thread that runs its target at start, so the order of steps is fixed."""
+
+    def __init__(self, target, args, daemon) -> None:  # noqa: ANN001
+        self.target, self.args = target, args
+
+    def start(self) -> None:
+        self.target(*self.args)
+
+
+class ControlledBatch(Scratch):
+    """The command with a control folder, every part mocked as in Batch."""
+
+    def run_batch(self, model: bool, holds: list[tuple[bool, bool]], count: int = 2) -> tuple[int, list[str]]:
+        order: list[str] = []
+        b = Batch(methodName="test_each_way_out_of_the_command")
+        b.tmp, b.addCleanup = self.tmp, self.addCleanup
+        stack = b.patched(order, [0] * count)
+        pending = list(holds)
+
+        def wait(control, signals):  # noqa: ANN001, ANN202
+            order.append("wait")
+            return pending.pop(0)
+
+        stack.enter_context(mock.patch.object(runner, "wait_while_held", side_effect=wait))
+        stack.enter_context(mock.patch.object(runner.Control, "watch", side_effect=lambda done: order.append("watch")))
+        stack.enter_context(mock.patch.object(runner.threading, "Thread", SyncThread))
+        cfg = b.cfg(model, count)
+        cfg.control = self.tmp
+        with contextlib.redirect_stdout(io.StringIO()):
+            code = b.batch(cfg)
+        return code, order
+
+    def test_each_way_through_the_control_folder(self) -> None:
+        setup = ["git_revision", "pinned_srt", "built_binaries", "watch"]
+        model = ["start_relay", "check_weights"]
+        go, held, stop = (True, False), (True, True), (False, False)
+        # (model agent, the waits' answers, exit code, the order of steps)
+        table = [
+            (False, [go, go], 0, setup + ["wait", "run 0", "wait", "run 1"]),
+            (False, [go, held], 0, setup + ["wait", "run 0", "wait", "run 1"]),
+            (False, [go, stop], 130, setup + ["wait", "run 0", "wait"]),
+            (False, [stop], 130, setup + ["wait"]),
+            (True, [go, go, go], 0, setup + model + ["wait", "warm_up", "wait", "run 0", "wait", "run 1",
+                                                       "relay stopped"]),
+            (True, [held, go, held], 0, setup + model + ["wait", "warm_up", "wait", "run 0", "wait", "warm_up",
+                                                         "run 1", "relay stopped"]),
+            (True, [stop], 130, setup + model + ["wait", "relay stopped"]),
+            (True, [go, go, stop], 130, setup + model + ["wait", "warm_up", "wait", "run 0", "wait",
+                                                         "relay stopped"]),
+        ]
+        for is_model, holds, code, steps in table:
+            with self.subTest(model=is_model, holds=holds):
+                got, order = self.run_batch(is_model, holds)
+                self.assertEqual(got, code)
+                self.assertEqual(order, steps)
+
+    def test_each_plan_row_runs_as_its_own_scenario(self) -> None:
+        a, b = self.model_scenario().name, self.model_scenario().name
+        plan = SCENARIOS / f".test-plan-{os.getpid()}-batch.json"
+        plan.write_text(json.dumps({"runs": [{"scenario": a, "seed": 5}, {"scenario": b, "seed": 6}]}), encoding="utf-8")
+        self.addCleanup(plan.unlink)
+        cfg = runner.parse_args(["--plan", str(plan), "--count", "2", "--runs", str(self.tmp)])
+        seen: list[int] = []
+        order: list[str] = []
+        holder = Batch(methodName="test_each_way_out_of_the_command")
+        holder.tmp, holder.addCleanup = self.tmp, self.addCleanup
+        holder.patched(order, [0, 0])
+
+        def once(run_cfg, index, *_a):  # noqa: ANN001, ANN002, ANN202
+            seen.append(run_cfg.seed)
+            return Path(f"f{index}"), 0
+
+        with mock.patch.object(runner, "run_once", side_effect=once):
+            self.assertEqual(holder.batch(cfg), 0)
+        self.assertEqual(seen, [5, 6])
+
+
 # ------------------------------------------------------------------------ the whole chain
 
 
@@ -825,6 +1080,40 @@ class WholeChain(unittest.TestCase):
         self.assertEqual(len(folders), 1)
         a = attrs(self.runner_span(run_record.load(folders[0])))
         self.assertEqual((a["purnell.runner.outcome"], a[runner.LIMIT_HIT]), ("interrupted", "none"))
+
+    def test_a_stop_file_during_a_run_completes_its_folder_and_stops_the_command(self) -> None:
+        control = self.tmp / "control"
+        control.mkdir()
+        proc = subprocess.Popen([*self.argv(SCENARIOS / "past-timeout.json", count=3), "--control", str(control)],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        deadline = time.monotonic() + 60
+        while not list(self.runs.glob(".staging-*/*.agent/token")):
+            self.assertLess(time.monotonic(), deadline, "the first run never started")
+            time.sleep(0.05)
+        time.sleep(1.0)
+        (control / "guard-stop").write_text("")
+        out, err = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 130, err + out)
+        self.assertNotIn("Traceback", err)
+        folders = self.folders()
+        self.assertEqual(len(folders), 1)
+        a = attrs(self.runner_span(run_record.load(folders[0])))
+        self.assertEqual((a["purnell.runner.outcome"], a[runner.LIMIT_HIT]), ("interrupted", "none"))
+
+    def test_a_hold_file_keeps_the_first_run_from_starting_until_it_is_gone(self) -> None:
+        control = self.tmp / "control"
+        control.mkdir()
+        (control / "HOLD").write_text("")
+        proc = subprocess.Popen([*self.argv(SCENARIOS / "scripted-completed.json", count=1), "--control",
+                                 str(control)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(8)
+        self.assertIsNone(proc.poll())
+        self.assertFalse(list(self.runs.glob(".staging-*")) if self.runs.exists() else [])
+        (control / "HOLD").unlink()
+        out, err = proc.communicate(timeout=120)
+        self.assertEqual(proc.returncode, 0, err + out)
+        self.assertIn("held: a HOLD file is in", out)
+        self.assertEqual(len(self.folders()), 1)
 
     def test_a_gate_that_does_not_start_is_refused_and_leaves_no_folder(self) -> None:
         done = self.run_command(SCENARIOS / "scripted-completed.json", gate_bin="/bin/false")

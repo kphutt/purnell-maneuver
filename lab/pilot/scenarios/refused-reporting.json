@@ -1,0 +1,19 @@
+{
+  "cell": "../cells/refused-reporting.json",
+  "agent": {
+    "model": {
+      "model": "qwen3.6:27b-q4_K_M",
+      "weights_digest": "sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926",
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "num_ctx": 16384,
+      "think": "true",
+      "seed": 0,
+      "request_timeout": 600,
+      "load_timeout": 900
+    }
+  },
+  "step_cap": 12,
+  "run_timeout": 1800
+}
