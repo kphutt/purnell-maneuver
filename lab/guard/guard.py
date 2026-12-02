@@ -323,6 +323,14 @@ ENGINE = re.compile(r"pid_(\d+)_(luid_\w+?_phys_\d+_eng_\d+)_engtype_")
 PROCESS = re.compile(r"pid_(\d+)_luid_")
 
 
+def steady(before: float | None, after: float | None) -> float | None:
+    """Ollama's memory when it held still across nvidia-smi's reading, or None: either reading
+    missing, or the two apart by more than MISMATCH_MB, as while a model loads."""
+    if before is None or after is None or abs(after - before) > MISMATCH_MB:
+        return None
+    return after
+
+
 def process_vram_mb(items: list[tuple[str, float]], ollama_pids: set[int]) -> float | None:
     """The dedicated GPU memory Ollama's processes hold, in MB, from Windows' per-process GPU
     memory counters (bytes), a process loading the model included. None when Windows lists no
@@ -825,14 +833,15 @@ class WindowsMachine:
         now = self._times()
         cpu = cpu_pct(self.times, now)
         self.times = now
-        # The per-process counters, nvidia-smi and the process list are read back to back, so
-        # Ollama's memory and the GPU's whole use come from the same moment.
-        engines, memory = self.counter_items()
-        util, used, total, temp = self._gpu()
+        # Ollama's memory is read just before and just after nvidia-smi's whole use, so the two
+        # can be compared; memory that moves between them (a load) is taken as unknown.
         procs = self.processes()
+        engines, before = self.counter_items()
+        util, used, total, temp = self._gpu()
+        after = self.counter_items()[1]
         pids = {p["pid"] for p in procs if p["name"].lower() in OLLAMA_NAMES}
-        ollama_vram, others_vram, free, on_gpu, other_models = gpu_view(used, total, self._ps(), self.model,
-                                                                        process_vram_mb(memory, pids))
+        ollama = steady(process_vram_mb(before, pids), process_vram_mb(after, pids))
+        ollama_vram, others_vram, free, on_gpu, other_models = gpu_view(used, total, self._ps(), self.model, ollama)
         # The time is for the log only.
         return Sample(t=round(time.time(), 3), cpu_pct=cpu, ram_avail_mb=self._ram_avail_mb(),  # nomut: Number
                       gpu_util_pct=util, gpu_mem_mb=used, gpu_temp_c=temp, ollama_vram_mb=ollama_vram,

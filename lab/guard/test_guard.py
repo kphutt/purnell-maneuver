@@ -310,6 +310,15 @@ class Gpu(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(guard.gpu_view(*args), want)
 
+    def test_ollamas_memory_counts_only_when_it_holds_still_across_nvidia_smi(self) -> None:
+        self.assertEqual(guard.steady(18000.0, 18000.0), 18000.0)
+        self.assertEqual(guard.steady(18000.0, 18256.0), 18256.0)
+        self.assertEqual(guard.steady(18256.0, 18000.0), 18000.0)
+        self.assertIsNone(guard.steady(18000.0, 18256.1), "a load moving memory under the reading")
+        self.assertIsNone(guard.steady(18256.1, 18000.0), "an unload moving memory under the reading")
+        self.assertIsNone(guard.steady(None, 18000.0))
+        self.assertIsNone(guard.steady(18000.0, None))
+
     def test_ollamas_gpu_memory_is_its_processes_dedicated_memory(self) -> None:
         luid = "luid_0x00000000_0x0001673C_phys_0"
         items = [(f"pid_27388_{luid}", 18840 * 2**20), (f"pid_1928_{luid}", 8638 * 2**20),
@@ -1084,9 +1093,13 @@ class WindowsParts(unittest.TestCase):
         machine._ram_avail_mb = lambda: 9000.0
         eng = "luid_0x0_0x1_phys_0_eng_0_engtype_3D"
         mem = "luid_0x0_0x1_phys_0"
-        machine.counter_items = lambda: (
-            [(f"pid_3_{eng}", 90.0), (f"pid_4_{eng}", 20.0), (f"pid_2_{eng}", 5.0)],
-            [(f"pid_3_{mem}", 18000 * 2**20), (f"pid_2_{mem}", 432 * 2**20), (f"pid_4_{mem}", 900 * 2**20)])
+        readings = [
+            ([(f"pid_3_{eng}", 90.0), (f"pid_4_{eng}", 20.0), (f"pid_2_{eng}", 5.0)],
+             [(f"pid_3_{mem}", 17900 * 2**20), (f"pid_2_{mem}", 432 * 2**20), (f"pid_4_{mem}", 900 * 2**20)]),
+            ([(f"pid_3_{eng}", 1.0)],
+             [(f"pid_3_{mem}", 18000 * 2**20), (f"pid_2_{mem}", 432 * 2**20), (f"pid_4_{mem}", 900 * 2**20)]),
+        ]
+        machine.counter_items = lambda: readings.pop(0)
         sample = machine.sample()
         self.assertEqual(asdict_but_t(sample), {
             "cpu_pct": 75.0, "ram_avail_mb": 9000.0, "gpu_util_pct": 60.0, "gpu_mem_mb": 20000.0, "gpu_temp_c": 55.0,
@@ -1095,6 +1108,7 @@ class WindowsParts(unittest.TestCase):
             "model_on_gpu": True, "wsl_mb": 3.0, "ollama_mb": 2.0})
         self.assertEqual(machine.times, (25, 50, 50))
         self.assertGreater(sample.t, 1.0e9)
+        self.assertEqual(readings, [], "the counters are read once before nvidia-smi and once after")
 
     def test_the_process_list_grows_its_buffer_or_refuses(self) -> None:
         machine = bare()

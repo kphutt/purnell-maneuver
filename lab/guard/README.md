@@ -65,9 +65,10 @@ programs' GPU memory is the total used less the dedicated GPU memory of Ollama's
 model at all, so the loading process's memory would read as other programs'. A process loading
 the model is one of Ollama's, so its memory counts as Ollama's from its first byte. `size_vram`
 says whether the model is wholly on the GPU, and what other models left loaded in Ollama hold,
-which is not free for the pilot's model. Ollama's processes reading more than the GPU's whole
-use (another GPU, or readings taken apart) count as unknown. When nvidia-smi, the per-process counters or
-`/api/ps` cannot be read, the figure is unknown, and a whole window of that holds the pilot.
+which is not free for the pilot's model. Ollama's processes are read just before and just
+after nvidia-smi; when the two readings differ by more than 256 MB (a load or an unload under
+way), or Ollama's processes read more than the GPU's whole use (another GPU), the figure counts
+as unknown. When nvidia-smi, the per-process counters or `/api/ps` cannot be read, the figure is unknown, and a whole window of that holds the pilot.
 While the model is not loaded, the ceiling is judged on other programs' memory, Ollama's other
 models and the model's need, so a load under way is not counted twice. Other programs' GPU use
 comes from Windows' own per-process GPU engine counters (`\GPU Engine(*)\Utilization
@@ -167,5 +168,10 @@ processes, RAM, CPU times and GPU engine counters) and changes only its own prio
 - The model's need counts the KV cache as f16 and no other buffer by name;
   the margin covers the rest until a load shows the real `size_vram`.
 - Other programs' GPU memory counts every Ollama process as Ollama's, so another model loaded
-  in Ollama by hand is not counted as another program's.
+  in Ollama by hand is not counted as another program's. Its share of the ceiling comes from
+  its `size_vram`, which leaves out its KV cache and CUDA context, so that share reads low.
+- A counter reading that loses Ollama's entry while keeping others reads Ollama's memory as
+  other programs', which holds the pilot rather than letting it through.
+- A counter that fails now and then while the pilot runs holds only after a whole window of
+  failures.
 - Lowering `vmmemWSL` needs admin rights, which the guard does not ask for.
