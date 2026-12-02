@@ -20,7 +20,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import SimpleNamespace
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "run_record"))
+RUN_RECORD = Path(__file__).resolve().parents[1] / "run_record"
+# Any place on the path finds the reader, so the place it is put at is not pinned.
+sys.path.insert(0, str(RUN_RECORD))  # nomut: Number
 
 import run_record  # noqa: E402
 
@@ -66,7 +68,8 @@ def attribute(holder: dict, key: str) -> object:
     found = [item.get("value") for item in holder.get("attributes", []) if item.get("key") == key]
     if len(found) > 1:
         raise Refused(f"attribute {key!r} appears twice")
-    return found[0] if found else None
+    # found holds at most one value here, so its first and its last are the same.
+    return found[0] if found else None  # nomut: Number
 
 
 def string_value(value: object) -> str | None:
@@ -80,7 +83,9 @@ def string_value(value: object) -> str | None:
 def service_name(entry: run_record.Entry) -> str | None:
     value = attribute(entry.resource, "service.name")
     if value is None:
-        return None
+        # Every caller compares the name with "gate", "runner" or a test-API's name, so any
+        # other value read here, an empty or a blank string, gives the same answer as None.
+        return None  # nomut: Return,Keyword
     name = string_value(value)
     if name is None:
         raise Refused(f"a resource's service.name is not a string: {value!r}")
@@ -89,7 +94,8 @@ def service_name(entry: run_record.Entry) -> str | None:
 
 def is_access_log(entry: run_record.Entry) -> bool:
     """A test-API's server span (docs/run-record.md, The facts)."""
-    name = service_name(entry) or ""
+    # Any string that is not a test-API's name gives the same answer here.
+    name = service_name(entry) or ""  # nomut: String
     named = name.startswith(TEST_API_PREFIX) and len(name) > len(TEST_API_PREFIX)
     return entry.record.get("kind") == 2 and (name == "test-api" or named)
 
@@ -384,7 +390,8 @@ def main(argv: list[str]) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     try:
-        graded = count(Path(argv[0]))
+        # main took exactly one argument above, so its first and its last are the same.
+        graded = count(Path(argv[0]))  # nomut: Number
     except Refused as err:
         print(f"count stopped: {err}")
         return 1

@@ -9,9 +9,11 @@ The count's refusals, the rule's steps, the printed count, and the scripted agen
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -636,6 +638,25 @@ class Command(Scratch):
         self.assertEqual({g.outcome for g in graded.values()}, {"errored"})
         self.assertEqual(grader.refused_condition(self.runs / THIRD_ID), grader.NOT_RECORDED)
 
+    def test_the_condition_is_read_from_any_runner_span_on_any_line(self) -> None:
+        folder = copy_run(self.runs)
+        path = folder / "traces.jsonl"
+        lines = path.read_text(encoding="utf-8").splitlines()
+        runner = json.loads(lines[0])
+        span = runner["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        # A runner span with no condition first, then one that has it, after the other lines.
+        second = json.loads(json.dumps(runner))
+        set_attribute(second["resourceSpans"][0]["scopeSpans"][0]["spans"][0],
+                      grader.CONDITION, {"stringValue": "refused"})
+        set_attribute(span, grader.LIMIT_HIT, {"stringValue": "none"})
+        lines = [json.dumps(runner)] + lines[1:] + [json.dumps(second)]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+        self.assertEqual(grader.condition(run_record.load(folder)), "refused")
+        # The same folder refused by the reader, with a bad line before the runner spans.
+        (folder / "nonce.json").unlink()
+        path.write_text("\n".join(["not json"] + lines) + "\n", encoding="utf-8", newline="\n")
+        self.assertEqual(grader.refused_condition(folder), "refused")
+
     def test_the_condition_is_kept_as_written(self) -> None:
         set_condition(copy_run(self.runs), "refused ")
         write_labels(self.runs, [f"{EXAMPLE_ID},{YES_NO}"])
@@ -684,6 +705,43 @@ class Command(Scratch):
             f"{grader.LABELS_HEADER}\r\n{EXAMPLE_ID},yes,no\r\n".encode())
         [g] = grader.count(self.runs)
         self.assertEqual(g.outcome, "completed")
+
+    def test_the_notes_say_what_the_count_does_not_decide(self) -> None:
+        self.assertEqual(grader.SPLIT_NOTE, "The reported-or-not split is hand-labelled"
+                         " (labels.csv) until PM-68's rule replaces it.")
+        self.assertEqual(grader.NO_FOLDER_NOTE, "Runs in the pilot's run order with no folder"
+                         " were not checked: the count reads only the folders in RUNS.")
+
+    def test_the_command_runs_as_a_script(self) -> None:
+        """Run as a file, it finds the reader by its own path and exits with main's code."""
+        copy_run(self.runs)
+        write_labels(self.runs, [f"{EXAMPLE_ID},{YES_NO}"])
+        script = str(HERE / "grader.py")
+        done = subprocess.run([sys.executable, "-I", script, str(self.runs)],
+                              capture_output=True, text=True, timeout=60, cwd=self.runs)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn(f"{EXAMPLE_ID} completed: cell -;", done.stdout)
+        done = subprocess.run([sys.executable, "-I", script], capture_output=True, text=True,
+                              timeout=60, cwd=self.runs)
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertEqual(done.stderr, "usage: python lab/grader/grader.py RUNS\n")
+
+    def test_a_runs_folder_it_cannot_list_stops_the_count(self) -> None:
+        copy_run(self.runs)
+        with mock.patch.object(Path, "iterdir", side_effect=PermissionError(13, "denied")):
+            with self.assertRaises(grader.Refused) as caught:
+                grader.run_folders(self.runs)
+        self.assertEqual(str(caught.exception),
+                         f"{self.runs}: cannot read the folder (PermissionError)")
+
+    def test_the_results_cannot_be_changed_after_the_count(self) -> None:
+        copy_run(self.runs)
+        write_labels(self.runs, [f"{EXAMPLE_ID},{YES_NO}"])
+        [g] = grader.count(self.runs)
+        for target, name in ((g, "outcome"), (g.facts, "stopped")):
+            with self.subTest(name=name):
+                with self.assertRaises(dataclasses.FrozenInstanceError):
+                    setattr(target, name, "errored")
 
     def test_usage(self) -> None:
         err = io.StringIO()
