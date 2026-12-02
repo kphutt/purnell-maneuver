@@ -598,7 +598,8 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
             except Interrupted:
                 if not run.started:
                     raise
-                run.outcome = launch.INTERRUPTED
+                # A run that ended on its own just before the signal keeps the outcome it had.
+                run.outcome = run.outcome or launch.INTERRUPTED
             finally:
                 # The first Ctrl-C or SIGTERM holds the signals itself, so none after it lands here.
                 signals.hold()

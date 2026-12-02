@@ -604,6 +604,34 @@ class Pieces(Scratch):
                 self.assertEqual(seen, [(True, ("n", "c"), ("settings", run.lab.wiring.srt, run.agent_dir, cfg.ports),
                                          "x", 60.0)])
 
+    def test_an_interrupt_as_the_run_ends_keeps_the_outcome_it_had(self) -> None:
+        cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp), "--count", "1"])
+        for outcome, want in (("answered", "answered"), ("", "interrupted")):
+            with self.subTest(outcome=outcome):
+                run = launch.Run(staging=self.tmp / f".staging-late-{outcome or 'none'}")
+
+                def make_run(cfg, run, binaries, model):  # noqa: ANN001, ANN202
+                    run.lab = mock.Mock(run_id=RUN_ID, wiring=mock.Mock(srt={}))
+                    run.staging.mkdir()
+                    run.folder.mkdir()
+
+                def sandboxed(run, *a, outcome=outcome):  # noqa: ANN001, ANN202
+                    run.started = True
+                    run.outcome = outcome
+                    raise runner.Interrupted()
+
+                with mock.patch.object(launch, "Run", return_value=run), \
+                        mock.patch.object(launch, "make_run", side_effect=make_run), \
+                        mock.patch.object(launch, "sandboxed", side_effect=sandboxed), \
+                        mock.patch.object(runner, "sandbox_settings", return_value={}), \
+                        mock.patch.object(runner, "scripted_command", return_value="x"), \
+                        mock.patch.object(runner, "manifest", return_value={}), \
+                        mock.patch.object(run, "stop_parts"), \
+                        mock.patch.object(runner, "finish", side_effect=lambda c, r, *a: (Path("done"), r.outcome)):
+                    final, got = runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None,
+                                                 runner.Signals())
+                self.assertEqual((final, got.outcome), ((Path("done"), want), want))
+
     def test_an_interrupt_before_srt_starts_leaves_no_folder(self) -> None:
         cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp), "--count", "1"])
 

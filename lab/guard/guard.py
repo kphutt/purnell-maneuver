@@ -86,6 +86,9 @@ class Thresholds:
     def check(self) -> None:
         if not (self.interval > 0 and self.window >= self.interval and self.stop_samples >= 1):
             raise ValueError("interval must be above 0, window at least one interval, stop_samples 1 or more")
+        if self.stop_samples > self.samples:
+            # The guard keeps one window of samples, so a longer run of them never comes.
+            raise ValueError(f"stop_samples must be at most the {self.samples} samples of one window")
         if not (self.cpu_resume < self.cpu_hold and self.gpu_resume_c < self.gpu_hold_c
                 and self.others_vram_resume_mb < self.others_vram_hold_mb
                 and self.others_util_resume < self.others_util_hold):
@@ -127,12 +130,21 @@ def _mean(recent: list[Sample], name: str) -> float | None:
     return statistics.fmean(values) if values else None
 
 
+def gpu_unread(s: Sample) -> bool:
+    """The sample lacks a GPU reading a hold is judged on: nvidia-smi's memory or temperature, or
+    the memory free for the model, which also needs Ollama's /api/ps."""
+    return s.gpu_mem_mb is None or s.gpu_temp_c is None or s.vram_free_mb is None
+
+
 def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
     """Each condition at its hold level now, with why. CPU and other programs' GPU use count
-    only as a mean over a full window, so a short burst holds nothing."""
+    only as a mean over a full window, so a short burst holds nothing. A GPU not read for a
+    whole window holds too: the guard fails closed rather than run with no GPU check."""
     out: dict[str, str] = {}
     last = recent[-1]
     full = len(recent) >= th.samples
+    if full and all(gpu_unread(s) for s in recent):
+        out["gpu_unreadable"] = f"gpu not read for {th.window:g} s"
     cpu = _mean(recent, "cpu_pct")
     if full and cpu is not None and cpu >= th.cpu_hold:
         # A CPU hold needs a full window, where not_cleared names it too, so the key is not read alone.
@@ -184,7 +196,7 @@ def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
         return ["window"]
     out = []
     # A GPU reading missing anywhere in the window keeps a hold: it may be what holds it.
-    if any(s.gpu_mem_mb is None or s.gpu_temp_c is None for s in recent):
+    if any(gpu_unread(s) for s in recent):
         out.append("gpu_unreadable")
     cpu = _mean(recent, "cpu_pct")
     if cpu is not None and cpu >= th.cpu_resume:

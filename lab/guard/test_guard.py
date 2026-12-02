@@ -69,7 +69,11 @@ class Step(unittest.TestCase):
             ("gpu hot", R, [OK, s(gpu=80)], False, False, H, "gpu 80 C"),
             ("gpu just under", R, [s(gpu=79.9)], False, False, R, ""),
             ("two reasons", R, [s(ram=5000, gpu=85)], False, False, H, "ram 5000 MB available; gpu 85 C"),
-            ("unreadable metrics", R, [NONE] * 3, False, False, R, ""),
+            ("unreadable metrics, a window long", R, [NONE] * 3, False, False, H, "gpu not read for 15 s"),
+            ("unreadable metrics, less than a window", R, [NONE] * 2, False, False, R, ""),
+            ("nvidia-smi failing for a window", R, [s(gpu=None, used=None)] * 3, False, False, H, "gpu not read"),
+            ("/api/ps failing for a window", R, [s(free=None)] * 3, False, False, H, "gpu not read for 15 s"),
+            ("the gpu read once in a window", R, [s(free=None), OK, s(free=None)], False, False, R, ""),
             ("too little gpu memory to load the model", R, [s(free=15000)], False, False, H,
              "gpu 15000 MB free for the model, needs 20000"),
             ("just enough gpu memory", R, [s(free=20000)], False, False, R, ""),
@@ -107,7 +111,8 @@ class Step(unittest.TestCase):
             ("resume", H, [s(cpu=69.9, ram=8192, gpu=74.9, others=3583, util=29.9, free=20000)] * 3, False, False, R,
              "pressure cleared"),
             ("resume with only the cpu, ram and other programs' use unreadable", H,
-             [s(None, None, others=None, util=None, free=None)] * 3, False, False, R, "pressure cleared"),
+             [s(None, None, others=None, util=None)] * 3, False, False, R, "pressure cleared"),
+            ("held, the memory free for the model unreadable once", H, [OK, s(free=None), OK], False, False, H, ""),
             ("held, the gpu unreadable for the whole window", H, [NONE] * 3, False, False, H, ""),
             ("held, the gpu temperature unreadable once", H, [OK, s(gpu=None), OK], False, False, H, ""),
             ("held, the gpu memory unreadable once", H, [OK, OK, s(used=None)], False, False, H, ""),
@@ -170,6 +175,11 @@ class Step(unittest.TestCase):
     def test_thresholds_that_cannot_work_are_refused(self) -> None:
         guard.Thresholds().check()
         guard.Thresholds(interval=0.5, window=0.5, stop_samples=1, vram_ceiling_mb=0.5).check()
+        guard.Thresholds(interval=5, window=10, stop_samples=2).check()
+        with self.assertRaisesRegex(ValueError, "^stop_samples must be at most the 2 samples of one window$"):
+            guard.Thresholds(interval=5, window=10, stop_samples=3).check()
+        with self.assertRaisesRegex(ValueError, "^stop_samples must be at most the 12 samples of one window$"):
+            guard.Thresholds(stop_samples=13).check()
         for change, text in (({"interval": 0}, "interval must be above 0, window at least one interval, stop_samples"
                                                " 1 or more"),
                              ({"cpu_resume": 90}, "each resume level must be below its hold level"),

@@ -78,7 +78,9 @@ The runner reads the files itself (`--control`), so the operator's files work wi
 the guard. The guard never removes the operator's files, and clears its own at start and on
 every way out. A stop is final: the guard holds the stop until the command ends. It writes a
 new file before it removes the old one, so going from a hold to a stop never leaves neither.
-A GPU reading that is missing anywhere in a window (`nvidia-smi` failing) keeps a hold in place.
+A GPU reading that is missing anywhere in a window (`nvidia-smi` or Ollama's `/api/ps`
+failing) keeps a hold in place, and a GPU not read for a whole window holds the pilot, so the
+guard fails closed rather than run with no GPU check.
 Lowering and putting back take one lock, so a console close that puts priorities back on its
 own thread waits for a lowering under way to finish.
 
@@ -101,7 +103,7 @@ window, so a short burst holds nothing.
 | `--window` | 60 s | the span a mean and a resume are judged over | no outside source |
 | `--cpu-hold`, `--cpu-resume` | 90%, 70% | hold on system CPU over a window | no outside source |
 | `--ram-hold-mb`, `--ram-resume-mb` | 6144, 8192 | hold on available RAM | no outside source; about a tenth of the machine's RAM |
-| `--ram-stop-mb`, `--stop-samples` | 2048, 2 | stop when available RAM is under this for this many samples in a row | no outside source |
+| `--ram-stop-mb`, `--stop-samples` | 2048, 2 | stop when available RAM is under this for this many samples in a row, at most one window's worth | no outside source |
 | `--gpu-hold-c`, `--gpu-resume-c` | 80 °C, 75 °C | hold on GPU temperature | 4 °C under the target temperature `nvidia-smi -q -d TEMPERATURE` reports for the card the pilot runs on (84 °C) |
 | `--vram-margin-mb` | 1024 | added to the model's files and KV cache to give its need | no outside source; checked against `size_vram` once the model loads, which every sample logs |
 | (computed) | the model's need | hold while the model is not wholly on the GPU and the GPU has less free than its need | the scenario's model and `num_ctx`, read from Ollama |
