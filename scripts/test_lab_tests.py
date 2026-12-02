@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import contextlib
 import io
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -75,6 +77,26 @@ class Main(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertEqual(err, f"no test folders found under {lab}\n")
+
+
+class RunAsAScript(unittest.TestCase):
+    """The hook and CI run the file itself, so its exit status is what they see."""
+
+    def run_copy(self, body: str) -> int:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "scripts").mkdir()
+            shutil.copy(ROOT / "scripts" / "lab_tests.py", root / "scripts")
+            make_lab(root, {"a": body})
+            return subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py")], capture_output=True
+            ).returncode
+
+    def test_exit_status_is_0_for_a_passing_lab(self):
+        self.assertEqual(self.run_copy(PASSING), 0)
+
+    def test_exit_status_is_1_for_a_failing_lab(self):
+        self.assertEqual(self.run_copy(FAILING), 1)
 
 
 if __name__ == "__main__":
