@@ -355,12 +355,21 @@ def process_vram_mb(items: list[tuple[str, float]], ollama_pids: set[int],
     return round(sum(value for pid, value in here if pid in ollama_pids) / MIB, 1)
 
 
+def started_by_ollama(proc: dict, by_pid: dict[int, dict]) -> bool:
+    """Whether `ollama.exe` started this process. Windows reuses process ids, and a child keeps
+    its parent's id after the parent exits, so a parent that started after the child holds a
+    reused id: the child's real parent is gone."""
+    parent = by_pid.get(proc["ppid"])
+    return (parent is not None and parent["name"].lower() == OLLAMA_SERVER
+            and parent["created"] <= proc["created"])
+
+
 def ollama_pids(procs: list[dict]) -> set[int]:
     """Ollama's own processes: every `ollama.exe` and its tray app, and each `llama-server.exe`
     that `ollama.exe` started. A llama.cpp server started on its own is another program."""
-    names = {p["pid"]: p["name"].lower() for p in procs}
+    by_pid = {p["pid"]: p for p in procs}
     return {p["pid"] for p in procs if p["name"].lower() in OLLAMA_NAMES
-            and (p["name"].lower() != "llama-server.exe" or names.get(p["ppid"]) == OLLAMA_SERVER)}
+            and (p["name"].lower() != "llama-server.exe" or started_by_ollama(p, by_pid))}
 
 
 def pick_nvidia(adapters: list[tuple[int, int, int]]) -> tuple[int, int] | None:
@@ -474,11 +483,11 @@ class Priorities:
         return f"{proc['pid']}:{proc['created']}"  # nomut: String
 
     def targets(self, procs: list[dict]) -> list[dict]:
-        names = {p["pid"]: p["name"].lower() for p in procs}
+        by_pid = {p["pid"]: p for p in procs}
         out = []
         for p in procs:
             name = p["name"].lower()
-            if name in VM_NAMES or (name in RUNNER_NAMES and names.get(p["ppid"]) == OLLAMA_SERVER):
+            if name in VM_NAMES or (name in RUNNER_NAMES and started_by_ollama(p, by_pid)):
                 out.append(p)
         return out
 

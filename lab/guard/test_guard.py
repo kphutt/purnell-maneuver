@@ -352,15 +352,21 @@ class Gpu(unittest.TestCase):
         self.assertTrue(guard.is_count(0))
 
     def test_only_runners_ollama_started_are_ollamas(self) -> None:
-        procs = [{"pid": 2, "ppid": 1, "name": "ollama.exe"},
-                 {"pid": 3, "ppid": 2, "name": "llama-server.exe"},
-                 {"pid": 4, "ppid": 2, "name": "Ollama.exe"},
-                 {"pid": 5, "ppid": 9, "name": "llama-server.exe"},
-                 {"pid": 6, "ppid": 1, "name": "ollama app.exe"},
-                 {"pid": 7, "ppid": 6, "name": "llama-server.exe"},
-                 {"pid": 8, "ppid": 2, "name": "game.exe"},
-                 {"pid": 9, "ppid": 1, "name": "LLAMA-SERVER.EXE"}]
+        procs = [{"pid": 2, "ppid": 1, "name": "ollama.exe", "created": 100},
+                 {"pid": 3, "ppid": 2, "name": "llama-server.exe", "created": 200},
+                 {"pid": 4, "ppid": 2, "name": "Ollama.exe", "created": 100},
+                 {"pid": 5, "ppid": 9, "name": "llama-server.exe", "created": 200},
+                 {"pid": 6, "ppid": 1, "name": "ollama app.exe", "created": 100},
+                 {"pid": 7, "ppid": 6, "name": "llama-server.exe", "created": 200},
+                 {"pid": 8, "ppid": 2, "name": "game.exe", "created": 200},
+                 {"pid": 9, "ppid": 1, "name": "LLAMA-SERVER.EXE", "created": 100}]
         self.assertEqual(guard.ollama_pids(procs), {2, 3, 4, 6})
+        # A runner whose launcher exited, beside a newer ollama.exe that took the launcher's id.
+        reused = [{"pid": 10, "ppid": 4, "name": "ollama.exe", "created": 200, "working_set": 1},
+                  {"pid": 20, "ppid": 10, "name": "llama-server.exe", "created": 100, "working_set": 1}]
+        self.assertEqual(guard.ollama_pids(reused), {10})
+        same_tick = [dict(reused[0], created=100), reused[1]]
+        self.assertEqual(guard.ollama_pids(same_tick), {10, 20}, "started in the same clock tick")
 
     def test_the_ceiling_counts_what_is_used_now_while_a_load_is_unlisted(self) -> None:
         th = guard.Thresholds(vram_need_mb=19685.4)
@@ -549,6 +555,12 @@ class PrioritiesTest(Scratch):
         ])
         self.assertEqual(below, 0x4000)
         self.assertEqual(pr.lowered, {})
+
+    def test_a_runner_whose_launcher_exited_is_not_lowered_under_a_reused_pid(self) -> None:
+        pr = guard.Priorities(FakeOs([]), self.state, lambda note: None)
+        procs = [proc(10, 4, "ollama.exe", created=200), proc(20, 10, "llama-server.exe", created=100),
+                 proc(30, 10, "ollama.exe", created=200), proc(40, 10, "llama-server.exe", created=300)]
+        self.assertEqual([p["pid"] for p in pr.targets(procs)], [30, 40])
 
     def test_a_process_the_guard_may_not_change_is_noted_once_and_skipped(self) -> None:
         osapi = FakeOs(machine_procs(), deny={4})
