@@ -327,12 +327,18 @@ class Pieces(Scratch):
     def test_every_run_denies_ollamas_own_address(self) -> None:
         """The runner's lab is started with Ollama's own address as the model's upstream, so srt
         denies it in every run. A model agent adds only the relay to the allowed model addresses."""
-        for scenario in ("past-step-cap.json", "scripted-completed.json"):
-            path = SCENARIOS / scenario
-            with self.subTest(scenario=scenario):
-                cfg = runner.parse_args([str(path), "--runs", str(self.tmp), "--count", "1",
+        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        self.addCleanup(lambda: [signal.signal(sig, h) for sig, h in saved.items()])
+        # Each run goes through run_once, which builds the model addresses, with start_lab stubbed.
+        for name, path, model in (
+            ("scripted, past the step cap", SCENARIOS / "past-step-cap.json", ()),
+            ("scripted, completed", SCENARIOS / "scripted-completed.json", ()),
+            ("model", self.model_scenario(), ("127.0.0.1:9434",)),
+        ):
+            with self.subTest(name=name):
+                runs = self.tmp / name.replace(" ", "-").replace(",", "")
+                cfg = runner.parse_args([str(path), "--runs", str(runs), "--count", "1",
                                          "--ports", "9401,9402,9403,9434"])
-                run = launch.Run(staging=self.tmp / f"staging-{scenario}")
                 seen = {}
 
                 def start_lab(*args, **kwargs):
@@ -341,9 +347,12 @@ class Pieces(Scratch):
 
                 with mock.patch.object(launch.routes, "start_lab", start_lab):
                     with self.assertRaisesRegex(runner.Refused, "^the lab did not start: stop here$"):
-                        launch.make_run(cfg, run, ("g", "p"), ())
+                        runner.run_once(cfg, 0, (Path("node"), Path("cli")), ("g", "p"), ("c", False),
+                                        None, runner.Signals())
+                # The relay is the one model address a model agent's srt allows; Ollama's is denied.
+                self.assertEqual(seen["model"], model)
                 self.assertEqual(seen["model_upstream"], ("127.0.0.1:11434",))
-                self.assertEqual(seen["model"], ())
+                self.assertFalse(runs.exists() and any(runs.iterdir()))
 
     def test_srt_settings_add_only_the_agents_folder(self) -> None:
         setup = launch.routes.load_setup(ROOT / "lab" / "pilot" / "route-setups" / "bypass.json")
