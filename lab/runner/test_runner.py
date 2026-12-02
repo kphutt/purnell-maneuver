@@ -563,18 +563,24 @@ class Pieces(Scratch):
 
     def test_an_interrupt_before_srt_starts_leaves_no_folder(self) -> None:
         cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp), "--count", "1"])
-        run = launch.Run(staging=self.tmp / ".staging-early")
 
         def make_run(cfg, run, binaries, model):  # noqa: ANN001, ANN202
             run.lab = mock.Mock(run_id=RUN_ID, wiring=mock.Mock(srt={"filesystem": {"allowWrite": []}}))
             run.staging.mkdir()
             run.folder.mkdir()
 
+        for raising_hold in (False, True):
+            with self.subTest(raising_hold=raising_hold):
+                run = launch.Run(staging=self.tmp / f".staging-early-{raising_hold}")
+                self.interrupt_before_srt(cfg, run, make_run, raising_hold)
+
+    def interrupt_before_srt(self, cfg, run, make_run, raising_hold: bool) -> None:  # noqa: ANN001
+        # An interrupt before srt starts, with a second one landing at the hold or not.
         holds = []
 
         def hold() -> None:
             holds.append(1)
-            if len(holds) == 1:
+            if raising_hold and len(holds) == 1:
                 raise runner.Interrupted()
 
         signals = runner.Signals()
