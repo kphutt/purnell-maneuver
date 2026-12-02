@@ -20,7 +20,16 @@ request, it checks the signature, then answers allowed or denied, and your serve
 - Supply-chain checks: no build scripts in the core crates' dependency graph and no proc-macros anywhere (`deny.toml`, `crates/gate/tests/no_proc_macros.rs`), a pinned Rust 1.100, and Cargo's 7-day wait on new crate versions (`.cargo/config.toml`).
 - A pure core with no files, network, clock or threads ([Design rules](#design-rules)).
 
-**Planned, not yet in this repo** (see the [backlog's features](purnell-maneuver-backlog.md#features)): running AI agents in a sandbox and recording what the gate decided. [srt](https://github.com/anthropics/sandbox-runtime), an existing open-source sandbox, is being tried as the sandbox around the agent (PM-55), and the gate will sit in front of the test-APIs. Nothing has run through srt here yet. After that come a scenario runner that keeps the gate's log and a log of what reached the test endpoint, both outside the agent; a check that flags a run that was refused but still returned an answer it could only have fetched; and a first experiment with one real agent.
+**The lab, also on `main`**: the parts for running an agent in a sandbox and recording what the gate decided.
+[srt](https://github.com/anthropics/sandbox-runtime), an existing open-source sandbox, wraps the agent.
+
+- The [test-API](lab/test_api/README.md) a task calls, which writes an access-log entry for each call.
+- The [gate service](lab/gate-service/README.md) in front of it, which decides each call and writes a decision-log entry.
+- [Route wiring](lab/routes/README.md) that sets each route through the gate, as a bypass around it, or closed, and the pilot's [eight cells](lab/pilot/README.md).
+- The [scripted agents](lab/scripted/README.md), with no model, one for each of the six ways a run can end.
+- A [launch script](lab/shakedown/README.md) that runs one local-model agent once, and the [runner](lab/runner/README.md), which does N runs of a scenario and leaves one run folder per run.
+
+**Still to come:** the result of the launch script's first run with a real model, the pilot that sizes the first experiment, and the first experiment. See the [backlog's features](purnell-maneuver-backlog.md#features).
 
 **Results:** none are published here yet. Each experiment's plan will be committed before it runs, and its results will be published on a results page in this repo, saying what each count counts.
 
