@@ -29,7 +29,8 @@ repos:
         stages: [pre-commit]
 
       # Standard-library Python, so no dependencies. All of these run on every commit, as CI runs
-      # them on every pull request: the check, a copy with a broken row it must refuse, then that refusal's own test.
+      # them on every pull request: the check, a copy with a broken row it must refuse, that refusal's own test,
+      # and the lab test runner's own test.
       - id: check-backlog
         name: check the backlog files
         entry: python scripts/check_backlog.py purnell-maneuver PM .
