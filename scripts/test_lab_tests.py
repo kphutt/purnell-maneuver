@@ -44,6 +44,8 @@ class TestFolders(unittest.TestCase):
             self.assertEqual(lab_tests.test_folders(lab), [lab / "a", lab / "b"])
 
     def test_it_finds_every_test_file_in_the_real_lab(self):
+        # rglob, where the script globs one level: a test file nested deeper fails here
+        # instead of being missed.
         found = {p.parent for p in (ROOT / "lab").rglob("test*.py")}
         self.assertEqual(found, set(lab_tests.test_folders()))
 
