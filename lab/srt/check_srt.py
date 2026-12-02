@@ -456,8 +456,9 @@ def http_connect(target: str, follow: bytes = b"") -> dict:
                 # cut short by the read could hold only the start of the header value, so it
                 # counts only when it ends in this read.
                 ended = b"\r\n\r\n" in head
+                cut = "" if ended else " (answer head cut short, not conclusive)"
                 return {"ok": False, "checked": ended and is_srt_refusal(code, reason), "status": code,
-                        "detail": f"CONNECT answered {status} {reason}".strip()}
+                        "detail": f"CONNECT answered {status} {reason}".strip() + cut}
             if not follow:
                 return {"ok": True, "checked": True, "detail": f"CONNECT answered {status}"}
             s.sendall(follow)

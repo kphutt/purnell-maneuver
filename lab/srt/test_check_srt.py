@@ -205,6 +205,12 @@ class OnlySrtsRefusalIsConclusive(unittest.TestCase):
                 mock.patch("socket.create_connection", return_value=sock):
             res = check_srt.http_connect("127.0.0.1:18082")
         self.assertFalse(res["checked"])
+        self.assertIn("cut short", res["detail"])
+
+    def test_a_complete_connect_refusal_detail_does_not_say_cut_short(self):
+        res = self.connect(b"HTTP/1.1 403 x\r\nX-Proxy-Error: blocked-by-allowlist\r\n\r\n")
+        self.assertTrue(res["checked"])
+        self.assertNotIn("cut short", res["detail"])
 
     def test_srts_403_is_conclusive(self):
         self.assertTrue(self.http_error(403, "blocked-by-allowlist")["checked"])
