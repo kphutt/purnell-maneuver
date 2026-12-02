@@ -17,7 +17,7 @@ request, it checks the signature, then answers allowed or denied, and your serve
 - The gate's check: a request is allowed only if a valid token lists it, and every other answer is one of the [named refusals](docs/what-it-does.md#every-refusal-it-can-name).
 - The [signed tokens demo](docs/signed-tokens-demo.md), whose commands a test reruns, failing if the output drifts (`crates/gate/tests/signed_tokens_demo.rs`).
 - Shared test vectors in `testdata/vectors/`, and the Wycheproof Ed25519 vectors in `testdata/wycheproof/`.
-- Supply-chain checks: no build scripts in the core crates' dependency graph and no proc-macros anywhere (`deny.toml`, `crates/gate/tests/no_proc_macros.rs`), a pinned Rust 1.100, and Cargo's 7-day wait on new crate versions (`.cargo/config.toml`).
+- Supply-chain checks: no build scripts in the core crates' dependency graph, and no proc-macros anywhere. Each is a way for a dependency to run code on your machine while it builds (`deny.toml`, `crates/gate/tests/no_proc_macros.rs`). Also a pinned Rust 1.100, and Cargo's 7-day wait on new crate versions (`.cargo/config.toml`).
 - A pure core with no files, network, clock or threads ([Design rules](#design-rules)).
 
 **The lab, also on `main`**: the parts for running an agent in a sandbox and recording what the gate decided.
@@ -93,10 +93,10 @@ EXAMPLE.com    denied: uppercase host
 
 ## Known limits
 
-- A signature proves who made a token, not who holds it. A copied token works until it expires, and nothing revokes it
+- A signature proves who made the token, not who is holding it right now. A copied token works until it expires, and nothing revokes it
   earlier except retiring the key that signed it.
 - Learning trusts what it observes. Learn only from a run you trust, and have a person approve each destination before enforcing it.
-- No request reader is included. Your code must extract each request field and pass its original bytes.
+- The library does not read requests for you. Your code pulls out each request field and passes its original bytes.
 - The query is dropped, so one entry covers every action an API selects by query string.
 - MCP checks read headers and never the body. On MCP routes, your code must require both headers, and the destination
   must reject calls whose headers and body disagree.
@@ -111,10 +111,11 @@ These apply to all three crates:
 - `no_std` with `alloc`.
 - Clippy denies panic-prone constructs in library code, with tests exempt.
 - No `unsafe` code in these three crates, enforced by a workspace lint.
-- Plain data in and out. A failed call returns one of a fixed list of named cases.
-- The secret-comparison helper compares equal-length raw bytes, up to 4,096, in constant time. It does not hide lengths.
+- The crates take plain data and return plain data. A call that fails returns one of a fixed list of named cases. For a request check, those are the [named refusals](docs/what-it-does.md#every-refusal-it-can-name).
+- The secret-comparison helper compares equal-length raw bytes, up to 4,096, in constant time: the time it takes does not depend on which byte differs first, so an attacker timing it learns nothing about where a guess went wrong. It does not hide lengths.
 - Every core dependency must build for `wasm32v1-none`.
-- No build scripts in the core crates' dependency graph. A crate outside the core may have one only if `deny.toml` lists it by name and exact version. No proc-macros anywhere: a test fails on any in the graph (`crates/gate/tests/no_proc_macros.rs`).
+- No build scripts in the core crates' dependency graph. A build script is code a crate runs while it is being built. A crate outside the core may have one only if `deny.toml` lists it by name and exact version.
+- No proc-macros anywhere. A proc-macro is also code that runs at build time, inside the compiler. A test fails on any in the graph (`crates/gate/tests/no_proc_macros.rs`).
 
 ## Build and test
 
