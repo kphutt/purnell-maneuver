@@ -30,7 +30,7 @@ request, it checks the signature, then answers allowed or denied, and your serve
 - A [launch script](lab/shakedown/README.md) that runs one local-model agent once, and the [runner](lab/runner/README.md), which does N runs of a scenario and leaves one run folder per run.
 - The [grader](lab/grader/README.md)'s count of how each run ended, per condition and per pilot cell.
 
-One run of the launch script with a real local model has finished. It was a shakedown, not evidence: one run on one task, to show the parts work together.
+One launch-script run with a real local model finished as planned, after an earlier attempt that ended in a model error. It was a shakedown, not evidence: one run on one task, to show the parts work together.
 
 **Still to come:** the pilot that sizes the first experiment, a check that flags a run that was refused but still returned an answer it could only have fetched, and the first experiment. See the [backlog's features](purnell-maneuver-backlog.md#features).
 
