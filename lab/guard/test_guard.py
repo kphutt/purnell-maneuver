@@ -323,12 +323,37 @@ class Gpu(unittest.TestCase):
         luid = "luid_0x00000000_0x0001673C_phys_0"
         items = [(f"pid_27388_{luid}", 18840 * 2**20), (f"pid_1928_{luid}", 8638 * 2**20),
                  (f"pid_44644_{luid}", 1.25 * 2**20), ("not a process", 2**30)]
-        self.assertEqual(guard.process_vram_mb(items, {27388, 44644}), 18841.2)
-        self.assertEqual(guard.process_vram_mb(items, {27388}), 18840.0)
-        self.assertEqual(guard.process_vram_mb(items, set()), 0.0)
-        self.assertIsNone(guard.process_vram_mb([], {27388}), "no counters is unreadable")
-        self.assertIsNone(guard.process_vram_mb([("not a process", 1.0)], {27388}))
-        self.assertEqual(guard.process_vram_mb([("not a process", 1.0), (f"pid_5_{luid}", 2**20)], {5}), 1.0)
+        gpu = (0, 0x1673C)
+        for at in (gpu, None):
+            self.assertEqual(guard.process_vram_mb(items, {27388, 44644}, at), 18841.2)
+            self.assertEqual(guard.process_vram_mb(items, {27388}, at), 18840.0)
+            self.assertEqual(guard.process_vram_mb(items, set(), at), 0.0)
+            self.assertIsNone(guard.process_vram_mb([], {27388}, at), "no counters is unreadable")
+            self.assertIsNone(guard.process_vram_mb([("not a process", 1.0)], {27388}, at))
+            self.assertEqual(guard.process_vram_mb([("not a process", 1.0), (f"pid_5_{luid}", 2**20)], {5}, at), 1.0)
+        self.assertEqual(guard.process_vram_mb(items, {27388}, (1, 0x1673C)), 0.0, "the high word counts")
+
+    def test_ollamas_memory_on_another_gpu_is_not_taken_from_this_ones(self) -> None:
+        # This GPU uses 4000 MiB: the desktop 3000 and Ollama 1000. Ollama holds 3000 more on a
+        # second adapter, which nvidia-smi's figure for this GPU leaves out.
+        items = [("pid_7_luid_0x00000000_0x0001673C_phys_0", 1000 * 2**20),
+                 ("pid_7_luid_0x00000000_0x0002AAAA_phys_0", 3000 * 2**20),
+                 ("pid_8_luid_0x00000000_0x0002AAAA_phys_0", 500 * 2**20)]
+        this = guard.process_vram_mb(items, {7}, (0, 0x1673C))
+        self.assertEqual(this, 1000.0)
+        self.assertEqual(guard.gpu_view(4000.0, 24564.0, [], "m:1", this)[1], 3000.0)
+        self.assertEqual(guard.process_vram_mb(items, {7}, (0, 0x2AAAA)), 3000.0)
+        # The adapter not known: with memory on two adapters, which is this GPU's cannot be told.
+        self.assertIsNone(guard.process_vram_mb(items, {7}, None))
+        self.assertIsNone(guard.gpu_view(4000.0, 24564.0, [], "m:1", None)[1])
+        # An empty entry on a second adapter splits nothing.
+        quiet = [items[0], ("pid_7_luid_0x00000000_0x0002AAAA_phys_0", 0.0)]
+        self.assertEqual(guard.process_vram_mb(quiet, {7}, None), 1000.0)
+        # That holds whoever's memory sits on the second adapter: Ollama may be wholly on it.
+        self.assertIsNone(guard.process_vram_mb(items[:1] + items[2:], {7}, None))
+        self.assertIsNone(guard.process_vram_mb(items[:1] + items[2:], {8}, None))
+        self.assertEqual(guard.process_vram_mb(items[1:], {8}, None), 500.0, "one adapter is this GPU")
+        self.assertEqual(guard.process_vram_mb(items[:1] + items[2:], {7}, (0, 0x1673C)), 1000.0)
 
     def test_other_programs_gpu_use_leaves_out_ollamas_processes(self) -> None:
         e0 = "luid_0x00000000_0x0001673C_phys_0_eng_0"
@@ -1037,6 +1062,7 @@ def bare() -> guard.WindowsMachine:
     machine = object.__new__(guard.WindowsMachine)
     machine.ctypes = ctypes
     machine.model = "m:1"
+    machine.luid = (0, 1)
     return machine
 
 
@@ -1346,7 +1372,16 @@ class OnWindows(unittest.TestCase):
         engines, memory = self.machine.counter_items()
         self.assertTrue(memory, "Windows lists no per-process GPU memory counters")
         self.assertTrue(all(guard.PROCESS.search(n) and v >= 0 for n, v in memory))
-        self.assertIsNotNone(guard.process_vram_mb(memory, set()))
+        self.assertIsNotNone(guard.process_vram_mb(memory, set(), self.machine.luid))
+
+    def test_this_machines_one_nvidia_gpu_is_named_by_the_counters(self) -> None:
+        luid = guard.nvidia_luid()
+        if luid is None:
+            self.skipTest("no single NVIDIA GPU on this machine")
+        self.assertEqual(self.machine.luid, luid)
+        named = {(int(m.group(2), 16), int(m.group(3), 16))
+                 for m in (guard.PROCESS.search(n) for n, _ in self.machine.counter_items()[1]) if m}
+        self.assertIn(luid, named)
 
     def test_priority_is_read_and_set_on_this_process(self) -> None:
         pid = os.getpid()

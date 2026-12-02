@@ -320,7 +320,8 @@ def gpu_view(used_mb: float | None, total_mb: float | None, ps: list[dict] | Non
 
 
 ENGINE = re.compile(r"pid_(\d+)_(luid_\w+?_phys_\d+_eng_\d+)_engtype_")
-PROCESS = re.compile(r"pid_(\d+)_luid_")
+PROCESS = re.compile(r"pid_(\d+)_luid_(0x[0-9A-Fa-f]+)_(0x[0-9A-Fa-f]+)_")
+NVIDIA = 0x10DE  # the PCI vendor id DXGI gives NVIDIA's adapters
 
 
 def steady(before: float | None, after: float | None) -> float | None:
@@ -331,15 +332,63 @@ def steady(before: float | None, after: float | None) -> float | None:
     return after
 
 
-def process_vram_mb(items: list[tuple[str, float]], ollama_pids: set[int]) -> float | None:
-    """The dedicated GPU memory Ollama's processes hold, in MB, from Windows' per-process GPU
-    memory counters (bytes), a process loading the model included. None when Windows lists no
-    such counter, so a guard that cannot read them holds."""
+def process_vram_mb(items: list[tuple[str, float]], ollama_pids: set[int],
+                    luid: tuple[int, int] | None) -> float | None:
+    """The dedicated GPU memory Ollama's processes hold on the GPU nvidia-smi reads, in MB,
+    from Windows' per-process GPU memory counters (bytes), a process loading the model
+    included. `luid` is that GPU's adapter id (high, low); each counter names its adapter, so
+    memory on any other adapter is left out. When the adapter is not known and the counters show
+    memory on more than one adapter, Ollama's share of this GPU cannot be told, and is None. None too when Windows lists no such
+    counter, so a guard that cannot read them holds."""
     found = [(PROCESS.search(name), value) for name, value in items]
-    found = [(int(m.group(1)), value) for m, value in found if m]
+    found = [(int(m.group(1)), (int(m.group(2), 16), int(m.group(3), 16)), value) for m, value in found if m]
     if not found:
         return None
-    return round(sum(value for pid, value in found if pid in ollama_pids) / MIB, 1)
+    mine = [(at, value) for pid, at, value in found if pid in ollama_pids]
+    if luid is not None:
+        return round(sum(value for at, value in mine if at == luid) / MIB, 1)
+    if len({at for pid, at, value in found if value > 0}) > 1:
+        return None
+    return round(sum(value for at, value in mine) / MIB, 1)
+
+
+def nvidia_luid() -> tuple[int, int] | None:
+    """The adapter id (high, low) of this machine's one NVIDIA GPU, from DXGI, the id Windows'
+    GPU counters name. None when DXGI cannot be read or lists no NVIDIA GPU or more than one,
+    since nvidia-smi's first GPU then cannot be told apart for certain."""
+    import ctypes
+
+    class Desc(ctypes.Structure):
+        _fields_ = [("description", ctypes.c_wchar * 128), ("vendor", ctypes.c_uint), ("device", ctypes.c_uint),
+                    ("subsys", ctypes.c_uint), ("revision", ctypes.c_uint), ("video", ctypes.c_size_t),
+                    ("system", ctypes.c_size_t), ("shared", ctypes.c_size_t), ("low", ctypes.c_uint32),
+                    ("high", ctypes.c_int32), ("flags", ctypes.c_uint)]
+
+    def call(obj: ctypes.c_void_p, index: int, *types) -> object:  # noqa: ANN002
+        table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
+        return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(table[index])
+
+    # IDXGIFactory1's interface id.
+    iid = (ctypes.c_ubyte * 16)(*bytes.fromhex("78ae0a776ff2ba4da829253c83d1b387"))
+    factory = ctypes.c_void_p()
+    try:
+        if ctypes.WinDLL("dxgi").CreateDXGIFactory1(iid, ctypes.byref(factory)) or not factory:
+            return None
+    except (OSError, AttributeError):
+        # Reached only on a Windows without DXGI.
+        return None  # pragma: no mutate
+    found = set()
+    index = 0
+    adapter = ctypes.c_void_p()
+    # Slot 12 is EnumAdapters1, 10 GetDesc1 and 2 Release, in DXGI's fixed interface layout.
+    while not call(factory, 12, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p))(factory, index, ctypes.byref(adapter)):
+        desc = Desc()
+        if not call(adapter, 10, ctypes.POINTER(Desc))(adapter, ctypes.byref(desc)) and desc.vendor == NVIDIA:
+            found.add((desc.high & 0xFFFFFFFF, desc.low))
+        call(adapter, 2)(adapter)  # nomut: Number
+        index += 1
+    call(factory, 2)(factory)  # nomut: Number
+    return found.pop() if len(found) == 1 else None
 
 
 def others_gpu_util(items: list[tuple[str, float]], ollama_pids: set[int]) -> float | None:
@@ -691,6 +740,7 @@ class WindowsMachine:
 
         self.ctypes, self.wintypes = ctypes, wintypes
         self.ollama, self.model, self.nvidia = ollama, model, nvidia
+        self.luid = nvidia_luid()
         self.k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         self.ntdll = ctypes.WinDLL("ntdll")
         self.pdh = ctypes.WinDLL("pdh")
@@ -840,7 +890,7 @@ class WindowsMachine:
         util, used, total, temp = self._gpu()
         after = self.counter_items()[1]
         pids = {p["pid"] for p in procs if p["name"].lower() in OLLAMA_NAMES}
-        ollama = steady(process_vram_mb(before, pids), process_vram_mb(after, pids))
+        ollama = steady(process_vram_mb(before, pids, self.luid), process_vram_mb(after, pids, self.luid))
         ollama_vram, others_vram, free, on_gpu, other_models = gpu_view(used, total, self._ps(), self.model, ollama)
         # The time is for the log only.
         return Sample(t=round(time.time(), 3), cpu_pct=cpu, ram_avail_mb=self._ram_avail_mb(),  # nomut: Number

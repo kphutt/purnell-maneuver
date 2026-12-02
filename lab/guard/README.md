@@ -67,8 +67,11 @@ the model is one of Ollama's, so its memory counts as Ollama's from its first by
 says whether the model is wholly on the GPU, and what other models left loaded in Ollama hold,
 which is not free for the pilot's model. Ollama's processes are read just before and just
 after nvidia-smi; when the two readings differ by more than 256 MB (a load or an unload under
-way), or Ollama's processes read more than the GPU's whole use (another GPU), the figure counts
-as unknown. When nvidia-smi, the per-process counters or `/api/ps` cannot be read, the figure is unknown, and a whole window of that holds the pilot.
+way), or Ollama's processes read more than the GPU's whole use, the figure counts as unknown.
+Each counter names its GPU by adapter id, and only Ollama's memory on the GPU nvidia-smi reads
+is counted. That GPU is found through DXGI as the machine's one NVIDIA adapter. With no NVIDIA
+adapter or more than one, it is not known for certain, and a reading with memory on more than
+one adapter counts as unknown. When nvidia-smi, the per-process counters or `/api/ps` cannot be read, the figure is unknown, and a whole window of that holds the pilot.
 While the model is not loaded, the ceiling is judged on other programs' memory, Ollama's other
 models and the model's need, so a load under way is not counted twice. Other programs' GPU use
 comes from Windows' own per-process GPU engine counters (`\GPU Engine(*)\Utilization
@@ -116,7 +119,7 @@ window, so a short burst holds nothing.
 | `--ram-hold-mb`, `--ram-resume-mb` | 6144, 8192 | hold on available RAM | no outside source; about a tenth of the machine's RAM |
 | `--ram-stop-mb`, `--stop-samples` | 2048, 2 | stop when available RAM is under this for this many samples in a row, at most one window's worth | no outside source |
 | `--gpu-hold-c`, `--gpu-resume-c` | 80 °C, 75 °C | hold on GPU temperature | 4 °C under the target temperature `nvidia-smi -q -d TEMPERATURE` reports for the card the pilot runs on (84 °C) |
-| `--vram-margin-mb` | 1024 | added to the model's files and KV cache to give its need | no outside source; checked against `size_vram` once the model loads, which every sample logs |
+| `--vram-margin-mb` | 1024 | added to the model's files and KV cache to give its need | no outside source; checked once the model loads against the GPU memory of Ollama's processes (`ollama_vram_mb`, which every sample logs and which holds the KV cache and CUDA context `size_vram` leaves out) |
 | (computed) | the model's need | hold while the model is not wholly on the GPU and the GPU has less free than its need | the scenario's model and `num_ctx`, read from Ollama |
 | `--vram-ceiling-mb` | 23552 | hold while the GPU's memory in use, or, while the model is not loaded, other programs' memory plus the model's need, would pass this | the maintainer's limit for the pilot: about 23 GB of the card's 24 GB, leaving the rest to the desktop |
 | `--others-vram-hold-mb`, `--others-vram-resume-mb` | 4608, 3584 | hold while other programs hold this much GPU memory | no outside source; the hold level is about what the card has left beside the model's need, and the resume level sits above what a desktop on its own holds |
