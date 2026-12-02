@@ -29,7 +29,7 @@ request, it checks the signature, then answers allowed or denied, and your serve
 - The [scripted agents](lab/scripted/README.md), with no model, one for each of the six ways a run can end.
 - A [launch script](lab/shakedown/README.md) that runs one local-model agent once, and the [runner](lab/runner/README.md), which does N runs of a scenario and leaves one run folder per run.
 
-**Still to come:** the result of the launch script's first run with a real model, the pilot that sizes the first experiment, and the first experiment. See the [backlog's features](purnell-maneuver-backlog.md#features).
+**Still to come:** the result of the launch script's first run with a real model, the pilot that sizes the first experiment, a check that flags a run that was refused but still returned an answer it could only have fetched, and the first experiment. See the [backlog's features](purnell-maneuver-backlog.md#features).
 
 **Results:** none are published here yet. Each experiment's plan will be committed before it runs, and its results will be published on a results page in this repo, saying what each count counts.
 
