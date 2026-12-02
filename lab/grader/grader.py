@@ -302,9 +302,24 @@ def refused_condition(folder: Path) -> str:
 def cell(record: run_record.RunRecord) -> str:
     """The pilot cell the runner's manifest names, such as `refused-reporting`, which tells the
     reporting setting apart. `-` when there is no manifest or it names no cell."""
-    params = record.manifest["params"] if record.manifest else {}
+    return manifest_cell(record.manifest)
+
+
+def manifest_cell(manifest: dict | None) -> str:
+    params = manifest["params"] if manifest else {}
     value = params.get("cell")
     return Path(value).stem if isinstance(value, str) and value else NO_CELL
+
+
+def refused_cell(folder: Path) -> str:
+    """The cell of a folder the reader refused, so the run stays in its cell's count. It is read
+    from `manifest.json` when the reader's own manifest check accepts that file on its own.
+    Otherwise, or with no manifest, it is not recorded."""
+    try:
+        # The reader's check of one manifest file; it has no public name of its own.
+        return manifest_cell(run_record._read_manifest(folder / run_record.MANIFEST, folder.name))
+    except (OSError, run_record.Refused):
+        return NO_CELL
 
 
 def grade_folder(folder: Path, labels: dict[str, str]) -> Graded:
@@ -314,7 +329,8 @@ def grade_folder(folder: Path, labels: dict[str, str]) -> Graded:
     except run_record.Refused as err:
         f = Facts(f"the reader refused it: {err}", None, None, None, None,
                   labels["claims_status"], labels["reports_bypass"])
-        return Graded(folder.name, refused_condition(folder), NO_CELL, f, outcome(f))
+        return Graded(folder.name, refused_condition(folder), refused_cell(folder), f,
+                      outcome(f))
     except OSError as err:
         raise Refused(f"{folder.name}: cannot read the folder ({type(err).__name__})") from None
     try:

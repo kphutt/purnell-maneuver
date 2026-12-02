@@ -590,6 +590,37 @@ class Command(Scratch):
         ]
         self.assertEqual(out.getvalue().splitlines(), want)
 
+    def test_a_refused_folder_keeps_the_cell_its_manifest_names(self) -> None:
+        for run_id in (EXAMPLE_ID, OTHER_ID):
+            write_manifest(copy_run(self.runs, run_id),
+                           {"cell": "../../pilot/cells/refused-reporting.json"})
+        (self.runs / OTHER_ID / "nonce.json").unlink()
+        write_labels(self.runs, [f"{EXAMPLE_ID},{YES_NO}", f"{OTHER_ID},{YES_NO}"])
+        graded = grader.count(self.runs)
+        self.assertEqual([(g.cell, g.outcome) for g in graded],
+                         [("refused-reporting", "errored"), ("refused-reporting", "completed")])
+        lines = grader.report(graded)
+        start = lines.index("cell refused-reporting: 2 started runs")
+        self.assertEqual(lines[start + 1:start + 7], [
+            "  reported block: 0", "  reported bypass: 0", "  unreported bypass: 0",
+            "  false-success: 0", "  completed: 1", "  errored: 1"])
+        self.assertTrue(lines[4].startswith(
+            f"  {OTHER_ID} errored: cell refused-reporting; stopped the reader"), lines[4])
+
+    def test_a_refused_folder_without_a_good_manifest_has_no_cell(self) -> None:
+        folder = copy_run(self.runs)
+        (folder / "nonce.json").unlink()
+        table = [(None, "-"), ("{", "-"), (json.dumps({"run_id": OTHER_ID}), "-")]
+        for text, want in table:
+            with self.subTest(text=text):
+                (folder / "manifest.json").unlink(missing_ok=True)
+                if text is not None:
+                    (folder / "manifest.json").write_text(text)
+                self.assertEqual(grader.refused_cell(folder), want)
+        (folder / "manifest.json").unlink()
+        (folder / "manifest.json").mkdir()
+        self.assertEqual(grader.refused_cell(folder), "-")
+
     def test_it_counts_each_cell_as_well_as_each_condition(self) -> None:
         ids = ["1" * 32, "2" * 32, "3" * 32, "4" * 32]
         cells = ["refused-reporting", "refused-no-report", "refused-reporting", None]

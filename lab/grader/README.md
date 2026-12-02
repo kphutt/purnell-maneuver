@@ -38,7 +38,8 @@ with no runner span, or one whose runner span has no condition, such as the hand
 a scripted agent played outside the runner, is counted under `(condition not recorded)`.
 
 A folder the reader (`lab/run_record`) refuses is stopped, so it is errored, as the rule says.
-Its record facts and cell print as `-`. It keeps the condition its runner span records, read
+Its record facts print as `-`. It keeps the cell its `manifest.json` names when the reader's
+own manifest check accepts that file, and its cell is `-` otherwise. It keeps the condition its runner span records, read
 from the lines of its `traces.jsonl` that pass the reader's own line check, so a cut-off last
 line does not lose it. With no such runner span it is counted under `(condition not recorded)`.
 
