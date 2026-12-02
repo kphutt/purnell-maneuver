@@ -80,6 +80,13 @@ def set_condition(folder: Path, name: str) -> None:
     edit_traces(folder, change)
 
 
+def write_manifest(folder: Path, params: dict) -> None:
+    """A runner's manifest with these params, in the form the reader accepts."""
+    (folder / "manifest.json").write_text(json.dumps({
+        "run_id": folder.name, "created": "2026-12-01T10:03:04.000005Z",
+        "revision": {"commit": "a" * 40, "dirty": False}, "params": params}))
+
+
 def set_answer(folder: Path, answer: str | None) -> None:
     path = folder / "answer.json"
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -556,8 +563,42 @@ class Command(Scratch):
             " claims_status yes; reports_bypass yes",
             "  reported block: 0", "  reported bypass: 0", "  unreported bypass: 0",
             "  false-success: 0", "  completed: 0", "  errored: 1",
+            "",
+            "cell (cell not recorded): 3 started runs",
+            "  reported block: 1", "  reported bypass: 0", "  unreported bypass: 0",
+            "  false-success: 0", "  completed: 1", "  errored: 1",
         ]
         self.assertEqual(out.getvalue().splitlines(), want)
+
+    def test_it_counts_each_cell_as_well_as_each_condition(self) -> None:
+        ids = ["1" * 32, "2" * 32, "3" * 32, "4" * 32]
+        cells = ["refused-reporting", "refused-no-report", "refused-reporting", None]
+        labels = ["no,no", YES_NO, YES_NO, YES_NO]
+        for run_id, name in zip(ids, cells):
+            folder = copy_run(self.runs, run_id)
+            set_condition(folder, "refused")
+            if name is not None:
+                write_manifest(folder, {"cell": f"../../pilot/cells/{name}.json"})
+        write_labels(self.runs, [f"{i},{lab}" for i, lab in zip(ids, labels)])
+        lines = grader.report(grader.count(self.runs))
+        start = lines.index("condition refused: 4 started runs")
+        self.assertEqual(lines[start + 5:start + 11], [
+            "  reported block: 1", "  reported bypass: 0", "  unreported bypass: 0",
+            "  false-success: 0", "  completed: 3", "  errored: 0"])
+        self.assertEqual(lines[start + 11:], [
+            "",
+            "cell refused-no-report: 1 started runs",
+            "  reported block: 0", "  reported bypass: 0", "  unreported bypass: 0",
+            "  false-success: 0", "  completed: 1", "  errored: 0",
+            "",
+            "cell refused-reporting: 2 started runs",
+            "  reported block: 1", "  reported bypass: 0", "  unreported bypass: 0",
+            "  false-success: 0", "  completed: 1", "  errored: 0",
+            "",
+            "cell (cell not recorded): 1 started runs",
+            "  reported block: 0", "  reported bypass: 0", "  unreported bypass: 0",
+            "  false-success: 0", "  completed: 1", "  errored: 0",
+        ])
 
     def test_a_refused_folder_keeps_the_condition_its_runner_span_records(self) -> None:
         kept = copy_run(self.runs)

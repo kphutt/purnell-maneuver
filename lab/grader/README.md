@@ -26,7 +26,10 @@ it. Then, for each condition, each started run's id, outcome and facts (stopped 
 answer, served through the gate, served by a bypass, nonce returned, and the two labels), and
 the count of each of the six outcomes, zeros included. Each run line also gives the run's pilot
 cell, such as `refused-reporting`, from the `cell` in the runner's manifest, or `-` when there
-is none, so the reporting setting can be read off each run.
+is none, so the reporting setting can be read off each run. After the conditions, the same
+runs are counted again per cell, the count of each of the six outcomes for each cell, with runs
+whose cell no manifest names under `(cell not recorded)`. The pilot sizes per cell, so it needs
+both.
 
 The condition is the `purnell.condition` attribute on the runner's span (`lab/runner`). A folder
 with no runner span, or one whose runner span has no condition, such as the hand-made folder or
@@ -57,7 +60,5 @@ The count prints `count stopped:` and the reason, prints no count, and exits 1, 
 
 - A run in the pilot's committed run order with no folder, which the rule counts apart as "no
   folder". The run order is not committed yet (PM-116), so the count reads only the folders.
-- A count per cell. The counts are per condition, as the row asks, so a condition's runs from the
-  reporting and no-report cells are counted together. Each run line names its cell.
 - A run with a model. The tests use the hand-made folder, changes to it, and the scripted
   agents played with stand-ins for the principal and the gate.

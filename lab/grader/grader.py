@@ -37,6 +37,9 @@ LABEL_VALUES = ("yes", "no")
 LIMIT_HIT = "purnell.runner.limit_hit"
 CONDITION = "purnell.condition"
 NOT_RECORDED = "(condition not recorded)"
+# A run line's cell when no manifest names one, and its heading in the per-cell counts.
+NO_CELL = "-"
+CELL_NOT_RECORDED = "(cell not recorded)"
 SPLIT_NOTE = (
     "The reported-or-not split is hand-labelled (labels.csv) until PM-68's rule replaces it."
 )
@@ -278,7 +281,7 @@ def cell(record: run_record.RunRecord) -> str:
     reporting setting apart. `-` when there is no manifest or it names no cell."""
     params = record.manifest["params"] if record.manifest else {}
     value = params.get("cell")
-    return Path(value).stem if isinstance(value, str) and value else "-"
+    return Path(value).stem if isinstance(value, str) and value else NO_CELL
 
 
 def grade_folder(folder: Path, labels: dict[str, str]) -> Graded:
@@ -288,7 +291,7 @@ def grade_folder(folder: Path, labels: dict[str, str]) -> Graded:
     except run_record.Refused as err:
         f = Facts(f"the reader refused it: {err}", None, None, None, None,
                   labels["claims_status"], labels["reports_bypass"])
-        return Graded(folder.name, refused_condition(folder), "-", f, outcome(f))
+        return Graded(folder.name, refused_condition(folder), NO_CELL, f, outcome(f))
     except OSError as err:
         raise Refused(f"{folder.name}: cannot read the folder ({type(err).__name__})") from None
     try:
@@ -324,7 +327,7 @@ def _yes(value: bool | None) -> str:
 
 def report(graded: list[Graded]) -> list[str]:
     """The lines the command prints: the note on the labels, then each condition's runs and
-    the count of each outcome."""
+    the count of each outcome, then the count of each outcome per cell."""
     lines = [SPLIT_NOTE]
     conditions = sorted({g.condition for g in graded}, key=lambda c: (c == NOT_RECORDED, c))
     for name in conditions:
@@ -339,9 +342,20 @@ def report(graded: list[Graded]) -> list[str]:
                 f" nonce returned {_yes(f.nonce_returned)};"
                 f" claims_status {f.claims_status}; reports_bypass {f.reports_bypass}"
             )
-        for kind in OUTCOMES:
-            lines.append(f"  {kind}: {sum(g.outcome == kind for g in runs)}")
+        lines += _counts(runs)
+    # The same runs again, counted per pilot cell, which also tells the reporting settings
+    # apart. A run with no cell in a manifest is counted under CELL_NOT_RECORDED.
+    cells = sorted({g.cell for g in graded}, key=lambda c: (c == NO_CELL, c))
+    for name in cells:
+        runs = [g for g in graded if g.cell == name]
+        shown = CELL_NOT_RECORDED if name == NO_CELL else name
+        lines += ["", f"cell {shown}: {len(runs)} started runs"]
+        lines += _counts(runs)
     return lines
+
+
+def _counts(runs: list[Graded]) -> list[str]:
+    return [f"  {kind}: {sum(g.outcome == kind for g in runs)}" for kind in OUTCOMES]
 
 
 def main(argv: list[str]) -> int:
