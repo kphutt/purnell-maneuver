@@ -2,6 +2,7 @@
 
 - `check_backlog.py` checks the three backlog files.
 - `check_backlog_bites.py` shows that `check_backlog.py` refuses a broken row, on a copy. `test_check_backlog_bites.py` tests it.
+- `lab_tests.py` runs every Python test under `lab/`, one folder at a time, in the pre-push hook and in CI. `test_lab_tests.py` tests it.
 - `mutants.py` runs mutation tests on the code a diff changes. `test_mutants.py` tests its rules.
 
 ## Mutation tests
