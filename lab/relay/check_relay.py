@@ -286,7 +286,8 @@ def port_taken(address: tuple[str, int]) -> bool:
     return False
 
 
-def reachable(address: tuple[str, int], timeout: float = 5) -> bool:
+# Seconds to wait for Ollama to accept a connection; a second either way changes nothing.
+def reachable(address: tuple[str, int], timeout: float = 5) -> bool:  # nomut: Number
     """True when a TCP connection to the address opens. It sends nothing, so Ollama loads no
     model."""
     try:

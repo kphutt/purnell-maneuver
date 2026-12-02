@@ -312,6 +312,66 @@ class Preflight(unittest.TestCase):
         sock.close()
         return address
 
+    def test_the_probes_answer_true_or_false(self):
+        held, gone = self.held(), self.free()
+        self.assertIs(cr.port_taken(held), True)
+        self.assertIs(cr.port_taken(gone), False)
+        self.assertIs(cr.reachable(held), True)
+        self.assertIs(cr.reachable(gone), False)
+
+    def test_every_cause_is_named_in_one_line(self):
+        relay_port, sentinel = self.held(), self.held()
+        gone = self.free()
+        causes = cr.preflight(relay_port, sentinel, gone)
+        self.assertEqual(len(causes), 3)
+        with mock.patch.object(cr, "preflight", return_value=causes), \
+                mock.patch.object(cr.sys, "platform", "linux"), \
+                mock.patch.object(cr.shutil, "which", return_value="/usr/bin/rg"), \
+                mock.patch.object(cr.check_srt, "pinned_tools", return_value=(Path("/n/v/bin/node"), Path("c"), "0")), \
+                mock.patch.object(cr, "gateways", return_value=["10.0.0.1"]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as stop:
+                cr.main_outside(argparse.Namespace(all_tries=False, windows_python=""))
+        self.assertEqual(str(stop.exception), "cannot run the check: " + "; ".join(causes))
+
+    def listeners_phase(self, sentinel_effect=None, relay_effect=None):
+        """main_outside past the preflight, with stand-ins for the listeners and srt."""
+        sentinel = mock.Mock()
+        relay_obj = mock.Mock()
+        relay_obj.start.return_value = relay_obj
+        with mock.patch.object(cr, "preflight", return_value=[]), \
+                mock.patch.object(cr.sys, "platform", "linux"), \
+                mock.patch.object(cr.shutil, "which", return_value="/usr/bin/rg"), \
+                mock.patch.object(cr.check_srt, "pinned_tools", return_value=(Path("/n/v/bin/node"), Path("c"), "0")), \
+                mock.patch.object(cr, "gateways", return_value=["10.0.0.1"]), \
+                mock.patch.object(cr.relay, "windows_path", return_value="C:/w.py"), \
+                mock.patch.object(cr, "Sentinel", side_effect=sentinel_effect, return_value=sentinel), \
+                mock.patch.object(cr.relay, "Relay", side_effect=relay_effect, return_value=relay_obj) as made, \
+                mock.patch.object(cr, "run_inside", return_value={"error": "stand-in"}) as inside, \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = cr.main_outside(argparse.Namespace(all_tries=False, windows_python="/w/python.exe"))
+        return code, sentinel, relay_obj, made, inside
+
+    def test_both_listeners_start_and_stop_around_the_call(self):
+        code, sentinel, relay_obj, made, inside = self.listeners_phase()
+        self.assertEqual(code, 1)
+        made.assert_called_once_with("/w/python.exe", "C:/w.py")
+        relay_obj.start.assert_called_once_with()
+        inside.assert_called_once()
+        sentinel.stop.assert_called_once_with()
+        relay_obj.stop.assert_called_once_with()
+
+    def test_a_listener_that_cannot_start_is_named_and_nothing_is_sent(self):
+        for where in ("sentinel", "relay"):
+            with self.subTest(where=where):
+                effects = {"sentinel_effect": OSError("taken")} if where == "sentinel" else \
+                    {"relay_effect": relay.OwnUpstream("own")}
+                with self.assertRaises(SystemExit) as stop:
+                    self.listeners_phase(**effects)
+                said = "taken" if where == "sentinel" else "own"
+                self.assertEqual(str(stop.exception),
+                                 f"cannot listen on 127.0.0.1:11436 and 127.0.0.1:11435: {said}")
+
     def test_all_clear_names_no_cause(self):
         ollama = self.held()
         self.assertEqual(cr.preflight(self.free(), self.free(), ollama), [])
@@ -377,6 +437,21 @@ class Preflight(unittest.TestCase):
         started.assert_not_called()
 
 
+class RelayMain(unittest.TestCase):
+    def test_a_relay_that_cannot_listen_stops_with_a_named_cause(self):
+        for effect, said in ((OSError("taken"), "taken"), (relay.OwnUpstream("own"), "own")):
+            with self.subTest(said=said):
+                with mock.patch.object(relay.sys, "platform", "linux"), \
+                        mock.patch.object(relay.sys, "argv", ["relay.py", "--windows-python", "/w/python.exe"]), \
+                        mock.patch.object(relay.shutil, "which", return_value="/w/python.exe"), \
+                        mock.patch.object(relay, "windows_path", return_value="C:/w.py"), \
+                        mock.patch.object(relay, "Relay", side_effect=effect) as made:
+                    with self.assertRaises(SystemExit) as stop:
+                        relay.main()
+                self.assertEqual(str(stop.exception), f"the relay cannot listen on 127.0.0.1:11435: {said}")
+                made.assert_called_once_with("/w/python.exe", "C:/w.py")
+
+
 class RelayShape(unittest.TestCase):
     def test_binds_only_loopback(self):
         with mock.patch.object(relay.socket, "socket") as sock:
@@ -412,7 +487,7 @@ class RelayShape(unittest.TestCase):
 
     def test_the_bind_probe_allows_reuse_as_the_relay_does(self):
         with mock.patch.object(cr.socket, "socket") as sock:
-            self.assertFalse(cr.port_taken(("127.0.0.1", 1)))
+            self.assertIs(cr.port_taken(("127.0.0.1", 1)), False)
         sock.return_value.setsockopt.assert_called_once_with(cr.socket.SOL_SOCKET, cr.socket.SO_REUSEADDR, 1)
         sock.return_value.close.assert_called_once_with()
 

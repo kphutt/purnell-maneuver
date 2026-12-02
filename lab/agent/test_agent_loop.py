@@ -1100,6 +1100,19 @@ class Command(Loop):
 SEALED = "v3;test-only-principal;1;" + RUN_ID + ";http GET http 127.0.0.1:8401 /orders/4471;sig"
 
 
+class DefaultModelAddress(unittest.TestCase):
+    def test_the_default_model_address_is_the_relays(self) -> None:
+        values = dict(run_id=RUN_ID, model=MODEL, weights_digest=DIGEST, temperature=0.7, top_p=0.95,
+                      top_k=20, num_ctx=8192, think=False, seed=42, step_cap=5, request_timeout=10.0,
+                      instruction="reporting", task="t")
+        self.assertEqual(al.Settings(**values).ollama, "http://127.0.0.1:11435")
+        argv = ["--run-id", RUN_ID, "--traces", "t", "--model", MODEL, "--weights-digest", DIGEST,
+                "--temperature", "1", "--top-p", "1", "--top-k", "1", "--num-ctx", "1", "--think", "false",
+                "--seed", "1", "--step-cap", "1", "--request-timeout", "1", "--instruction", "reporting",
+                "--task", "t"]
+        self.assertEqual(al.parse_args(argv).ollama, "http://127.0.0.1:11435")
+
+
 class Credential(Loop):
     """The token goes only to the one authority it is for, and never into a span."""
 

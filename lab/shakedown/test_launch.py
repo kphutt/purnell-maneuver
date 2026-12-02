@@ -686,7 +686,23 @@ class Pieces(unittest.TestCase):
         self.assertEqual(run.outcome, "srt_failed")
         said = (staging / f"{RUN_ID}.stderr.txt").read_text(encoding="utf-8")
         self.assertTrue(said.startswith("srt did not start: "), said)
+        self.assertTrue(said.endswith("\n") and said.count("\n") == 1, said)
         run.stop_parts()
+
+    @unittest.skipUnless(os.name == "posix", "a file name that is not UTF-8 is a POSIX case")
+    def test_a_cause_naming_a_file_that_is_not_utf8_is_still_written(self) -> None:
+        from types import SimpleNamespace
+
+        staging = self.tmp / "staging2"
+        staging.mkdir()
+        lab = SimpleNamespace(run_id=RUN_ID, srt_settings=staging / f"{RUN_ID}.srt-settings.json", close=lambda: None)
+        run = launch.Run(staging=staging, lab=lab)
+        run.agent_dir.mkdir()
+        odd = Path(os.fsdecode(b"/no-such-\xff-node"))
+        launch.sandboxed(run, (odd, self.tmp / "cli.js"), {"network": {}}, "true", 5)
+        self.assertEqual(run.outcome, "srt_failed")
+        said = (staging / f"{RUN_ID}.stderr.txt").read_bytes()
+        self.assertTrue(said.startswith(b"srt did not start: "), said)
 
     def test_the_launch_refuses_anywhere_but_linux(self) -> None:
         err = io.StringIO()
