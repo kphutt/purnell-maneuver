@@ -1,11 +1,13 @@
 """The runner: N runs of one scenario, one run folder each (backlog row PM-56).
 
-    python3 lab/runner/runner.py SCENARIO --runs DIR --count N
+    python3 lab/runner/runner.py SCENARIO --runs DIR --count N [--control DIR]
+    python3 lab/runner/runner.py --plan PLAN --start I --runs DIR --count N [--control DIR]
 
 Run it inside WSL or Linux from a login shell (srt needs `rg` on the PATH), after
 `python3 lab/srt/setup_srt.py`, from a clean checkout: a tree that differs from its commit is
 refused. A scenario file names a pilot cell, an agent (a scripted agent or our agent loop on a
-local model), a step cap and a per-run timeout. Every run starts its own lab from the cell's
+local model), a step cap and a per-run timeout. A plan file lists runs in order, each a
+scenario and the seed its model uses, and the runner runs N of its rows from row I. Every run starts its own lab from the cell's
 route setup and runs the agent inside srt, as the shakedown's launch script does, and the
 runner reuses that script's pieces. The README beside this file says what each run leaves and
 what each way out leaves behind.
@@ -14,14 +16,17 @@ what each way out leaves behind.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import math
 import os
+import re
 import secrets
 import shlex
 import shutil
 import signal
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -55,6 +60,19 @@ THINK = ("true", "false", *agent_loop.THINK_LEVELS)
 LIMIT_HIT = "purnell.runner.limit_hit"
 NO_LIMIT = "none"
 LIMITS = {"step_cap": "step_cap", launch.TIMEOUT: "timeout"}
+# The control folder's files (lab/guard): the operator's, made by hand, and the guard's.
+STOP_FILES = ("STOP", "guard-stop")
+HOLD_FILES = ("HOLD", "guard-hold")
+# The signals that stop the command: Ctrl-C, SIGTERM, and SIGHUP where there is one (a closed
+# terminal, or the Windows side of WSL going away). Windows has no SIGHUP, so the name is
+# checked where it exists, by the Linux test.
+STOP_SIGNALS = tuple(s for s in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None))  # nomut: String
+                     if s is not None)
+# Seconds between two looks at the control folder; a second either way changes no run.
+CONTROL_POLL = 2.0  # nomut: Number
+# How long Ollama keeps the model loaded after each load request: a whole number and a unit, or
+# -1 for as long as Ollama runs (Ollama's keep_alive).
+KEEP_ALIVE = re.compile(r"-1|[1-9][0-9]*[smh]")
 
 
 # ------------------------------------------------------------------------ the scenario
@@ -153,6 +171,12 @@ class Config:
     gate_bin: str
     principal_bin: str
     inside_python: str
+    plan: Path | None
+    start: int
+    plan_runs: tuple[Scenario, ...]
+    control: Path | None
+    keep_alive: str
+    ollama: str
 
     def __getattr__(self, name: str) -> object:
         # The model agent's settings, and nothing else, come from the scenario's model.
@@ -177,13 +201,117 @@ class Config:
     def is_model(self) -> bool:
         return self.scenario.model is not None
 
+    def for_run(self, index: int) -> Config:
+        """The command as run `index` sees it: under a plan, that row's scenario and seed."""
+        if not self.plan_runs:
+            return self
+        return dataclasses.replace(self, scenario=self.plan_runs[index])
+
+
+def _but_seed(model: dict) -> dict:
+    return {key: value for key, value in model.items() if key != "seed"}
+
+
+def load_plan(path: Path, start: int, count: int) -> tuple[Scenario, ...]:
+    """Rows start to start + count - 1 of a plan file, each its scenario with the row's seed,
+    or raise Refused. Every row runs a model agent with the same settings but the seed, since
+    the relay, the weights check and the load happen once per command. Paths are relative to
+    the plan."""
+    where = path.name
+    try:
+        data = run_record._strict_json(path.read_bytes().decode("utf-8"), where)
+    except (OSError, UnicodeDecodeError, run_record.Refused) as err:
+        raise Refused(f"{where}: cannot read the plan ({type(err).__name__})") from None
+    if not isinstance(data, dict) or set(data) != {"runs"} or not isinstance(data["runs"], list):
+        raise Refused(f"{where}: a plan is an object with exactly one key, runs, a list")
+    rows = data["runs"]
+    if start < 0 or start + count > len(rows):
+        raise Refused(f"{where}: rows {start} to {start + count - 1} are not all in its {len(rows)}")
+    out: list[Scenario] = []
+    for row in rows[start:start + count]:
+        if not isinstance(row, dict) or set(row) != {"scenario", "seed"} or not isinstance(row["scenario"], str):
+            raise Refused(f"{where}: each run has exactly the keys scenario and seed")
+        seed = row["seed"]
+        if not isinstance(seed, int) or isinstance(seed, bool) or not 0 <= seed < 2**63:
+            raise Refused(f"{where}: a seed is an integer from 0 to 2**63 - 1")
+        scenario_path = path.parent / row["scenario"]
+        scenario = load_scenario(scenario_path)
+        if scenario.model is None:
+            raise Refused(f"{where}: a plan's seed is a model's, so each run is a model agent")
+        changed = json.loads(json.dumps(scenario.data))
+        changed["agent"]["model"]["seed"] = row["seed"]
+        scenario = parse_scenario(json.dumps(changed), scenario_path)
+        # Every row so far already matches the first, so comparing with any of them is the same.
+        if out and _but_seed(scenario.model) != _but_seed(out[0].model):  # nomut: Number
+            raise Refused(f"{where}: every run in a plan has the same model settings but the seed")
+        out.append(scenario)
+    return tuple(out)
+
+
+def runner_outcome(folder: Path) -> str | None:
+    """The outcome on the runner's own span in a finished run folder, or None."""
+    try:
+        lines = (folder / "traces.jsonl").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    for line in lines:
+        try:
+            data = json.loads(line)
+            for rs in data["resourceSpans"]:
+                resource = {a["key"]: a["value"] for a in rs["resource"]["attributes"]}
+                if resource.get("service.name") != {"stringValue": SERVICE}:
+                    continue
+                for ss in rs["scopeSpans"]:
+                    for span in ss["spans"]:
+                        for a in span["attributes"]:
+                            if a["key"] == "purnell.runner.outcome":
+                                return a["value"]["stringValue"]
+        except (ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
+def rows_held(runs: Path, plan: str) -> dict[int, str | None]:
+    """Each row of `plan` that DIR holds a folder for, and that run's outcome."""
+    held: dict[int, str | None] = {}
+    if not runs.is_dir():
+        return held
+    for folder in runs.iterdir():
+        try:
+            params = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["params"]
+            if params.get("plan") != plan:
+                continue
+            row = params["plan_index"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        held[row] = runner_outcome(folder)
+    return held
+
+
+def check_rows(cfg: Config) -> None:
+    """A plan's rows run once each, in order, so a plan starts exactly as many runs as it has
+    rows: refuse a row DIR already holds, however its run ended, and a start that leaves the
+    row before it not run."""
+    held = rows_held(cfg.runs, scenario_name(cfg.plan))
+    for row in range(cfg.start, cfg.start + cfg.count):
+        if row in held:
+            raise Refused(f"row {row} of the plan is already in {cfg.runs}, ended {held[row]}; each row runs once")
+    before = cfg.start - 1
+    if before >= 0 and before not in held:
+        raise Refused(f"row {before} of the plan is not in {cfg.runs}; the rows run in order")
+
 
 def parse_args(argv: list[str]) -> Config:
     # The help texts are read by people only.
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # pragma: no mutate
-    p.add_argument("scenario", type=Path, help="the scenario file")  # nomut: String
+    p.add_argument("scenario", nargs="?", type=Path, help="the scenario file")  # nomut: String
+    p.add_argument("--plan", type=Path, help="a plan file, instead of a scenario")  # nomut: String
+    p.add_argument("--start", type=int, default=0, help="the plan's first row to run, from 0")  # nomut: String
     p.add_argument("--runs", required=True, type=Path, help="the folder the run folders go in")  # nomut: String
     p.add_argument("--count", required=True, type=int, help="how many runs, 1 or more")  # nomut: String
+    p.add_argument("--control", type=Path, help="the folder of STOP and HOLD files (lab/guard)")  # nomut: String
+    p.add_argument("--keep-alive", default="40m", help="how long Ollama keeps the model loaded after each load")  # nomut: String
+    p.add_argument("--ollama", default="", help="Ollama's own address, http://HOST:PORT, read only; default the ports' own")  # nomut: String
     # For the tests: other ports, a stand-in for winpipe.py, and binaries built beforehand.
     p.add_argument("--ports", default="", help=argparse.SUPPRESS)
     p.add_argument("--windows-python", default="", help=argparse.SUPPRESS)
@@ -194,13 +322,25 @@ def parse_args(argv: list[str]) -> Config:
     ns = p.parse_args(argv)
     if ns.count < 1:
         raise Refused("--count must be 1 or more")
+    if (ns.scenario is None) == (ns.plan is None):
+        raise Refused("give a scenario or --plan, not both")
+    if ns.plan is None and ns.start != 0:
+        raise Refused("--start reads a plan's rows, so it needs --plan")
+    if not KEEP_ALIVE.fullmatch(ns.keep_alive):
+        raise Refused("--keep-alive is a whole number and a unit, s, m or h, or -1")
+    plan_runs = load_plan(ns.plan, ns.start, ns.count) if ns.plan is not None else ()
     ports = launch.parse_ports(ns.ports)
-    cfg = Config(runs=ns.runs, count=ns.count, scenario=load_scenario(ns.scenario), ports=ports,
+    scenario = plan_runs[0] if plan_runs else load_scenario(ns.scenario)
+    cfg = Config(runs=ns.runs, count=ns.count, scenario=scenario, ports=ports,
                  windows_python=ns.windows_python, winpipe=ns.winpipe, gate_bin=ns.gate_bin,
-                 principal_bin=ns.principal_bin, inside_python=ns.inside_python)
+                 principal_bin=ns.principal_bin, inside_python=ns.inside_python, plan=ns.plan,
+                 start=ns.start, plan_runs=plan_runs, control=ns.control, keep_alive=ns.keep_alive,
+                 ollama=ns.ollama or f"http://{ports.address('ollama')}")
     if cfg.is_model:
         # Only the run's timeout is the scenario's own; the loop's rules check the rest.
         launch.check_settings(cfg)
+    if cfg.plan is not None:
+        check_rows(cfg)
     return cfg
 
 
@@ -215,14 +355,17 @@ def clean_revision(revision: tuple[str, bool]) -> tuple[str, bool]:
 
 
 def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
-    """Load the model before any run, through the relay, and refuse if it does not load.
+    """Load the model, through the relay, and refuse if it does not load.
 
-    A chat request with no messages only loads the model (Ollama's API docs). It is sent before
-    any run folder exists, so it is in no run's record, and a load that fails or passes
-    `load_timeout` stops the command before its first run.
+    A chat request with no messages only loads the model (Ollama's API docs). It loads it at
+    the runs' `num_ctx`, since Ollama loads the model again for a request with another context
+    length, and keeps it loaded for `keep_alive`. It is sent outside every run, so it is in no
+    run's record. Before the first run a load that fails or passes `load_timeout` stops the
+    command before any run; before a later run it renews the model's keep_alive.
     """
     send = send or agent_loop.make_sender(proxies={})
-    body = json.dumps({"model": cfg.model, "messages": []}).encode()
+    body = json.dumps({"model": cfg.model, "messages": [], "keep_alive": cfg.keep_alive,
+                       "options": {"num_ctx": cfg.num_ctx}}).encode()
     url = f"http://{cfg.ports.address('model')}/api/chat"
     try:
         reply = send("POST", url, body, float(cfg.load_timeout))
@@ -237,6 +380,35 @@ def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
         raise Refused("the model did not load: its answer is not JSON") from None
     if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "load":
         raise Refused("the model did not load: its answer is not a finished load")
+
+
+def check_on_gpu(cfg: Config, send: agent_loop.Sender | None = None) -> None:
+    """Refuse unless Ollama's /api/ps lists the model wholly on the GPU, `size_vram` equal to
+    `size` (what `ollama ps` shows as 100% GPU, Ollama's FAQ). A model split between the CPU and
+    the GPU would slow every run and change the time per run the pilot records. It reads
+    Ollama at `--ollama`, not through the relay, which forwards only what the agent may call."""
+    send = send or agent_loop.make_sender(proxies={})
+    try:
+        reply = send("GET", f"{cfg.ollama}/api/ps", None, float(cfg.request_timeout))
+    except agent_loop.TransportError as err:
+        raise Refused(f"cannot read which models Ollama has loaded: {err.kind}") from None
+    try:
+        # The label names the text only in a refusal this function replaces.
+        models = run_record._strict_json(reply.body.decode("utf-8"), "/api/ps")["models"]  # nomut: String
+        mine = [m for m in models if cfg.model in (m.get("name"), m.get("model"))]
+    except (UnicodeDecodeError, run_record.Refused, KeyError, TypeError, AttributeError):
+        raise Refused(f"cannot read which models Ollama has loaded: status {reply.status}") from None
+    if not mine:
+        raise Refused("the model is not loaded after its load")
+    size, vram = mine[0].get("size"), mine[0].get("size_vram")
+    if not isinstance(size, int) or size <= 0 or vram != size:
+        raise Refused(f"the model is not wholly on the GPU: {vram} of its {size} bytes are")
+
+
+def load_model(cfg: Config) -> None:
+    """Load the model, or renew its keep_alive, and refuse unless it is wholly on the GPU."""
+    warm_up(cfg)
+    check_on_gpu(cfg)
 
 
 # ------------------------------------------------------------------------ one run
@@ -287,9 +459,14 @@ def scenario_name(path: Path) -> str:
 
 
 def params(cfg: Config, index: int) -> dict:
-    """The scenario as written, the file it came from, and the run's place in the command."""
-    return {"scenario": scenario_name(cfg.scenario.path), **cfg.scenario.data,
-            "run_index": index, "run_count": cfg.count}
+    """The scenario as run (under a plan, with the row's seed), the file it came from, and the
+    run's place in the command and in the plan."""
+    out = {"scenario": scenario_name(cfg.scenario.path), **cfg.scenario.data,
+           "run_index": index, "run_count": cfg.count}
+    if cfg.plan is not None:
+        out["plan"] = scenario_name(cfg.plan)
+        out["plan_index"] = cfg.start + index
+    return out
 
 
 def limit_hit(outcome: str) -> str:
@@ -368,7 +545,7 @@ class Signals:
         self.stop = False
 
     def _set(self, handler: object) -> None:
-        for sig in (signal.SIGINT, signal.SIGTERM):
+        for sig in STOP_SIGNALS:
             signal.signal(sig, handler)
 
     def arm(self) -> None:
@@ -411,21 +588,29 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
             traffic.count = 0
             traffic.bind(agent_loop.Tracer(run.folder / "traces.jsonl", run.run_id, "relay"))
         try:
-            run.agent_dir.mkdir()
-            settings = sandbox_settings(run.lab.wiring.srt, run.agent_dir, cfg.ports)
-            traceparent = f"00-{run.run_id}-{span_id}-01"
-            command = (launch.agent_command(cfg, run, traceparent) if cfg.is_model
-                       else scripted_command(cfg, run))
-            launch.sandboxed(run, srt, settings, command, cfg.run_timeout)
+            try:
+                run.agent_dir.mkdir()
+                settings = sandbox_settings(run.lab.wiring.srt, run.agent_dir, cfg.ports)
+                traceparent = f"00-{run.run_id}-{span_id}-01"
+                command = (launch.agent_command(cfg, run, traceparent) if cfg.is_model
+                           else scripted_command(cfg, run))
+                launch.sandboxed(run, srt, settings, command, cfg.run_timeout)
+            except Interrupted:
+                if not run.started:
+                    raise
+                # A run that ended on its own just before the signal keeps the outcome it had.
+                run.outcome = run.outcome or launch.INTERRUPTED
+            finally:
+                # The first Ctrl-C or SIGTERM holds the signals itself, so none after it lands here.
+                signals.hold()
+                # Every part stops before the folder is completed, so each record is written first.
+                run.stop_parts()  # pragma: no mutate
         except Interrupted:
+            # A Ctrl-C or SIGTERM that landed after srt started but before the hold above: the
+            # run still leaves its folder, with the outcome it ended with if it had one.
             if not run.started:
                 raise
-            run.outcome = launch.INTERRUPTED
-        finally:
-            # A Ctrl-C landing in the moment before this line could still cut a run that ended
-            # on its own short; no test can time a signal into that window.
-            signals.hold()  # pragma: no mutate
-            # Every part stops before the folder is completed, so each record is written first.
+            run.outcome = run.outcome or launch.INTERRUPTED
             run.stop_parts()  # pragma: no mutate
         return finish(cfg, run, index, span_id, started_ns, revision, traffic), run
     finally:
@@ -452,28 +637,100 @@ def report(final: Path, run: launch.Run, index: int, count: int) -> int:
     return 130 if run.outcome == launch.INTERRUPTED else 0
 
 
+class Control:
+    """The control folder the guard and the operator write (lab/guard). A STOP file stops the
+    command through its own stop path; a HOLD file keeps the next run from starting."""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+
+    def stop_asked(self) -> bool:
+        return any((self.folder / name).exists() for name in STOP_FILES)
+
+    def held(self) -> bool:
+        return any((self.folder / name).exists() for name in HOLD_FILES)
+
+    def watch(self, done: threading.Event, kill=os.kill) -> None:  # noqa: ANN001
+        """Until `done` is set, send this process SIGTERM once a STOP file appears: the path
+        Ctrl-C takes, so a run under way completes its folder as interrupted."""
+        while not done.wait(CONTROL_POLL):
+            if self.stop_asked():
+                kill(os.getpid(), signal.SIGTERM)
+                return
+
+
+def wait_while_held(control: Control, signals: Signals, sleep=time.sleep) -> tuple[bool, bool]:  # noqa: ANN001
+    """Before a run, wait while a HOLD file is there. Returns (go on, waited)."""
+    waited = False
+    while True:
+        if signals.stop or control.stop_asked():
+            return False, waited
+        if not control.held():
+            return True, waited
+        if not waited:
+            # flush only sets when the line shows.
+            print(f"held: a HOLD file is in {control.folder}; the next run waits", flush=True)  # nomut: Keyword
+            waited = True
+        sleep(CONTROL_POLL)
+
+
 def batch(cfg: Config, signals: Signals) -> int:
-    """Set up once, then run the scenario `count` times. Returns the exit code."""
+    """Set up once, then run the scenario, or the plan's rows, `count` times. Returns the exit
+    code."""
     revision = clean_revision(launch.git_revision())
     srt = launch.pinned_srt()
     binaries = launch.built_binaries(cfg)
     traffic = rly = None
+    control = Control(cfg.control) if cfg.control is not None else None
+    done = threading.Event()
     try:
+        if control is not None:
+            # `done` is set on every way out, so the thread ends within one poll either way.
+            threading.Thread(target=control.watch, args=(done,), daemon=True).start()  # nomut: Keyword
         if cfg.is_model:
             traffic = launch.ModelTraffic()
             rly = launch.start_relay(cfg, traffic)
             launch.check_weights(cfg)
-            warm_up(cfg)
+            # The guard holds while the GPU cannot take the model, so the load waits too.
+            if control is not None and not wait_while_held(control, signals)[0]:
+                # flush only sets when the line shows.
+                print("stopped: a STOP file or a signal, before the model was loaded", flush=True)  # nomut: Keyword
+                return 130
+            load_model(cfg)
         for index in range(cfg.count):
             if signals.stop:
                 return 130
+            renew = cfg.is_model and index > 0
+            held_again = True
+            while held_again:
+                waited = False
+                if control is not None:
+                    go_on, waited = wait_while_held(control, signals)
+                    if not go_on:
+                        # flush only sets when the line shows.
+                        print("stopped: a STOP file or a signal, before the next run", flush=True)  # nomut: Keyword
+                        return 130
+                if renew or (cfg.is_model and waited):
+                    # Each chat request sets Ollama's default keep_alive again, and Ollama unloads
+                    # an idle model, so before each later run, and after a hold, the load is sent
+                    # again: it renews keep_alive, or loads the model again. In no run's record.
+                    load_model(cfg)
+                    renew = False
+                if signals.stop or (control is not None and control.stop_asked()):
+                    # A stop that came during the load above: no run starts after it. flush only
+                    # sets when the line shows.
+                    print("stopped: a STOP file or a signal, before the next run", flush=True)  # nomut: Keyword
+                    return 130
+                # A hold that came during the load: wait again, and load again after it.
+                held_again = control is not None and control.held()
             signals.arm()
-            final, run = run_once(cfg, index, srt, binaries, revision, traffic, signals)
+            final, run = run_once(cfg.for_run(index), index, srt, binaries, revision, traffic, signals)
             code = report(final, run, index, cfg.count)
             if code:
                 return code
         return 130 if signals.stop else 0
     finally:
+        done.set()
         signals.hold()
         if rly is not None:
             rly.stop()
@@ -493,6 +750,11 @@ def main(argv: list[str]) -> int:
     except Interrupted:
         print("interrupted before a run started; no folder made for it", file=sys.stderr)
         return 130
+    finally:
+        # The command is done. Python's own shutdown puts the default handlers back, so a late
+        # Ctrl-C or SIGTERM would end the process with no exit code of its own; ignore them.
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
 
 
 if __name__ == "__main__":  # pragma: no mutate

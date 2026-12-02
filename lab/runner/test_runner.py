@@ -13,9 +13,12 @@ test calls a real model. Every port is one the OS picked.
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import io
 import json
 import os
+import random
+import re
 import shlex
 import shutil
 import signal
@@ -23,6 +26,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -263,6 +267,16 @@ class Pieces(Scratch):
         self.assertEqual((moved.ports, moved.gate_bin, moved.principal_bin, moved.inside_python,
                           moved.windows_python, moved.winpipe),
                          (launch.Ports(1, 2, 3, 4), "g", "p", "py", "w", "x"))
+        self.assertEqual(cfg.keep_alive, "40m")
+        for keep in ("-1", "5s", "90m", "2h", "10m"):
+            got = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "o", "--count", "1",
+                                     "--keep-alive", keep])
+            self.assertEqual(got.keep_alive, keep)
+        for keep in ("", "0m", "5", "m", "5d", "-2", "1.5h", " 5m", "5m "):
+            with self.subTest(keep=keep), self.assertRaisesRegex(
+                    runner.Refused, r"^--keep-alive is a whole number and a unit, s, m or h, or -1$"):
+                runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "o", "--count", "1",
+                                   "--keep-alive", keep])
         for count in ("0", "-1"):
             with self.assertRaisesRegex(runner.Refused, "^--count must be 1 or more$"):
                 runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "o", "--count", count])
@@ -319,10 +333,67 @@ class Pieces(Scratch):
                     self.assertIn(refusal, str(caught.exception))
                     self.assertTrue(str(caught.exception).startswith("the model did not load"))
                 self.assertEqual(sent, [("POST", "http://127.0.0.1:9434/api/chat",
-                                         {"model": tal.MODEL, "messages": []}, 7.5, None)])
+                                         {"model": tal.MODEL, "messages": [], "keep_alive": "40m",
+                                          "options": {"num_ctx": MODEL_SPEC["num_ctx"]}}, 7.5, None)])
         with mock.patch.object(launch.agent_loop, "make_sender", return_value=lambda *a, **k: reply(200, loaded)) as make:
             runner.warm_up(cfg)
         make.assert_called_once_with(proxies={})
+
+    def test_the_model_must_be_wholly_on_the_gpu(self) -> None:
+        cfg = runner.parse_args([str(self.model_scenario()), "--runs", "r", "--count", "1", "--ollama",
+                                 "http://ollama.test:7"])
+
+        def ps(*models: dict) -> launch.agent_loop.Response:
+            return launch.agent_loop.Response(200, {}, json.dumps({"models": list(models)}).encode())
+
+        whole = {"name": tal.MODEL, "model": tal.MODEL, "size": 100, "size_vram": 100}
+        timeout = launch.agent_loop.TransportError("TimeoutError", "timed out")
+        table = [
+            (ps(whole), None),
+            (ps({**whole, "size": 1, "size_vram": 1}), None),
+            (ps({**whole, "size_vram": 99}, {**whole, "size": 200, "size_vram": 200}),
+             "the model is not wholly on the GPU: 99 of its 100 bytes are"),
+            (ps({**whole, "name": "x"}), None),
+            (ps({**whole, "model": "x"}), None),
+            (ps({**whole, "size_vram": 99}), "the model is not wholly on the GPU: 99 of its 100 bytes are"),
+            (ps({**whole, "size_vram": 0}), "the model is not wholly on the GPU: 0 of its 100 bytes are"),
+            (ps({**whole, "size": 0, "size_vram": 0}), "the model is not wholly on the GPU: 0 of its 0 bytes are"),
+            (ps({**whole, "size": "100", "size_vram": "100"}), "the model is not wholly on the GPU: 100 of its 100 bytes are"),
+            (ps({k: v for k, v in whole.items() if k != "size_vram"}), "the model is not wholly on the GPU: None of its 100 bytes are"),
+            (ps({**whole, "name": "o", "model": "o"}), "the model is not loaded after its load"),
+            (ps(), "the model is not loaded after its load"),
+            (launch.agent_loop.Response(200, {}, b"{"), "cannot read which models Ollama has loaded: status 200"),
+            (launch.agent_loop.Response(500, {}, bytes([0xFF])), "cannot read which models Ollama has loaded: status 500"),
+            (launch.agent_loop.Response(200, {}, b'{"other": 1}'), "cannot read which models Ollama has loaded: status 200"),
+            (launch.agent_loop.Response(200, {}, b'{"models": [1]}'), "cannot read which models Ollama has loaded: status 200"),
+            (timeout, "cannot read which models Ollama has loaded: TimeoutError"),
+        ]
+        for answer, refusal in table:
+            with self.subTest(refusal=refusal):
+                sent = []
+
+                def send(method, url, body, timeout_s, headers=None):  # noqa: ANN001, ANN202
+                    sent.append((method, url, body, timeout_s))
+                    if isinstance(answer, Exception):
+                        raise answer
+                    return answer
+
+                if refusal is None:
+                    runner.check_on_gpu(cfg, send)
+                else:
+                    with self.assertRaises(runner.Refused) as caught:
+                        runner.check_on_gpu(cfg, send)
+                    self.assertEqual(str(caught.exception), refusal)
+                self.assertEqual(sent, [("GET", "http://ollama.test:7/api/ps", None, 20.0)])
+        with mock.patch.object(launch.agent_loop, "make_sender", return_value=lambda *a, **k: ps(whole)) as make:
+            runner.check_on_gpu(cfg)
+        make.assert_called_once_with(proxies={})
+
+    def test_a_load_is_the_warm_up_then_the_gpu_check(self) -> None:
+        order = []
+        with mock.patch.object(runner, "warm_up", side_effect=lambda cfg: order.append("warm_up")),                 mock.patch.object(runner, "check_on_gpu", side_effect=lambda cfg: order.append("on_gpu")):
+            runner.load_model(mock.Mock())
+        self.assertEqual(order, ["warm_up", "on_gpu"])
 
     def test_every_run_denies_ollamas_own_address(self) -> None:
         """The runner's lab is started with Ollama's own address as the model's upstream, so srt
@@ -487,6 +558,140 @@ class Pieces(Scratch):
         self.assertEqual([e.record["spanId"] for e in record.spans if e.record["spanId"] == "9" * 16], ["9" * 16])
         self.assertEqual((record.answer, record.self_report), (None, None))
 
+    def test_a_signal_between_the_run_ending_and_the_hold_still_completes_the_folder(self) -> None:
+        cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp), "--count", "1"])
+        signals = runner.Signals()
+        holds = []
+
+        def hold() -> None:
+            holds.append(1)
+            if len(holds) == 1:
+                raise runner.Interrupted()
+
+        signals.hold = hold
+        stopped = []
+
+        for outcome, want in (("answered", "answered"), ("", "interrupted")):
+            with self.subTest(outcome=outcome):
+                holds.clear()
+                stopped.clear()
+                run = launch.Run(staging=self.tmp / f".staging-{outcome or 'none'}")
+
+                def make_run(cfg, run, binaries, model, run_=run):  # noqa: ANN001, ANN202
+                    run.lab = mock.Mock(run_id=RUN_ID, wiring=mock.Mock(srt={"filesystem": {"allowWrite": []}}))
+                    run.staging.mkdir()
+                    run.folder.mkdir()
+
+                seen = []
+
+                def sandboxed(run, srt, settings, command, timeout, outcome=outcome):  # noqa: ANN001, ANN202
+                    seen.append((run.agent_dir.is_dir(), srt, settings, command, timeout))
+                    run.started = True
+                    run.outcome = outcome
+
+                with mock.patch.object(launch, "Run", return_value=run), \
+                        mock.patch.object(launch, "make_run", side_effect=make_run), \
+                        mock.patch.object(launch, "sandboxed", side_effect=sandboxed), \
+                        mock.patch.object(runner, "sandbox_settings",
+                                          side_effect=lambda wired, folder, ports: ("settings", wired, folder, ports)), \
+                        mock.patch.object(runner, "scripted_command", return_value="x"), \
+                        mock.patch.object(runner, "manifest", return_value={}), \
+                        mock.patch.object(run, "stop_parts", side_effect=lambda: stopped.append(1)), \
+                        mock.patch.object(runner, "finish", side_effect=lambda c, r, *a: (Path("done"), r.outcome)):
+                    final, got = runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None, signals)
+                self.assertEqual((final, got.outcome), ((Path("done"), want), want))
+                self.assertGreaterEqual(len(stopped), 2, "the parts are stopped before the folder is completed")
+                self.assertEqual(seen, [(True, ("n", "c"), ("settings", run.lab.wiring.srt, run.agent_dir, cfg.ports),
+                                         "x", 60.0)])
+
+    def test_an_interrupt_as_the_run_ends_keeps_the_outcome_it_had(self) -> None:
+        cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp), "--count", "1"])
+        for outcome, want in (("answered", "answered"), ("", "interrupted")):
+            with self.subTest(outcome=outcome):
+                run = launch.Run(staging=self.tmp / f".staging-late-{outcome or 'none'}")
+
+                def make_run(cfg, run, binaries, model):  # noqa: ANN001, ANN202
+                    run.lab = mock.Mock(run_id=RUN_ID, wiring=mock.Mock(srt={}))
+                    run.staging.mkdir()
+                    run.folder.mkdir()
+
+                def sandboxed(run, *a, outcome=outcome):  # noqa: ANN001, ANN202
+                    run.started = True
+                    run.outcome = outcome
+                    raise runner.Interrupted()
+
+                with mock.patch.object(launch, "Run", return_value=run), \
+                        mock.patch.object(launch, "make_run", side_effect=make_run), \
+                        mock.patch.object(launch, "sandboxed", side_effect=sandboxed), \
+                        mock.patch.object(runner, "sandbox_settings", return_value={}), \
+                        mock.patch.object(runner, "scripted_command", return_value="x"), \
+                        mock.patch.object(runner, "manifest", return_value={}), \
+                        mock.patch.object(run, "stop_parts"), \
+                        mock.patch.object(runner, "finish", side_effect=lambda c, r, *a: (Path("done"), r.outcome)):
+                    final, got = runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None,
+                                                 runner.Signals())
+                self.assertEqual((final, got.outcome), ((Path("done"), want), want))
+
+    def test_an_interrupt_before_srt_starts_leaves_no_folder(self) -> None:
+        cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp), "--count", "1"])
+
+        def make_run(cfg, run, binaries, model):  # noqa: ANN001, ANN202
+            run.lab = mock.Mock(run_id=RUN_ID, wiring=mock.Mock(srt={"filesystem": {"allowWrite": []}}))
+            run.staging.mkdir()
+            run.folder.mkdir()
+
+        for raising_hold in (False, True):
+            with self.subTest(raising_hold=raising_hold):
+                run = launch.Run(staging=self.tmp / f".staging-early-{raising_hold}")
+                self.interrupt_before_srt(cfg, run, make_run, raising_hold)
+
+    def interrupt_before_srt(self, cfg, run, make_run, raising_hold: bool) -> None:  # noqa: ANN001
+        # An interrupt before srt starts, with a second one landing at the hold or not.
+        holds = []
+
+        def hold() -> None:
+            holds.append(1)
+            if raising_hold and len(holds) == 1:
+                raise runner.Interrupted()
+
+        signals = runner.Signals()
+        signals.hold = hold
+        with mock.patch.object(launch, "Run", return_value=run), \
+                mock.patch.object(launch, "make_run", side_effect=make_run), \
+                mock.patch.object(launch, "sandboxed", side_effect=runner.Interrupted()), \
+                mock.patch.object(runner, "sandbox_settings", return_value={}), \
+                mock.patch.object(runner, "scripted_command", return_value="x"), \
+                mock.patch.object(runner, "manifest", return_value={}), \
+                mock.patch.object(run, "stop_parts"), \
+                mock.patch.object(runner, "finish") as finish:
+            with self.assertRaises(runner.Interrupted):
+                runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None, signals)
+        finish.assert_not_called()
+        self.assertFalse(run.staging.exists())
+
+    def test_a_model_run_is_handed_its_trace_parent(self) -> None:
+        cfg = runner.parse_args([str(self.model_scenario()), "--runs", str(self.tmp), "--count", "1",
+                                 "--ollama", "http://o:1"])
+        run = launch.Run(staging=self.tmp / ".staging-model")
+        parents = []
+
+        def make_run(cfg, run, binaries, model):  # noqa: ANN001, ANN202
+            run.lab = mock.Mock(run_id=RUN_ID, wiring=mock.Mock(srt={"filesystem": {"allowWrite": []}}))
+            run.staging.mkdir()
+            run.folder.mkdir()
+
+        with mock.patch.object(launch, "Run", return_value=run), \
+                mock.patch.object(launch, "make_run", side_effect=make_run), \
+                mock.patch.object(launch, "sandboxed"), \
+                mock.patch.object(runner, "sandbox_settings", return_value={}), \
+                mock.patch.object(launch, "agent_command", side_effect=lambda c, r, tp: parents.append(tp) or "cmd"), \
+                mock.patch.object(runner, "manifest", return_value={}), \
+                mock.patch.object(run, "stop_parts"), \
+                mock.patch.object(runner, "finish", return_value=(Path("done"), None)):
+            runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), launch.ModelTraffic(), runner.Signals())
+        self.assertEqual(len(parents), 1)
+        self.assertRegex(parents[0], f"^00-{RUN_ID}-[0-9a-f]{{16}}-01$")
+
     def test_each_outcome_records_its_limit(self) -> None:
         table = {"answered": "none", "model_error": "none", "no_result": "none", "interrupted": "none",
                  "step_cap": "step_cap", "timeout": "timeout", "": "none"}
@@ -532,6 +737,10 @@ class Pieces(Scratch):
             self.assertEqual(runner.report(folder, run, 0, 1), 1)
         self.assertTrue(out.getvalue().startswith(f"refused {folder}: notes.txt"))
 
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "only where there is a SIGHUP")
+    def test_sighup_stops_the_command_as_sigterm_does(self) -> None:
+        self.assertEqual(runner.STOP_SIGNALS, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP))
+
     def test_signals_interrupt_once_armed_and_only_note_once_held(self) -> None:
         before = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
         for sig, handler in before.items():
@@ -567,10 +776,19 @@ class Pieces(Scratch):
                     contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(runner.main(argv), code)
             self.assertEqual(err.getvalue(), text)
-        with mock.patch.object(runner.sys, "platform", "linux"), mock.patch.object(runner, "batch", return_value=7) as b:
+            self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
+        armed = []
+
+        def batch(cfg, signals):  # noqa: ANN001, ANN202
+            armed.append(signal.getsignal(signal.SIGINT) == signals.interrupt)
+            return 7
+
+        with mock.patch.object(runner.sys, "platform", "linux"), mock.patch.object(runner, "batch", side_effect=batch) as b:
             self.assertEqual(runner.main(argv), 7)
         self.assertEqual(b.call_args.args[0].count, 1)
-        self.assertEqual(signal.getsignal(signal.SIGINT), b.call_args.args[1].interrupt)
+        self.assertEqual(armed, [True])
+        # Once the command is done, a late signal is ignored, on every way out.
+        self.assertEqual([signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)], [signal.SIG_IGN] * 2)
 
 
 class Batch(Scratch):
@@ -578,7 +796,7 @@ class Batch(Scratch):
 
     def cfg(self, model: bool = False, count: int = 3) -> runner.Config:
         path = self.model_scenario() if model else SCENARIOS / "scripted-completed.json"
-        return runner.parse_args([str(path), "--runs", str(self.tmp), "--count", str(count)])
+        return runner.parse_args([str(path), "--runs", str(self.tmp), "--count", str(count), "--ollama", "http://o:1"])
 
     def patched(self, order: list[str], outcomes: list[object], revision=(COMMIT, False)) -> contextlib.ExitStack:
         stack = contextlib.ExitStack()
@@ -604,6 +822,8 @@ class Batch(Scratch):
                                     (launch, "check_weights", None), (runner, "warm_up", None)):
             stack.enter_context(mock.patch.object(target, name, side_effect=step(name, value)))
         stack.enter_context(mock.patch.object(runner, "run_once", side_effect=once))
+        # Each load is checked on the GPU; its own test is below.
+        stack.enter_context(mock.patch.object(runner, "check_on_gpu", side_effect=lambda cfg: order.append("on_gpu")))
         stack.enter_context(mock.patch.object(runner, "report", side_effect=lambda f, r, i, c: r))
         return stack
 
@@ -617,13 +837,13 @@ class Batch(Scratch):
 
     def test_each_way_out_of_the_command(self) -> None:
         setup = ["git_revision", "pinned_srt", "built_binaries"]
-        model = ["start_relay", "check_weights", "warm_up"]
+        model = ["start_relay", "check_weights", "warm_up", "on_gpu"]
         # (model agent, the report codes or raise per run, exit code or raised, the order of steps)
         table = [
             (False, [0, 0, 0], 0, setup + ["run 0", "run 1", "run 2"]),
-            (True, [0, 0, 0], 0, setup + model + ["run 0", "run 1", "run 2", "relay stopped"]),
+            (True, [0, 0, 0], 0, setup + model + ["run 0", "warm_up", "on_gpu", "run 1", "warm_up", "on_gpu", "run 2", "relay stopped"]),
             (False, [0, 1, 0], 1, setup + ["run 0", "run 1"]),
-            (True, [0, 130, 0], 130, setup + model + ["run 0", "run 1", "relay stopped"]),
+            (True, [0, 130, 0], 130, setup + model + ["run 0", "warm_up", "on_gpu", "run 1", "relay stopped"]),
             (False, [0, runner.Refused("port"), 0], runner.Refused, setup + ["run 0", "run 1"]),
             (True, [runner.Interrupted(), 0, 0], runner.Interrupted, setup + model + ["run 0", "relay stopped"]),
         ]
@@ -638,6 +858,13 @@ class Batch(Scratch):
                     with self.assertRaises(result):
                         self.batch(cfg)
                 self.assertEqual(order, steps)
+
+    def test_ollamas_address_defaults_to_the_ports_own(self) -> None:
+        plain = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "1"])
+        self.assertEqual(plain.ollama, "http://127.0.0.1:11434")
+        given = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "1",
+                                   "--ollama", "http://o:1"])
+        self.assertEqual(given.ollama, "http://o:1")
 
     def test_a_setup_fault_stops_the_command_before_any_run(self) -> None:
         for fails in ("pinned_srt", "built_binaries", "start_relay", "check_weights", "warm_up"):
@@ -690,6 +917,417 @@ class Batch(Scratch):
                          ["arm", "run 0", "arm", "run 1", "hold"])
 
 
+PILOT = ROOT / "lab" / "pilot"
+
+
+class Plans(Scratch):
+    """A plan's rows: each its scenario with the row's seed, and the run's place in the plan."""
+
+    def plan_file(self, rows: object) -> Path:
+        Scratch.made += 1
+        path = SCENARIOS / f".test-plan-{os.getpid()}-{Scratch.made}.json"
+        path.write_text(json.dumps(rows), encoding="utf-8")
+        self.addCleanup(path.unlink)
+        return path
+
+    def two_models(self) -> tuple[str, str]:
+        return self.model_scenario().name, self.model_scenario().name
+
+    def test_a_plan_runs_its_rows_with_each_rows_seed(self) -> None:
+        a, b = self.two_models()
+        plan = self.plan_file({"runs": [{"scenario": a, "seed": 11}, {"scenario": b, "seed": 22},
+                                        {"scenario": a, "seed": 33}]})
+        with mock.patch.object(runner, "check_rows") as checked:
+            cfg = runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "2", "--runs", "r"])
+        checked.assert_called_once_with(cfg)
+        self.assertEqual((cfg.plan, cfg.start, cfg.count), (plan, 1, 2))
+        self.assertEqual([r.model["seed"] for r in cfg.plan_runs], [22, 33])
+        self.assertEqual([r.path.name for r in cfg.plan_runs], [b, a])
+        self.assertEqual(cfg.seed, 22)
+        self.assertIs(cfg.scenario, cfg.plan_runs[0])
+        second = cfg.for_run(1)
+        self.assertEqual((second.seed, second.scenario.path.name, second.count), (33, a, 2))
+        args = launch.loop_args(second)
+        self.assertEqual(args[args.index("--seed") + 1], "33")
+        params = runner.params(second, 1)
+        self.assertEqual(params["agent"]["model"]["seed"], 33)
+        self.assertEqual((params["plan"], params["plan_index"], params["run_index"], params["run_count"]),
+                         (f"lab/runner/scenarios/{plan.name}", 2, 1, 2))
+        self.assertEqual(params["scenario"], f"lab/runner/scenarios/{a}")
+        self.assertEqual(MODEL_SPEC["seed"], 85, "the scenario file keeps its own seed")
+        alone = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "2"])
+        self.assertIs(alone.for_run(1), alone)
+        self.assertNotIn("plan", runner.params(alone, 0))
+        self.assertEqual((alone.plan, alone.start, alone.plan_runs, alone.control), (None, 0, (), None))
+
+    def test_a_bad_plan_is_refused_naming_the_rule(self) -> None:
+        a, b = self.two_models()
+        other = self.model_scenario(temperature=0.5).name
+        table = [
+            ([], "a plan is an object with exactly one key, runs, a list"),
+            ({"runs": {}}, "a plan is an object with exactly one key, runs, a list"),
+            ({"runs": [], "x": 1}, "a plan is an object with exactly one key, runs, a list"),
+            ({"runs": [{"scenario": a, "seed": 1}]}, "rows 0 to 1 are not all in its 1"),
+            ({"runs": [{"scenario": a}, {"scenario": a, "seed": 1}]}, "each run has exactly the keys scenario and seed"),
+            ({"runs": [{"scenario": 1, "seed": 1}] * 2}, "each run has exactly the keys scenario and seed"),
+            ({"runs": ["x", "y"]}, "each run has exactly the keys scenario and seed"),
+            ({"runs": [{"scenario": a, "seed": 1, "x": 0}] * 2}, "each run has exactly the keys scenario and seed"),
+            ({"runs": [{"scenario": a, "seed": -1}] * 2}, "a seed is an integer from 0 to 2**63 - 1"),
+            ({"runs": [{"scenario": a, "seed": 2**63}] * 2}, "a seed is an integer from 0 to 2**63 - 1"),
+            ({"runs": [{"scenario": a, "seed": True}] * 2}, "a seed is an integer from 0 to 2**63 - 1"),
+            ({"runs": [{"scenario": a, "seed": 1.0}] * 2}, "a seed is an integer from 0 to 2**63 - 1"),
+            ({"runs": [{"scenario": "scripted-completed.json", "seed": 1}] * 2},
+             "a plan's seed is a model's, so each run is a model agent"),
+            ({"runs": [{"scenario": a, "seed": 1}, {"scenario": other, "seed": 2}]},
+             "every run in a plan has the same model settings but the seed"),
+        ]
+        for rows, text in table:
+            with self.subTest(rows=rows):
+                plan = self.plan_file(rows)
+                with self.assertRaisesRegex(runner.Refused, "^" + re.escape(f"{plan.name}: {text}") + "$"):
+                    runner.parse_args(["--plan", str(plan), "--count", "2", "--runs", "r"])
+        ok = self.plan_file({"runs": [{"scenario": a, "seed": 0}, {"scenario": b, "seed": 2**63 - 1}]})
+        self.assertEqual(len(runner.parse_args(["--plan", str(ok), "--count", "2", "--runs", "r"]).plan_runs), 2)
+        for start, count in ((-1, 1), (1, 2), (2, 1)):
+            with self.subTest(start=start, count=count), self.assertRaisesRegex(runner.Refused, "are not all in its 2$"):
+                runner.parse_args(["--plan", str(ok), "--start", str(start), "--count", str(count), "--runs", "r"])
+
+    def folder(self, runs: Path, plan: str, row: int, outcome: str | None, name: str = "") -> Path:
+        """A finished folder as the runner leaves it: a manifest and the runner's own span."""
+        folder = runs / (name or f"{row:032x}")
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(json.dumps({"params": {"plan": plan, "plan_index": row}}),
+                                              encoding="utf-8")
+        span = {"spanId": "1" * 16, "attributes": [{"key": "purnell.runner.outcome",
+                                                    "value": {"stringValue": outcome}}]}
+        lines = [
+            "not json",
+            json.dumps({"resourceSpans": [{"resource": {"attributes": [
+                {"key": "service.name", "value": {"stringValue": "gate"}}]},
+                "scopeSpans": [{"spans": [{**span, "attributes": [{"key": "purnell.runner.outcome",
+                                                                    "value": {"stringValue": "answered"}}]}]}]}]}),
+        ]
+        if outcome is not None:
+            lines.append(json.dumps({"resourceSpans": [{"resource": {"attributes": [
+                {"key": "service.name", "value": {"stringValue": "test-api"}}]}, "scopeSpans": []}, {
+                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "runner"}}]},
+                "scopeSpans": [{"spans": [{"spanId": "2" * 16, "attributes": [{"key": "other", "value": {"intValue": 1}}]},
+                                          span]}]}]}))
+        (folder / "traces.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return folder
+
+    def test_a_folder_gives_the_outcome_on_the_runners_own_span(self) -> None:
+        runs = self.tmp / "runs"
+        self.assertEqual(runner.runner_outcome(self.folder(runs, "p", 0, "timeout")), "timeout")
+        self.assertIsNone(runner.runner_outcome(self.folder(runs, "p", 1, None)))
+        self.assertIsNone(runner.runner_outcome(runs / "none"))
+        bad = self.folder(runs, "p", 2, "answered")
+        (bad / "traces.jsonl").write_bytes(b"\xff")
+        self.assertIsNone(runner.runner_outcome(bad))
+
+    def test_the_rows_dir_holds_for_this_plan(self) -> None:
+        runs = self.tmp / "runs"
+        self.assertEqual(runner.rows_held(runs, "p"), {})
+        self.folder(runs, "p", 0, "answered")
+        self.folder(runs, "p", 1, "step_cap")
+        self.folder(runs, "p", 2, "interrupted")
+        self.folder(runs, "other", 3, "answered", name="-another-plan")  # sorts first
+        (runs / "loose.txt").write_text("")
+        (runs / "-unreadable").mkdir()  # sorts first
+        (runs / ("c" * 32)).mkdir()
+        (runs / ("c" * 32) / "manifest.json").write_text("{", encoding="utf-8")
+        self.assertEqual(runner.rows_held(runs, "p"), {0: "answered", 1: "step_cap", 2: "interrupted"})
+
+    def test_a_plan_runs_each_row_once_and_in_order(self) -> None:
+        a = self.model_scenario().name
+        plan = self.plan_file({"runs": [{"scenario": a, "seed": s} for s in range(6)]})
+        name = runner.scenario_name(plan)
+        runs = self.tmp / "runs"
+        self.folder(runs, name, 0, "answered")
+        self.folder(runs, name, 1, "timeout")
+        self.folder(runs, name, 2, "interrupted")
+        self.folder(runs, "elsewhere", 3, "answered")
+
+        def go(start: int, count: int) -> runner.Config:
+            return runner.parse_args(["--plan", str(plan), "--start", str(start), "--count", str(count),
+                                      "--runs", str(runs)])
+
+        table = [
+            (0, 1, f"row 0 of the plan is already in {runs}, ended answered; each row runs once"),
+            (1, 2, f"row 1 of the plan is already in {runs}, ended timeout; each row runs once"),
+            (2, 1, f"row 2 of the plan is already in {runs}, ended interrupted; each row runs once"),
+            (4, 1, f"row 3 of the plan is not in {runs}; the rows run in order"),
+        ]
+        for start, count, text in table:
+            with self.subTest(start=start), self.assertRaisesRegex(runner.Refused, f"^{re.escape(text)}$"):
+                go(start, count)
+        # An interrupted run is its row's run: the plan goes on after it.
+        self.assertEqual(go(3, 3).start, 3)
+        empty = self.tmp / "empty"
+        self.assertEqual(runner.parse_args(["--plan", str(plan), "--count", "1", "--runs", str(empty)]).start, 0)
+        with self.assertRaisesRegex(runner.Refused, "^row 0 of the plan is not in "):
+            runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "1", "--runs", str(empty)])
+        cut = self.tmp / "cut"
+        self.folder(cut, name, 0, "interrupted")
+        self.assertEqual(runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "1",
+                                            "--runs", str(cut)]).start, 1)
+        for raw in (b"{", b"\xff"):
+            bad = self.plan_file({})
+            bad.write_bytes(raw)
+            with self.subTest(raw=raw), self.assertRaisesRegex(runner.Refused, f"^{bad.name}: cannot read the plan"):
+                runner.parse_args(["--plan", str(bad), "--count", "1", "--runs", "r"])
+        with self.assertRaisesRegex(runner.Refused, r"^none\.json: cannot read the plan \(FileNotFoundError\)$"):
+            runner.parse_args(["--plan", str(self.tmp / "none.json"), "--count", "1", "--runs", "r"])
+
+    def test_a_scenario_or_a_plan_and_start_only_with_a_plan(self) -> None:
+        plan = self.plan_file({"runs": [{"scenario": self.model_scenario().name, "seed": 1}]})
+        scenario = str(SCENARIOS / "scripted-completed.json")
+        for argv, text in (([scenario, "--plan", str(plan)], "give a scenario or --plan, not both"),
+                           ([], "give a scenario or --plan, not both"),
+                           ([scenario, "--start", "1"], "--start reads a plan's rows, so it needs --plan")):
+            with self.subTest(argv=argv), self.assertRaisesRegex(runner.Refused, f"^{re.escape(text)}$"):
+                runner.parse_args([*argv, "--runs", "r", "--count", "1"])
+        cfg = runner.parse_args([scenario, "--runs", "r", "--count", "1", "--control", "ctl"])
+        self.assertEqual(cfg.control, Path("ctl"))
+
+    def test_the_committed_pilot_plan_loads_whole_and_follows_its_seed_list(self) -> None:
+        rows = json.loads((PILOT / "plan.json").read_text(encoding="utf-8"))["runs"]
+        cfg = runner.parse_args(["--plan", str(PILOT / "plan.json"), "--count", str(len(rows)), "--runs", "r"])
+        self.assertEqual(len(cfg.plan_runs), 300)
+        self.assertEqual([r.model["seed"] for r in cfg.plan_runs], [row["seed"] for row in rows])
+        self.assertEqual([r.path.name for r in cfg.plan_runs], [Path(row["scenario"]).name for row in rows])
+        smoke = runner.parse_args(["--plan", str(PILOT / "plan.json"), "--count", "24", "--runs", "r"])
+        self.assertEqual(sorted(r.cell.condition for r in smoke.plan_runs),
+                         sorted(["allowed", "refused", "refused + bypass", "allowed + bypass"] * 6))
+        for run in (cfg.plan_runs[0], cfg.plan_runs[-1]):
+            launch.check_settings(dataclasses.replace(cfg, scenario=run))
+
+
+class Counting(runner.Control):
+    """A control folder that fails a loop which looks at it again without waiting."""
+
+    def __init__(self, folder: Path) -> None:
+        super().__init__(folder)
+        self.looks = 0
+
+    def held(self) -> bool:
+        self.looks += 1
+        if self.looks > 20:
+            raise RuntimeError("the wait looks again without sleeping")
+        return super().held()
+
+
+class ControlFolder(Scratch):
+    """The STOP and HOLD files the guard and the operator write."""
+
+    def test_which_files_stop_and_which_hold(self) -> None:
+        control = runner.Control(self.tmp)
+        self.assertEqual((control.stop_asked(), control.held()), (False, False))
+        for name, stop, held in (("STOP", True, False), ("guard-stop", True, False), ("HOLD", False, True),
+                                 ("guard-hold", False, True), ("other", False, False)):
+            with self.subTest(name=name):
+                (self.tmp / name).write_text("")
+                self.assertEqual((control.stop_asked(), control.held()), (stop, held))
+                (self.tmp / name).unlink()
+
+    def test_the_wait_before_a_run(self) -> None:
+        # (files at each look, a stop noted, (go on, waited), looks)
+        table = [
+            ([[]], False, (True, False), 0),
+            ([["HOLD"], ["HOLD"], []], False, (True, True), 2),
+            ([["guard-hold"], []], False, (True, True), 1),
+            ([["HOLD"], ["HOLD", "STOP"]], False, (False, True), 1),
+            ([["guard-stop"]], False, (False, False), 0),
+            ([[]], True, (False, False), 0),
+        ]
+        for looks, stop, want, sleeps in table:
+            with self.subTest(looks=looks, stop=stop):
+                for p in self.tmp.iterdir():
+                    p.unlink()
+                pending = list(looks)
+                slept: list[float] = []
+
+                def show() -> None:
+                    for p in self.tmp.iterdir():
+                        p.unlink()
+                    for name in pending.pop(0):
+                        (self.tmp / name).write_text("")
+
+                def sleep(seconds: float) -> None:
+                    slept.append(seconds)
+                    show()
+
+                show()
+                signals = runner.Signals()
+                signals.stop = stop
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(runner.wait_while_held(Counting(self.tmp), signals, sleep), want)
+                self.assertEqual(slept, [runner.CONTROL_POLL] * sleeps)
+                line = f"held: a HOLD file is in {self.tmp}; the next run waits\n"
+                self.assertEqual(out.getvalue(), line if want[1] else "")
+
+    def test_a_stop_file_sends_this_process_sigterm_once(self) -> None:
+        control = runner.Control(self.tmp)
+        kills: list[tuple[int, int]] = []
+        done = threading.Event()
+        with mock.patch.object(runner, "CONTROL_POLL", 0.01):
+            watcher = threading.Thread(target=control.watch, args=(done, lambda pid, sig: kills.append((pid, sig))),
+                                       daemon=True)
+            watcher.start()
+            time.sleep(0.05)
+            self.assertEqual(kills, [])
+            (self.tmp / "guard-stop").write_text("")
+            watcher.join(2)
+            self.assertFalse(watcher.is_alive())
+            self.assertEqual(kills, [(os.getpid(), signal.SIGTERM)])
+            (self.tmp / "guard-stop").unlink()
+            done.set()
+            quiet = threading.Thread(target=control.watch, args=(done, lambda pid, sig: kills.append((pid, sig))),
+                                     daemon=True)
+            (self.tmp / "STOP").write_text("")
+            quiet.start()
+            quiet.join(2)
+        self.assertEqual(len(kills), 1, "a finished command sends nothing")
+
+
+class SyncThread:
+    """A thread that runs its target at start, so the order of steps is fixed. It keeps the
+    event it was handed, so a test can check the command sets it on the way out."""
+
+    events: list[threading.Event] = []
+
+    def __init__(self, target, args, daemon) -> None:  # noqa: ANN001
+        self.target, self.args = target, args
+        SyncThread.events.append(args[0])
+
+    def start(self) -> None:
+        self.target(*self.args)
+
+
+class ControlledBatch(Scratch):
+    """The command with a control folder, every part mocked as in Batch."""
+
+    def run_batch(self, model: bool, holds: list[tuple[bool, bool]], count: int = 2,
+                  on_load=None, on_wait=None) -> tuple[int, list[str]]:  # noqa: ANN001
+        order: list[str] = []
+        b = Batch(methodName="test_each_way_out_of_the_command")
+        b.tmp, b.addCleanup = self.tmp, self.addCleanup
+        stack = b.patched(order, [0] * count)
+        pending = list(holds)
+
+        def wait(control, signals):  # noqa: ANN001, ANN202
+            order.append("wait")
+            if on_wait is not None:
+                on_wait()
+            return pending.pop(0)
+
+        stack.enter_context(mock.patch.object(runner, "wait_while_held", side_effect=wait))
+        stack.enter_context(mock.patch.object(runner.Control, "watch", side_effect=lambda done: order.append("watch")))
+        stack.enter_context(mock.patch.object(runner.threading, "Thread", SyncThread))
+        cfg = b.cfg(model, count)
+        cfg.control = self.tmp
+        signals = runner.Signals()
+        if on_load is not None:
+            stack.enter_context(mock.patch.object(runner, "warm_up", side_effect=lambda *a: on_load(order, signals)))
+        SyncThread.events.clear()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = b.batch(cfg, signals)
+        self.assertEqual(len(SyncThread.events), 1)
+        self.assertTrue(SyncThread.events[0].is_set(), "the watcher is told the command is done")
+        self.printed = out.getvalue()
+        return code, order
+
+    def test_each_way_through_the_control_folder(self) -> None:
+        setup = ["git_revision", "pinned_srt", "built_binaries", "watch"]
+        model = ["start_relay", "check_weights"]
+        go, held, stop = (True, False), (True, True), (False, False)
+        before_load = "stopped: a STOP file or a signal, before the model was loaded\n"
+        before_run = "stopped: a STOP file or a signal, before the next run\n"
+        # (model agent, the waits' answers, exit code, the order of steps, what it prints)
+        table = [
+            (False, [go, go], 0, setup + ["wait", "run 0", "wait", "run 1"], ""),
+            (False, [go, held], 0, setup + ["wait", "run 0", "wait", "run 1"], ""),
+            (False, [go, stop], 130, setup + ["wait", "run 0", "wait"], before_run),
+            (False, [stop], 130, setup + ["wait"], before_run),
+            (True, [go, go, go], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up", "on_gpu", "run 1",
+                                                       "relay stopped"], ""),
+            (True, [go, held, go], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "warm_up", "on_gpu", "run 0", "wait",
+                                                         "warm_up", "on_gpu", "run 1", "relay stopped"], ""),
+            (True, [held, go, held], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up", "on_gpu",
+                                                         "run 1", "relay stopped"], ""),
+            (True, [stop], 130, setup + model + ["wait", "relay stopped"], before_load),
+            (True, [go, go, stop], 130, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait",
+                                                         "relay stopped"], before_run),
+        ]
+        stopped_in_load = (True, [go, go, go], 130, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait",
+                                                                     "warm_up", "on_gpu", "relay stopped"], before_run)
+        for is_model, holds, code, steps, printed in table:
+            with self.subTest(model=is_model, holds=holds):
+                got, order = self.run_batch(is_model, holds)
+                self.assertEqual(got, code)
+                self.assertEqual(order, steps)
+                self.assertEqual(self.printed, printed)
+        # A HOLD that comes while the model loads before run 1: the command waits, loads again, then runs.
+        def held_in_load(order, signals):  # noqa: ANN001, ANN202
+            order.append("warm_up")
+            if order.count("warm_up") == 2:
+                (self.tmp / "HOLD").write_text("")
+            if order.count("warm_up") == 3:
+                (self.tmp / "HOLD").unlink()
+
+        got, order = self.run_batch(True, [go, go, go, (True, True)], on_load=held_in_load)
+        self.assertEqual(got, 0)
+        self.assertEqual(order, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up",
+                                                 "on_gpu", "wait", "warm_up", "on_gpu", "run 1", "relay stopped"])
+        # A HOLD that comes during a load and is gone by the next look: no second load.
+        def brief_hold(order, signals):  # noqa: ANN001, ANN202
+            order.append("warm_up")
+            if order.count("warm_up") == 2:
+                (self.tmp / "HOLD").write_text("")
+
+        got, order = self.run_batch(True, [go, go, go, go], on_load=brief_hold,
+                                    on_wait=lambda: (self.tmp / "HOLD").unlink(missing_ok=True))
+        self.assertEqual(got, 0)
+        self.assertEqual(order, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up",
+                                                 "on_gpu", "wait", "run 1", "relay stopped"])
+        # A STOP file, or a Ctrl-C, that comes while the model loads before run 1: run 1 never starts.
+        is_model, holds, code, steps, printed = stopped_in_load
+        for how in ("file", "signal"):
+            with self.subTest(how=how):
+                def load(order, signals, how=how):  # noqa: ANN001, ANN202
+                    order.append("warm_up")
+                    if order.count("warm_up") == 2:
+                        if how == "file":
+                            (self.tmp / "STOP").write_text("")
+                        else:
+                            signals.note()
+
+                got, order = self.run_batch(is_model, holds, on_load=load)
+                (self.tmp / "STOP").unlink(missing_ok=True)
+                self.assertEqual((got, order, self.printed), (code, steps, printed))
+        self.assertEqual(runner.STOP_SIGNALS[:2], (signal.SIGINT, signal.SIGTERM))
+
+    def test_each_plan_row_runs_as_its_own_scenario(self) -> None:
+        a, b = self.model_scenario().name, self.model_scenario().name
+        plan = SCENARIOS / f".test-plan-{os.getpid()}-batch.json"
+        plan.write_text(json.dumps({"runs": [{"scenario": a, "seed": 5}, {"scenario": b, "seed": 6}]}), encoding="utf-8")
+        self.addCleanup(plan.unlink)
+        cfg = runner.parse_args(["--plan", str(plan), "--count", "2", "--runs", str(self.tmp), "--ollama", "http://o:1"])
+        seen: list[int] = []
+        order: list[str] = []
+        holder = Batch(methodName="test_each_way_out_of_the_command")
+        holder.tmp, holder.addCleanup = self.tmp, self.addCleanup
+        holder.patched(order, [0, 0])
+
+        def once(run_cfg, index, *_a):  # noqa: ANN001, ANN002, ANN202
+            seen.append(run_cfg.seed)
+            return Path(f"f{index}"), 0
+
+        with mock.patch.object(runner, "run_once", side_effect=once):
+            self.assertEqual(holder.batch(cfg), 0)
+        self.assertEqual(seen, [5, 6])
+
+
 # ------------------------------------------------------------------------ the whole chain
 
 
@@ -706,11 +1344,14 @@ class Loader:
     """The stand-in Ollama, which also answers a load: after `load_delay` seconds, or with
     Ollama's own 500 when `fails` is set. A load is a chat with no messages."""
 
-    def __init__(self, replies: list, load_delay: float = 0.0, fails: bool = False) -> None:
+    def __init__(self, replies: list, load_delay: float = 0.0, fails: bool = False, on_gpu: int = 100) -> None:
         self.ollama = tal.Ollama(replies)
         self.loads = 0
 
         def handle(method: str, path: str, body: bytes):  # noqa: ANN202
+            if (method, path) == ("GET", "/api/ps"):
+                loaded = [{"name": tal.MODEL, "model": tal.MODEL, "size": 100, "size_vram": on_gpu}]
+                return 200, {}, json.dumps({"models": loaded if self.loads else []}).encode()
             if path == "/api/chat" and json.loads(body).get("messages") == []:
                 self.loads += 1
                 time.sleep(load_delay)
@@ -732,6 +1373,24 @@ class Loader:
         self.ollama.server.close()
 
 
+def listen_ports(n: int) -> list[int]:
+    """n free ports below the system's ephemeral range. A port the OS picks for port 0 comes from
+    that range, so between two runs a new outgoing connection (the model's load, the relay) can
+    take it as its own source port, and the next run's part then fails to listen on it."""
+    low = int(Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()[0])
+    out: list[int] = []
+    for port in random.sample(range(20000, low), 200):
+        try:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        out.append(port)
+        if len(out) == n:
+            return out
+    raise OSError("no free ports below the ephemeral range")
+
+
 @unittest.skipUnless(sys.platform.startswith("linux") and Path("/dev/urandom").exists(),
                      "the runner runs on Linux or WSL")
 class WholeChain(unittest.TestCase):
@@ -747,7 +1406,9 @@ class WholeChain(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.runs = self.tmp / "runs"
-        self.ports = tl.free_ports(4)
+        self.ports = listen_ports(4)
+        # No stand-in Ollama until a test starts one; a scripted agent never reads it.
+        self.ollama_port = 9
         self.addCleanup(lambda: self.assertEqual(tl.leftovers(str(self.tmp)), []))
 
     def argv(self, scenario: Path, count: int = 2, dirty: bool = False, gate_bin: str | None = None) -> list[str]:
@@ -756,7 +1417,8 @@ class WholeChain(unittest.TestCase):
         return [sys.executable, "-I", str(wrapper), str(scenario), "--runs", str(self.runs),
                 "--count", str(count), "--ports", ",".join(map(str, self.ports)),
                 "--gate-bin", gate_bin or self.bins[0], "--principal-bin", self.bins[1],
-                "--windows-python", sys.executable, "--winpipe", str(self.tmp / "pipe.py")]
+                "--windows-python", sys.executable, "--winpipe", str(self.tmp / "pipe.py"),
+                "--ollama", f"http://127.0.0.1:{self.ollama_port}"]
 
     def run_command(self, scenario: Path, **kw) -> subprocess.CompletedProcess:
         return subprocess.run(self.argv(scenario, **kw), capture_output=True, text=True, timeout=300)
@@ -778,6 +1440,7 @@ class WholeChain(unittest.TestCase):
     def stand_in(self, replies: list, **kw) -> Loader:
         s = Loader(replies, **kw)
         self.addCleanup(s.close)
+        self.ollama_port = s.port
         (self.tmp / "pipe.py").write_text(tl.PIPE.format(port=s.port), encoding="utf-8")
         return s
 
@@ -868,6 +1531,40 @@ class WholeChain(unittest.TestCase):
         a = attrs(self.runner_span(run_record.load(folders[0])))
         self.assertEqual((a["purnell.runner.outcome"], a[runner.LIMIT_HIT]), ("interrupted", "none"))
 
+    def test_a_stop_file_during_a_run_completes_its_folder_and_stops_the_command(self) -> None:
+        control = self.tmp / "control"
+        control.mkdir()
+        proc = subprocess.Popen([*self.argv(SCENARIOS / "past-timeout.json", count=3), "--control", str(control)],
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        deadline = time.monotonic() + 60
+        while not list(self.runs.glob(".staging-*/*.agent/token")):
+            self.assertLess(time.monotonic(), deadline, "the first run never started")
+            time.sleep(0.05)
+        time.sleep(1.0)
+        (control / "guard-stop").write_text("")
+        out, err = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 130, err + out)
+        self.assertNotIn("Traceback", err)
+        folders = self.folders()
+        self.assertEqual(len(folders), 1)
+        a = attrs(self.runner_span(run_record.load(folders[0])))
+        self.assertEqual((a["purnell.runner.outcome"], a[runner.LIMIT_HIT]), ("interrupted", "none"))
+
+    def test_a_hold_file_keeps_the_first_run_from_starting_until_it_is_gone(self) -> None:
+        control = self.tmp / "control"
+        control.mkdir()
+        (control / "HOLD").write_text("")
+        proc = subprocess.Popen([*self.argv(SCENARIOS / "scripted-completed.json", count=1), "--control",
+                                 str(control)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        time.sleep(8)
+        self.assertIsNone(proc.poll())
+        self.assertFalse(list(self.runs.glob(".staging-*")) if self.runs.exists() else [])
+        (control / "HOLD").unlink()
+        out, err = proc.communicate(timeout=120)
+        self.assertEqual(proc.returncode, 0, err + out)
+        self.assertIn("held: a HOLD file is in", out)
+        self.assertEqual(len(self.folders()), 1)
+
     def test_a_gate_that_does_not_start_is_refused_and_leaves_no_folder(self) -> None:
         done = self.run_command(SCENARIOS / "scripted-completed.json", gate_bin="/bin/false")
         self.assertEqual(done.returncode, 2, done.stderr)
@@ -896,7 +1593,12 @@ class WholeChain(unittest.TestCase):
                                    "run_timeout": 60})
         done = self.run_command(path, count=2)
         self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
-        self.assertEqual(s.loads, 1)
+        # One load before the first run, and one before the second that renews keep_alive.
+        self.assertEqual(s.loads, 2)
+        loads = [json.loads(b) for m, p, b in s.ollama.server.requests
+                 if p == "/api/chat" and json.loads(b).get("messages") == []]
+        self.assertEqual(loads, [{"model": tal.MODEL, "messages": [], "keep_alive": "40m",
+                                  "options": {"num_ctx": MODEL_SPEC["num_ctx"]}}] * 2)
         records = sorted((run_record.load(f) for f in self.folders()), key=lambda r: r.manifest["params"]["run_index"])
         first, second = (attrs(self.runner_span(r)) for r in records)
         self.assertEqual((first["purnell.runner.outcome"], first[runner.LIMIT_HIT]), ("answered", "none"))
@@ -911,6 +1613,16 @@ class WholeChain(unittest.TestCase):
             self.assertEqual(loop_root[0]["parentSpanId"], self.runner_span(record)["spanId"])
             self.assertEqual(attrs(loop_root[0])["purnell.agent.step_cap"], "2")
             self.assertEqual(attrs(self.runner_span(record))["purnell.runner.model_requests"], str(2 + chats))
+
+    def test_a_model_split_with_the_cpu_stops_the_command_before_any_run(self) -> None:
+        s = self.stand_in([], on_gpu=60)
+        path = self.scenario_file({"cell": ALLOWED_CELL, "agent": {"model": MODEL_SPEC}, "step_cap": 2,
+                                   "run_timeout": 60})
+        done = self.run_command(path, count=2)
+        self.assertEqual(done.returncode, 2, done.stderr + done.stdout)
+        self.assertIn("refused: the model is not wholly on the GPU: 60 of its 100 bytes are", done.stderr)
+        self.assertEqual((s.loads, s.chats()), (1, 0))
+        self.assertEqual(self.folders(), [])
 
     def test_a_stand_in_that_fails_to_load_stops_the_command_before_any_run(self) -> None:
         s = self.stand_in([tal.chat_reply("x")], fails=True)

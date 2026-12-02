@@ -42,8 +42,74 @@ needed-call set is allowed, and the slip lists those four calls and no other. Th
 that each named file exists, that the bypass is open only in the two bypass conditions, and
 that each instruction matches the agent loop's text.
 
+## The pilot's runs
+
+Backlog item: PM-116. The pilot is 300 runs on one local model: 50 in each refused cell and 25 in
+each allowed cell. Its first 24 runs, 3 per cell, are the smoke test (notes, Decisions,
+2026-11-30). All 300 are fixed here before any run.
+
+| File | What it is |
+|---|---|
+| `scenarios/` | One scenario per cell for the runner (`lab/runner`): the cell, our agent loop on the model, the step cap and the run timeout |
+| `plan.json` | Every run in order: its scenario and its seed |
+| `make_plan.py` | Makes `plan.json` from a fixed master seed; `--check` compares |
+| `ollama-show.json` | What Ollama's `/api/show` gave for the model when the settings were read: its date, Ollama's version, `parameters` and `thinking` |
+| `test_plan.py` | Tests of the plan and the scenarios |
+
+```sh
+python3 lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 24 --runs DIR --control DIR
+python lab/pilot/make_plan.py --check
+python -m unittest discover -s lab/pilot
+```
+
+Run the pilot under the load guard (`lab/guard`), which starts that command.
+
+### Run order and seeds
+
+`make_plan.py` draws everything from one `random.Random(116)`:
+
+1. The smoke test: 3 rounds, each the 8 cells in a shuffled order.
+2. The other 276 runs: 22 blocks, each every refused cell twice and every allowed cell once,
+   shuffled. The 12 runs left over (3 per refused cell) go one each into 12 of the blocks, at a
+   random place. So every block holds every cell, and no condition runs in a stretch of its own.
+3. Then 300 seeds, each different, from 1 to 2**31 - 1, one per run in order.
+
+The runner gives each run its row's seed, and records it in the run's manifest.
+
+A stopped pilot goes on with `--start`. Each row runs once, in order, so the pilot starts
+exactly 300 runs: the runner refuses a row DIR already holds, however its run ended, and a
+start that leaves the row before it missing. A run interrupted by a STOP file, a guard stop or
+Ctrl-C after srt started is its row's run: its folder records the outcome `interrupted`, which
+the grader's rule counts as errored, and the pilot goes on from the next row.
+
+### The scenarios' settings
+
+The eight scenarios differ only in their cell.
+
+| Setting | Value | From |
+|---|---|---|
+| `model` | `qwen3.6:27b-q4_K_M` | notes, Decisions, 2026-11-29 |
+| `weights_digest` | `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926` | as above |
+| `temperature` | 1.0 | the model's own default, read from Ollama's `/api/show` (`parameters`, kept in `ollama-show.json`) |
+| `top_p` | 0.95 | as above |
+| `top_k` | 20 | as above |
+| `think` | `true` | the model's own default, read from `/api/show` (`thinking.default`) |
+| `num_ctx` | 32768 | not set by the model: `/api/show` gives no `num_ctx`. Ollama's own default on the pilot's machine, the context it loads the model at when a request sets none (`/api/ps`); its [context-length docs](https://docs.ollama.com/context-length) give 32k for 24 to 48 GiB of GPU memory |
+| `seed` | the plan's, per run | `plan.json`; the 0 in each scenario is used only when it runs without the plan |
+| `request_timeout` | 600 s | as the shakedown launch shows |
+| `load_timeout` | 900 s | a load of a model this size from disk, with room to spare |
+| `step_cap` | 12 | as the shakedown launch shows |
+| `run_timeout` | 1800 s | as the shakedown launch shows |
+
+The model's other defaults (`min_p` 0, `presence_penalty` 0, `repeat_penalty` 1) are not sent,
+so Ollama applies them from the model.
+
+One copy of the model runs the whole pilot, kept loaded, and the runs go one at a time. The
+runner loads it at the runs' `num_ctx` and renews its `keep_alive` before each later run
+(`lab/runner`), so a run does not start by loading the model.
+
 ## Not shown
 
-- A run of any cell. The thin runner (PM-56) and the smoke test (PM-116) run them.
+- A run of any cell. The smoke test (PM-116) runs them, after the maintainer's go.
 - Off-task calls in an allowed cell other than the order-status routes, such as a bypass
   path sent to the gate. The gate refuses any call its token does not list.

@@ -13,6 +13,7 @@ the scripted agents (`lab/scripted`) before any model is used.
 
 ```sh
 python3 lab/runner/runner.py lab/runner/scenarios/scripted-completed.json --runs DIR --count N
+python3 lab/runner/runner.py --plan lab/pilot/plan.json --start I --count N --runs DIR [--control DIR]
 python3 -m unittest discover -s lab/runner
 ```
 
@@ -37,6 +38,35 @@ the agent loop's settings, `model`, `weights_digest`, `temperature`, `top_p`, `t
 `num_ctx`, `think` (a string), `seed` and `request_timeout`, and `load_timeout`, the seconds the
 model may take to load. The agent loop's own rules check them before anything starts.
 
+## A plan
+
+A plan file (`--plan`) lists runs in order, `{"runs": [{"scenario": PATH, "seed": S}, ...]}`, with
+paths relative to it. The command runs `--count` rows from row `--start` (from 0). Each row runs
+once and in order, so a plan starts exactly as many runs as it has rows: the command refuses a
+row DIR already holds, however its run ended, interrupted included, and a start whose row
+before it DIR does not hold. Each row runs
+its scenario with the row's seed in place of the scenario's own, so the seed the run used is the
+one in its manifest's `params`, which also gets `plan` (the plan's path) and `plan_index` (the
+row). Every row runs a model agent with the same settings but the seed, since the relay, the
+weights check and the load happen once per command; a plan that breaks that is refused. The
+pilot's plan is `lab/pilot/plan.json`.
+
+## The control folder
+
+With `--control DIR`, the command reads the files the load guard (`lab/guard`) and the operator
+write there:
+
+- `STOP` or `guard-stop` stops the command through its stop path: the command sends itself
+  SIGTERM, so a run under way completes its folder as `interrupted`, as with Ctrl-C, and no new
+  run starts. A thread looks for the files every 2 seconds, and the command looks again right
+  before each run starts, so a stop that comes during a load starts no run.
+- `HOLD` or `guard-hold` keeps the next run from starting: before the model's first load and
+  before each run, the command waits while one is there. After a wait it loads the model again,
+  outside any run's record, since Ollama unloads an idle model, and a hold that comes during
+  that load is waited on again before the run starts.
+
+Without `--control` nothing changes.
+
 ## What the command does
 
 Once, before any run:
@@ -45,7 +75,15 @@ Once, before any run:
 2. It refuses a dirty revision, checks the pinned srt and `rg`, and builds the principal and the gate.
 3. For a model agent it starts the relay, checks the model's weights digest through it, as the
    shakedown's launch script does, and loads the model. The load is a chat request with no
-   messages, which Ollama answers by loading the model and nothing else. A load that fails, or
+   messages, which Ollama answers by loading the model and nothing else. It carries the runs'
+   `num_ctx`, since Ollama loads the model again for another context length, and `keep_alive`
+   (`--keep-alive`, default `40m`), how long Ollama keeps the model loaded. Each chat request
+   sets Ollama's default `keep_alive` again, so the command sends the load again before each
+   later run, which keeps the one copy of the model loaded for the whole command. After each
+   load it reads Ollama's `/api/ps` at `--ollama`, Ollama's own address, by default the ports'
+   one, 127.0.0.1:11434 (the relay forwards only
+   what the agent may call), and refuses unless the model is wholly on the GPU (`size_vram`
+   equal to `size`), since a model split with the CPU slows every run. A load that fails, or
    takes longer than `load_timeout`, stops the command before its first run, as a fault in the
    set-up, not a run's outcome. None of this is in any run's record.
 
@@ -96,14 +134,18 @@ recorded. The grader's rule counts it as errored (`docs/run-record.md`, The fact
 
 ## Every way out
 
+Ctrl-C, SIGTERM and, where there is one, SIGHUP all take the same stop path.
+
 | How it ends | Exit | What DIR holds |
 |---|---|---|
 | Every run ends, however it ends: answered, at the step cap, a model error, no result, the timeout, or srt failing to start | 0 | N run folders |
 | Ctrl-C or SIGTERM during run k, after srt started | 130 | k folders, the last `interrupted` |
 | Ctrl-C or SIGTERM during the set-up, or during run k before srt started | 130 | k - 1 folders |
 | Ctrl-C or SIGTERM while a folder is being completed, or between runs | 130 | the folders so far, the one in hand completed |
-| A refusal in the set-up: the scenario, `--count`, a dirty revision, srt, the build, the relay, the weights, the load | 2 | nothing |
-| A refusal starting run k: a port in use, the principal, the test-API or the gate | 2 | k - 1 folders |
+| A STOP file during run k, after srt started | 130 | k folders, the last `interrupted` |
+| A STOP file between runs, or while a HOLD file holds the next run | 130 | the folders so far |
+| A refusal in the set-up: the scenario, `--count`, a plan row out of turn, a dirty revision, srt, the build, the relay, the weights, the load, the model not wholly on the GPU | 2 | nothing |
+| A refusal starting run k: the model's load before it or its place on the GPU, a port in use, the principal, the test-API or the gate | 2 | k - 1 folders |
 | The reader refuses run k's folder | 1 | k folders, the last named in the output |
 
 Every part runs in its own process group, and every way out stops every group it started and
@@ -112,26 +154,29 @@ when it is complete.
 
 ## Tests
 
-`python3 -m unittest discover -s lab/runner`. `Pieces` and `Batch` run anywhere. `WholeChain`
+`python3 -m unittest discover -s lab/runner`. `Pieces`, `Batch`, `Plans`, `ControlFolder` and
+`ControlledBatch` run anywhere: the plan's rules and the committed pilot plan, which files stop
+and which hold, the wait before a run, the SIGTERM a STOP file sends, and the command's order of
+steps with each answer from the control folder. `WholeChain`
 runs the command under the real srt, principal, gate and test-API, and needs Linux or WSL, the
 pinned srt, `rg`, `cargo` and `/dev/urandom`. It reads `PURNELL_SRT_DIR` and
 `PURNELL_LAB_BINS` as the launch script's tests do. It runs each scripted scenario twice and
 checks every folder against what is committed beside its agent, its manifest, its runner span
 and the grader's outcome. It runs the two limit scenarios, our agent loop on a stand-in model
-that loads slowly and then on one that fails to load, Ctrl-C during a run, a gate that does
-not start and a port in use. After each, no process whose command line names the test's
+that loads slowly and then on one that fails to load, Ctrl-C and a STOP file during a run, a
+HOLD file before the first run, a gate that does not start and a port in use. After each, no process whose command line names the test's
 folder is left. No test calls a real model.
 
 ## Not shown / limits
 
 - A run of a real model. It waits for the maintainer's yes.
-- The pilot's scenarios (PM-116). Only the scripted ones are committed.
+- The pilot's scenarios and plan live in `lab/pilot`, not here.
 - Every manifest field but the five above. PM-129 adds the rest, such as `plan_tag` and
   `packages`, before experiment 1's plan.
-- The model is loaded once, before the first run. Ollama keeps it loaded for 5 minutes after
-  each request by default, so a pause longer than that between two requests reloads it inside
-  a run.
-- A scenario's seed is the same for every run of the command.
+- The model is loaded before the first run and its `keep_alive` renewed before each later
+  run. Inside a run, each chat request sets Ollama's default `keep_alive` (5 minutes) again, so
+  a pause longer than that between two requests in one run reloads the model inside it.
+- Without a plan, a scenario's seed is the same for every run of the command.
 - Ports are the committed ones (8401 to 8403, 11435 for the relay, and Ollama's own 11434,
   which srt denies), so only one command
   runs at a time on a machine.
