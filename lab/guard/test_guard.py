@@ -917,7 +917,7 @@ class WindowsParts(unittest.TestCase):
         machine.ntdll = Nt()
         with self.assertRaises(OSError) as caught:
             machine.processes(size=400)
-        self.assertEqual(caught.exception.strerror, "the process list does not end")
+        self.assertEqual((caught.exception.errno, caught.exception.strerror), (0, "the process list does not end"))
 
     def test_a_sample_puts_the_readings_together(self) -> None:
         machine = bare()

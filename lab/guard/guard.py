@@ -680,8 +680,8 @@ class WindowsMachine:
         base = ctypes.addressof(buf)
         raw = buf.raw
         out, off = [], 0
-        # An entry is at least 152 bytes, so a list longer than this is not a list.
-        for _ in range(len(raw) // 152 + 1):
+        # An entry is at least 152 bytes, so a list longer than this is not a list (a bound with slack).
+        for _ in range(len(raw) // 152 + 1):  # nomut: Number, BinOp
             # Each field is read whole; one byte fewer changes no value below 2**24.
             nxt = int.from_bytes(raw[off:off + 4], "little")  # nomut: Number
             length = int.from_bytes(raw[off + 56:off + 58], "little")  # nomut: Number
@@ -817,9 +817,9 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, Thresholds, list[st
 
 
 def main(argv: list[str], platform: str = sys.platform, machine_of=None, start=subprocess.Popen,  # noqa: ANN001
-         sizing=need_from_ollama, say=print, sleep=time.sleep, watch=None) -> int:  # noqa: ANN001
-    """The command. The tests give a fake machine, a fake start for the command and a fake
-    sizing; the real ones read Windows and Ollama."""
+         sizing=need_from_ollama, say=print, sleep=time.sleep, watch=None) -> int:  # noqa: ANN001  # nomut: Keyword
+    """The command. The tests give a fake machine, start, sizing and console watch; the
+    defaults, the real ones, read Windows and Ollama and no test reaches them."""
     if platform != "win32":
         print("refused: run the guard with Windows' own Python, so it sees the whole machine", file=sys.stderr)
         return 2
