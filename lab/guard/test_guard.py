@@ -797,6 +797,12 @@ class GuardRun(Scratch):
         self.assertEqual(records[-1]["summary"]["held_s_by_reason"], {"window": 10.0})
         self.assertEqual(guard.Guard(TH, self.control, log, None, None, None).state, guard.RUN)
 
+    def test_a_gpu_that_cannot_be_read_is_named_as_what_holds(self) -> None:
+        g, _ = self.make([s(used=None)] * 3, FakeChild(3))
+        g.state = guard.HOLD
+        g.run()
+        self.assertEqual([r["blocking"] for r in self.records() if "sample" in r][-1], ["gpu_unreadable"])
+
     def test_a_hold_that_becomes_a_stop_never_leaves_neither_file(self) -> None:
         g, _ = self.make([OK], FakeChild(0))
         g.state = guard.HOLD

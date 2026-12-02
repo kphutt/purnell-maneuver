@@ -543,8 +543,8 @@ class Guard:
         return self.child.returncode if self.child.returncode is not None else 1
 
 
-# Ctrl-C, and Ctrl-Break where there is one (Windows).
-CTRL_SIGNALS = tuple(s for s in (signal.SIGINT, getattr(signal, "SIGBREAK", None)) if s is not None)  # nomut: String
+# Ctrl-C, and Ctrl-Break where there is one (Windows); the test pins the tuple on each system.
+CTRL_SIGNALS = tuple(s for s in (signal.SIGINT, getattr(signal, "SIGBREAK", None)) if s is not None)  # nomut: String, Keyword
 
 
 def ignore_ctrl_c():  # noqa: ANN201
