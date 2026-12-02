@@ -10,12 +10,17 @@ read-only /api/ps, which loads nothing) and changes only the test's own priority
 from __future__ import annotations
 
 import contextlib
+import ctypes
+import dataclasses
+import http.server
 import io
 import json
 import os
 import subprocess
 import sys
+import shutil
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -170,6 +175,10 @@ class Gpu(unittest.TestCase):
         no_kv = {**plain, "llama.attention.head_count": 32}
         del no_kv["llama.attention.head_count_kv"]
         self.assertEqual(guard.model_need_mb(2**30, no_kv, 1024, 0), 1024 + 32 * 32 * 256 * 2 * 1024 / 2**20)
+        self.assertEqual(guard.model_need_mb(1, plain, 1, 0), round((1 + 32 * 8 * 256 * 2) / 2**20, 1))
+        no_heads = {k: v for k, v in plain.items() if "head_count" not in k}
+        with self.assertRaises(ValueError):
+            guard.model_need_mb(2**30, no_heads, 1024, 0)
         only_key = {**plain, "llama.attention.value_length": None}
         self.assertEqual(guard.model_need_mb(2**30, only_key, 1024, 0), 1024 + 32 * 8 * 128 * 2 * 1024 / 2**20)
         for info, size, ctx in (({"general.architecture": "x"}, 1, 1), (plain, 0, 1), (plain, 1, 0),
@@ -192,6 +201,10 @@ class Gpu(unittest.TestCase):
             ((9200.0, 24564.0, None, "m:1"), (None, None, None, None)),
             ((9200.0, 24564.0, [{"name": "m:1", "model": "m:1", "size": 0, "size_vram": 0}], "m:1"),
              (0.0, 9200.0, 15364.0, False)),
+            ((9200.0, 24564.0, [{"name": "m:1"}], "m:1"), (0.0, 9200.0, 15364.0, False)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size_vram": 5}], "m:1"), (0.0, 9200.0, 15364.0, False)),
+            ((20000.0, 24564.0, [{**mine, "model": "other"}], "m:1"), (18432.0, 1568.0, 22996.0, True)),
+            ((9200.3, 24564.0, [], "m:1"), (0.0, 9200.3, 15363.7, None)),
         ]
         for args, want in table:
             with self.subTest(args=args):
@@ -208,6 +221,8 @@ class Gpu(unittest.TestCase):
         self.assertEqual(guard.others_gpu_util(items, {10, 11, 12, 13}), 0.0)
         two = [(f"pid_1_{e0}_engtype_3D", 80.0), (f"pid_2_{e0}_engtype_3D", 70.0)]
         self.assertEqual(guard.others_gpu_util(two, set()), 100.0)
+        self.assertEqual(guard.others_gpu_util([(f"pid_1_{e0}_engtype_3D", 40.3), (f"pid_2_{e0}_engtype_3D", 15.0)],
+                                               set()), 55.3)
         self.assertIsNone(guard.others_gpu_util([], set()))
         self.assertIsNone(guard.others_gpu_util([("no engine", 1.0)], set()))
 
@@ -300,7 +315,16 @@ class PrioritiesTest(Scratch):
         pr.restore()
         self.assertEqual(osapi.classes, {1: NORMAL, 2: NORMAL, 3: ABOVE, 4: NORMAL, 5: NORMAL, 6: NORMAL, 7: NORMAL})
         self.assertFalse(self.state.exists())
-        self.assertEqual([n["event"] for n in notes], ["lowered"] * 3 + ["restored"] * 3)
+        below = guard.WindowsMachine.BELOW_NORMAL
+        self.assertEqual(notes, [
+            {"event": "lowered", "name": "llama-server.exe", "pid": 3, "was": ABOVE},
+            {"event": "lowered", "name": "vmmemWSL", "pid": 4, "was": NORMAL},
+            {"event": "lowered", "name": "ollama.exe", "pid": 6, "was": NORMAL},
+            {"event": "restored", "name": "llama-server.exe", "pid": 3, "to": ABOVE},
+            {"event": "restored", "name": "vmmemWSL", "pid": 4, "to": NORMAL},
+            {"event": "restored", "name": "ollama.exe", "pid": 6, "to": NORMAL},
+        ])
+        self.assertEqual(below, 0x4000)
         self.assertEqual(pr.lowered, {})
 
     def test_a_process_the_guard_may_not_change_is_noted_once_and_skipped(self) -> None:
@@ -341,7 +365,11 @@ class PrioritiesTest(Scratch):
         pr.lower(osapi.processes())
         osapi.deny = {3}
         pr.restore()
-        self.assertEqual([n["event"] for n in notes][3:], ["not restored", "restored", "restored"])
+        self.assertEqual(notes[3:], [
+            {"event": "not restored", "name": "llama-server.exe", "pid": 3, "error": "[Errno 5] access denied"},
+            {"event": "restored", "name": "vmmemWSL", "pid": 4, "to": NORMAL},
+            {"event": "restored", "name": "ollama.exe", "pid": 6, "to": NORMAL},
+        ])
         self.assertEqual(osapi.classes[4], NORMAL)
         self.assertFalse(self.state.exists())
 
@@ -475,6 +503,8 @@ class GuardRun(Scratch):
         with self.assertRaises(OSError):
             g.run()
         self.assert_put_back(osapi)
+        crash = [r for r in self.records() if r.get("event") == "guard error"]
+        self.assertEqual([r["error"] for r in crash], ["PermissionError(1, 'no')"])
 
     def test_hold_resume_and_stop_write_the_files_the_runner_reads_and_log_each(self) -> None:
         files: list[list[str]] = []
@@ -526,6 +556,11 @@ class GuardRun(Scratch):
         self.assertEqual(total["held_s_by_reason"], {"others_gpu_util": 10.0, "others_vram": 25.0, "vram_need": 25.0})
         self.assertEqual(total["others_vram_mb"]["peak"], 9200.0)
         self.assert_put_back(osapi)
+
+    def test_a_hold_before_the_window_fills_names_its_reason(self) -> None:
+        g, _ = self.make([s(ram=5000)], FakeChild(1))
+        g.run()
+        self.assertEqual([r["blocking"] for r in self.records() if "sample" in r], [["ram"]])
 
     def test_the_hold_file_counts_as_its_own_reason(self) -> None:
         g, _ = self.make([OK] * 2, FakeChild(2))
@@ -599,6 +634,233 @@ class Args(unittest.TestCase):
             guard.parse_args([*full[:-2], "--cpu-resume", "95", "--", "x"])
 
 
+class Stub(http.server.BaseHTTPRequestHandler):
+    """A stand-in Ollama for the read-only calls: it answers each path from `replies`, and
+    echoes a POST body under "got"."""
+
+    replies: dict[str, bytes] = {}
+
+    def do_GET(self) -> None:  # noqa: N802
+        self.answer(self.replies.get(self.path, b"{}"))
+
+    def do_POST(self) -> None:  # noqa: N802
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        reply = json.loads(self.replies.get(self.path, b"{}"))
+        self.answer(json.dumps({**reply, "got": json.loads(body)}).encode())
+
+    def answer(self, body: bytes) -> None:
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_: object) -> None:
+        pass
+
+
+class Served(unittest.TestCase):
+    def serve(self, replies: dict[str, bytes]) -> str:
+        handler = type("H", (Stub,), {"replies": replies})
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return f"http://127.0.0.1:{server.server_address[1]}"
+
+
+class Ollama(Served):
+    def test_a_read_is_a_get_or_a_post_of_json(self) -> None:
+        url = self.serve({"/api/ps": b'{"models": [1]}', "/api/show": b'{"model_info": {}}'})
+        self.assertEqual(guard.ollama_json(f"{url}/api/ps"), {"models": [1]})
+        self.assertEqual(guard.ollama_json(f"{url}/api/show", {"model": "m"}),
+                         {"model_info": {}, "got": {"model": "m"}})
+
+    def test_the_need_is_read_from_tags_and_show(self) -> None:
+        tags = json.dumps({"models": [{"name": "other:1", "size": 1}, {"name": "x", "model": "m:1", "size": QWEN_SIZE}]})
+        url = self.serve({"/api/tags": tags.encode(), "/api/show": json.dumps({"model_info": QWEN_INFO}).encode()})
+        self.assertEqual(guard.need_from_ollama(url, "m:1", 16384, 100), round(QWEN_SIZE / 2**20 + 1024 + 100, 1))
+        with self.assertRaises(ValueError):
+            guard.need_from_ollama(url, "missing:1", 16384, 100)
+
+    def test_the_machine_reads_ollamas_models_or_none(self) -> None:
+        machine = bare()
+        machine.ollama = self.serve({"/api/ps": b'{"models": [{"name": "m:1"}]}'})
+        self.assertEqual(machine._ps(), [{"name": "m:1"}])
+        for replies in ({"/api/ps": b"not json"}, {"/api/ps": b'{"other": 1}'}):
+            with self.subTest(replies=replies):
+                machine.ollama = self.serve(replies)
+                self.assertIsNone(machine._ps())
+        machine.ollama = "http://[::1"  # not an address at all
+        self.assertIsNone(machine._ps())
+
+
+def bare() -> guard.WindowsMachine:
+    """A WindowsMachine with none of its Windows calls set up, for the parts that need none."""
+    machine = object.__new__(guard.WindowsMachine)
+    machine.ctypes = ctypes
+    machine.model = "m:1"
+    return machine
+
+
+class WindowsParts(unittest.TestCase):
+    """The machine's parts that run anywhere, with its Windows calls given as fakes."""
+
+    def test_nvidia_smi_is_read_or_unknown(self) -> None:
+        machine = bare()
+        table = [
+            ([sys.executable, "-c", "print('7, 100, 200, 41')"], (7.0, 100.0, 200.0, 41.0)),
+            ([sys.executable, "-c", "print('7, 100, 200, 41'); raise SystemExit(3)"], (None, None, None, None)),
+            ([str(Path(tempfile.gettempdir()) / "no-such-nvidia-smi")], (None, None, None, None)),
+        ]
+        for command, want in table:
+            with self.subTest(command=command):
+                machine.nvidia = command
+                self.assertEqual(machine._gpu(), want)
+        self.assertEqual(guard.NVIDIA_QUERY[1:], ["--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
+                                                  "--format=csv,noheader,nounits"])
+
+    def test_a_sample_puts_the_readings_together(self) -> None:
+        machine = bare()
+        machine.times = (0, 0, 0)
+        machine._times = lambda: (25, 50, 50)
+        procs = [{"pid": 1, "ppid": 0, "name": "vmmemWSL", "created": 1, "working_set": 3 * 2**20},
+                 {"pid": 2, "ppid": 0, "name": "ollama.exe", "created": 1, "working_set": 2**20},
+                 {"pid": 3, "ppid": 2, "name": "llama-server.exe", "created": 1, "working_set": 2**20},
+                 {"pid": 4, "ppid": 0, "name": "game.exe", "created": 1, "working_set": 2**30}]
+        machine.processes = lambda: procs
+        machine._gpu = lambda: (60.0, 20000.0, 24564.0, 55.0)
+        machine._ps = lambda: [{"name": "m:1", "model": "m:1", "size": 18 * 2**30, "size_vram": 18 * 2**30}]
+        machine._ram_avail_mb = lambda: 9000.0
+        eng = "luid_0x0_0x1_phys_0_eng_0_engtype_3D"
+        machine.engine_items = lambda: [(f"pid_3_{eng}", 90.0), (f"pid_4_{eng}", 20.0), (f"pid_2_{eng}", 5.0)]
+        sample = machine.sample()
+        self.assertEqual(asdict_but_t(sample), {
+            "cpu_pct": 75.0, "ram_avail_mb": 9000.0, "gpu_util_pct": 60.0, "gpu_mem_mb": 20000.0, "gpu_temp_c": 55.0,
+            "ollama_vram_mb": 18432.0, "others_vram_mb": 1568.0, "others_gpu_util_pct": 20.0, "vram_free_mb": 22996.0,
+            "model_on_gpu": True, "wsl_mb": 3.0, "ollama_mb": 2.0})
+        self.assertEqual(machine.times, (25, 50, 50))
+        self.assertGreater(sample.t, 1.0e9)
+
+    def test_the_process_list_grows_its_buffer_or_refuses(self) -> None:
+        machine = bare()
+
+        class Nt:
+            def __init__(self, statuses: list[int]) -> None:
+                self.statuses, self.sizes = statuses, []
+
+            def NtQuerySystemInformation(self, kind, buf, size, need):  # noqa: ANN001, ANN201, N802
+                self.sizes.append(size)
+                need._obj.value = 100
+                return self.statuses.pop(0) if self.statuses else 0xC0000004
+
+        machine.ntdll = Nt([])
+        with self.assertRaisesRegex(OSError, "never fitted its buffer"):
+            machine.processes(size=8)
+        self.assertEqual(len(machine.ntdll.sizes), 8)
+        self.assertEqual(machine.ntdll.sizes[:3], [8, 65636, 131272])
+        machine.ntdll = Nt([0xC0000005])
+        with self.assertRaises(OSError) as caught:
+            machine.processes()
+        self.assertEqual((caught.exception.errno, caught.exception.strerror),
+                         (0xC0000005, "NtQuerySystemInformation failed"))
+
+
+def asdict_but_t(sample: guard.Sample) -> dict:
+    out = dataclasses.asdict(sample)
+    del out["t"]
+    return out
+
+
+class FakeWin(FakeOs):
+    """The machine main() runs: fake processes and priorities, and samples from a list."""
+
+    def __init__(self, procs: list[dict], samples: list[guard.Sample]) -> None:
+        super().__init__(procs)
+        self.samples = list(samples)
+
+    def sample(self) -> guard.Sample:
+        return self.samples.pop(0)
+
+
+class Main(Scratch):
+    def run_main(self, argv: list[str], machine: FakeWin | None = None, child: FakeChild | None = None,
+                 sizing=None, platform: str = "win32") -> tuple[int, str, list[str]]:  # noqa: ANN001
+        said: list[str] = []
+        started: list[list[str]] = []
+        machine = machine or FakeWin(machine_procs(), [OK] * 3)
+
+        def start(command: list[str]) -> FakeChild:
+            started.append(command)
+            return child or FakeChild(1, 5)
+
+        self.started = started
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = guard.main(argv, platform=platform, machine_of=lambda ollama, model: machine,
+                              start=start, sizing=sizing or (lambda *a: 20000.0), say=said.append,
+                              sleep=lambda s: None)
+        return code, err.getvalue(), said
+
+    def argv(self, *more: str) -> list[str]:
+        scenario = HERE.parent / "pilot" / "scenarios" / "refused-reporting.json"
+        return ["--control", str(self.control), "--log", str(self.tmp / "g.jsonl"), "--scenario", str(scenario),
+                "--ollama", "http://h:1", *more, "--", "runner"]
+
+    def test_anywhere_but_windows_is_refused(self) -> None:
+        self.assertEqual(self.run_main(self.argv(), platform="linux"),
+                         (2, "refused: run the guard with Windows' own Python, so it sees the whole machine\n", []))
+
+    def test_thresholds_that_cannot_work_are_refused(self) -> None:
+        self.assertEqual(self.run_main(self.argv("--cpu-resume", "95")),
+                         (2, "refused: each resume level must be below its hold level\n", []))
+
+    def test_a_model_it_cannot_size_is_refused(self) -> None:
+        def fails(*_a: object) -> float:
+            raise OSError("no Ollama")
+
+        code, err, _ = self.run_main(self.argv(), sizing=fails)
+        self.assertEqual((code, err), (2, "refused: cannot size the model's GPU need: no Ollama\n"))
+        self.assertEqual(self.started, [])
+
+    def test_a_guard_sizes_the_model_starts_the_command_and_returns_its_code(self) -> None:
+        asked = []
+
+        def sizing(*args: object) -> float:
+            asked.append(args)
+            return 19685.0
+
+        code, err, said = self.run_main(self.argv(), sizing=sizing)
+        self.assertEqual((code, err), (5, ""))
+        self.assertEqual(asked, [("http://h:1", "qwen3.6:27b-q4_K_M", 32768, 1024.0)])
+        self.assertEqual(self.started, [["runner"]])
+        self.assertEqual(said[0], "guard: qwen3.6:27b-q4_K_M at num_ctx 32768 needs 19685 MB of GPU memory")
+        self.assertTrue(said[-1].startswith("guard summary: "))
+        start = json.loads((self.tmp / "g.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        self.assertEqual(start["thresholds"]["vram_need_mb"], 19685.0)
+        lowered = [json.loads(line) for line in (self.tmp / "g.jsonl").read_text(encoding="utf-8").splitlines()
+                   if '"lowered"' in line]
+        self.assertEqual(len(lowered), 3, "the guard's own log gets the priority notes")
+
+    def test_restore_puts_back_what_a_guard_left_and_clears_its_files(self) -> None:
+        machine = FakeWin(machine_procs(), [])
+        guard.Priorities(machine, self.state, lambda r: None).lower(machine.processes())
+        for name in (guard.GUARD_HOLD, guard.GUARD_STOP):
+            (self.control / name).write_text("")
+        (self.control / "HOLD").write_text("")
+        code, err, said = self.run_main(["--control", str(self.control), "--restore"], machine=machine)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual([json.loads(line)["event"] for line in said], ["restored"] * 3)
+        self.assertEqual(machine.classes[3], ABOVE)
+        self.assertEqual(sorted(p.name for p in self.control.iterdir()), ["HOLD"])
+        self.assertEqual(self.started, [])
+
+    def test_a_guard_will_not_start_over_priorities_left_lowered(self) -> None:
+        machine = FakeWin(machine_procs(), [])
+        guard.Priorities(machine, self.state, lambda r: None).lower(machine.processes())
+        code, err, _ = self.run_main(self.argv(), machine=machine)
+        self.assertEqual((code, err), (2, "refused: a guard left priorities lowered; run --restore first\n"))
+        self.assertEqual(self.started, [])
+
+
 @unittest.skipUnless(sys.platform == "win32", "reads Windows' own counters")
 class OnWindows(unittest.TestCase):
     """Reads this machine once and changes only this test's own priority."""
@@ -606,7 +868,7 @@ class OnWindows(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         # An address nothing listens on: these tests read no model.
-        cls.machine = guard.WindowsMachine("http://127.0.0.1:9")
+        cls.machine = guard.WindowsMachine("http://127.0.0.1:9", "m:1")
 
     def test_the_process_list_names_this_process_and_its_parent(self) -> None:
         procs = self.machine.processes()
@@ -618,6 +880,25 @@ class OnWindows(unittest.TestCase):
         self.assertGreater(me[0]["created"], 0)
         self.assertGreater(len(procs), 10)
         self.assertEqual(len({p["pid"] for p in procs}), len(procs))
+
+    @staticmethod
+    def powershell(command: str) -> str:
+        return subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], capture_output=True,
+                              text=True, check=True).stdout.strip()
+
+    def test_ram_and_this_process_agree_with_windows_own_tools(self) -> None:
+        free_kb = int(self.powershell("(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory"))
+        self.assertLess(abs(self.machine._ram_avail_mb() - free_kb / 1024), 2048)
+        me = [p for p in self.machine.processes(size=4096) if p["pid"] == os.getpid()][0]
+        start = float(self.powershell(f"(Get-Process -Id {os.getpid()}).StartTime.ToFileTimeUtc()"))
+        self.assertLess(abs(me["created"] - start), 10**7, "creation time is a FILETIME")
+        ws = int(self.powershell(f"(Get-Process -Id {os.getpid()}).WorkingSet64"))
+        self.assertLess(abs(me["working_set"] - ws), 64 * 2**20)
+
+    @unittest.skipUnless(shutil.which("nvidia-smi"), "no nvidia-smi")
+    def test_nvidia_smi_gives_four_numbers(self) -> None:
+        util, used, total, temp = self.machine._gpu()
+        self.assertTrue(0 <= util <= 100 and 0 < used <= total and 0 < temp < 120, (util, used, total, temp))
 
     def test_a_sample_reads_cpu_and_ram(self) -> None:
         subprocess.run([sys.executable, "-c", "sum(range(10**6))"], check=True)
@@ -646,10 +927,12 @@ class OnWindows(unittest.TestCase):
         finally:
             self.machine.set_priority(pid, before)
         self.assertEqual(self.machine.get_priority(pid), before)
-        with self.assertRaises(OSError):
+        with self.assertRaisesRegex(OSError, "access denied"):
             self.machine.get_priority(4)  # the System process, which no user may open
-        with self.assertRaises(OSError):
+        with self.assertRaisesRegex(OSError, "access denied"):
             self.machine.set_priority(4, before)
+        with self.assertRaisesRegex(OSError, "SetPriorityClass failed"):
+            self.machine.set_priority(pid, 0x1)  # not a priority class
 
 
 if __name__ == "__main__":

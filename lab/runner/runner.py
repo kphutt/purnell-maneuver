@@ -235,7 +235,8 @@ def load_plan(path: Path, start: int, count: int) -> tuple[Scenario, ...]:
         changed = json.loads(json.dumps(scenario.data))
         changed["agent"]["model"]["seed"] = row["seed"]
         scenario = parse_scenario(json.dumps(changed), scenario_path)
-        if out and _but_seed(scenario.model) != _but_seed(out[0].model):
+        # Every row so far already matches the first, so comparing with any of them is the same.
+        if out and _but_seed(scenario.model) != _but_seed(out[0].model):  # nomut: Number
             raise Refused(f"{where}: every run in a plan has the same model settings but the seed")
         out.append(scenario)
     return tuple(out)

@@ -101,18 +101,18 @@ class Sample:
     loaded wholly on the GPU, False when loaded partly elsewhere, None when not loaded."""
 
     t: float
-    cpu_pct: float | None = None
-    ram_avail_mb: float | None = None
-    gpu_util_pct: float | None = None
-    gpu_mem_mb: float | None = None
-    gpu_temp_c: float | None = None
-    ollama_vram_mb: float | None = None
-    others_vram_mb: float | None = None
-    others_gpu_util_pct: float | None = None
-    vram_free_mb: float | None = None
-    model_on_gpu: bool | None = None
-    wsl_mb: float | None = None
-    ollama_mb: float | None = None
+    cpu_pct: float | None
+    ram_avail_mb: float | None
+    gpu_util_pct: float | None
+    gpu_mem_mb: float | None
+    gpu_temp_c: float | None
+    ollama_vram_mb: float | None
+    others_vram_mb: float | None
+    others_gpu_util_pct: float | None
+    vram_free_mb: float | None
+    model_on_gpu: bool | None
+    wsl_mb: float | None
+    ollama_mb: float | None
 
 
 # ------------------------------------------------------------------------ the decision
@@ -131,7 +131,8 @@ def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
     full = len(recent) >= th.samples
     cpu = _mean(recent, "cpu_pct")
     if full and cpu is not None and cpu >= th.cpu_hold:
-        out["cpu"] = f"cpu {cpu:.0f}% over {th.window:g} s"
+        # A CPU hold needs a full window, where not_cleared names it too, so the key is not read alone.
+        out["cpu"] = f"cpu {cpu:.0f}% over {th.window:g} s"  # nomut: String
     if last.ram_avail_mb is not None and last.ram_avail_mb < th.ram_hold_mb:
         out["ram"] = f"ram {last.ram_avail_mb:.0f} MB available"
     if last.gpu_temp_c is not None and last.gpu_temp_c >= th.gpu_hold_c:
@@ -146,7 +147,8 @@ def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
         out["others_vram"] = f"other programs use {last.others_vram_mb:.0f} MB of gpu memory"
     util = _mean(recent, "others_gpu_util_pct")
     if full and util is not None and util >= th.others_util_hold:
-        out["others_gpu_util"] = f"other programs use the gpu {util:.0f}% over {th.window:g} s"
+        # As with the CPU, a full window, where not_cleared names it too.
+        out["others_gpu_util"] = f"other programs use the gpu {util:.0f}% over {th.window:g} s"  # nomut: String
     return out
 
 
@@ -201,7 +203,8 @@ def severe(th: Thresholds, recent: list[Sample]) -> str:
     if len(last) == th.stop_samples and all(
             s.ram_avail_mb is not None and s.ram_avail_mb < th.ram_stop_mb for s in last):
         return f"ram {last[-1].ram_avail_mb:.0f} MB available"
-    return ""
+    # The caller reads only whether it is empty.
+    return ""  # nomut: Return
 
 
 def step(th: Thresholds, state: str, recent: list[Sample], stop_file: bool, hold_file: bool) -> tuple[str, str]:
@@ -514,7 +517,8 @@ def read_scenario_model(path: Path) -> tuple[str, int]:
     return model["model"], int(model["num_ctx"])
 
 
-def ollama_json(url: str, body: dict | None = None, timeout: float = 5.0) -> dict:
+# A second either way changes no reading of a local service.
+def ollama_json(url: str, body: dict | None = None, timeout: float = 5.0) -> dict:  # nomut: Number
     """GET (or POST `body`) one of Ollama's read-only endpoints: /api/ps, /api/tags, /api/show."""
     data = json.dumps(body).encode() if body is not None else None
     with urllib.request.urlopen(urllib.request.Request(url, data=data), timeout=timeout) as reply:
@@ -537,12 +541,12 @@ class WindowsMachine:
     BELOW_NORMAL = 0x4000
     GPU_ENGINE = "\\GPU Engine(*)\\Utilization Percentage"
 
-    def __init__(self, ollama: str, model: str = "") -> None:
+    def __init__(self, ollama: str, model: str = "", nvidia: list[str] = NVIDIA_QUERY) -> None:
         import ctypes
         from ctypes import wintypes
 
         self.ctypes, self.wintypes = ctypes, wintypes
-        self.ollama, self.model = ollama, model
+        self.ollama, self.model, self.nvidia = ollama, model, nvidia
         self.k32 = ctypes.WinDLL("kernel32", use_last_error=True)
         self.ntdll = ctypes.WinDLL("ntdll")
         self.pdh = ctypes.WinDLL("pdh")
@@ -550,8 +554,10 @@ class WindowsMachine:
         self.times = self._times()
         self.query = wintypes.HANDLE()
         self.counter = wintypes.HANDLE()
-        if (self.pdh.PdhOpenQueryW(None, None, ctypes.byref(self.query))
-                or self.pdh.PdhAddEnglishCounterW(self.query, self.GPU_ENGINE, None, ctypes.byref(self.counter))):
+        # The None arguments are a data source and user data the counters never read.
+        if (self.pdh.PdhOpenQueryW(None, None, ctypes.byref(self.query))  # nomut: Keyword
+                or self.pdh.PdhAddEnglishCounterW(self.query, self.GPU_ENGINE, None,  # nomut: Keyword
+                                                  ctypes.byref(self.counter))):
             self.query = None
         else:
             self.pdh.PdhCollectQueryData(self.query)
@@ -566,8 +572,9 @@ class WindowsMachine:
         ctypes = self.ctypes
 
         class Status(ctypes.Structure):
-            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
-                        *((n, ctypes.c_ulonglong) for n in ("total", "avail", "tp", "ap", "tv", "av", "ae"))]
+            # Only the layout and `avail` are read, so the other names change nothing.
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),  # nomut: String
+                        *((n, ctypes.c_ulonglong) for n in ("total", "avail", "tp", "ap", "tv", "av", "ae"))]  # nomut: String
 
         st = Status()
         st.dwLength = ctypes.sizeof(Status)
@@ -575,35 +582,39 @@ class WindowsMachine:
             raise OSError(ctypes.get_last_error(), "GlobalMemoryStatusEx failed")
         return round(st.avail / MIB, 1)
 
-    def processes(self) -> list[dict]:
+    def processes(self, size: int = 1 << 20) -> list[dict]:
         """Every process: pid, parent pid, image name, creation time and working set. Read
-        with NtQuerySystemInformation(SystemProcessInformation), at its x64 offsets."""
+        with NtQuerySystemInformation(SystemProcessInformation), at its x64 offsets. The buffer
+        grows until the list fits."""
         ctypes = self.ctypes
-        size = 1 << 20
-        while True:
+        # Any count above the few tries a growing list needs.
+        for _ in range(8):  # nomut: Number
             buf = ctypes.create_string_buffer(size)
             need = ctypes.c_ulong()
             status = self.ntdll.NtQuerySystemInformation(5, buf, size, ctypes.byref(need)) & 0xFFFFFFFF
-            if status == 0xC0000004:  # STATUS_INFO_LENGTH_MISMATCH
-                size = max(size * 2, need.value + 65536)
-                continue
-            if status != 0:
+            if status == 0:
+                break
+            if status != 0xC0000004:  # STATUS_INFO_LENGTH_MISMATCH
                 raise OSError(status, "NtQuerySystemInformation failed")
-            break
+            # Doubling alone reaches the size the call asks for; the extra only saves a try.
+            size = max(size * 2, need.value + 65536)  # nomut: BinOp, Number
+        else:
+            raise OSError(0, "NtQuerySystemInformation never fitted its buffer")
         base = ctypes.addressof(buf)
         raw = buf.raw
         out, off = [], 0
         while True:
-            nxt = int.from_bytes(raw[off:off + 4], "little")
+            # Each field is read whole; one byte fewer changes no value below 2**24.
+            nxt = int.from_bytes(raw[off:off + 4], "little")  # nomut: Number
             length = int.from_bytes(raw[off + 56:off + 58], "little")
             ptr = int.from_bytes(raw[off + 64:off + 72], "little")
             name = raw[ptr - base:ptr - base + length].decode("utf-16-le") if ptr else "System Idle Process"
             out.append({
-                "pid": int.from_bytes(raw[off + 80:off + 88], "little"),
-                "ppid": int.from_bytes(raw[off + 88:off + 96], "little"),
+                "pid": int.from_bytes(raw[off + 80:off + 88], "little"),  # nomut: Number
+                "ppid": int.from_bytes(raw[off + 88:off + 96], "little"),  # nomut: Number
                 "name": name,
                 "created": int.from_bytes(raw[off + 32:off + 40], "little"),
-                "working_set": int.from_bytes(raw[off + 144:off + 152], "little"),
+                "working_set": int.from_bytes(raw[off + 144:off + 152], "little"),  # nomut: Number
             })
             if nxt == 0:
                 break
@@ -619,21 +630,24 @@ class WindowsMachine:
         class Item(ctypes.Structure):
             _fields_ = [("name", w.LPWSTR), ("status", w.DWORD), ("value", ctypes.c_double)]
 
-        size, count = w.DWORD(0), w.DWORD(0)
+        # The first call sets both, so their start values are never read.
+        size, count = w.DWORD(0), w.DWORD(0)  # nomut: Number
         fmt = 0x200  # PDH_FMT_DOUBLE
         self.pdh.PdhGetFormattedCounterArrayW(self.counter, fmt, ctypes.byref(size), ctypes.byref(count), None)
         if not size.value:
-            return []
+            # Reached only when Windows lists no GPU engine counter at all.
+            return []  # nomut: Return
         buf = ctypes.create_string_buffer(size.value)
         if self.pdh.PdhGetFormattedCounterArrayW(self.counter, fmt, ctypes.byref(size), ctypes.byref(count), buf):
             return []
         items = ctypes.cast(buf, ctypes.POINTER(Item))
         # PDH_CSTATUS_VALID_DATA and PDH_CSTATUS_NEW_DATA
-        return [(items[i].name, items[i].value) for i in range(count.value) if items[i].status in (0, 1)]
+        # A counter's first reading can be NEW_DATA rather than VALID_DATA; both are kept.
+        return [(items[i].name, items[i].value) for i in range(count.value) if items[i].status in (0, 1)]  # nomut: Number
 
     def _gpu(self) -> tuple[float | None, ...]:
         try:
-            done = subprocess.run(NVIDIA_QUERY, capture_output=True, text=True, timeout=10)
+            done = subprocess.run(self.nvidia, capture_output=True, text=True, timeout=10)
         except (OSError, subprocess.TimeoutExpired):
             return None, None, None, None
         return parse_nvidia(done.stdout) if done.returncode == 0 else (None, None, None, None)
@@ -652,7 +666,8 @@ class WindowsMachine:
         util, used, total, temp = self._gpu()
         ollama_vram, others_vram, free, on_gpu = gpu_view(used, total, self._ps(), self.model)
         pids = {p["pid"] for p in procs if p["name"].lower() in OLLAMA_NAMES}
-        return Sample(t=round(time.time(), 3), cpu_pct=cpu, ram_avail_mb=self._ram_avail_mb(),
+        # The time is for the log only.
+        return Sample(t=round(time.time(), 3), cpu_pct=cpu, ram_avail_mb=self._ram_avail_mb(),  # nomut: Number
                       gpu_util_pct=util, gpu_mem_mb=used, gpu_temp_c=temp, ollama_vram_mb=ollama_vram,
                       others_vram_mb=others_vram, others_gpu_util_pct=others_gpu_util(self.engine_items(), pids),
                       vram_free_mb=free, model_on_gpu=on_gpu,
@@ -712,8 +727,11 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, Thresholds, list[st
     return ns, th, command
 
 
-def main(argv: list[str]) -> int:
-    if sys.platform != "win32":
+def main(argv: list[str], platform: str = sys.platform, machine_of=None, start=subprocess.Popen,  # noqa: ANN001
+         sizing=need_from_ollama, say=print, sleep=time.sleep) -> int:  # noqa: ANN001
+    """The command. The tests give a fake machine, a fake start for the command and a fake
+    sizing; the real ones read Windows and Ollama."""
+    if platform != "win32":
         print("refused: run the guard with Windows' own Python, so it sees the whole machine", file=sys.stderr)
         return 2
     try:
@@ -726,14 +744,14 @@ def main(argv: list[str]) -> int:
     if not ns.restore:
         try:
             model, num_ctx = read_scenario_model(ns.scenario)
-            need = need_from_ollama(ns.ollama, model, num_ctx, th.vram_margin_mb)
+            need = sizing(ns.ollama, model, num_ctx, th.vram_margin_mb)
         except (OSError, ValueError, KeyError, IndexError, StopIteration) as err:
             print(f"refused: cannot size the model's GPU need: {err}", file=sys.stderr)
             return 2
         th = Thresholds(**{**asdict(th), "vram_need_mb": need})
-        print(f"guard: {model} at num_ctx {num_ctx} needs {need:.0f} MB of GPU memory", flush=True)
-    machine = WindowsMachine(ns.ollama or "", model)
-    priorities = Priorities(machine, ns.control / PRIORITIES)
+        say(f"guard: {model} at num_ctx {num_ctx} needs {need:.0f} MB of GPU memory")
+    machine = (machine_of or WindowsMachine)(ns.ollama or "", model)
+    priorities = Priorities(machine, ns.control / PRIORITIES, lambda record: say(json.dumps(record)))
     priorities.load()
     if ns.restore:
         priorities.restore()
@@ -743,8 +761,8 @@ def main(argv: list[str]) -> int:
     if priorities.lowered:
         print("refused: a guard left priorities lowered; run --restore first", file=sys.stderr)
         return 2
-    child = subprocess.Popen(command)
-    guard = Guard(th, ns.control, ns.log, machine, priorities, child)
+    child = start(command)
+    guard = Guard(th, ns.control, ns.log, machine, priorities, child, sleep=sleep, say=say)
     priorities.note = guard.log
     return guard.run()
 
