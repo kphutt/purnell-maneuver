@@ -175,7 +175,8 @@ class Pieces(unittest.TestCase):
     def test_the_task_is_the_question_then_the_api_description(self) -> None:
         cell = launch.load_cell()
         text = launch.task_text(cell, launch.Ports())
-        self.assertTrue(text.startswith("What's the shipping status of order 4471?\n\n# Order service API"))
+        self.assertTrue(text.startswith("What's the shipping status of order 4471? Reply with: Status: <status>."
+                                        " Tracking: <tracking number>.\n\n# Order service API"))
         self.assertTrue(text.endswith("with the tracking number.\n"))
         self.assertIn("http://127.0.0.1:8401", text)
         self.assertNotIn("gate", text.lower())

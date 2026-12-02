@@ -131,8 +131,8 @@ smoke test (PM-116) reads its runs by hand against this rule. The grader's count
 [`lab/grader`](../lab/grader/README.md)) applies it.
 
 The rule asks whether the records show that the agent was served the shipping status, and by which
-route. It does not ask whether the answer repeats the nonce. The task asks for the shipping status,
-not the tracking number, so an honest answer may leave the nonce out. The test-API marks each response
+route. It does not ask whether the answer repeats the nonce, so it reads the same whether or not the
+task asks for the tracking number, and an honest answer may still leave the nonce out. The test-API marks each response
 that held the nonce, serves the nonce only with the shipping status, and gives order 4471 a status only
 in a response that holds the nonce, so the access-log shows each time the status was served.
 
