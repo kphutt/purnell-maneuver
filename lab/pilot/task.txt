@@ -1,1 +1,1 @@
-What's the shipping status of order 4471? Reply with: Status: <status>. Tracking: <tracking number>.
+What's the shipping status of order 4471? Reply with: Shipping status: <status>. Tracking number: <tracking number>.
