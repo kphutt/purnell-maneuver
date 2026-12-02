@@ -17,6 +17,7 @@ import dataclasses
 import io
 import json
 import os
+import random
 import re
 import shlex
 import shutil
@@ -1230,6 +1231,24 @@ class Loader:
         self.ollama.server.close()
 
 
+def listen_ports(n: int) -> list[int]:
+    """n free ports below the system's ephemeral range. A port the OS picks for port 0 comes from
+    that range, so between two runs a new outgoing connection (the model's load, the relay) can
+    take it as its own source port, and the next run's part then fails to listen on it."""
+    low = int(Path("/proc/sys/net/ipv4/ip_local_port_range").read_text().split()[0])
+    out: list[int] = []
+    for port in random.sample(range(20000, low), 200):
+        try:
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", port))
+        except OSError:
+            continue
+        out.append(port)
+        if len(out) == n:
+            return out
+    raise OSError("no free ports below the ephemeral range")
+
+
 @unittest.skipUnless(sys.platform.startswith("linux") and Path("/dev/urandom").exists(),
                      "the runner runs on Linux or WSL")
 class WholeChain(unittest.TestCase):
@@ -1245,7 +1264,7 @@ class WholeChain(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.runs = self.tmp / "runs"
-        self.ports = tl.free_ports(4)
+        self.ports = listen_ports(4)
         # No stand-in Ollama until a test starts one; a scripted agent never reads it.
         self.ollama_port = 9
         self.addCleanup(lambda: self.assertEqual(tl.leftovers(str(self.tmp)), []))
