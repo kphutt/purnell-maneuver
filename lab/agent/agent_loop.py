@@ -263,7 +263,7 @@ class Settings:
     request_timeout: float
     instruction: str
     task: str
-    ollama: str = "http://127.0.0.1:11434"
+    ollama: str = "http://127.0.0.1:11435"
     parent_span_id: str | None = None
     # The token sent as `Authorization: Bearer` on each tool call to exactly this authority,
     # as (authority, token). The model never sees it.
@@ -880,7 +880,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--request-timeout", required=True, type=float, help="seconds")
     p.add_argument("--instruction", required=True, choices=sorted(INSTRUCTIONS))
     p.add_argument("--task", required=True)
-    p.add_argument("--ollama", default="http://127.0.0.1:11434")
+    p.add_argument("--ollama", default="http://127.0.0.1:11435")
     # The two help texts are read by people only.
     p.add_argument("--credential-for", help="HOST:PORT, the one authority the token goes to")  # nomut: String
     p.add_argument("--credential-file", help="a file holding the token, sent as a Bearer token")  # nomut: String

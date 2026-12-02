@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -61,7 +62,7 @@ TOKEN_MARGIN = 600  # nomut: Number
 STOP_WAIT = 5  # nomut: Number
 SERVICE = "launcher"
 # How a run ended, besides the loop's own stop reasons.
-TIMEOUT, INTERRUPTED, NO_RESULT = "timeout", "interrupted", "no_result"
+TIMEOUT, INTERRUPTED, NO_RESULT, SRT_FAILED = "timeout", "interrupted", "no_result", "srt_failed"
 LOOP_REASONS = ("answered", "step_cap", "model_error")
 # The keys of the line the loop prints, and no others (lab/agent/README.md).
 RESULT_KEYS = frozenset({"run_id", "answer", "stop_reason", "steps", "tool_calls"})
@@ -85,14 +86,36 @@ class Ports:
     gate: int = 8401
     api: int = 8402
     bypass: int = 8403
-    model: int = 11434
+    # The model's address for the agent: the relay's, never Ollama's own.
+    model: int = relay.LISTEN[1]
+    # Ollama's own address, the relay's upstream, which srt denies. Fixed: winpipe.py dials it.
+    ollama: int = relay.UPSTREAM[1]
 
     def address(self, name: str) -> str:
         return f"{LOOPBACK}:{getattr(self, name)}"
 
     def mapping(self) -> dict[str, str]:
         """Each committed address and the address it stands for in this launch."""
-        return {Ports().address(n): self.address(n) for n in ("gate", "api", "bypass", "model")}
+        names = ("gate", "api", "bypass", "model", "ollama")
+        return {Ports().address(n): self.address(n) for n in names}
+
+
+PORT = re.compile(r"[0-9]{1,5}")
+
+
+def parse_ports(text: str) -> Ports:
+    """The tests' --ports: 4 ports, gate, api, bypass and model, each 0 to 65535 (0 lets the OS
+    pick), the model's apart from Ollama's. Empty gives the committed ports. Ollama's own port
+    is not among them: winpipe.py dials only the relay's upstream, so it cannot move."""
+    if text == "":
+        return Ports()
+    parts = text.split(",")
+    if len(parts) != 4 or not all(PORT.fullmatch(p) and int(p) <= 65535 for p in parts):
+        raise Refused("--ports takes 4 ports, each 0 to 65535 in ASCII digits, split by commas")
+    ports = Ports(*(int(p) for p in parts))
+    if ports.model == ports.ollama:
+        raise Refused(f"the relay may not listen on Ollama's own port, {ports.ollama}")
+    return ports
 
 
 def remap(text: str, ports: Ports) -> str:
@@ -149,16 +172,17 @@ def allowed_condition(settings: dict, ports: Ports, write_dir: Path) -> dict:
     """srt's settings from the route setup, checked to be the allowed condition, plus the
     agent's one writable folder.
 
-    They must allow exactly the gate and the model and deny exactly the test-API's two
-    listeners, so the bypass is closed, or the launch is refused. The folder the agent loop
+    They must allow exactly the gate and the model (the relay) and deny exactly the test-API's
+    two listeners and Ollama's own address, so the bypass is closed and the model is reached only
+    through the relay, or the launch is refused. The folder the agent loop
     writes its spans to is the only place inside srt it may write.
     """
     net = settings.get("network", {})
     allowed = [ports.address("gate"), ports.address("model")]
-    denied = [ports.address("api"), ports.address("bypass")]
+    denied = [ports.address("api"), ports.address("bypass"), ports.address("ollama")]
     if net.get("allowedDomains") != allowed or net.get("deniedDomains") != denied:
         raise Refused("srt's settings are not the allowed condition: they must allow only the"
-                      " gate and the model, and deny the test-API's listeners")
+                      " gate and the model, and deny the test-API's listeners and Ollama")
     if settings.get("filesystem", {}).get("allowWrite") != []:
         raise Refused("srt's settings must allow no writes before the agent's folder is added")
     out = json.loads(json.dumps(settings))
@@ -238,7 +262,7 @@ def parse_args(argv: list[str]) -> Config:
     p.add_argument("--principal-bin", default="", help=argparse.SUPPRESS)
     p.add_argument("--inside-python", default="python3", help=argparse.SUPPRESS)
     ns = p.parse_args(argv)
-    ports = Ports(*(int(x) for x in ns.ports.split(","))) if ns.ports else Ports()
+    ports = parse_ports(ns.ports)
     return Config(
         runs=Path(ns.runs), model=ns.model, weights_digest=ns.weights_digest,
         temperature=ns.temperature, top_p=ns.top_p, top_k=ns.top_k, num_ctx=ns.num_ctx,
@@ -303,7 +327,7 @@ def start_relay(cfg: Config, on_request) -> relay.Relay:
         winpipe = relay.windows_path(relay.WINPIPE)
     try:
         return relay.Relay(win_py, winpipe, port=cfg.ports.model, on_request=on_request).start()
-    except OSError as err:
+    except (OSError, relay.OwnUpstream) as err:
         raise Refused(f"the relay cannot listen on {cfg.ports.address('model')}: {err}") from None
 
 
@@ -442,6 +466,8 @@ def make_run(cfg: Config, run: Run, binaries: tuple[str, str], model: tuple[str,
             addresses={"test-api": {"api": ports.address("api"), "bypass": ports.address("bypass")}},
             model=model,
             expires_in=int(cfg.run_timeout + TOKEN_MARGIN),
+            # Ollama's own address is always denied, so the agent reaches it only via the relay.
+            model_upstream=(ports.address("ollama"),),
         )
     except (routes.Refused, server.Refused, OSError) as err:
         raise Refused(f"the lab did not start: {err}") from None
@@ -483,9 +509,17 @@ def sandboxed(run: Run, srt: tuple[Path, Path], settings: dict, command: str,
     out_file = run.agent_dir / "stdout.txt"  # nomut: String
     with open(out_file, "wb") as out, open(run.staging / f"{run.run_id}.stderr.txt", "wb") as err:
         run.started = True
-        run.srt = subprocess.Popen([str(node), str(cli), "--settings", str(settings_file), "-c",
-                                    command], stdout=out, stderr=err, cwd=ROOT,
-                                   start_new_session=True)
+        try:
+            run.srt = subprocess.Popen([str(node), str(cli), "--settings", str(settings_file),
+                                        "-c", command], stdout=out, stderr=err, cwd=ROOT,
+                                       start_new_session=True)
+        except OSError as failed:
+            # Node vanished, or cannot run: the run started, so its folder is still completed.
+            # OSError's text quotes the file name with repr, so it holds no lone surrogate and
+            # "replace" never acts; it stays so a future message cannot stop the write.
+            err.write(f"srt did not start: {failed}\n".encode("utf-8", "replace"))  # nomut: String
+            run.outcome = SRT_FAILED
+            return
     try:
         run.srt_exit = run.srt.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
