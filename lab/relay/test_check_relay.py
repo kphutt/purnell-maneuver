@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -96,8 +97,11 @@ class Settings(unittest.TestCase):
 
 class Targets(unittest.TestCase):
     def test_refusals_cover_loopback_and_the_windows_host(self):
-        self.assertEqual(TARGETS, ["127.0.0.1:11435", f"{GW}:11434", f"{GW}:11435"])
+        # Ollama's own address is refused too: with mirrored networking srt could reach it.
+        self.assertEqual(TARGETS, ["127.0.0.1:11436", "127.0.0.1:11434", f"{GW}:11434", f"{GW}:11436"])
         self.assertNotIn(cr.OLLAMA, TARGETS)
+        self.assertEqual(cr.OLLAMA, "127.0.0.1:11435")
+        self.assertEqual(cr.UPSTREAM, "127.0.0.1:11434")
 
 
 class Digest(unittest.TestCase):
@@ -291,11 +295,225 @@ class Inside(unittest.TestCase):
         self.assertFalse(any("pull" in u for u in urls))
 
 
+class Preflight(unittest.TestCase):
+    """The check stops with a named cause, before any model call, on a taken port or no Ollama."""
+
+    def held(self) -> tuple[str, int]:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        self.addCleanup(sock.close)
+        return sock.getsockname()
+
+    def free(self) -> tuple[str, int]:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        address = sock.getsockname()
+        sock.close()
+        return address
+
+    def test_the_probes_answer_true_or_false(self):
+        held, gone = self.held(), self.free()
+        self.assertIs(cr.port_taken(held), True)
+        self.assertIs(cr.port_taken(gone), False)
+        self.assertIs(cr.reachable(held), True)
+        self.assertIs(cr.reachable(gone), False)
+
+    def test_every_cause_is_named_in_one_line(self):
+        relay_port, sentinel = self.held(), self.held()
+        gone = self.free()
+        causes = cr.preflight(relay_port, sentinel, gone)
+        self.assertEqual(len(causes), 3)
+        with mock.patch.object(cr, "preflight", return_value=causes), \
+                mock.patch.object(cr.sys, "platform", "linux"), \
+                mock.patch.object(cr.shutil, "which", return_value="/usr/bin/rg"), \
+                mock.patch.object(cr.check_srt, "pinned_tools", return_value=(Path("/n/v/bin/node"), Path("c"), "0")), \
+                mock.patch.object(cr, "gateways", return_value=["10.0.0.1"]), \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as stop:
+                cr.main_outside(argparse.Namespace(all_tries=False, windows_python=""))
+        self.assertEqual(str(stop.exception), "cannot run the check: " + "; ".join(causes))
+
+    def listeners_phase(self, sentinel_effect=None, relay_effect=None):
+        """main_outside past the preflight, with stand-ins for the listeners and srt."""
+        sentinel = mock.Mock()
+        relay_obj = mock.Mock()
+        relay_obj.start.return_value = relay_obj
+        with mock.patch.object(cr, "preflight", return_value=[]), \
+                mock.patch.object(cr.sys, "platform", "linux"), \
+                mock.patch.object(cr.shutil, "which", return_value="/usr/bin/rg"), \
+                mock.patch.object(cr.check_srt, "pinned_tools", return_value=(Path("/n/v/bin/node"), Path("c"), "0")), \
+                mock.patch.object(cr, "gateways", return_value=["10.0.0.1"]), \
+                mock.patch.object(cr.relay, "windows_path", return_value="C:/w.py"), \
+                mock.patch.object(cr, "Sentinel", side_effect=sentinel_effect, return_value=sentinel), \
+                mock.patch.object(cr.relay, "Relay", side_effect=relay_effect, return_value=relay_obj) as made, \
+                mock.patch.object(cr, "run_inside", return_value={"error": "stand-in"}) as inside, \
+                contextlib.redirect_stdout(io.StringIO()):
+            code = cr.main_outside(argparse.Namespace(all_tries=False, windows_python="/w/python.exe"))
+        return code, sentinel, relay_obj, made, inside
+
+    def test_both_listeners_start_and_stop_around_the_call(self):
+        code, sentinel, relay_obj, made, inside = self.listeners_phase()
+        self.assertEqual(code, 1)
+        made.assert_called_once_with("/w/python.exe", "C:/w.py")
+        relay_obj.start.assert_called_once_with()
+        inside.assert_called_once()
+        sentinel.stop.assert_called_once_with()
+        relay_obj.stop.assert_called_once_with()
+
+    def test_a_listener_that_cannot_start_is_named_and_nothing_is_sent(self):
+        for where in ("sentinel", "relay"):
+            with self.subTest(where=where):
+                effects = {"sentinel_effect": OSError("taken")} if where == "sentinel" else \
+                    {"relay_effect": relay.OwnUpstream("own")}
+                with self.assertRaises(SystemExit) as stop:
+                    self.listeners_phase(**effects)
+                said = "taken" if where == "sentinel" else "own"
+                self.assertEqual(str(stop.exception),
+                                 f"cannot listen on 127.0.0.1:11436 and 127.0.0.1:11435: {said}")
+
+    def test_all_clear_names_no_cause(self):
+        ollama = self.held()
+        self.assertEqual(cr.preflight(self.free(), self.free(), ollama), [])
+
+    def test_a_taken_relay_port_is_named(self):
+        relay_port, ollama = self.held(), self.held()
+        self.assertEqual(cr.preflight(relay_port, self.free(), ollama),
+                         [f"the relay's port 127.0.0.1:{relay_port[1]} is taken"])
+
+    def test_a_taken_sentinel_port_is_named(self):
+        sentinel, ollama = self.held(), self.held()
+        self.assertEqual(cr.preflight(self.free(), sentinel, ollama),
+                         [f"the sentinel's port 127.0.0.1:{sentinel[1]} is taken"])
+
+    def test_no_ollama_is_named(self):
+        gone = self.free()
+        self.assertEqual(cr.preflight(self.free(), self.free(), gone),
+                         [f"Ollama cannot be reached from WSL at 127.0.0.1:{gone[1]}"])
+
+    def test_the_reachability_probe_sends_nothing(self):
+        got = []
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        self.addCleanup(server.close)
+
+        def accept():
+            conn, _ = server.accept()
+            conn.settimeout(5)
+            got.append(conn.recv(100))
+            conn.close()
+
+        t = threading.Thread(target=accept, daemon=True)
+        t.start()
+        self.assertTrue(cr.reachable(server.getsockname()))
+        t.join(10)
+        self.assertEqual(got, [b""])
+
+    def test_the_defaults_are_the_relay_the_sentinel_and_ollama(self):
+        calls = []
+        with mock.patch.object(cr, "port_taken", lambda a: calls.append(a) or False), \
+                mock.patch.object(cr, "reachable", lambda a: calls.append(a) or True):
+            self.assertEqual(cr.preflight(), [])
+        self.assertEqual(calls, [("127.0.0.1", 11435), ("127.0.0.1", 11436), ("127.0.0.1", 11434)])
+
+    def test_the_check_stops_before_any_model_call(self):
+        cfg_path = Path(tempfile.mkdtemp()) / "s.json"
+        cfg_path.write_text(json.dumps(json.loads(cr.SETTINGS.read_text())))
+        ns = argparse.Namespace(all_tries=True, windows_python="")
+        with mock.patch.object(cr.sys, "platform", "linux"), \
+                mock.patch.object(cr.shutil, "which", return_value="/usr/bin/rg"), \
+                mock.patch.object(cr.check_srt, "pinned_tools", return_value=(Path("/n/v/bin/node"), Path("c"), "0")), \
+                mock.patch.object(cr, "gateways", return_value=["10.0.0.1"]), \
+                mock.patch.object(cr, "preflight", return_value=["the relay's port 127.0.0.1:11435 is taken"]), \
+                mock.patch.object(cr, "run_inside") as inside, \
+                mock.patch.object(cr.relay, "Relay") as started, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as stop:
+                cr.main_outside(ns)
+        self.assertEqual(str(stop.exception),
+                         "cannot run the check: the relay's port 127.0.0.1:11435 is taken")
+        inside.assert_not_called()
+        started.assert_not_called()
+
+
+class RelayMain(unittest.TestCase):
+    def test_a_relay_that_cannot_listen_stops_with_a_named_cause(self):
+        for effect, said in ((OSError("taken"), "taken"), (relay.OwnUpstream("own"), "own")):
+            with self.subTest(said=said):
+                with mock.patch.object(relay.sys, "platform", "linux"), \
+                        mock.patch.object(relay.sys, "argv", ["relay.py", "--windows-python", "/w/python.exe"]), \
+                        mock.patch.object(relay.shutil, "which", return_value="/w/python.exe"), \
+                        mock.patch.object(relay, "windows_path", return_value="C:/w.py"), \
+                        mock.patch.object(relay, "Relay", side_effect=effect) as made, \
+                        mock.patch.object(relay.threading, "Event", side_effect=AssertionError("the relay ran")):
+                    with self.assertRaises(SystemExit) as stop:
+                        relay.main()
+                self.assertEqual(str(stop.exception), f"the relay cannot listen on 127.0.0.1:11435: {said}")
+                made.assert_called_once_with("/w/python.exe", "C:/w.py")
+
+
 class RelayShape(unittest.TestCase):
     def test_binds_only_loopback(self):
         with mock.patch.object(relay.socket, "socket") as sock:
             relay.Relay("py.exe", "C:/w.py")
-        sock.return_value.bind.assert_called_once_with(("127.0.0.1", 11434))
+        sock.return_value.bind.assert_called_once_with(("127.0.0.1", 11435))
+
+    def test_the_relay_refuses_to_listen_on_its_upstreams_address(self):
+        self.assertEqual(relay.UPSTREAM, winpipe.TARGET)
+        self.assertNotEqual(relay.LISTEN, relay.UPSTREAM)
+        with mock.patch.object(relay.socket, "socket") as sock:
+            with self.assertRaisesRegex(relay.OwnUpstream, "^the relay may not listen on its upstream's address,"
+                                                    " 127.0.0.1:11434$"):
+                relay.Relay("py.exe", "C:/w.py", port=11434)
+        sock.assert_not_called()
+
+    def test_a_failed_bind_closes_the_socket(self):
+        with mock.patch.object(relay.socket, "socket") as sock:
+            sock.return_value.bind.side_effect = OSError("taken")
+            with self.assertRaisesRegex(OSError, "^taken$"):
+                relay.Relay("py.exe", "C:/w.py")
+        sock.return_value.close.assert_called_once_with()
+        sock.return_value.listen.assert_not_called()
+
+    def test_no_try_allows_or_dials_ollamas_own_address(self):
+        tried = cr.tries(["10.0.0.1"])
+        got = {name: (cfg["network"]["allowedDomains"], at) for name, cfg, at in tried}
+        self.assertEqual(got["2-loopback"], (["127.0.0.1:11435"], "127.0.0.1:11435"))
+        self.assertEqual(got["3-loopback+allowLocalBinding"], (["127.0.0.1:11435"], "127.0.0.1:11435"))
+        for name, cfg, at in tried:
+            with self.subTest(name=name):
+                self.assertNotIn(cr.UPSTREAM, cfg["network"]["allowedDomains"])
+                self.assertNotEqual(at, cr.UPSTREAM)
+
+    def test_the_bind_probe_allows_reuse_as_the_relay_does(self):
+        with mock.patch.object(cr.socket, "socket") as sock:
+            self.assertIs(cr.port_taken(("127.0.0.1", 1)), False)
+        sock.return_value.setsockopt.assert_called_once_with(cr.socket.SOL_SOCKET, cr.socket.SO_REUSEADDR, 1)
+        sock.return_value.close.assert_called_once_with()
+
+    def test_bad_settings_stop_the_check_before_any_request(self):
+        bad = json.loads(cr.SETTINGS.read_text())
+        bad["network"]["allowedDomains"].append("127.0.0.1:11434")
+        settings_path = Path(tempfile.mkdtemp()) / "srt-settings.json"
+        settings_path.write_text(json.dumps(bad))
+        ns = argparse.Namespace(all_tries=True, windows_python="")
+        with mock.patch.object(cr, "SETTINGS", settings_path), \
+                mock.patch.object(cr.sys, "platform", "linux"), \
+                mock.patch.object(cr.shutil, "which", return_value="/usr/bin/rg"), \
+                mock.patch.object(cr.check_srt, "pinned_tools", return_value=(Path("/n/v/bin/node"), Path("c"), "0")), \
+                mock.patch.object(cr, "gateways", return_value=["10.0.0.1"]), \
+                mock.patch.object(cr, "preflight") as preflight, \
+                mock.patch.object(cr, "run_inside") as inside, \
+                mock.patch.object(cr.relay, "Relay") as started, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit) as stop:
+                cr.main_outside(ns)
+        self.assertEqual(str(stop.exception),
+                         "cannot run the check: the settings file breaks its rules; no request was sent")
+        self.assertIn("FAIL  settings  network.allowedDomains", out.getvalue())
+        for never in (preflight, inside, started):
+            never.assert_not_called()
 
     def test_winpipe_dials_only_windows_loopback(self):
         conn = mock.MagicMock()
@@ -310,7 +528,7 @@ class RelayShape(unittest.TestCase):
     def test_request_line_keeps_only_method_and_path(self):
         cases = {
             "POST /api/chat HTTP/1.1" + CRLF + "Host: x": "POST /api/chat",
-            "GET http://127.0.0.1:11434/api/tags?x=1 HTTP/1.1" + CRLF: "GET /api/tags",
+            "GET http://127.0.0.1:11435/api/tags?x=1 HTTP/1.1" + CRLF: "GET /api/tags",
             "GET /api/tags": "?",
             "get /api/tags HTTP/1.1" + CRLF: "?",
             "GET api HTTP/1.1" + CRLF: "?",
@@ -516,7 +734,7 @@ class RelayAllowlist(unittest.TestCase):
         "POST /api/show HTTP/1.1": "POST /api/show",
         "POST /api/chat HTTP/1.1": "POST /api/chat",
         "POST /api/chat?stream=false HTTP/1.1": "POST /api/chat",
-        "GET http://127.0.0.1:11434/api/tags HTTP/1.1": "GET /api/tags",
+        "GET http://127.0.0.1:11435/api/tags HTTP/1.1": "GET /api/tags",
     }
 
     REFUSED_HEADS = [
@@ -542,9 +760,9 @@ class RelayAllowlist(unittest.TestCase):
         "POST /api/pull?x=/api/chat HTTP/1.1",
         "POST /api/%63hat HTTP/1.1",
         "POST /api/../api/chat HTTP/1.1",
-        "POST http://127.0.0.1:11434/api/pull HTTP/1.1",
-        "POST http://u@127.0.0.1:11434/api/chat HTTP/1.1",
-        "POST http://127.0.0.1:11434 HTTP/1.1",
+        "POST http://127.0.0.1:11435/api/pull HTTP/1.1",
+        "POST http://u@127.0.0.1:11435/api/chat HTTP/1.1",
+        "POST http://127.0.0.1:11435 HTTP/1.1",
     ]
 
     def test_the_three_calls_are_allowed(self):
@@ -650,7 +868,7 @@ class RelayRefusal(unittest.TestCase):
             ("POST /api/chat/", "POST /api/chat/"),
             ("POST /API/CHAT", "POST /API/CHAT"),
             ("POST /api/%63hat", "?"),
-            ("POST http://127.0.0.1:11434/api/pull", "POST /api/pull"),
+            ("POST http://127.0.0.1:11435/api/pull", "POST /api/pull"),
         ]
         for target, line in cases:
             with self.subTest(target=target):

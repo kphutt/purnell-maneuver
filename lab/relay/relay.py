@@ -1,4 +1,4 @@
-"""The WSL half of the relay: WSL 127.0.0.1:11434 to Ollama on Windows 127.0.0.1:11434.
+"""The WSL half of the relay: WSL 127.0.0.1:11435 to Ollama on Windows 127.0.0.1:11434.
 
 Run in WSL, outside srt. check_relay.py starts and stops it; it also runs alone:
 
@@ -27,9 +27,17 @@ from pathlib import Path
 from typing import Callable
 
 HERE = Path(__file__).resolve().parent
-LISTEN = ("127.0.0.1", 11434)  # WSL loopback only, never a wider address
+# Where the relay listens, WSL loopback only, never a wider address. It is not Ollama's own
+# port: in WSL's mirrored networking, WSL and Windows share one loopback, and Ollama holds 11434.
+LISTEN = ("127.0.0.1", 11435)
+# Where the relay forwards: Ollama on Windows loopback, the one address winpipe.py dials.
+UPSTREAM = ("127.0.0.1", 11434)
 WINPIPE = HERE / "winpipe.py"
 CHUNK = 65536
+
+
+class OwnUpstream(ValueError):
+    """The relay was asked to listen on its upstream's address, Ollama's own."""
 
 
 def pipe_command(windows_python: str, winpipe_path: str) -> list[str]:
@@ -241,13 +249,16 @@ def end(conn: Conn) -> None:
 class Relay:
     """Listens on 127.0.0.1 and pipes each connection through its own winpipe.py.
 
-    `port` is for the tests, which pass 0. The host is always 127.0.0.1. `on_request`, when
+    `port` is for the tests, which pass 0. The host is always 127.0.0.1. The relay refuses to
+    listen on its upstream's address, Ollama's own, so it can never stand in front of itself. `on_request`, when
     given, is called with each request the relay records, refused or not, as it is recorded,
     so a launcher can log the model traffic of a run.
     """
 
     def __init__(self, windows_python: str, winpipe_path: str, port: int = LISTEN[1],
                  on_request: Callable[[str], None] | None = None) -> None:
+        if (LISTEN[0], port) == UPSTREAM:
+            raise OwnUpstream(f"the relay may not listen on its upstream's address, {LISTEN[0]}:{port}")
         self.command = pipe_command(windows_python, winpipe_path)
         self.on_request = on_request
         self.lock = threading.Lock()
@@ -258,7 +269,11 @@ class Relay:
         self.stopping = False
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.sock.bind((LISTEN[0], port))  # raises if anything else holds the port
+        try:
+            self.sock.bind((LISTEN[0], port))  # raises if anything else holds the port
+        except OSError:
+            self.sock.close()
+            raise
         self.sock.listen()
         self.sock.settimeout(0.5)
         self.port = self.sock.getsockname()[1]
@@ -408,7 +423,10 @@ def main() -> int:
     win_py = ns.windows_python or find_windows_python()
     if not usable_windows_python(win_py) or not shutil.which(win_py):
         sys.exit(f"not a usable Windows python.exe: {win_py}")
-    relay = Relay(win_py, windows_path(WINPIPE)).start()
+    try:
+        relay = Relay(win_py, windows_path(WINPIPE)).start()
+    except (OSError, OwnUpstream) as err:
+        sys.exit(f"the relay cannot listen on {LISTEN[0]}:{LISTEN[1]}: {err}")
     print(f"relay listening on {LISTEN[0]}:{LISTEN[1]}; Ctrl-C stops it", flush=True)
     done = threading.Event()
     for sig in (signal.SIGINT, signal.SIGTERM):

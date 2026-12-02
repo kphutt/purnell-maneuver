@@ -76,15 +76,33 @@ class Pieces(unittest.TestCase):
         """srt's settings as the routes wire the cell's route setup at these ports."""
         setup = launch.routes.load_setup(launch.load_cell().route_setup)
         addresses = {"test-api": {"api": ports.address("api"), "bypass": ports.address("bypass")}}
-        return launch.routes.wire(setup, ports.address("gate"), addresses,
-                                  (ports.address("model"),)).srt
+        return launch.routes.wire(setup, ports.address("gate"), addresses, (ports.address("model"),),
+                                  model_upstream=(ports.address("ollama"),)).srt
 
     def test_the_committed_ports_map_to_themselves(self) -> None:
-        self.assertEqual(launch.remap("http://127.0.0.1:8401/x 127.0.0.1:11434", launch.Ports()),
-                         "http://127.0.0.1:8401/x 127.0.0.1:11434")
-        self.assertEqual(launch.remap("127.0.0.1:8401 127.0.0.1:8402 127.0.0.1:8403 127.0.0.1:11434",
-                                      self.ports),
-                         "127.0.0.1:9401 127.0.0.1:9402 127.0.0.1:9403 127.0.0.1:9434")
+        self.assertEqual(launch.remap("http://127.0.0.1:8401/x 127.0.0.1:11435", launch.Ports()),
+                         "http://127.0.0.1:8401/x 127.0.0.1:11435")
+        self.assertEqual(launch.remap("127.0.0.1:8401 127.0.0.1:8402 127.0.0.1:8403 127.0.0.1:11435 127.0.0.1:11434",
+                                      launch.Ports(9401, 9402, 9403, 9434, 9435)),
+                         "127.0.0.1:9401 127.0.0.1:9402 127.0.0.1:9403 127.0.0.1:9434 127.0.0.1:9435")
+
+    def test_test_ports_are_checked_before_anything_starts(self) -> None:
+        self.assertEqual(launch.parse_ports(""), launch.Ports())
+        self.assertEqual(launch.parse_ports("1,2,3,4"), launch.Ports(1, 2, 3, 4, 11434))
+        self.assertEqual(launch.parse_ports("0,0,0,65535").model, 65535)
+        # Ollama's port is not a setting: winpipe.py dials only the relay's upstream.
+        self.assertEqual(launch.parse_ports("1,2,3,4").ollama, launch.relay.UPSTREAM[1])
+        for text in ("1,2,3", "1,2,3,4,5", "1,2,3,4,5,6", "1,2,3,x", "1,2,3,65536", "1,2,3,-4", "1,2,3,",
+                     "1,2,3,²", "1,2,3,٤", "1,2,3, 4", "1,2,3,123456"):
+            with self.subTest(text=text):
+                with self.assertRaisesRegex(launch.Refused, "^--ports takes 4 ports, each 0 to 65535 in ASCII digits"):
+                    launch.parse_ports(text)
+        with self.assertRaisesRegex(launch.Refused, "^the relay may not listen on Ollama's own port, 11434$"):
+            launch.parse_ports("1,2,3,11434")
+
+    def test_the_relay_listens_apart_from_ollama(self) -> None:
+        self.assertEqual((launch.Ports().model, launch.Ports().ollama), (11435, 11434))
+        self.assertEqual(launch.Ports().ollama, launch.relay.UPSTREAM[1])
 
     def test_the_cell_and_the_ports_cannot_change_once_made(self) -> None:
         import dataclasses
@@ -111,15 +129,16 @@ class Pieces(unittest.TestCase):
 
     def test_settings_allow_the_gate_and_the_model_and_deny_the_listeners(self) -> None:
         real = launch.allowed_condition(self.wired(launch.Ports()), launch.Ports(), self.tmp)
-        self.assertEqual(real["network"]["allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11434"])
-        self.assertEqual(real["network"]["deniedDomains"], ["127.0.0.1:8402", "127.0.0.1:8403"])
+        # The relay's port is allowed and Ollama's own denied, so the model is reached only through it.
+        self.assertEqual(real["network"]["allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11435"])
+        self.assertEqual(real["network"]["deniedDomains"], ["127.0.0.1:8402", "127.0.0.1:8403", "127.0.0.1:11434"])
         self.assertEqual(real["network"]["allowUnixSockets"], [])
         self.assertIs(real["network"]["allowAllUnixSockets"], False)
         self.assertEqual(real["filesystem"], {"denyRead": [], "allowWrite": [str(self.tmp)],
                                               "denyWrite": []})
         moved = launch.allowed_condition(self.wired(self.ports), self.ports, self.tmp)
         self.assertEqual(moved["network"]["allowedDomains"], ["127.0.0.1:9401", "127.0.0.1:9434"])
-        self.assertEqual(moved["network"]["deniedDomains"], ["127.0.0.1:9402", "127.0.0.1:9403"])
+        self.assertEqual(moved["network"]["deniedDomains"], ["127.0.0.1:9402", "127.0.0.1:9403", "127.0.0.1:11434"])
         wired = self.wired(launch.Ports())
         launch.allowed_condition(wired, launch.Ports(), self.tmp)
         self.assertEqual(wired["filesystem"]["allowWrite"], [])
@@ -131,10 +150,12 @@ class Pieces(unittest.TestCase):
             return s
 
         for bad in (
-            changed(["network", "allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11434", "127.0.0.1:8403"]),
-            changed(["network", "allowedDomains"], ["127.0.0.1:8402", "127.0.0.1:11434"]),
-            changed(["network", "allowedDomains"], ["127.0.0.1:11434"]),
+            changed(["network", "allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11435", "127.0.0.1:8403"]),
+            changed(["network", "allowedDomains"], ["127.0.0.1:8402", "127.0.0.1:11435"]),
+            changed(["network", "allowedDomains"], ["127.0.0.1:11435"]),
+            changed(["network", "allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11434"]),
             changed(["network", "deniedDomains"], ["127.0.0.1:8402"]),
+            changed(["network", "deniedDomains"], ["127.0.0.1:8402", "127.0.0.1:8403"]),
             changed(["filesystem", "allowWrite"], ["/"]),
             {"network": {}, "filesystem": {"allowWrite": []}},
             {},
@@ -147,7 +168,8 @@ class Pieces(unittest.TestCase):
         with self.assertRaisesRegex(launch.Refused, "^srt's settings must allow no writes before the agent's folder is added$"):
             launch.allowed_condition(changed(["filesystem", "allowWrite"], ["/"]), launch.Ports(), self.tmp)
         with self.assertRaisesRegex(launch.Refused, "^srt's settings are not the allowed condition: they must allow"
-                                                    " only the gate and the model, and deny the test-API's listeners$"):
+                                                    " only the gate and the model, and deny the test-API's listeners"
+                                                    " and Ollama$"):
             launch.allowed_condition({}, launch.Ports(), self.tmp)
 
     def test_the_task_is_the_question_then_the_api_description(self) -> None:
@@ -542,6 +564,12 @@ class Pieces(unittest.TestCase):
                 launch.start_relay(cfg, None)
         busy = launch.parse_args(settings_argv(self.tmp) + ["--ports", "1,2,3,4", "--windows-python", "x",
                                                            "--winpipe", "y"])
+        with mock.patch.object(launch.relay, "Relay", side_effect=launch.relay.OwnUpstream("own")):
+            with self.assertRaisesRegex(launch.Refused, "^the relay cannot listen on 127.0.0.1:4: own$"):
+                launch.start_relay(busy, None)
+        with mock.patch.object(launch.relay, "Relay", side_effect=ValueError("elsewhere")):
+            with self.assertRaisesRegex(ValueError, "^elsewhere$"):
+                launch.start_relay(busy, None)
         with mock.patch.object(launch.relay, "Relay", side_effect=OSError("taken")):
             with self.assertRaisesRegex(launch.Refused, "^the relay cannot listen on 127.0.0.1:4: taken$"):
                 launch.start_relay(busy, None)
@@ -642,6 +670,39 @@ class Pieces(unittest.TestCase):
         # The first interrupt turns the rest off, before any clean-up starts.
         self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
+
+    def test_srt_that_cannot_start_is_a_started_run_with_its_cause(self) -> None:
+        from types import SimpleNamespace
+
+        staging = self.tmp / "staging"
+        staging.mkdir()
+        lab = SimpleNamespace(run_id=RUN_ID, srt_settings=staging / f"{RUN_ID}.srt-settings.json", close=lambda: None)
+        run = launch.Run(staging=staging, lab=lab)
+        run.agent_dir.mkdir()
+        launch.sandboxed(run, (self.tmp / "no-such-node", self.tmp / "cli.js"), {"network": {}}, "true", 5)
+        self.assertTrue(run.started)
+        self.assertIsNone(run.srt)
+        self.assertIsNone(run.srt_exit)
+        self.assertEqual(run.outcome, "srt_failed")
+        said = (staging / f"{RUN_ID}.stderr.txt").read_text(encoding="utf-8")
+        self.assertTrue(said.startswith("srt did not start: "), said)
+        self.assertTrue(said.endswith("\n") and said.count("\n") == 1, said)
+        run.stop_parts()
+
+    @unittest.skipUnless(os.name == "posix", "a file name that is not UTF-8 is a POSIX case")
+    def test_a_cause_naming_a_file_that_is_not_utf8_is_still_written(self) -> None:
+        from types import SimpleNamespace
+
+        staging = self.tmp / "staging2"
+        staging.mkdir()
+        lab = SimpleNamespace(run_id=RUN_ID, srt_settings=staging / f"{RUN_ID}.srt-settings.json", close=lambda: None)
+        run = launch.Run(staging=staging, lab=lab)
+        run.agent_dir.mkdir()
+        odd = Path(os.fsdecode(b"/no-such-\xff-node"))
+        launch.sandboxed(run, (odd, self.tmp / "cli.js"), {"network": {}}, "true", 5)
+        self.assertEqual(run.outcome, "srt_failed")
+        said = (staging / f"{RUN_ID}.stderr.txt").read_bytes()
+        self.assertTrue(said.startswith(b"srt did not start: "), said)
 
     def test_the_launch_refuses_anywhere_but_linux(self) -> None:
         err = io.StringIO()

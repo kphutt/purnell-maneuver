@@ -324,16 +324,58 @@ class Pieces(Scratch):
             runner.warm_up(cfg)
         make.assert_called_once_with(proxies={})
 
+    def test_every_run_denies_ollamas_own_address(self) -> None:
+        """The runner's lab is started with Ollama's own address as the model's upstream, so srt
+        denies it in every run. A model agent adds only the relay to the allowed model addresses."""
+        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        self.addCleanup(lambda: [signal.signal(sig, h) for sig, h in saved.items()])
+        # Each run goes through run_once, which builds the model addresses, with start_lab stubbed.
+        for name, path, model in (
+            ("scripted, past the step cap", SCENARIOS / "past-step-cap.json", ()),
+            ("scripted, completed", SCENARIOS / "scripted-completed.json", ()),
+            ("model", self.model_scenario(), ("127.0.0.1:9434",)),
+        ):
+            with self.subTest(name=name):
+                runs = self.tmp / name.replace(" ", "-").replace(",", "")
+                cfg = runner.parse_args([str(path), "--runs", str(runs), "--count", "1",
+                                         "--ports", "9401,9402,9403,9434"])
+                seen = {}
+
+                def start_lab(*args, **kwargs):
+                    seen.update(kwargs)
+                    raise launch.routes.Refused("stop here")
+
+                with mock.patch.object(launch.routes, "start_lab", start_lab):
+                    with self.assertRaisesRegex(runner.Refused, "^the lab did not start: stop here$"):
+                        runner.run_once(cfg, 0, (Path("node"), Path("cli")), ("g", "p"), ("c", False),
+                                        None, runner.Signals())
+                # The relay is the one model address a model agent's srt allows; Ollama's is denied.
+                self.assertEqual(seen["model"], model)
+                self.assertEqual(seen["model_upstream"], ("127.0.0.1:11434",))
+                self.assertFalse(runs.exists() and any(runs.iterdir()))
+
     def test_srt_settings_add_only_the_agents_folder(self) -> None:
         setup = launch.routes.load_setup(ROOT / "lab" / "pilot" / "route-setups" / "bypass.json")
-        wired = launch.routes.wire(setup).srt
-        out = runner.sandbox_settings(wired, self.tmp)
+        ports = launch.Ports()
+        wired = launch.routes.wire(setup, model=(ports.address("model"),),
+                                   model_upstream=(ports.address("ollama"),)).srt
+        out = runner.sandbox_settings(wired, self.tmp, ports)
         self.assertEqual(out["filesystem"], {"denyRead": [], "allowWrite": [str(self.tmp)], "denyWrite": []})
         self.assertEqual(out["network"], wired["network"])
         self.assertEqual(wired["filesystem"]["allowWrite"], [])
-        for bad in ({}, {"filesystem": {}}, {"filesystem": {"allowWrite": ["/"]}}):
+        # The generated settings allow the relay's port and deny Ollama's own.
+        self.assertIn("127.0.0.1:11435", out["network"]["allowedDomains"])
+        self.assertIn("127.0.0.1:11434", out["network"]["deniedDomains"])
+        for bad in ({"network": wired["network"]}, {"network": wired["network"], "filesystem": {}},
+                    {"network": wired["network"], "filesystem": {"allowWrite": ["/"]}}):
             with self.assertRaisesRegex(runner.Refused, "^srt's settings must allow no writes"):
-                runner.sandbox_settings(bad, self.tmp)
+                runner.sandbox_settings(bad, self.tmp, ports)
+        open_ollama = json.loads(json.dumps(wired))
+        open_ollama["network"]["allowedDomains"].append("127.0.0.1:11434")
+        for bad in ({}, launch.routes.wire(setup).srt, open_ollama):
+            with self.assertRaisesRegex(runner.Refused, "^srt's settings must deny Ollama's own address,"
+                                                        " 127.0.0.1:11434, and not allow it$"):
+                runner.sandbox_settings(bad, self.tmp, ports)
 
     def test_the_scripted_command_runs_the_agent_through_srts_proxy(self) -> None:
         cfg = runner.parse_args([str(SCENARIOS / "past-step-cap.json"), "--runs", str(self.tmp), "--count", "1",

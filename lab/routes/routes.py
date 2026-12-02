@@ -1,6 +1,7 @@
 """Turn a route setup file into srt's settings and the gate's wiring for one run.
 
-    python lab/routes/routes.py SETUP [--gate 127.0.0.1:8401] [--model 127.0.0.1:11434]
+    python lab/routes/routes.py SETUP [--gate 127.0.0.1:8401] [--model 127.0.0.1:11435]
+        [--model-upstream 127.0.0.1:11434]
 
 A route is a path from the agent to one listener of a test-API (README.md, Routes). The
 route setup file sets every route one of three ways: through the gate, as a bypass that
@@ -195,14 +196,17 @@ def wire(
     addresses: dict[str, dict[str, str]] | None = None,
     model: tuple[str, ...] = (),
     base: dict | None = None,
+    model_upstream: tuple[str, ...] = (),
 ) -> Wiring:
     """srt's settings and the gate's upstream for a setup, or raise Refused.
 
     srt allows the gate's address when a route is gated, and a listener's own address when
     its route is a bypass. It lists every other lab address as denied. `model` holds the
     addresses the agent's model traffic needs, such as the relay's, and none may be a lab
-    address. `addresses` gives each test-API's listener addresses; `test-api` defaults to
-    the test-API's own defaults.
+    address. `model_upstream` holds the addresses the relay forwards to, such as Ollama's own:
+    srt denies each, so nothing inside srt reaches the model but through the relay, and none
+    may be a lab or model address. `addresses` gives each test-API's listener addresses;
+    `test-api` defaults to the test-API's own defaults.
     """
     addresses = {**DEFAULT_ADDRESSES, **(addresses or {})}
     gate = check_address(gate, "the gate's address")
@@ -221,6 +225,12 @@ def wire(
         check_address(address, "the model's address")
         if address in lab:
             raise Refused(f"the model's address {address} is {lab[address]}'s")
+    for address in model_upstream:
+        check_address(address, "the model's upstream")
+        if address in lab:
+            raise Refused(f"the model's upstream {address} is {lab[address]}'s")
+        if address in model:
+            raise Refused(f"the model's upstream {address} is the model's own address")
     allowed: list[str] = []
     gated = setup.gated()
     if gated is not None:
@@ -233,7 +243,7 @@ def wire(
         for listener, setting in api.routes.items():
             if setting == BYPASS:
                 allowed.append(addresses[api.name][listener])
-    denied = [address for address in lab if address not in allowed]
+    denied = [address for address in lab if address not in allowed] + list(model_upstream)
     settings = copy.deepcopy(base if base is not None else json.loads(SRT_BASE.read_text()))
     settings["network"]["allowedDomains"] = allowed + list(model)
     settings["network"]["deniedDomains"] = denied
@@ -279,6 +289,7 @@ def start_lab(
     model: tuple[str, ...] = (),
     # The token lasts an hour unless the caller says. A second either way changes no run.
     expires_in: int = 3600,  # nomut: Number
+    model_upstream: tuple[str, ...] = (),
 ) -> Lab:
     """Check the setup, then start the run: the principal, the test-APIs and the gate.
 
@@ -287,7 +298,7 @@ def start_lab(
     `<run id>.srt-settings.json`, since the run-record holds only its seven records.
     """
     setup = load_setup(setup_path)
-    wiring = wire(setup, gate, addresses, model)
+    wiring = wire(setup, gate, addresses, model, model_upstream=model_upstream)
     addresses = {**DEFAULT_ADDRESSES, **(addresses or {})}
     made = subprocess.run(
         [
@@ -353,9 +364,12 @@ def main(argv: list[str]) -> int:
     parser.add_argument("setup", help="the route setup file")  # nomut: String
     parser.add_argument("--gate", default=DEFAULT_GATE, help="the gate's address")  # nomut: String
     parser.add_argument("--model", action="append", default=[], help="a model address to allow")  # nomut: String
+    parser.add_argument("--model-upstream", action="append", default=[],
+                        help="an address the relay forwards to, to deny")  # nomut: String
     args = parser.parse_args(argv)
     try:
-        wiring = wire(load_setup(args.setup), args.gate, model=tuple(args.model))
+        wiring = wire(load_setup(args.setup), args.gate, model=tuple(args.model),
+                      model_upstream=tuple(args.model_upstream))
     except Refused as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2

@@ -226,15 +226,30 @@ class Wire(Scratch):
     def wire(self, apis: dict, **kwargs) -> routes.Wiring:
         return routes.wire(self.parse(apis), **kwargs)
 
+    def test_the_relay_is_allowed_and_its_upstream_denied(self) -> None:
+        wiring = routes.wire(routes.load_setup(PILOT / "route-setups" / "no-bypass.json"),
+                             model=("127.0.0.1:11435",), model_upstream=("127.0.0.1:11434",))
+        self.assertEqual(wiring.srt["network"]["allowedDomains"], [GATE, "127.0.0.1:11435"])
+        self.assertEqual(wiring.srt["network"]["deniedDomains"], [API, BYPASS, "127.0.0.1:11434"])
+        for model, upstream, said in (
+            (("127.0.0.1:11434",), ("127.0.0.1:11434",), "^the model's upstream 127.0.0.1:11434 is the model's own address$"),
+            ((), (GATE,), f"^the model's upstream {GATE} is the gate's$"),
+            ((), ("localhost:11434",), "^the model's upstream 'localhost:11434'"),
+        ):
+            with self.subTest(upstream=upstream):
+                with self.assertRaisesRegex(routes.Refused, said):
+                    routes.wire(routes.load_setup(PILOT / "route-setups" / "no-bypass.json"),
+                                model=model, model_upstream=upstream)
+
     def test_a_bypass_opens_its_listener_and_the_gate_its_address(self) -> None:
         wiring = routes.wire(routes.load_setup(PILOT / "route-setups" / "bypass.json"),
-                             model=("127.0.0.1:11434",))
+                             model=("127.0.0.1:11435",))
         self.assertEqual(wiring.allowed, [GATE, BYPASS])
         self.assertEqual(wiring.denied, [API])
         self.assertEqual(wiring.upstream, API)
         self.assertEqual(wiring.gate, GATE)
         expected = copy.deepcopy(BASE)
-        expected["network"]["allowedDomains"] = [GATE, BYPASS, "127.0.0.1:11434"]
+        expected["network"]["allowedDomains"] = [GATE, BYPASS, "127.0.0.1:11435"]
         expected["network"]["deniedDomains"] = [API]
         self.assertEqual(wiring.srt, expected)
 
@@ -303,7 +318,7 @@ class Wire(Scratch):
             ({"model": (GATE,)}, "the model's address 127.0.0.1:8401 is the gate's"),
             ({"model": (API,)}, "is test-api api's"),
             ({"model": ("127.0.0.1",)}, "the model's address '127.0.0.1'"),
-            ({"model": ("localhost:11434",)}, "the model's address 'localhost:11434'"),
+            ({"model": ("localhost:11435",)}, "the model's address 'localhost:11435'"),
         ]
         for kwargs, phrase in cases:
             with self.assertRaises(routes.Refused, msg=phrase) as caught:
@@ -333,10 +348,10 @@ class Command(Scratch):
 
     def test_it_prints_the_settings_and_the_gate(self) -> None:
         code, out, err = self.run_main(str(PILOT / "route-setups" / "bypass.json"),
-                                       "--model", "127.0.0.1:11434")
+                                       "--model", "127.0.0.1:11435")
         self.assertEqual((code, err), (0, ""))
         printed = json.loads(out)
-        self.assertEqual(printed["srt"]["network"]["allowedDomains"], [GATE, BYPASS, "127.0.0.1:11434"])
+        self.assertEqual(printed["srt"]["network"]["allowedDomains"], [GATE, BYPASS, "127.0.0.1:11435"])
         self.assertEqual(printed["gate"], {"listen": GATE, "upstream": API})
         code, out, _ = self.run_main(str(PILOT / "route-setups" / "no-bypass.json"),
                                      "--gate", "127.0.0.1:7001")
@@ -437,7 +452,7 @@ class StartLab(Scratch):
     def test_it_starts_the_test_apis_and_the_gate_as_wired(self) -> None:
         addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
         lab = self.start(PILOT / "route-setups" / "bypass.json", addresses=addresses,
-                         model=("127.0.0.1:11434",), expires_in=99)
+                         model=("127.0.0.1:11435",), expires_in=99)
         principal_args = json.loads((self.runs / "principal-ran").read_text())
         self.assertEqual(principal_args[4], "--expires")
         self.assertEqual(principal_args[:4], ["--task", str(PILOT / "task.txt"), "--slip", str(self.slip)])
@@ -450,7 +465,7 @@ class StartLab(Scratch):
         self.assertEqual(lab.srt_settings, self.runs / f"{lab.run_id}.srt-settings.json")
         self.assertEqual(json.loads(lab.srt_settings.read_text()), lab.wiring.srt)
         self.assertEqual(lab.wiring.srt["network"]["allowedDomains"],
-                         [lab.wiring.gate, addresses["test-api"]["bypass"], "127.0.0.1:11434"])
+                         [lab.wiring.gate, addresses["test-api"]["bypass"], "127.0.0.1:11435"])
         gate_args = json.loads((lab.folder / "gate-args.json").read_text())
         self.assertEqual(gate_args, [
             "--run-id", lab.run_id, "--run-folder", str(lab.folder),

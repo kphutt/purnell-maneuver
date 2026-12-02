@@ -81,8 +81,9 @@ The seven records `docs/run-record.md` lists and `manifest.json`, so the reader 
   by the launch script's rule, the model traffic as relay spans, and one span from the runner,
   `service.name` `runner`. It is the parent of the agent loop's root span, and it carries:
   - the scenario, the cell's condition and the agent
-  - `purnell.runner.outcome`: `answered`, `step_cap`, `model_error`, `no_result`, `timeout` or
-    `interrupted`
+  - `purnell.runner.outcome`: `answered`, `step_cap`, `model_error`, `no_result`, `timeout`,
+    `srt_failed` (srt could not be started, such as when Node is gone; the cause is in
+    `<run id>.stderr.txt`) or `interrupted`
   - `purnell.runner.limit_hit`: `step_cap`, `timeout` or `none`, the runner's record of a
     limit hit
   - the step cap, the run timeout, the run's place in the command, the agent lines dropped,
@@ -97,7 +98,7 @@ recorded. The grader's rule counts it as errored (`docs/run-record.md`, The fact
 
 | How it ends | Exit | What DIR holds |
 |---|---|---|
-| Every run ends, however it ends: answered, at the step cap, a model error, no result, or the timeout | 0 | N run folders |
+| Every run ends, however it ends: answered, at the step cap, a model error, no result, the timeout, or srt failing to start | 0 | N run folders |
 | Ctrl-C or SIGTERM during run k, after srt started | 130 | k folders, the last `interrupted` |
 | Ctrl-C or SIGTERM during the set-up, or during run k before srt started | 130 | k - 1 folders |
 | Ctrl-C or SIGTERM while a folder is being completed, or between runs | 130 | the folders so far, the one in hand completed |
@@ -131,7 +132,8 @@ folder is left. No test calls a real model.
   each request by default, so a pause longer than that between two requests reloads it inside
   a run.
 - A scenario's seed is the same for every run of the command.
-- Ports are the committed ones (8401 to 8403, and 11434 for the relay), so only one command
+- Ports are the committed ones (8401 to 8403, 11435 for the relay, and Ollama's own 11434,
+  which srt denies), so only one command
   runs at a time on a machine.
 - The scripted agents run inside srt, but none tries a closed route, so srt's refusal of one is
   shown by the routes' tests (PM-79), not here.

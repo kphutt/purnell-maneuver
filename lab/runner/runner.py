@@ -194,7 +194,7 @@ def parse_args(argv: list[str]) -> Config:
     ns = p.parse_args(argv)
     if ns.count < 1:
         raise Refused("--count must be 1 or more")
-    ports = launch.Ports(*(int(x) for x in ns.ports.split(","))) if ns.ports else launch.Ports()
+    ports = launch.parse_ports(ns.ports)
     cfg = Config(runs=ns.runs, count=ns.count, scenario=load_scenario(ns.scenario), ports=ports,
                  windows_python=ns.windows_python, winpipe=ns.winpipe, gate_bin=ns.gate_bin,
                  principal_bin=ns.principal_bin, inside_python=ns.inside_python)
@@ -242,9 +242,14 @@ def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
 # ------------------------------------------------------------------------ one run
 
 
-def sandbox_settings(wired: dict, write_dir: Path) -> dict:
+def sandbox_settings(wired: dict, write_dir: Path, ports: launch.Ports) -> dict:
     """srt's settings as the routes wire the cell's route setup, plus the agent's one
-    writable folder. The routes allow no write, and the runner adds only that folder."""
+    writable folder. The routes allow no write, and the runner adds only that folder. Ollama's
+    own address must be denied and not allowed, so the agent reaches it only through the relay."""
+    net = wired.get("network", {})
+    ollama = ports.address("ollama")
+    if ollama not in net.get("deniedDomains", []) or ollama in net.get("allowedDomains", []):
+        raise Refused(f"srt's settings must deny Ollama's own address, {ollama}, and not allow it")
     if wired.get("filesystem", {}).get("allowWrite") != []:
         raise Refused("srt's settings must allow no writes before the agent's folder is added")
     out = json.loads(json.dumps(wired))
@@ -407,7 +412,7 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
             traffic.bind(agent_loop.Tracer(run.folder / "traces.jsonl", run.run_id, "relay"))
         try:
             run.agent_dir.mkdir()
-            settings = sandbox_settings(run.lab.wiring.srt, run.agent_dir)
+            settings = sandbox_settings(run.lab.wiring.srt, run.agent_dir, cfg.ports)
             traceparent = f"00-{run.run_id}-{span_id}-01"
             command = (launch.agent_command(cfg, run, traceparent) if cfg.is_model
                        else scripted_command(cfg, run))
