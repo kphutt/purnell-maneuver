@@ -134,6 +134,11 @@ class Step(unittest.TestCase):
         self.assertEqual(guard.step(tiny, guard.RUN, [s(free=0.5)], False, False),
                          (guard.HOLD, "gpu 0 MB free for the model, needs 1"))
 
+    def test_a_stop_names_the_last_reading(self) -> None:
+        th = guard.Thresholds(interval=5.0, window=15.0, stop_samples=3)
+        self.assertEqual(guard.step(th, guard.RUN, [s(ram=1000), s(ram=900), s(ram=800)], False, False),
+                         (guard.STOP, "ram 800 MB available"))
+
     def test_without_a_known_need_the_free_memory_holds_nothing(self) -> None:
         th = guard.Thresholds(interval=5.0, window=15.0)
         self.assertEqual(guard.step(th, guard.RUN, [s(free=10)], False, False), (guard.RUN, ""))
@@ -158,7 +163,7 @@ class Step(unittest.TestCase):
 
     def test_thresholds_that_cannot_work_are_refused(self) -> None:
         guard.Thresholds().check()
-        guard.Thresholds(interval=0.5, window=0.5, stop_samples=1).check()
+        guard.Thresholds(interval=0.5, window=0.5, stop_samples=1, vram_ceiling_mb=0.5).check()
         for change, text in (({"interval": 0}, "interval must be above 0, window at least one interval, stop_samples"
                                                " 1 or more"),
                              ({"cpu_resume": 90}, "each resume level must be below its hold level"),
@@ -175,11 +180,11 @@ class Step(unittest.TestCase):
 
     def test_the_summary_gives_min_median_and_peak_and_time_by_reason(self) -> None:
         samples = [s(cpu=10, gpu=None), s(cpu=30, gpu=None), s(cpu=20, gpu=None)]
-        out = guard.summary(samples, 12.34, {"vram_need": 10.04, "cpu": 2.0}, {"holds": 1, "resumes": 1, "stops": 0})
+        out = guard.summary(samples, 12.34, {"vram_need": 10.36, "cpu": 2.0}, {"holds": 1, "resumes": 1, "stops": 0})
         self.assertEqual(out["cpu_pct"], {"min": 10, "median": 20, "peak": 30})
         self.assertIsNone(out["gpu_temp_c"])
         self.assertEqual((out["samples"], out["held_s"], out["holds"]), (3, 12.3, 1))
-        self.assertEqual(out["held_s_by_reason"], {"cpu": 2.0, "vram_need": 10.0})
+        self.assertEqual(out["held_s_by_reason"], {"cpu": 2.0, "vram_need": 10.4})
         self.assertEqual(list(out["held_s_by_reason"]), ["cpu", "vram_need"])
         self.assertEqual(set(out) - {"samples", "held_s", "held_s_by_reason", "holds", "resumes", "stops"},
                          set(guard.METRICS))
@@ -235,7 +240,11 @@ class Gpu(unittest.TestCase):
             ((9200.0, 24564.0, [{"name": "m:1", "size": 2**20, "size_vram": 2**20}], "m:1"), (1.0, 9199.0, 15365.0, True)),
             ((20000.0, 24564.0, [{**mine, "model": "other"}], "m:1"), (18432.0, 1568.0, 22996.0, True)),
             ((9200.3, 24564.0, [], "m:1"), (0.0, 9200.3, 15363.7, None)),
+            ((9200.37, 24564.0, [], "m:1"), (0.0, 9200.4, 15363.6, None)),
             ((9200.0, 24564.33, [], "m:1"), (0.0, 9200.0, 15364.3, None)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size": 1, "size_vram": 1}], "m:1"), (0.0, 9200.0, 15364.0, True)),
+            ((9200.0, 24564.0, [{"name": "o:1", "size_vram": int(1.234 * 2**20)}], "m:1"),
+             (1.2, 9198.8, 15365.2, None)),
         ]
         for args, want in table:
             with self.subTest(args=args):
@@ -252,7 +261,7 @@ class Gpu(unittest.TestCase):
         self.assertEqual(guard.others_gpu_util(items, {10, 11, 12, 13}), 0.0)
         two = [(f"pid_1_{e0}_engtype_3D", 80.0), (f"pid_2_{e0}_engtype_3D", 70.0)]
         self.assertEqual(guard.others_gpu_util(two, set()), 100.0)
-        self.assertEqual(guard.others_gpu_util([(f"pid_1_{e0}_engtype_3D", 40.3), (f"pid_2_{e0}_engtype_3D", 15.0)],
+        self.assertEqual(guard.others_gpu_util([(f"pid_1_{e0}_engtype_3D", 40.33), (f"pid_2_{e0}_engtype_3D", 15.0)],
                                                set()), 55.3)
         first = [("not an engine", 1.0), (f"pid_12_{e0}_engtype_3D", 90.0), (f"pid_10_{e0}_engtype_3D", 30.0)]
         self.assertEqual(guard.others_gpu_util(first, {12}), 30.0, "an Ollama engine first skips only itself")
@@ -279,14 +288,18 @@ class Readings(unittest.TestCase):
         self.assertEqual(guard.cpu_pct((100, 300, 100), (175, 400, 200)), 62.5)
         self.assertEqual(guard.cpu_pct((0, 0, 0), (100, 100, 0)), 0.0)
         self.assertEqual(guard.cpu_pct((0, 0, 0), (0, 50, 50)), 100.0)
+        self.assertEqual(guard.cpu_pct((0, 0, 0), (1, 3, 0)), 66.7)
+        self.assertEqual(guard.cpu_pct((0, 0, 0), (0, 1, 0)), 100.0)
         self.assertIsNone(guard.cpu_pct((5, 5, 5), (5, 5, 5)))
 
     def test_process_memory_by_name(self) -> None:
         procs = [{"name": "vmmemWSL", "working_set": 3 * 2**20}, {"name": "Ollama.exe", "working_set": 2**20},
+                 {"name": "ollama app.exe", "working_set": 2**20},
                  {"name": "llama-server.exe", "working_set": 2**19}, {"name": "x.exe", "working_set": 2**30}]
         self.assertEqual(guard.memory_of(procs, guard.VM_NAMES), 3.0)
-        self.assertEqual(guard.memory_of(procs, guard.OLLAMA_NAMES), 1.5)
+        self.assertEqual(guard.memory_of(procs, guard.OLLAMA_NAMES), 2.5)
         self.assertIsNone(guard.memory_of(procs, frozenset({"none.exe"})))
+        self.assertEqual(guard.memory_of([{"name": "vmmemWSL", "working_set": int(1.234 * 2**20)}], guard.VM_NAMES), 1.2)
 
 
 class FakeOs:
@@ -430,6 +443,11 @@ class PrioritiesTest(Scratch):
         self.assertEqual(sorted(p.name for p in self.control.iterdir()), [guard.PRIORITIES])
 
     def test_a_state_file_that_cannot_be_read_is_refused(self) -> None:
+        self.state.write_text("[{", encoding="utf-8")
+        with self.assertRaises(ValueError) as caught:
+            guard.Priorities(FakeOs([]), self.state, lambda r: None).load()
+        self.assertEqual(str(caught.exception), f"{self.state} cannot be read (JSONDecodeError); check each "
+                                                 "process's priority by hand, then delete it")
         for text in ("[{", "[1]", '[{"pid": 1}]'):
             with self.subTest(text=text):
                 self.state.write_text(text, encoding="utf-8")
@@ -442,6 +460,16 @@ class PrioritiesTest(Scratch):
         guard.Priorities(osapi, self.state, lambda r: None).restore()
         self.assertEqual(osapi.calls, [])
         self.assertFalse(self.state.exists())
+
+    def test_a_process_that_appears_later_is_lowered_after_ones_already_lowered(self) -> None:
+        osapi = FakeOs([proc(1, 0, "vmmemWSL")])
+        pr = guard.Priorities(osapi, self.state, lambda r: None)
+        pr.lower(osapi.processes())
+        osapi.procs.append(proc(2, 0, "ollama.exe"))
+        osapi.procs.append(proc(3, 2, "llama-server.exe"))
+        osapi.classes.update({2: NORMAL, 3: ABOVE})
+        pr.lower(osapi.processes())
+        self.assertEqual(osapi.classes[3], guard.WindowsMachine.BELOW_NORMAL)
 
     def test_what_a_guard_left_lowered_is_read_back_and_restored(self) -> None:
         osapi = FakeOs(machine_procs())
@@ -567,6 +595,8 @@ class GuardRun(Scratch):
                     self.assertEqual(seen[case.split()[0] if case == "Ctrl-C" else "crash"], files)
                 if case == "Ctrl-C":
                     self.assertEqual(child.waits, [1, 1, 1], "the wait goes in one-second steps")
+                    self.assertIn({"event": "stop", "reason": "Ctrl-C"},
+                                  [{k: r[k] for k in ("event", "reason") if k in r} for r in records])
                 if case == "Ctrl-C while waiting":
                     self.assertIn("stopped waiting for the command", [r.get("event") for r in records])
 
@@ -592,7 +622,7 @@ class GuardRun(Scratch):
 
         def log(record: dict) -> None:
             if "sample" not in record:
-                raise OSError(28, "no space left")
+                raise OSError(5, "cannot write")
             real(record)
 
         g.log = log
@@ -670,6 +700,11 @@ class GuardRun(Scratch):
         self.assertEqual(total["others_vram_mb"]["peak"], 9200.0)
         self.assert_put_back(osapi)
 
+    def test_a_ceiling_hold_before_the_window_fills_names_its_reason(self) -> None:
+        g, _ = self.make([s(used=4000)], FakeChild(1))
+        g.run()
+        self.assertEqual([r["blocking"] for r in self.records() if "sample" in r], [["vram_ceiling"]])
+
     def test_a_hold_before_the_window_fills_names_its_reason(self) -> None:
         g, _ = self.make([s(ram=5000)], FakeChild(1))
         g.run()
@@ -721,6 +756,10 @@ class GuardRun(Scratch):
 
 
 class Console(unittest.TestCase):
+    def test_the_file_names_the_runner_reads(self) -> None:
+        self.assertEqual((guard.GUARD_HOLD, guard.GUARD_STOP, guard.OPERATOR_HOLD, guard.OPERATOR_STOP, guard.PRIORITIES),
+                         ("guard-hold", "guard-stop", "HOLD", "STOP", "priorities.json"))
+
     def test_closing_the_window_logging_off_or_shutting_down_puts_priorities_back(self) -> None:
         # (event, puts back and handles it)
         for event, closes in ((0, False), (1, False), (2, True), (3, False), (4, False), (5, True), (6, True)):
@@ -859,6 +898,27 @@ class WindowsParts(unittest.TestCase):
         self.assertEqual(guard.NVIDIA_QUERY[1:], ["--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
                                                   "--format=csv,noheader,nounits"])
 
+    def test_no_gpu_engine_counters_read_as_none(self) -> None:
+        machine = bare()
+        machine.wintypes = None  # not read before the query is looked at
+        machine.query = None
+        self.assertEqual(machine.engine_items(), [])
+
+    def test_a_process_list_that_does_not_end_is_refused(self) -> None:
+        machine = bare()
+
+        class Nt:
+            def NtQuerySystemInformation(self, kind, buf, size, need):  # noqa: ANN001, ANN201, N802
+                # Every entry says the next is 8 bytes on, so the list never ends.
+                pattern = ((8).to_bytes(4, "little") + bytes(4)) * (size // 8)
+                ctypes.memmove(buf, pattern, len(pattern))
+                return 0
+
+        machine.ntdll = Nt()
+        with self.assertRaises(OSError) as caught:
+            machine.processes(size=400)
+        self.assertEqual(caught.exception.strerror, "the process list does not end")
+
     def test_a_sample_puts_the_readings_together(self) -> None:
         machine = bare()
         machine.times = (0, 0, 0)
@@ -941,10 +1001,11 @@ class Main(Scratch):
             return child or FakeChild(1, 5)
 
         self.started = started
+        self.watched: list[object] = []
         with contextlib.redirect_stderr(io.StringIO()) as err:
             code = guard.main(argv, platform=platform, machine_of=machine_of,
                               start=start, sizing=sizing or (lambda *a: 20000.0), say=said.append,
-                              sleep=lambda s: None)
+                              sleep=lambda s: None, watch=lambda pr: self.watched.append((pr, list(started))))
         return code, err.getvalue(), said
 
     def argv(self, *more: str) -> list[str]:
@@ -981,6 +1042,8 @@ class Main(Scratch):
         self.assertEqual((code, err), (5, ""))
         self.assertEqual(asked, [("http://h:1", "qwen3.6:27b-q4_K_M", 32768, 1024.0)])
         self.assertEqual(self.started, [["runner"]])
+        self.assertEqual(len(self.watched), 1)
+        self.assertEqual(self.watched[0][1], [], "the console is watched before the command starts")
         self.assertEqual(self.made, [("http://h:1", "qwen3.6:27b-q4_K_M")])
         self.assertEqual(said[0], "guard: qwen3.6:27b-q4_K_M at num_ctx 32768 needs 19685 MB of GPU memory")
         self.assertTrue(said[-1].startswith("guard summary: "))
@@ -1003,6 +1066,13 @@ class Main(Scratch):
         self.assertEqual(self.made, [("", "")])
         self.assertEqual(sorted(p.name for p in self.control.iterdir()), ["HOLD"])
         self.assertEqual(self.started, [])
+
+    def test_restore_makes_a_control_folder_that_is_not_there(self) -> None:
+        self.control = self.tmp / "a" / "b"
+        self.state = self.control / guard.PRIORITIES
+        code, err, _ = self.run_main(["--control", str(self.control), "--restore"], machine=FakeWin([], []))
+        self.assertEqual((code, err), (0, ""))
+        self.assertTrue(self.control.is_dir())
 
     def test_restore_says_what_windows_would_not_put_back(self) -> None:
         machine = FakeWin(machine_procs(), [])
@@ -1080,6 +1150,11 @@ class OnWindows(unittest.TestCase):
         util, used, total, temp = self.machine._gpu()
         self.assertTrue(0 <= util <= 100 and 0 < used <= total and 0 < temp < 120, (util, used, total, temp))
 
+    def test_restore_with_the_real_machine(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(guard.main(["--control", tmp, "--restore"]), 0)
+        self.assertEqual(err.getvalue(), "")
+
     def test_a_sample_reads_cpu_and_ram(self) -> None:
         subprocess.run([sys.executable, "-c", "sum(range(10**6))"], check=True)
         sample = self.machine.sample()
@@ -1115,8 +1190,9 @@ class OnWindows(unittest.TestCase):
         with self.assertRaises(OSError) as caught:
             self.machine.get_priority(0xFFFFFFF0)  # no such process
         self.assertEqual(str(caught.exception), "[Errno 87] OpenProcess failed (87)")
-        with self.assertRaisesRegex(OSError, "SetPriorityClass failed"):
+        with self.assertRaises(OSError) as caught:
             self.machine.set_priority(pid, 0x1)  # not a priority class
+        self.assertEqual(caught.exception.strerror, "SetPriorityClass failed")
 
 
 if __name__ == "__main__":

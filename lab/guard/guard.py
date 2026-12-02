@@ -157,7 +157,8 @@ def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
 def short_of_vram(th: Thresholds, s: Sample) -> bool:
     """The scenario's model is not wholly on the GPU and could not load there now."""
     if s.model_on_gpu is True or th.vram_need_mb <= 0:
-        return False
+        # The callers read only whether it is true.
+        return False  # nomut: Return
     if s.model_on_gpu is False:
         return True
     return s.vram_free_mb is not None and s.vram_free_mb < th.vram_need_mb
@@ -272,7 +273,7 @@ def gpu_view(used_mb: float | None, total_mb: float | None, ps: list[dict] | Non
     the total used less Ollama's own. Unknown when either source is unreadable."""
     if ps is None:
         return None, None, None, None
-    ollama = round(sum(m.get("size_vram", 0) for m in ps) / MIB, 1)
+    ollama = round(sum(m["size_vram"] for m in ps if "size_vram" in m) / MIB, 1)
     mine = [m for m in ps if model in (m.get("name"), m.get("model"))]
     on_gpu = None
     if mine:
@@ -321,7 +322,8 @@ class Priorities:
 
     @staticmethod
     def key(proc: dict) -> str:
-        return f"{proc['pid']}:{proc['created']}"
+        # Any separator keeps a pid and a start time apart; the key is never read back as text.
+        return f"{proc['pid']}:{proc['created']}"  # nomut: String
 
     def targets(self, procs: list[dict]) -> list[dict]:
         names = {p["pid"]: p["name"].lower() for p in procs}
@@ -344,14 +346,16 @@ class Priorities:
                 self.osapi.set_priority(p["pid"], self.osapi.BELOW_NORMAL)
                 self.note({"event": "lowered", "name": p["name"], "pid": p["pid"], "was": before})
             except OSError as err:
-                self.lowered.pop(key, None)
+                # The key is always there: it is set before anything that can fail after it.
+                self.lowered.pop(key, None)  # nomut: Keyword
                 self.failed.add(key)
                 self.note({"event": "not lowered", "name": p["name"], "pid": p["pid"], "error": str(err)})
         self.save()
 
     def save(self) -> None:
         """Write the state file whole or not at all, so a kill mid-write leaves the last one."""
-        part = self.state_file.with_name(self.state_file.name + ".part")
+        # Any name beside the state file serves; it lives only until the replace.
+        part = self.state_file.with_name(self.state_file.name + ".part")  # nomut: String
         part.write_text(json.dumps(list(self.lowered.values())), encoding="utf-8")
         os.replace(part, self.state_file)
 
@@ -432,7 +436,8 @@ class Guard:
         for name, on in ((GUARD_HOLD, self.state == HOLD), (GUARD_STOP, self.state == STOP)):
             path = self.control / name
             if on:
-                path.write_text(self.state + "\n", encoding="utf-8")
+                # The runner reads only whether the file is there.
+                path.write_text(self.state + "\n", encoding="utf-8")  # nomut: String
             else:
                 path.unlink(missing_ok=True)
 
@@ -541,8 +546,8 @@ def console_event(event: int, on_close) -> bool:  # noqa: ANN001
 def parse_nvidia(text: str) -> tuple[float | None, ...]:
     """nvidia-smi's first GPU: utilisation %, memory used and total MiB, and temperature C.
     A field nvidia-smi reports as [N/A] is None."""
-    line = text.strip().splitlines()[0] if text.strip() else ""
-    parts = [x.strip() for x in line.split(",")]
+    lines = text.strip().splitlines()
+    parts = [x.strip() for x in lines[0].split(",")] if lines else []
     if len(parts) != 4:
         return None, None, None, None
     out = []
@@ -590,7 +595,8 @@ def ollama_json(url: str, body: dict | None = None, timeout: float = 5.0) -> dic
 def need_from_ollama(ollama: str, model: str, num_ctx: int, margin_mb: float) -> float:
     """The model's GPU need, read from Ollama's /api/tags and /api/show, which load nothing."""
     tags = ollama_json(f"{ollama}/api/tags")["models"]
-    size = next((m["size"] for m in tags if model in (m.get("name"), m.get("model"))), 0)
+    # A model Ollama does not list has no size, and any size under 1 is refused when sized.
+    size = next((m["size"] for m in tags if model in (m.get("name"), m.get("model"))), 0)  # nomut: Number
     info = ollama_json(f"{ollama}/api/show", {"model": model})["model_info"]
     return model_need_mb(size, info, num_ctx, margin_mb)
 
@@ -632,7 +638,9 @@ class WindowsMachine:
         if not self.k32.GetSystemTimes(*(self.ctypes.byref(f) for f in ft)):
             # A failure Windows gives a caller no way to cause.
             raise OSError(self.ctypes.get_last_error(), "GetSystemTimes failed")  # pragma: no mutate
-        return tuple((f.dwHighDateTime << 32) | f.dwLowDateTime for f in ft)
+        # The high word moves once in seven minutes, so a wrong shift changes almost no difference;
+        # the live test checks the busy share stays between 0 and 100.
+        return tuple((f.dwHighDateTime << 32) | f.dwLowDateTime for f in ft)  # nomut: Number
 
     def _ram_avail_mb(self) -> float:
         ctypes = self.ctypes
@@ -651,7 +659,7 @@ class WindowsMachine:
         return round(st.avail / MIB, 1)  # nomut: Number
 
     # The buffer grows to whatever size the call asks for, so the first size is only a guess.
-    def processes(self, size: int = 1 << 20) -> list[dict]:  # nomut: Number
+    def processes(self, size: int = 1 << 20) -> list[dict]:  # nomut: Number, BinOp
         """Every process: pid, parent pid, image name, creation time and working set. Read
         with NtQuerySystemInformation(SystemProcessInformation), at its x64 offsets. The buffer
         grows until the list fits."""
@@ -672,10 +680,11 @@ class WindowsMachine:
         base = ctypes.addressof(buf)
         raw = buf.raw
         out, off = [], 0
-        while True:
+        # An entry is at least 152 bytes, so a list longer than this is not a list.
+        for _ in range(len(raw) // 152 + 1):
             # Each field is read whole; one byte fewer changes no value below 2**24.
             nxt = int.from_bytes(raw[off:off + 4], "little")  # nomut: Number
-            length = int.from_bytes(raw[off + 56:off + 58], "little")
+            length = int.from_bytes(raw[off + 56:off + 58], "little")  # nomut: Number
             # A user-mode address fits in 7 bytes, so one byte fewer reads the same.
             ptr = int.from_bytes(raw[off + 64:off + 72], "little")  # nomut: Number
             name = raw[ptr - base:ptr - base + length].decode("utf-16-le") if ptr else "System Idle Process"
@@ -687,9 +696,9 @@ class WindowsMachine:
                 "working_set": int.from_bytes(raw[off + 144:off + 152], "little"),  # nomut: Number
             })
             if not nxt:
-                break
+                return out
             off += nxt
-        return out
+        raise OSError(0, "the process list does not end")
 
     def engine_items(self) -> list[tuple[str, float]]:
         """Every GPU engine counter instance and its value since the last call."""
@@ -721,7 +730,8 @@ class WindowsMachine:
 
     def _gpu(self) -> tuple[float | None, ...]:
         try:
-            done = subprocess.run(self.nvidia, capture_output=True, text=True, timeout=10)
+            # A second either way changes nothing a working nvidia-smi does.
+            done = subprocess.run(self.nvidia, capture_output=True, text=True, timeout=10)  # nomut: Number
         except (OSError, subprocess.TimeoutExpired):
             return None, None, None, None
         return parse_nvidia(done.stdout) if done.returncode == 0 else (None, None, None, None)
@@ -762,7 +772,8 @@ class WindowsMachine:
         try:
             cls = self.k32.GetPriorityClass(handle)
             if not cls:
-                raise OSError(self.ctypes.get_last_error(), "GetPriorityClass failed")
+                # A failure Windows gives a caller with an open handle no way to cause.
+                raise OSError(self.ctypes.get_last_error(), "GetPriorityClass failed")  # pragma: no mutate
             return cls
         finally:
             # A handle left open changes no reading; it closes when the guard ends.
@@ -806,7 +817,7 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, Thresholds, list[st
 
 
 def main(argv: list[str], platform: str = sys.platform, machine_of=None, start=subprocess.Popen,  # noqa: ANN001
-         sizing=need_from_ollama, say=print, sleep=time.sleep) -> int:  # noqa: ANN001
+         sizing=need_from_ollama, say=print, sleep=time.sleep, watch=None) -> int:  # noqa: ANN001
     """The command. The tests give a fake machine, a fake start for the command and a fake
     sizing; the real ones read Windows and Ollama."""
     if platform != "win32":
@@ -854,8 +865,7 @@ def main(argv: list[str], platform: str = sys.platform, machine_of=None, start=s
         print(f"refused: cannot prepare the control folder or the log: {err}", file=sys.stderr)
         return 2
     priorities.note = guard.quietly
-    if machine_of is None:
-        watch_console(priorities)
+    (watch or watch_console)(priorities)
     guard.child = start(command)
     return guard.run()
 

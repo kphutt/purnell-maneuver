@@ -350,7 +350,8 @@ class Pieces(Scratch):
         table = [
             (ps(whole), None),
             (ps({**whole, "size": 1, "size_vram": 1}), None),
-            (ps({**whole, "size_vram": 99}, whole), "the model is not wholly on the GPU: 99 of its 100 bytes are"),
+            (ps({**whole, "size_vram": 99}, {**whole, "size": 200, "size_vram": 200}),
+             "the model is not wholly on the GPU: 99 of its 100 bytes are"),
             (ps({**whole, "name": "x"}), None),
             (ps({**whole, "model": "x"}), None),
             (ps({**whole, "size_vram": 99}), "the model is not wholly on the GPU: 99 of its 100 bytes are"),
