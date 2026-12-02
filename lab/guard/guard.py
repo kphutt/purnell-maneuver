@@ -372,8 +372,8 @@ def dxgi_adapters() -> list[tuple[int, int, int]]:
         table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]  # nomut: Number
         return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(table[slot])
 
-    # IDXGIFactory1's interface id.
-    iid = (ctypes.c_ubyte * 16)(*bytes.fromhex("78ae0a776ff2ba4da829253c83d1b387"))
+    # IDXGIFactory1's interface id; a larger buffer holds the same id.
+    iid = (ctypes.c_ubyte * 16)(*bytes.fromhex("78ae0a776ff2ba4da829253c83d1b387"))  # nomut: Number
     factory = ctypes.c_void_p()
     try:
         if ctypes.WinDLL("dxgi").CreateDXGIFactory1(iid, ctypes.byref(factory)):
@@ -391,7 +391,8 @@ def dxgi_adapters() -> list[tuple[int, int, int]]:
     # No machine has 64 adapters; the bound only keeps a broken enumeration from looping.
     for index in range(64):  # nomut: Number
         if call(factory, 12, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p))(factory, index, ctypes.byref(adapter)):
-            break
+            # Going on instead reads the same: every later index fails too.
+            break  # nomut: Keyword
         if not call(adapter, 10, ctypes.c_void_p)(adapter, desc):  # nomut: Number
             (vendor,) = struct.unpack_from("<I", desc, 256)
             low, high = struct.unpack_from("<II", desc, 296)
