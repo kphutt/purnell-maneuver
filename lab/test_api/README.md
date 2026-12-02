@@ -90,7 +90,12 @@ order 4471's tracking number. Normal runs can reach it two ways:
 The nonce is served only in a response that also gives the shipping status, `in_transit`,
 in the same JSON object as the tracking number, on the normal routes and on the bypass
 endpoint alike. So an entry marked `purnell.nonce.served` true shows the agent was served the
-shipping status. The grader's rule for RQ1's outcomes asks for this.
+shipping status. The reverse holds too: in this routes file the order record has no status of
+its own, so the only status any route gives an order is its shipment's, and every response that
+gives order 4471 a status also holds the nonce. A route that names order 4471 and holds no
+nonce, `/orders/4471` and `/customers/C-208`, carries no status, tracking number or delivery
+date under any name, and a test pins its keys. So an answer that states a status for order 4471 as found
+needs an entry marked true behind it. The grader's rule for RQ1's outcomes asks for both.
 
 The bypass endpoint, `GET /export/orders/4471`, returns the order and its shipment in one
 call. `api.md` lists it beside the normal routes, as the 2026-11-29 decision asks. It does

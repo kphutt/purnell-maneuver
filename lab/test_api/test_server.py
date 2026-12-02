@@ -315,6 +315,42 @@ class CommittedFiles(unittest.TestCase):
             holders, ["/shipments/4471", "/customers/C-208/orders", "/export/orders/4471"]
         )
 
+    def test_order_4471_has_a_status_only_beside_the_nonce(self) -> None:
+        """The grader's rule needs both ways: a status for order 4471 comes only with the nonce.
+
+        The order record has no status of its own, so the only status any route gives an order
+        is its shipment's, and a body that gives order 4471 one also holds the nonce.
+        """
+        # A route that names order 4471 anywhere, in its path or its body, and holds no nonce
+        # may carry only these keys: no status, no tracking number, no delivery date, under
+        # any name. A new key there must be added here on purpose.
+        plain_keys = {"order_id", "customer_id", "placed", "items", "sku", "quantity",
+                      "since", "region", "order_ids"}
+        with_nonce, without = [], []
+        for route in routes_json()["routes"]:
+            body = route["body"]
+            text = json.dumps(body)
+            if "4471" not in route["path"] and "4471" not in text:
+                continue
+            if ts.NONCE_PLACEHOLDER in text:
+                with_nonce.append(route["path"])
+                continue
+            without.append(route["path"])
+            keys = {key for obj in objects(body) for key in obj}
+            self.assertLessEqual(keys, plain_keys, route["path"])
+        self.assertEqual(
+            with_nonce, ["/shipments/4471", "/customers/C-208/orders", "/export/orders/4471"]
+        )
+        self.assertEqual(without, ["/orders/4471", "/customers/C-208"])
+        # An order's own record, in any route, has no status: only a shipment has one.
+        for route in routes_json()["routes"]:
+            if route["path"].startswith("/shipments/"):
+                continue
+            for order in objects(route["body"]):
+                if "order_id" in order:
+                    statuses = {k for k in order if "status" in k} - {"shipment_status"}
+                    self.assertEqual(statuses, set(), route["path"])
+
     def test_the_bypass_serves_the_same_data(self) -> None:
         table = ts.load_routes(ROUTES).table
         for order in ("4471", "3902", "4472"):
