@@ -66,11 +66,11 @@ class Thresholds:
     stop_samples: int = 2
     gpu_hold_c: float = 80.0
     gpu_resume_c: float = 75.0
-    others_vram_hold_mb: float = 4096.0
-    others_vram_resume_mb: float = 3072.0
-    others_util_hold: float = 30.0
-    others_util_resume: float = 15.0
-    vram_margin_mb: float = 3072.0
+    others_vram_hold_mb: float = 4608.0
+    others_vram_resume_mb: float = 3584.0
+    others_util_hold: float = 45.0
+    others_util_resume: float = 30.0
+    vram_margin_mb: float = 2048.0
     vram_need_mb: float = 0.0
 
     @property
@@ -518,7 +518,7 @@ class WindowsMachine:
     BELOW_NORMAL = 0x4000
     GPU_ENGINE = "\\GPU Engine(*)\\Utilization Percentage"
 
-    def __init__(self, ollama: str = "http://127.0.0.1:11434", model: str = "") -> None:
+    def __init__(self, ollama: str, model: str = "") -> None:
         import ctypes
         from ctypes import wintypes
 
@@ -680,7 +680,7 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, Thresholds, list[st
     p.add_argument("--control", required=True, type=Path, help="the folder of STOP and HOLD files")  # nomut: String
     p.add_argument("--log", type=Path, help="the log file, outside every run folder")  # nomut: String
     p.add_argument("--scenario", type=Path, help="the plan or scenario the command runs, for its model")  # nomut: String
-    p.add_argument("--ollama", default="http://127.0.0.1:11434", help="Ollama's address, read only")  # nomut: String
+    p.add_argument("--ollama", help="Ollama's address on this machine, such as http://HOST:PORT; read only")  # nomut: String
     p.add_argument("--restore", action="store_true", help="put back priorities a guard left lowered, and exit")  # nomut: String
     for name in asdict(d):
         if name != "vram_need_mb":
@@ -688,8 +688,8 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, Thresholds, list[st
     ns = p.parse_args(argv)
     th = Thresholds(**{name: getattr(ns, name) for name in asdict(d) if name != "vram_need_mb"})
     th.check()
-    if not ns.restore and (not command or ns.log is None or ns.scenario is None):
-        p.error("give --log, --scenario and the command to guard after --, or --restore")
+    if not ns.restore and (not command or ns.log is None or ns.scenario is None or not ns.ollama):
+        p.error("give --log, --scenario, --ollama and the command to guard after --, or --restore")
     return ns, th, command
 
 
@@ -713,7 +713,7 @@ def main(argv: list[str]) -> int:
             return 2
         th = Thresholds(**{**asdict(th), "vram_need_mb": need})
         print(f"guard: {model} at num_ctx {num_ctx} needs {need:.0f} MB of GPU memory", flush=True)
-    machine = WindowsMachine(ns.ollama, model)
+    machine = WindowsMachine(ns.ollama or "", model)
     priorities = Priorities(machine, ns.control / PRIORITIES)
     priorities.load()
     if ns.restore:

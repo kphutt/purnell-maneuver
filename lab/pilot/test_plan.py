@@ -45,7 +45,9 @@ class Plan(unittest.TestCase):
 
     def test_every_cell_gets_its_runs(self) -> None:
         self.assertEqual(len(PLAN), 300)
-        self.assertEqual(Counter(CELLS), {**{c: 50 for c in make_plan.REFUSED}, **{c: 25 for c in make_plan.ALLOWED}})
+        decided = {**{c: 50 for c in make_plan.REFUSED}, **{c: 25 for c in make_plan.ALLOWED}}
+        self.assertEqual(Counter(CELLS), decided)
+        self.assertEqual(make_plan.TOTAL, decided)
         self.assertEqual(set(CELLS), {p.stem for p in (HERE / "scenarios").glob("*.json")})
         for cell in CELLS:
             self.assertTrue((HERE / "cells" / f"{cell}.json").exists(), cell)
@@ -63,6 +65,22 @@ class Plan(unittest.TestCase):
             self.assertTrue(all(counts[c] == 1 for c in make_plan.ALLOWED), counts)
             self.assertTrue(all(counts[c] in (2, 3) for c in make_plan.REFUSED), counts)
             self.assertLessEqual(sum(counts[c] == 3 for c in make_plan.REFUSED), 1, counts)
+
+    def test_a_leftover_run_may_go_anywhere_in_its_block(self) -> None:
+        rng = random.Random(make_plan.MASTER_SEED)
+        asked: list[int] = []
+        real = rng.randrange
+        rng.randrange = lambda n: asked.append(n) or real(n)
+        make_plan.blocks(rng)
+        self.assertEqual(asked, [13] * 12, "each of 12 runs goes into a block of 12, at any of 13 places")
+
+    def test_more_runs_of_a_cell_than_its_total_are_refused(self) -> None:
+        # The smoke test and the blocks give a refused cell 47 runs and an allowed cell 25.
+        for cell, runs in ((make_plan.REFUSED[0], 47), (make_plan.ALLOWED[0], 25)):
+            make_plan.blocks(random.Random(1))
+            short = {**make_plan.TOTAL, cell: runs - 1}
+            with self.subTest(cell=cell), mock.patch.object(make_plan, "TOTAL", short),                     self.assertRaisesRegex(ValueError, "^the blocks hold more runs of a cell than the pilot gives it$"):
+                make_plan.blocks(random.Random(1))
 
     def test_every_seed_is_its_own_and_in_range(self) -> None:
         seeds = [r["seed"] for r in PLAN]

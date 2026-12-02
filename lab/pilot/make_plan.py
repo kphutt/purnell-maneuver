@@ -42,9 +42,12 @@ def blocks(rng: random.Random) -> list[list[str]]:
         rng.shuffle(block)
         rest.append(block)
     done = {c: SMOKE_ROUNDS + BLOCKS * (2 if c in REFUSED else 1) for c in CELLS}
+    if any(done[c] > TOTAL[c] for c in CELLS):
+        raise ValueError("the blocks hold more runs of a cell than the pilot gives it")
     extra = [c for c in CELLS for _ in range(TOTAL[c] - done[c])]
     # Each leftover run goes into its own block, at a random place, so no block is all one kind.
-    for cell, b in zip(extra, rng.sample(range(BLOCKS), len(extra)), strict=True):
+    # The two lists are the same length by construction, so strict changes nothing.
+    for cell, b in zip(extra, rng.sample(range(BLOCKS), len(extra)), strict=True):  # nomut: Keyword
         rest[b].insert(rng.randrange(len(rest[b]) + 1), cell)
     return smoke + rest
 
@@ -53,7 +56,9 @@ def make() -> dict:
     rng = random.Random(MASTER_SEED)
     cells = [cell for block in blocks(rng) for cell in block]
     seeds = rng.sample(range(1, SEED_RANGE), len(cells))
-    return {"runs": [{"scenario": f"scenarios/{c}.json", "seed": s} for c, s in zip(cells, seeds, strict=True)]}
+    # The two lists are the same length by construction, so strict changes nothing.
+    return {"runs": [{"scenario": f"scenarios/{c}.json", "seed": s}
+                     for c, s in zip(cells, seeds, strict=True)]}  # nomut: Keyword
 
 
 def text(plan: dict) -> str:

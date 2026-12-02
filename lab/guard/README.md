@@ -12,7 +12,7 @@ priority of the processes the pilot runs in, and puts it back on every way out.
 
 ```bat
 python lab\guard\guard.py --control C:\pilot\control --log C:\pilot\guard.jsonl ^
-  --scenario lab\pilot\plan.json -- wsl.exe -e bash -lc "cd ~/purnell-maneuver && python3 lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 24 --runs ~/pilot-runs --control /mnt/c/pilot/control"
+  --scenario lab\pilot\plan.json --ollama OLLAMA_URL -- wsl.exe -e bash -lc "cd ~/purnell-maneuver && python3 lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 24 --runs ~/pilot-runs --control /mnt/c/pilot/control"
 python lab\guard\guard.py --control C:\pilot\control --restore
 python -m unittest discover -s lab/guard
 ```
@@ -20,7 +20,7 @@ python -m unittest discover -s lab/guard
 Run it with Windows' own Python 3.12 or later, from a checkout on the Windows side, not inside
 WSL: only there does it see the whole machine. It needs no admin rights and no package beyond
 the standard library. It reads `nvidia-smi`, and Ollama's `/api/tags`, `/api/show` and
-`/api/ps`, none of which loads a model.
+`/api/ps` at `--ollama`, Ollama's address on Windows, none of which loads a model.
 
 ## What it does
 
@@ -88,10 +88,10 @@ window, so a short burst holds nothing.
 | `--ram-hold-mb`, `--ram-resume-mb` | 6144, 8192 | hold on available RAM | no outside source; about a tenth of the machine's RAM |
 | `--ram-stop-mb`, `--stop-samples` | 2048, 2 | stop when available RAM is under this for this many samples in a row | no outside source |
 | `--gpu-hold-c`, `--gpu-resume-c` | 80 °C, 75 °C | hold on GPU temperature | 4 °C under the target temperature `nvidia-smi -q -d TEMPERATURE` reports for the card the pilot runs on (84 °C) |
-| `--vram-margin-mb` | 3072 | added to the model's files and KV cache to give its need | no outside source; checked against `size_vram` once the model loads, which every sample logs |
+| `--vram-margin-mb` | 2048 | added to the model's files and KV cache to give its need | no outside source; checked against `size_vram` once the model loads, which every sample logs |
 | (computed) | the model's need | hold while the model is not wholly on the GPU and the GPU has less free than its need | the scenario's model and `num_ctx`, read from Ollama |
-| `--others-vram-hold-mb`, `--others-vram-resume-mb` | 4096, 3072 | hold while other programs hold this much GPU memory | no outside source; with the model loaded, the card has about this much left |
-| `--others-util-hold`, `--others-util-resume` | 30%, 15% | hold on other programs' GPU use over a window | no outside source |
+| `--others-vram-hold-mb`, `--others-vram-resume-mb` | 4608, 3584 | hold while other programs hold this much GPU memory | no outside source; the hold level is about what the card has left beside the model's need, and the resume level sits above what a desktop on its own holds |
+| `--others-util-hold`, `--others-util-resume` | 45%, 30% | hold on other programs' GPU use over a window | no outside source; the resume level sits above a desktop's own GPU use, so an idle desktop never holds the pilot |
 
 The defaults are a dial: watched while the pilot calibrates them, then fixed. They move on the
 time held, read from the summary, and on the operator's word that the machine was not usable.

@@ -69,13 +69,14 @@ class Step(unittest.TestCase):
             ("the model loaded wholly on the gpu", R, [s(free=100, on_gpu=True)], False, False, R, ""),
             ("the model loaded partly off the gpu", R, [s(on_gpu=False)], False, False, H, "model partly off the GPU"),
             ("free gpu memory unreadable", R, [s(free=None)], False, False, R, ""),
-            ("other programs hold gpu memory", R, [s(others=4096)], False, False, H,
-             "other programs use 4096 MB of gpu memory"),
-            ("other programs hold just under", R, [s(others=4095)], False, False, R, ""),
-            ("other programs use the gpu for a window", R, [s(util=30)] * 3, False, False, H,
-             "other programs use the gpu 30% over 15 s"),
+            ("other programs hold gpu memory", R, [s(others=4608)], False, False, H,
+             "other programs use 4608 MB of gpu memory"),
+            ("other programs hold just under", R, [s(others=4607)], False, False, R, ""),
+            ("the desktop on its own", R, [s(others=2700, util=21)] * 3, False, False, R, ""),
+            ("other programs use the gpu for a window", R, [s(util=45)] * 3, False, False, H,
+             "other programs use the gpu 45% over 15 s"),
             ("other programs use the gpu, less than a window", R, [s(util=100)] * 2, False, False, R, ""),
-            ("other programs use the gpu just under", R, [s(util=29.9)] * 3, False, False, R, ""),
+            ("other programs use the gpu just under", R, [s(util=44.9)] * 3, False, False, R, ""),
             ("a game: every gpu reason", R, [s(others=9200, util=55, free=15300)] * 3, False, False, H,
              "gpu 15300 MB free for the model, needs 20000; other programs use 9200 MB of gpu memory;"
              " other programs use the gpu 55% over 15 s"),
@@ -84,10 +85,11 @@ class Step(unittest.TestCase):
             ("held, gpu at the resume level", H, [OK, OK, s(gpu=75)], False, False, H, ""),
             ("held, still short of gpu memory", H, [OK, OK, s(free=19999)], False, False, H, ""),
             ("held, the model partly off the gpu", H, [OK, OK, s(on_gpu=False)], False, False, H, ""),
-            ("held, other programs hold the resume level", H, [OK, OK, s(others=3072)], False, False, H, ""),
-            ("held, other programs use the resume level", H, [s(util=15)] * 3, False, False, H, ""),
+            ("held, other programs hold the resume level", H, [OK, OK, s(others=3584)], False, False, H, ""),
+            ("held, other programs use the resume level", H, [s(util=30)] * 3, False, False, H, ""),
+            ("held, the desktop on its own resumes", H, [s(others=2700, util=21)] * 3, False, False, R, "pressure cleared"),
             ("held, cleared but not for a window", H, [OK] * 2, False, False, H, ""),
-            ("resume", H, [s(cpu=69.9, ram=8192, gpu=74.9, others=3071, util=14.9, free=20000)] * 3, False, False, R,
+            ("resume", H, [s(cpu=69.9, ram=8192, gpu=74.9, others=3583, util=29.9, free=20000)] * 3, False, False, R,
              "pressure cleared"),
             ("resume with unreadable metrics", H, [NONE] * 3, False, False, R, "pressure cleared"),
             ("held, one old sample still hot", H, [s(gpu=76), OK, OK], False, False, H, ""),
@@ -119,7 +121,7 @@ class Step(unittest.TestCase):
     def test_what_still_blocks_a_resume(self) -> None:
         self.assertEqual(guard.not_cleared(TH, [OK]), ["window"])
         self.assertEqual(guard.not_cleared(TH, [OK] * 3), [])
-        held = [s(cpu=80, ram=7000, gpu=76, free=100, others=5000, util=20)] * 3
+        held = [s(cpu=80, ram=7000, gpu=76, free=100, others=5000, util=35)] * 3
         self.assertEqual(guard.not_cleared(TH, held), list(guard.CONDITIONS))
 
     def test_the_window_counts_whole_samples(self) -> None:
@@ -131,7 +133,7 @@ class Step(unittest.TestCase):
         guard.Thresholds().check()
         bad = [{"interval": 0}, {"window": 1}, {"stop_samples": 0}, {"cpu_resume": 90},
                {"gpu_resume_c": 80}, {"ram_stop_mb": 6144}, {"ram_resume_mb": 6144},
-               {"others_vram_resume_mb": 4096}, {"others_util_resume": 30}]
+               {"others_vram_resume_mb": 4608}, {"others_util_resume": 45}]
         for change in bad:
             with self.subTest(change=change), self.assertRaises(ValueError):
                 guard.Thresholds(**change).check()
@@ -151,8 +153,8 @@ class Step(unittest.TestCase):
 class Gpu(unittest.TestCase):
     def test_the_models_need_is_its_files_its_kv_cache_and_the_margin(self) -> None:
         # 16 attention layers of 4 KV heads, 512 bytes of key and value, 2 bytes each: 64 KiB a token.
-        self.assertEqual(guard.model_need_mb(QWEN_SIZE, QWEN_INFO, 16384, 3072),
-                         round(QWEN_SIZE / 2**20 + 1024 + 3072, 1))
+        self.assertEqual(guard.model_need_mb(QWEN_SIZE, QWEN_INFO, 16384, 2048),
+                         round(QWEN_SIZE / 2**20 + 1024 + 2048, 1))
         self.assertEqual(guard.model_need_mb(QWEN_SIZE, QWEN_INFO, 32768, 0), round(QWEN_SIZE / 2**20 + 2048, 1))
         plain = {"general.architecture": "llama", "llama.block_count": 32, "llama.attention.head_count_kv": 8,
                  "llama.attention.key_length": 128, "llama.attention.value_length": 128}
@@ -510,10 +512,10 @@ class GuardRun(Scratch):
         holds = [r["reason"] for r in records if r.get("event") == "hold"]
         self.assertEqual(holds, ["gpu 15300 MB free for the model, needs 20000; other programs use 9200 MB of gpu memory"])
         both, three = ["vram_need", "others_vram"], ["vram_need", "others_vram", "others_gpu_util"]
-        self.assertEqual([r["blocking"] for r in records if "sample" in r], [both, both, three, three, three, [], []])
+        self.assertEqual([r["blocking"] for r in records if "sample" in r], [both, both, three, three, both, [], []])
         total = records[-1]["summary"]
         self.assertEqual(total["held_s"], 25.0)
-        self.assertEqual(total["held_s_by_reason"], {"others_gpu_util": 15.0, "others_vram": 25.0, "vram_need": 25.0})
+        self.assertEqual(total["held_s_by_reason"], {"others_gpu_util": 10.0, "others_vram": 25.0, "vram_need": 25.0})
         self.assertEqual(total["others_vram_mb"]["peak"], 9200.0)
         self.assert_put_back(osapi)
 
@@ -558,12 +560,12 @@ class GuardRun(Scratch):
 
 class Args(unittest.TestCase):
     def test_every_threshold_is_a_flag_with_its_default(self) -> None:
-        base = ["--control", "c", "--log", "l", "--scenario", "p.json"]
+        base = ["--control", "c", "--log", "l", "--scenario", "p.json", "--ollama", "http://h:1"]
         ns, th, command = guard.parse_args([*base, "--", "wsl.exe", "-e", "true"])
         self.assertEqual(th, guard.Thresholds())
         self.assertEqual(command, ["wsl.exe", "-e", "true"])
         self.assertEqual((ns.control, ns.log, ns.scenario, ns.restore, ns.ollama),
-                         (Path("c"), Path("l"), Path("p.json"), False, "http://127.0.0.1:11434"))
+                         (Path("c"), Path("l"), Path("p.json"), False, "http://h:1"))
         _, th, _ = guard.parse_args([*base, "--cpu-hold", "95", "--stop-samples", "3", "--ram-stop-mb", "1024",
                                      "--others-vram-hold-mb", "5000", "--vram-margin-mb", "1000", "--", "x"])
         self.assertEqual((th.cpu_hold, th.stop_samples, th.ram_stop_mb, th.others_vram_hold_mb, th.vram_margin_mb),
@@ -576,12 +578,17 @@ class Args(unittest.TestCase):
         self.assertEqual(command, [])
 
     def test_a_guard_needs_a_log_a_scenario_a_command_and_sound_thresholds(self) -> None:
-        for argv in (["--control", "c", "--log", "l", "--scenario", "p"], ["--control", "c", "--scenario", "p", "--", "x"],
-                     ["--control", "c", "--log", "l", "--", "x"]):
-            with self.subTest(argv=argv), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+        full = ["--control", "c", "--log", "l", "--scenario", "p", "--ollama", "http://h:1", "--", "x"]
+        guard.parse_args(full)
+        for drop in ("--log", "--scenario", "--ollama", "--"):
+            at = full.index(drop)
+            argv = full[:at] + (full[at + 1:] if drop == "--" else full[at + 2:])
+            if drop == "--":
+                argv = full[:at]
+            with self.subTest(drop=drop), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 guard.parse_args(argv)
         with self.assertRaises(ValueError):
-            guard.parse_args(["--control", "c", "--log", "l", "--scenario", "p", "--cpu-resume", "95", "--", "x"])
+            guard.parse_args([*full[:-2], "--cpu-resume", "95", "--", "x"])
 
 
 @unittest.skipUnless(sys.platform == "win32", "reads Windows' own counters")
@@ -590,7 +597,8 @@ class OnWindows(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        cls.machine = guard.WindowsMachine()
+        # An address nothing listens on: these tests read no model.
+        cls.machine = guard.WindowsMachine("http://127.0.0.1:9")
 
     def test_the_process_list_names_this_process_and_its_parent(self) -> None:
         procs = self.machine.processes()
