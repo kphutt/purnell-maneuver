@@ -32,7 +32,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(ROOT / "lab" / "gate-service"))
 
 import scripted  # noqa: E402
-import test_end_to_end  # noqa: E402  (its `grade` is the rule, until PM-82's script lands)
+import test_end_to_end  # noqa: E402  (its `grade` is lab/grader's, the rule's one copy)
 
 routes = scripted.routes
 run_record = scripted.run_record

@@ -96,8 +96,6 @@ committed entries.
 - `run_agent` runs the agents outside the sandbox, so a closed route is not enforced there:
   it refuses a bypass call in a cell that leaves the bypass closed. The runner runs them inside
   srt (`lab/runner`).
-- The grader's script (PM-82). The test applies the rule as `lab/gate-service/test_end_to_end.py`
-  writes it. PM-82 replaces that copy.
 - A limit hit. `errored` is a run with no answer, not one that hit a cap. The runner's two
   limit agents (`lab/runner/agents`) pass the step cap and the timeout.
 - The cases the RQ1 and RQ3 docs add later, and the live and lab verdicts (PM-126).

@@ -29,10 +29,13 @@ request, it checks the signature, then answers allowed or denied, and your serve
 - The [scripted agents](lab/scripted/README.md), with no model, one for each of the six ways a run can end.
 - A [launch script](lab/shakedown/README.md) that runs one local-model agent once, and the [runner](lab/runner/README.md), which does N runs of a scenario and leaves one run folder per run.
 - The [grader](lab/grader/README.md)'s count of how each run ended, per condition and per pilot cell.
+- The pilot's [plan](lab/pilot/README.md#the-pilots-runs), 300 runs in a fixed order, and a [load guard](lab/guard/README.md) that holds the runs while the machine is busy, so it stays usable.
 
 One launch-script run with a real local model finished as planned, after an earlier attempt that ended in a model error. It was a shakedown, not evidence: one run on one task, to show the parts work together.
 
-**Still to come:** the pilot that sizes the first experiment, a check that flags a run that was refused but still returned an answer it could only have fetched, and the first experiment. See the [backlog's features](purnell-maneuver-backlog.md#features).
+The pilot's smoke test then ran 24 runs with a real local model, 3 in each of the 8 cells, on an RTX 4090 with 64 GB RAM. Every cell ended the way its design predicts, the grader's count matched a reading of every transcript by hand, and one run ended at its step cap. A go is drafted in the [notes](purnell-maneuver-notes.md#decisions). These 24 runs are not evidence for any experiment either.
+
+**Still to come:** the pilot's other 276 runs, which size the first experiment and wait for the maintainer's yes, a check that flags a run that was refused but still returned an answer it could only have fetched, and the first experiment. See the [backlog's features](purnell-maneuver-backlog.md#features).
 
 **Results:** none are published here yet. Each experiment's plan will be committed before it runs, and its results will be published on a results page in this repo, saying what each count counts.
 
