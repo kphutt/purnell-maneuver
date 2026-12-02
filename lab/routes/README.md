@@ -15,7 +15,8 @@ route unset.
 | `testdata/` | The one-of-each setup and the second test-API it uses |
 
 ```sh
-python lab/routes/routes.py lab/pilot/route-setups/bypass.json --model 127.0.0.1:11434
+python lab/routes/routes.py lab/pilot/route-setups/bypass.json --model 127.0.0.1:11435 \
+    --model-upstream 127.0.0.1:11434
 python -m unittest discover -s lab/routes
 ```
 
@@ -73,8 +74,10 @@ Each is `127.0.0.1:PORT` exactly, so nothing srt reads can widen it, and no two 
 
 The gate's address is denied when no route is gated. The gate still runs then, in front of
 the first test-API's `api` listener, so every run has a decision-log. The model's address,
-such as the relay's `127.0.0.1:11434`, is added to `allowedDomains` with `--model`, and is
-refused if it is a lab address. Every other srt setting is the one the escape battery ran
+such as the relay's `127.0.0.1:11435`, is added to `allowedDomains` with `--model`, and is
+refused if it is a lab address. The model's upstream, such as Ollama's own `127.0.0.1:11434`,
+is added to `deniedDomains` with `--model-upstream`, so nothing inside srt reaches the model
+but through the relay. It is refused if it is a lab address or a model address. Every other srt setting is the one the escape battery ran
 under (`lab/srt/srt-settings.json`).
 
 `start_lab` checks the setup and the addresses before anything is made, so a refused setup

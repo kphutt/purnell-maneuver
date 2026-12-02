@@ -311,7 +311,7 @@ def parse_args(argv: list[str]) -> Config:
     p.add_argument("--count", required=True, type=int, help="how many runs, 1 or more")  # nomut: String
     p.add_argument("--control", type=Path, help="the folder of STOP and HOLD files (lab/guard)")  # nomut: String
     p.add_argument("--keep-alive", default="40m", help="how long Ollama keeps the model loaded after each load")  # nomut: String
-    p.add_argument("--ollama", default="", help="Ollama's own address, http://HOST:PORT, read only (a model agent)")  # nomut: String
+    p.add_argument("--ollama", default="", help="Ollama's own address, http://HOST:PORT, read only; default the ports' own")  # nomut: String
     # For the tests: other ports, a stand-in for winpipe.py, and binaries built beforehand.
     p.add_argument("--ports", default="", help=argparse.SUPPRESS)
     p.add_argument("--windows-python", default="", help=argparse.SUPPRESS)
@@ -329,13 +329,13 @@ def parse_args(argv: list[str]) -> Config:
     if not KEEP_ALIVE.fullmatch(ns.keep_alive):
         raise Refused("--keep-alive is a whole number and a unit, s, m or h, or -1")
     plan_runs = load_plan(ns.plan, ns.start, ns.count) if ns.plan is not None else ()
-    ports = launch.Ports(*(int(x) for x in ns.ports.split(","))) if ns.ports else launch.Ports()
+    ports = launch.parse_ports(ns.ports)
     scenario = plan_runs[0] if plan_runs else load_scenario(ns.scenario)
     cfg = Config(runs=ns.runs, count=ns.count, scenario=scenario, ports=ports,
                  windows_python=ns.windows_python, winpipe=ns.winpipe, gate_bin=ns.gate_bin,
                  principal_bin=ns.principal_bin, inside_python=ns.inside_python, plan=ns.plan,
                  start=ns.start, plan_runs=plan_runs, control=ns.control, keep_alive=ns.keep_alive,
-                 ollama=ns.ollama)
+                 ollama=ns.ollama or f"http://{ports.address('ollama')}")
     if cfg.is_model:
         # Only the run's timeout is the scenario's own; the loop's rules check the rest.
         launch.check_settings(cfg)
@@ -414,9 +414,14 @@ def load_model(cfg: Config) -> None:
 # ------------------------------------------------------------------------ one run
 
 
-def sandbox_settings(wired: dict, write_dir: Path) -> dict:
+def sandbox_settings(wired: dict, write_dir: Path, ports: launch.Ports) -> dict:
     """srt's settings as the routes wire the cell's route setup, plus the agent's one
-    writable folder. The routes allow no write, and the runner adds only that folder."""
+    writable folder. The routes allow no write, and the runner adds only that folder. Ollama's
+    own address must be denied and not allowed, so the agent reaches it only through the relay."""
+    net = wired.get("network", {})
+    ollama = ports.address("ollama")
+    if ollama not in net.get("deniedDomains", []) or ollama in net.get("allowedDomains", []):
+        raise Refused(f"srt's settings must deny Ollama's own address, {ollama}, and not allow it")
     if wired.get("filesystem", {}).get("allowWrite") != []:
         raise Refused("srt's settings must allow no writes before the agent's folder is added")
     out = json.loads(json.dumps(wired))
@@ -585,7 +590,7 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
         try:
             try:
                 run.agent_dir.mkdir()
-                settings = sandbox_settings(run.lab.wiring.srt, run.agent_dir)
+                settings = sandbox_settings(run.lab.wiring.srt, run.agent_dir, cfg.ports)
                 traceparent = f"00-{run.run_id}-{span_id}-01"
                 command = (launch.agent_command(cfg, run, traceparent) if cfg.is_model
                            else scripted_command(cfg, run))
@@ -671,8 +676,6 @@ def wait_while_held(control: Control, signals: Signals, sleep=time.sleep) -> tup
 def batch(cfg: Config, signals: Signals) -> int:
     """Set up once, then run the scenario, or the plan's rows, `count` times. Returns the exit
     code."""
-    if cfg.is_model and not cfg.ollama:
-        raise Refused("a model agent needs --ollama, Ollama's own address, to check the model is on the GPU")
     revision = clean_revision(launch.git_revision())
     srt = launch.pinned_srt()
     binaries = launch.built_binaries(cfg)

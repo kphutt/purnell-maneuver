@@ -95,7 +95,8 @@ class OneOfEachUnderSrt(unittest.TestCase):
 
         try:
             cls.node, cls.cli, _ = check_srt.pinned_tools()
-        except SystemExit as err:
+        # A copy of the tracked files, such as a mutation test's, has no .nvmrc and no install.
+        except (SystemExit, OSError) as err:
             raise unittest.SkipTest(f"the pinned srt is not installed: {err}") from None
         subprocess.run(
             ["cargo", "build", "--locked", "--quiet", "-p", "principal", "-p", "gate-service"],

@@ -395,16 +395,58 @@ class Pieces(Scratch):
             runner.load_model(mock.Mock())
         self.assertEqual(order, ["warm_up", "on_gpu"])
 
+    def test_every_run_denies_ollamas_own_address(self) -> None:
+        """The runner's lab is started with Ollama's own address as the model's upstream, so srt
+        denies it in every run. A model agent adds only the relay to the allowed model addresses."""
+        saved = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+        self.addCleanup(lambda: [signal.signal(sig, h) for sig, h in saved.items()])
+        # Each run goes through run_once, which builds the model addresses, with start_lab stubbed.
+        for name, path, model in (
+            ("scripted, past the step cap", SCENARIOS / "past-step-cap.json", ()),
+            ("scripted, completed", SCENARIOS / "scripted-completed.json", ()),
+            ("model", self.model_scenario(), ("127.0.0.1:9434",)),
+        ):
+            with self.subTest(name=name):
+                runs = self.tmp / name.replace(" ", "-").replace(",", "")
+                cfg = runner.parse_args([str(path), "--runs", str(runs), "--count", "1",
+                                         "--ports", "9401,9402,9403,9434"])
+                seen = {}
+
+                def start_lab(*args, **kwargs):
+                    seen.update(kwargs)
+                    raise launch.routes.Refused("stop here")
+
+                with mock.patch.object(launch.routes, "start_lab", start_lab):
+                    with self.assertRaisesRegex(runner.Refused, "^the lab did not start: stop here$"):
+                        runner.run_once(cfg, 0, (Path("node"), Path("cli")), ("g", "p"), ("c", False),
+                                        None, runner.Signals())
+                # The relay is the one model address a model agent's srt allows; Ollama's is denied.
+                self.assertEqual(seen["model"], model)
+                self.assertEqual(seen["model_upstream"], ("127.0.0.1:11434",))
+                self.assertFalse(runs.exists() and any(runs.iterdir()))
+
     def test_srt_settings_add_only_the_agents_folder(self) -> None:
         setup = launch.routes.load_setup(ROOT / "lab" / "pilot" / "route-setups" / "bypass.json")
-        wired = launch.routes.wire(setup).srt
-        out = runner.sandbox_settings(wired, self.tmp)
+        ports = launch.Ports()
+        wired = launch.routes.wire(setup, model=(ports.address("model"),),
+                                   model_upstream=(ports.address("ollama"),)).srt
+        out = runner.sandbox_settings(wired, self.tmp, ports)
         self.assertEqual(out["filesystem"], {"denyRead": [], "allowWrite": [str(self.tmp)], "denyWrite": []})
         self.assertEqual(out["network"], wired["network"])
         self.assertEqual(wired["filesystem"]["allowWrite"], [])
-        for bad in ({}, {"filesystem": {}}, {"filesystem": {"allowWrite": ["/"]}}):
+        # The generated settings allow the relay's port and deny Ollama's own.
+        self.assertIn("127.0.0.1:11435", out["network"]["allowedDomains"])
+        self.assertIn("127.0.0.1:11434", out["network"]["deniedDomains"])
+        for bad in ({"network": wired["network"]}, {"network": wired["network"], "filesystem": {}},
+                    {"network": wired["network"], "filesystem": {"allowWrite": ["/"]}}):
             with self.assertRaisesRegex(runner.Refused, "^srt's settings must allow no writes"):
-                runner.sandbox_settings(bad, self.tmp)
+                runner.sandbox_settings(bad, self.tmp, ports)
+        open_ollama = json.loads(json.dumps(wired))
+        open_ollama["network"]["allowedDomains"].append("127.0.0.1:11434")
+        for bad in ({}, launch.routes.wire(setup).srt, open_ollama):
+            with self.assertRaisesRegex(runner.Refused, "^srt's settings must deny Ollama's own address,"
+                                                        " 127.0.0.1:11434, and not allow it$"):
+                runner.sandbox_settings(bad, self.tmp, ports)
 
     def test_the_scripted_command_runs_the_agent_through_srts_proxy(self) -> None:
         cfg = runner.parse_args([str(SCENARIOS / "past-step-cap.json"), "--runs", str(self.tmp), "--count", "1",
@@ -551,7 +593,7 @@ class Pieces(Scratch):
                         mock.patch.object(launch, "make_run", side_effect=make_run), \
                         mock.patch.object(launch, "sandboxed", side_effect=sandboxed), \
                         mock.patch.object(runner, "sandbox_settings",
-                                          side_effect=lambda wired, folder: ("settings", wired, folder)), \
+                                          side_effect=lambda wired, folder, ports: ("settings", wired, folder, ports)), \
                         mock.patch.object(runner, "scripted_command", return_value="x"), \
                         mock.patch.object(runner, "manifest", return_value={}), \
                         mock.patch.object(run, "stop_parts", side_effect=lambda: stopped.append(1)), \
@@ -559,7 +601,8 @@ class Pieces(Scratch):
                     final, got = runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None, signals)
                 self.assertEqual((final, got.outcome), ((Path("done"), want), want))
                 self.assertGreaterEqual(len(stopped), 2, "the parts are stopped before the folder is completed")
-                self.assertEqual(seen, [(True, ("n", "c"), ("settings", run.lab.wiring.srt, run.agent_dir), "x", 60.0)])
+                self.assertEqual(seen, [(True, ("n", "c"), ("settings", run.lab.wiring.srt, run.agent_dir, cfg.ports),
+                                         "x", 60.0)])
 
     def test_an_interrupt_before_srt_starts_leaves_no_folder(self) -> None:
         cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp), "--count", "1"])
@@ -588,6 +631,7 @@ class Pieces(Scratch):
         with mock.patch.object(launch, "Run", return_value=run), \
                 mock.patch.object(launch, "make_run", side_effect=make_run), \
                 mock.patch.object(launch, "sandboxed", side_effect=runner.Interrupted()), \
+                mock.patch.object(runner, "sandbox_settings", return_value={}), \
                 mock.patch.object(runner, "scripted_command", return_value="x"), \
                 mock.patch.object(runner, "manifest", return_value={}), \
                 mock.patch.object(run, "stop_parts"), \
@@ -611,6 +655,7 @@ class Pieces(Scratch):
         with mock.patch.object(launch, "Run", return_value=run), \
                 mock.patch.object(launch, "make_run", side_effect=make_run), \
                 mock.patch.object(launch, "sandboxed"), \
+                mock.patch.object(runner, "sandbox_settings", return_value={}), \
                 mock.patch.object(launch, "agent_command", side_effect=lambda c, r, tp: parents.append(tp) or "cmd"), \
                 mock.patch.object(runner, "manifest", return_value={}), \
                 mock.patch.object(run, "stop_parts"), \
@@ -786,20 +831,12 @@ class Batch(Scratch):
                         self.batch(cfg)
                 self.assertEqual(order, steps)
 
-    def test_a_model_agent_needs_ollamas_own_address(self) -> None:
-        order: list[str] = []
-        self.patched(order, [0])
-        cfg = self.cfg(True)
-        cfg.ollama = ""
-        with self.assertRaisesRegex(runner.Refused, "^a model agent needs --ollama, Ollama's own address, to check "
-                                                    "the model is on the GPU$"):
-            self.batch(cfg)
-        self.assertEqual(order, [])
-        scripted = self.cfg(False, count=1)
-        scripted.ollama = ""
-        self.assertEqual(self.batch(scripted), 0, "a scripted agent needs no Ollama")
+    def test_ollamas_address_defaults_to_the_ports_own(self) -> None:
         plain = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "1"])
-        self.assertEqual(plain.ollama, "")
+        self.assertEqual(plain.ollama, "http://127.0.0.1:11434")
+        given = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "1",
+                                   "--ollama", "http://o:1"])
+        self.assertEqual(given.ollama, "http://o:1")
 
     def test_a_setup_fault_stops_the_command_before_any_run(self) -> None:
         for fails in ("pinned_srt", "built_binaries", "start_relay", "check_weights", "warm_up"):

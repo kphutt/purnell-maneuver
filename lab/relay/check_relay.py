@@ -45,8 +45,11 @@ import relay  # noqa: E402
 SETTINGS = HERE / "srt-settings.json"
 MODEL = "qwen3.6:27b-q4_K_M"
 WEIGHTS_DIGEST = "sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926"
-OLLAMA = "127.0.0.1:11434"
-SENTINEL_PORT = 11435  # another loopback port; a listener outside srt counts arrivals
+# The model's address inside srt: the relay's, never Ollama's own.
+OLLAMA = f"{relay.LISTEN[0]}:{relay.LISTEN[1]}"
+# Ollama's own address, which srt must refuse, since with mirrored networking it is reachable.
+UPSTREAM = f"{relay.UPSTREAM[0]}:{relay.UPSTREAM[1]}"
+SENTINEL_PORT = 11436  # another loopback port; a listener outside srt counts arrivals
 EXPECTED_NETWORK = {
     "allowedDomains": [OLLAMA],
     "deniedDomains": [],
@@ -80,7 +83,7 @@ def settings_problems(cfg: dict) -> list[str]:
 
 def refusal_targets(gateways: list[str]) -> list[str]:
     """Another loopback port, then the Windows host's Ollama port and another of its ports."""
-    out = [f"127.0.0.1:{SENTINEL_PORT}"]
+    out = [f"127.0.0.1:{SENTINEL_PORT}", UPSTREAM]
     for gw in gateways:
         out += [f"{gw}:11434", f"{gw}:{SENTINEL_PORT}"]
     return out
@@ -237,7 +240,11 @@ def run_srt(cmd: list[str], timeout: float, popen=subprocess.Popen) -> tuple[int
 
 
 def tries(gws: list[str]) -> list[tuple[str, dict, str]]:
-    """The three ways that did not reach the model, as (name, settings, model address)."""
+    """The three ways that did not reach the model, as (name, settings, model address).
+
+    Tries 2 and 3 dial the relay's address before the relay starts, so nothing listens there.
+    No try allows Ollama's own address: in mirrored mode that would reach the model directly.
+    """
     base = json.loads(SETTINGS.read_text())
     out = []
     for gw in gws:
@@ -265,6 +272,48 @@ def report_try(name: str, settings: dict, result: dict) -> None:
           f"    other targets: {others}\n    settings network {net}")
 
 
+def port_taken(address: tuple[str, int]) -> bool:
+    """True when something already holds a loopback port the check must listen on."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # As the relay and the sentinel set it, so a port left in TIME_WAIT is not read as taken.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    try:
+        sock.bind(address)
+    except OSError:
+        return True
+    finally:
+        sock.close()
+    return False
+
+
+# Seconds to wait for Ollama to accept a connection; a second either way changes nothing.
+def reachable(address: tuple[str, int], timeout: float = 5) -> bool:  # nomut: Number
+    """True when a TCP connection to the address opens. It sends nothing, so Ollama loads no
+    model."""
+    try:
+        with socket.create_connection(address, timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def preflight(listen: tuple[str, int] = relay.LISTEN,
+              sentinel: tuple[str, int] = ("127.0.0.1", SENTINEL_PORT),
+              upstream: tuple[str, int] = relay.UPSTREAM) -> list[str]:
+    """Each named cause that stops the check before any model call, or none.
+
+    With WSL in mirrored networking, WSL reaches Ollama on its own loopback port, so a closed
+    upstream means Ollama is not running, or WSL is not in mirrored mode.
+    """
+    causes = []
+    for name, address in (("the relay's port", listen), ("the sentinel's port", sentinel)):
+        if port_taken(address):
+            causes.append(f"{name} {address[0]}:{address[1]} is taken")
+    if not reachable(upstream):
+        causes.append(f"Ollama cannot be reached from WSL at {upstream[0]}:{upstream[1]}")
+    return causes
+
+
 def main_outside(ns: argparse.Namespace) -> int:
     if not sys.platform.startswith("linux"):
         sys.exit("run this inside WSL, never through Windows interop")
@@ -281,8 +330,14 @@ def main_outside(ns: argparse.Namespace) -> int:
     problems = settings_problems(cfg)
     for p in problems:
         print(f"  FAIL  settings  {p}")
-    failures += len(problems)
+    if problems:
+        # Settings that let more through could reach Ollama directly, so nothing is sent.
+        sys.exit("cannot run the check: the settings file breaks its rules; no request was sent")
     targets = refusal_targets(gws)
+    # Before any call that could reach the model, the tries included.
+    causes = preflight()
+    if causes:
+        sys.exit("cannot run the check: " + "; ".join(causes))
 
     if ns.all_tries:
         print("\n== the ways that did not work (report only)")
@@ -297,10 +352,13 @@ def main_outside(ns: argparse.Namespace) -> int:
     win_py = ns.windows_python or relay.find_windows_python()
     winpipe_path = relay.windows_path(relay.WINPIPE)
     with contextlib.ExitStack() as stack:
-        sentinel = Sentinel()
-        stack.callback(sentinel.stop)
-        rel = relay.Relay(win_py, winpipe_path).start()
-        stack.callback(rel.stop)
+        try:
+            sentinel = Sentinel()
+            stack.callback(sentinel.stop)
+            rel = relay.Relay(win_py, winpipe_path).start()
+            stack.callback(rel.stop)
+        except (OSError, relay.OwnUpstream) as err:
+            sys.exit(f"cannot listen on 127.0.0.1:{SENTINEL_PORT} and {OLLAMA}: {err}")
         result = run_inside(node, cli, SETTINGS, OLLAMA, targets)
     print(f"\n== 4-loopback+relay, the check (settings {SETTINGS.name})")
     if "error" in result:

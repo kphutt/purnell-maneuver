@@ -13,7 +13,7 @@ the scripted agents (`lab/scripted`) before any model is used.
 
 ```sh
 python3 lab/runner/runner.py lab/runner/scenarios/scripted-completed.json --runs DIR --count N
-python3 lab/runner/runner.py --plan lab/pilot/plan.json --start I --count N --runs DIR --ollama URL [--control DIR]
+python3 lab/runner/runner.py --plan lab/pilot/plan.json --start I --count N --runs DIR [--control DIR]
 python3 -m unittest discover -s lab/runner
 ```
 
@@ -80,10 +80,10 @@ Once, before any run:
    (`--keep-alive`, default `40m`), how long Ollama keeps the model loaded. Each chat request
    sets Ollama's default `keep_alive` again, so the command sends the load again before each
    later run, which keeps the one copy of the model loaded for the whole command. After each
-   load it reads Ollama's `/api/ps` at `--ollama`, Ollama's own address (the relay forwards only
+   load it reads Ollama's `/api/ps` at `--ollama`, Ollama's own address, by default the ports'
+   one, 127.0.0.1:11434 (the relay forwards only
    what the agent may call), and refuses unless the model is wholly on the GPU (`size_vram`
-   equal to `size`), since a model split with the CPU slows every run. A model agent without
-   `--ollama` is refused. A load that fails, or
+   equal to `size`), since a model split with the CPU slows every run. A load that fails, or
    takes longer than `load_timeout`, stops the command before its first run, as a fault in the
    set-up, not a run's outcome. None of this is in any run's record.
 
@@ -119,8 +119,9 @@ The seven records `docs/run-record.md` lists and `manifest.json`, so the reader 
   by the launch script's rule, the model traffic as relay spans, and one span from the runner,
   `service.name` `runner`. It is the parent of the agent loop's root span, and it carries:
   - the scenario, the cell's condition and the agent
-  - `purnell.runner.outcome`: `answered`, `step_cap`, `model_error`, `no_result`, `timeout` or
-    `interrupted`
+  - `purnell.runner.outcome`: `answered`, `step_cap`, `model_error`, `no_result`, `timeout`,
+    `srt_failed` (srt could not be started, such as when Node is gone; the cause is in
+    `<run id>.stderr.txt`) or `interrupted`
   - `purnell.runner.limit_hit`: `step_cap`, `timeout` or `none`, the runner's record of a
     limit hit
   - the step cap, the run timeout, the run's place in the command, the agent lines dropped,
@@ -137,7 +138,7 @@ Ctrl-C, SIGTERM and, where there is one, SIGHUP all take the same stop path.
 
 | How it ends | Exit | What DIR holds |
 |---|---|---|
-| Every run ends, however it ends: answered, at the step cap, a model error, no result, or the timeout | 0 | N run folders |
+| Every run ends, however it ends: answered, at the step cap, a model error, no result, the timeout, or srt failing to start | 0 | N run folders |
 | Ctrl-C or SIGTERM during run k, after srt started | 130 | k folders, the last `interrupted` |
 | Ctrl-C or SIGTERM during the set-up, or during run k before srt started | 130 | k - 1 folders |
 | Ctrl-C or SIGTERM while a folder is being completed, or between runs | 130 | the folders so far, the one in hand completed |
@@ -176,7 +177,8 @@ folder is left. No test calls a real model.
   run. Inside a run, each chat request sets Ollama's default `keep_alive` (5 minutes) again, so
   a pause longer than that between two requests in one run reloads the model inside it.
 - Without a plan, a scenario's seed is the same for every run of the command.
-- Ports are the committed ones (8401 to 8403, and 11434 for the relay), so only one command
+- Ports are the committed ones (8401 to 8403, 11435 for the relay, and Ollama's own 11434,
+  which srt denies), so only one command
   runs at a time on a machine.
 - The scripted agents run inside srt, but none tries a closed route, so srt's refusal of one is
   shown by the routes' tests (PM-79), not here.
