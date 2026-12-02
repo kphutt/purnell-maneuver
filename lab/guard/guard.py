@@ -23,6 +23,7 @@ import os
 import re
 import signal
 import statistics
+import struct
 import subprocess
 import sys
 import threading
@@ -893,7 +894,7 @@ class WindowsMachine:
                 "created": int.from_bytes(raw[off + 32:off + 40], "little"),
                 "working_set": int.from_bytes(raw[off + 144:off + 152], "little"),  # nomut: Number
                 # The private working set: pages no other process shares.
-                "private": int.from_bytes(raw[off + 8:off + 16], "little"),
+                "private": struct.unpack_from("<Q", raw, off + 8)[0],
             })
             if not nxt:
                 return out

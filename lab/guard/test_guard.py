@@ -1485,6 +1485,10 @@ class OnWindows(unittest.TestCase):
         self.assertLess(abs(me["created"] - start), 10**7, "creation time is a FILETIME")
         ws = int(self.powershell(f"(Get-Process -Id {os.getpid()}).WorkingSet64"))
         self.assertLess(abs(me["working_set"] - ws), 64 * 2**20)
+        private = int(self.powershell("(Get-CimInstance Win32_PerfRawData_PerfProc_Process"
+                                      f" -Filter 'IDProcess={os.getpid()}').WorkingSetPrivate"))
+        # A quarter either way: this process barely moves between the two readings.
+        self.assertLess(abs(me["private"] - private), private / 4)
 
     @unittest.skipUnless(shutil.which("nvidia-smi"), "no nvidia-smi")
     def test_nvidia_smi_gives_four_numbers(self) -> None:
