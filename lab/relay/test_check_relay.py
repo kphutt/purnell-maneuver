@@ -15,6 +15,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -292,6 +293,88 @@ class Inside(unittest.TestCase):
     def test_never_pulls(self):
         _, urls = self.run_inside(MODELFILE)
         self.assertFalse(any("pull" in u for u in urls))
+
+
+class Preflight(unittest.TestCase):
+    """The check stops with a named cause, before any model call, on a taken port or no Ollama."""
+
+    def held(self) -> tuple[str, int]:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        sock.listen()
+        self.addCleanup(sock.close)
+        return sock.getsockname()
+
+    def free(self) -> tuple[str, int]:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.bind(("127.0.0.1", 0))
+        address = sock.getsockname()
+        sock.close()
+        return address
+
+    def test_all_clear_names_no_cause(self):
+        ollama = self.held()
+        self.assertEqual(cr.preflight(self.free(), self.free(), ollama), [])
+
+    def test_a_taken_relay_port_is_named(self):
+        relay_port, ollama = self.held(), self.held()
+        self.assertEqual(cr.preflight(relay_port, self.free(), ollama),
+                         [f"the relay's port 127.0.0.1:{relay_port[1]} is taken"])
+
+    def test_a_taken_sentinel_port_is_named(self):
+        sentinel, ollama = self.held(), self.held()
+        self.assertEqual(cr.preflight(self.free(), sentinel, ollama),
+                         [f"the sentinel's port 127.0.0.1:{sentinel[1]} is taken"])
+
+    def test_no_ollama_is_named(self):
+        gone = self.free()
+        self.assertEqual(cr.preflight(self.free(), self.free(), gone),
+                         [f"Ollama cannot be reached from WSL at 127.0.0.1:{gone[1]}"])
+
+    def test_the_reachability_probe_sends_nothing(self):
+        got = []
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        self.addCleanup(server.close)
+
+        def accept():
+            conn, _ = server.accept()
+            conn.settimeout(5)
+            got.append(conn.recv(100))
+            conn.close()
+
+        t = threading.Thread(target=accept, daemon=True)
+        t.start()
+        self.assertTrue(cr.reachable(server.getsockname()))
+        t.join(10)
+        self.assertEqual(got, [b""])
+
+    def test_the_defaults_are_the_relay_the_sentinel_and_ollama(self):
+        calls = []
+        with mock.patch.object(cr, "port_taken", lambda a: calls.append(a) or False), \
+                mock.patch.object(cr, "reachable", lambda a: calls.append(a) or True):
+            self.assertEqual(cr.preflight(), [])
+        self.assertEqual(calls, [("127.0.0.1", 11435), ("127.0.0.1", 11436), ("127.0.0.1", 11434)])
+
+    def test_the_check_stops_before_any_model_call(self):
+        cfg_path = Path(tempfile.mkdtemp()) / "s.json"
+        cfg_path.write_text(json.dumps(json.loads(cr.SETTINGS.read_text())))
+        ns = argparse.Namespace(all_tries=True, windows_python="")
+        with mock.patch.object(cr.sys, "platform", "linux"), \
+                mock.patch.object(cr.shutil, "which", return_value="/usr/bin/rg"), \
+                mock.patch.object(cr.check_srt, "pinned_tools", return_value=(Path("/n/v/bin/node"), Path("c"), "0")), \
+                mock.patch.object(cr, "gateways", return_value=["10.0.0.1"]), \
+                mock.patch.object(cr, "preflight", return_value=["the relay's port 127.0.0.1:11435 is taken"]), \
+                mock.patch.object(cr, "run_inside") as inside, \
+                mock.patch.object(cr.relay, "Relay") as started, \
+                contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(SystemExit) as stop:
+                cr.main_outside(ns)
+        self.assertEqual(str(stop.exception),
+                         "cannot run the check: the relay's port 127.0.0.1:11435 is taken")
+        inside.assert_not_called()
+        started.assert_not_called()
 
 
 class RelayShape(unittest.TestCase):

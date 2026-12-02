@@ -23,15 +23,28 @@ python3 -m unittest discover -s lab/relay
 
 ## How the relay works
 
-Ollama listens only on Windows `127.0.0.1:11434`. In WSL's NAT mode no address in WSL
-reaches it. In mirrored mode WSL and Windows share one loopback, so Ollama holds
-`127.0.0.1:11434` in WSL too, and a relay listening there fails with "Address already in
-use". So the relay listens on WSL `127.0.0.1:11435`, outside srt, and forwards to its
-upstream, Ollama's `127.0.0.1:11434`. The two are separate settings in `relay.py`, `LISTEN`
-and `UPSTREAM`, and the relay refuses to listen on its upstream's address. For each
-connection it starts `winpipe.py` with the Windows Python, through WSL interop.
-`winpipe.py` dials Windows `127.0.0.1:11434`, the upstream, and copies bytes both ways. This
-works in both modes.
+The lab runs WSL in mirrored networking mode. WSL must reach Ollama, which listens only on
+Windows `127.0.0.1:11434`, and in mirrored mode WSL and Windows share one loopback, so Ollama
+answers on `127.0.0.1:11434` in WSL too. `wslinfo --networking-mode` prints `mirrored`.
+
+That shared loopback sets the port layout:
+
+| Address | What listens there |
+|---|---|
+| `127.0.0.1:11434` | Ollama itself, the relay's upstream. srt denies it |
+| `127.0.0.1:11435` | The relay, outside srt. srt allows it, and only it, for model traffic |
+| `127.0.0.1:11436` | The check's sentinel, outside srt. srt denies it |
+
+The relay cannot share Ollama's port: a relay listening on `127.0.0.1:11434` fails with
+"Address already in use". So the two are separate settings in `relay.py`, `LISTEN` and
+`UPSTREAM`, and the relay refuses to listen on its upstream's address. srt allows only the
+relay and denies Ollama's own address, since in mirrored mode a client inside srt could
+otherwise reach Ollama with nothing between them. For each connection the relay starts
+`winpipe.py` with the Windows Python, through WSL interop. `winpipe.py` dials Windows
+`127.0.0.1:11434`, the upstream, and copies bytes both ways.
+
+The relay was first built in WSL's NAT mode (the tries below), where no address in WSL
+reaches Windows loopback. The interop hop works in either mode.
 
 The relay binds only `127.0.0.1`. `winpipe.py` has its one target built in and refuses
 any argument. Neither half opens a port on Windows or changes a Windows setting. Stopping
@@ -72,7 +85,13 @@ no relay in between, so nothing the relay refuses, such as a pull, would be stop
 
 ## What the check shows
 
-The check starts the relay and a sentinel listener on WSL `127.0.0.1:11436`, both
+Run it first, before every real run. Before anything that could reach the model, `--all-tries`
+included, it stops with a named cause if the relay's port `127.0.0.1:11435` or the
+sentinel's port `127.0.0.1:11436` is taken, or if Ollama cannot be reached from WSL at
+`127.0.0.1:11434` (Ollama is not running, or WSL is not in mirrored mode). That probe only
+opens a TCP connection and sends nothing, so it loads no model.
+
+Then the check starts the relay and a sentinel listener on WSL `127.0.0.1:11436`, both
 outside srt. Then a client inside srt, under `srt-settings.json`, must:
 
 - find `qwen3.6:27b-q4_K_M` in `/api/tags`, with weights digest
@@ -152,7 +171,9 @@ a draft that checked the Content-Length before the endpoint.
 
 - That srt's proxy is the only way out of the sandbox. `lab/srt/check_srt.py` checks
   that with its escape battery, under its own settings.
-- Anything about WSL in mirrored networking mode, or Ollama listening beyond loopback.
-  Neither setting was changed.
+- The whole check, end to end, in mirrored mode. The launch's dry run read `/api/tags` and
+  `/api/show` through the relay on `11435` in mirrored mode. The check's own refusal and reply
+  steps were last run in NAT mode.
+- Ollama listening beyond loopback. That setting was not changed.
 - Streaming replies, or long replies. The check asks for one short reply.
 - The relay under load, or with many connections at once.

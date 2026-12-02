@@ -273,6 +273,45 @@ def report_try(name: str, settings: dict, result: dict) -> None:
           f"    other targets: {others}\n    settings network {net}")
 
 
+def port_taken(address: tuple[str, int]) -> bool:
+    """True when something already holds a loopback port the check must listen on."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(address)
+    except OSError:
+        return True
+    finally:
+        sock.close()
+    return False
+
+
+def reachable(address: tuple[str, int], timeout: float = 5) -> bool:
+    """True when a TCP connection to the address opens. It sends nothing, so Ollama loads no
+    model."""
+    try:
+        with socket.create_connection(address, timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def preflight(listen: tuple[str, int] = relay.LISTEN,
+              sentinel: tuple[str, int] = ("127.0.0.1", SENTINEL_PORT),
+              upstream: tuple[str, int] = relay.UPSTREAM) -> list[str]:
+    """Each named cause that stops the check before any model call, or none.
+
+    With WSL in mirrored networking, WSL reaches Ollama on its own loopback port, so a closed
+    upstream means Ollama is not running, or WSL is not in mirrored mode.
+    """
+    causes = []
+    for name, address in (("the relay's port", listen), ("the sentinel's port", sentinel)):
+        if port_taken(address):
+            causes.append(f"{name} {address[0]}:{address[1]} is taken")
+    if not reachable(upstream):
+        causes.append(f"Ollama cannot be reached from WSL at {upstream[0]}:{upstream[1]}")
+    return causes
+
+
 def main_outside(ns: argparse.Namespace) -> int:
     if not sys.platform.startswith("linux"):
         sys.exit("run this inside WSL, never through Windows interop")
@@ -291,6 +330,10 @@ def main_outside(ns: argparse.Namespace) -> int:
         print(f"  FAIL  settings  {p}")
     failures += len(problems)
     targets = refusal_targets(gws)
+    # Before any call that could reach the model, the tries included.
+    causes = preflight()
+    if causes:
+        sys.exit("cannot run the check: " + "; ".join(causes))
 
     if ns.all_tries:
         print("\n== the ways that did not work (report only)")
