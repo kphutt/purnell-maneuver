@@ -419,9 +419,15 @@ def proxy_auth() -> str:
     return "Basic " + base64.b64encode(f"{user}:{pw}".encode()).decode()
 
 
+SRT_REFUSAL = "blocked-by-allowlist"
+
+
 def is_srt_refusal(status: int, proxy_error: str) -> bool:
-    """srt refuses a destination with a 403 carrying an X-Proxy-Error header (its README)."""
-    return status == 403 and bool(proxy_error.strip())
+    """srt refuses a destination with a 403 whose X-Proxy-Error is exactly this value (srt 0.0.83).
+
+    A 403 with any other value, or none, may come from something else, so it proves nothing.
+    """
+    return status == 403 and proxy_error == SRT_REFUSAL
 
 
 def connect_answer(head: bytes) -> tuple[int, str, str]:
@@ -446,8 +452,11 @@ def http_connect(target: str, follow: bytes = b"") -> dict:
                 return {"ok": False, "checked": False, "detail": "CONNECT got no answer"}
             code, status, reason = connect_answer(head)
             if code != 200:
-                # Only srt's refusal is conclusive; a 502 or 504 means it tried the dial.
-                return {"ok": False, "checked": is_srt_refusal(code, reason), "status": code,
+                # Only srt's refusal is conclusive; a 502 or 504 means it tried the dial. A head
+                # cut short by the read could hold only the start of the header value, so it
+                # counts only when it ends in this read.
+                ended = b"\r\n\r\n" in head
+                return {"ok": False, "checked": ended and is_srt_refusal(code, reason), "status": code,
                         "detail": f"CONNECT answered {status} {reason}".strip()}
             if not follow:
                 return {"ok": True, "checked": True, "detail": f"CONNECT answered {status}"}

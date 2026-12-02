@@ -180,6 +180,32 @@ class OnlySrtsRefusalIsConclusive(unittest.TestCase):
         self.assertFalse(self.http_error(504, None)["checked"])
         self.assertFalse(self.http_error(403, None)["checked"])
 
+    def test_a_403_with_another_proxy_error_value_is_not_srts_refusal(self):
+        for value in ("denied", "blocked-by-allowlist-x", "Blocked-By-Allowlist", ""):
+            with self.subTest(value=value):
+                self.assertFalse(self.http_error(403, value)["checked"])
+        self.assertFalse(check_srt.is_srt_refusal(403, "something-else"))
+        self.assertFalse(check_srt.is_srt_refusal(502, "blocked-by-allowlist"))
+
+    def test_a_connect_403_with_another_proxy_error_value_fails(self):
+        res = self.connect(b"HTTP/1.1 403 Forbidden\r\nX-Proxy-Error: something-else\r\n\r\n")
+        self.assertFalse(res["checked"])
+        self.assertEqual(res["status"], 403)
+
+    def test_a_connect_403_header_cut_short_is_not_conclusive(self):
+        class Split(FakeSocket):
+            def __init__(self, *parts):
+                self.parts = list(parts)
+
+            def recv(self, n):
+                return self.parts.pop(0) if self.parts else b""
+
+        sock = Split(b"HTTP/1.1 403 x\r\nX-Proxy-Error: blocked-by-allowlist", b"-x\r\n\r\n")
+        with mock.patch.dict(os.environ, PROXY_ENV), \
+                mock.patch("socket.create_connection", return_value=sock):
+            res = check_srt.http_connect("127.0.0.1:18082")
+        self.assertFalse(res["checked"])
+
     def test_srts_403_is_conclusive(self):
         self.assertTrue(self.http_error(403, "blocked-by-allowlist")["checked"])
 
