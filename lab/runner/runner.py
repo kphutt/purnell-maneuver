@@ -697,7 +697,8 @@ def batch(cfg: Config, signals: Signals) -> int:
             if signals.stop:
                 return 130
             renew = cfg.is_model and index > 0
-            while True:
+            held_again = True
+            while held_again:
                 waited = False
                 if control is not None:
                     go_on, waited = wait_while_held(control, signals)
@@ -716,9 +717,8 @@ def batch(cfg: Config, signals: Signals) -> int:
                     # sets when the line shows.
                     print("stopped: a STOP file or a signal, before the next run", flush=True)  # nomut: Keyword
                     return 130
-                if control is None or not control.held():
-                    break
                 # A hold that came during the load: wait again, and load again after it.
+                held_again = control is not None and control.held()
             signals.arm()
             final, run = run_once(cfg.for_run(index), index, srt, binaries, revision, traffic, signals)
             code = report(final, run, index, cfg.count)

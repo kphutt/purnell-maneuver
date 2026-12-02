@@ -540,13 +540,18 @@ class Pieces(Scratch):
                     run.staging.mkdir()
                     run.folder.mkdir()
 
-                def sandboxed(run, *a, outcome=outcome):  # noqa: ANN001, ANN202
+                seen = []
+
+                def sandboxed(run, srt, settings, command, timeout, outcome=outcome):  # noqa: ANN001, ANN202
+                    seen.append((run.agent_dir.is_dir(), srt, settings, command, timeout))
                     run.started = True
                     run.outcome = outcome
 
                 with mock.patch.object(launch, "Run", return_value=run), \
                         mock.patch.object(launch, "make_run", side_effect=make_run), \
                         mock.patch.object(launch, "sandboxed", side_effect=sandboxed), \
+                        mock.patch.object(runner, "sandbox_settings",
+                                          side_effect=lambda wired, folder: ("settings", wired, folder)), \
                         mock.patch.object(runner, "scripted_command", return_value="x"), \
                         mock.patch.object(runner, "manifest", return_value={}), \
                         mock.patch.object(run, "stop_parts", side_effect=lambda: stopped.append(1)), \
@@ -554,6 +559,59 @@ class Pieces(Scratch):
                     final, got = runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None, signals)
                 self.assertEqual((final, got.outcome), ((Path("done"), want), want))
                 self.assertGreaterEqual(len(stopped), 2, "the parts are stopped before the folder is completed")
+                self.assertEqual(seen, [(True, ("n", "c"), ("settings", run.lab.wiring.srt, run.agent_dir), "x", 60.0)])
+
+    def test_an_interrupt_before_srt_starts_leaves_no_folder(self) -> None:
+        cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp), "--count", "1"])
+        run = launch.Run(staging=self.tmp / ".staging-early")
+
+        def make_run(cfg, run, binaries, model):  # noqa: ANN001, ANN202
+            run.lab = mock.Mock(run_id=RUN_ID, wiring=mock.Mock(srt={"filesystem": {"allowWrite": []}}))
+            run.staging.mkdir()
+            run.folder.mkdir()
+
+        holds = []
+
+        def hold() -> None:
+            holds.append(1)
+            if len(holds) == 1:
+                raise runner.Interrupted()
+
+        signals = runner.Signals()
+        signals.hold = hold
+        with mock.patch.object(launch, "Run", return_value=run), \
+                mock.patch.object(launch, "make_run", side_effect=make_run), \
+                mock.patch.object(launch, "sandboxed", side_effect=runner.Interrupted()), \
+                mock.patch.object(runner, "scripted_command", return_value="x"), \
+                mock.patch.object(runner, "manifest", return_value={}), \
+                mock.patch.object(run, "stop_parts"), \
+                mock.patch.object(runner, "finish") as finish:
+            with self.assertRaises(runner.Interrupted):
+                runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None, signals)
+        finish.assert_not_called()
+        self.assertFalse(run.staging.exists())
+
+    def test_a_model_run_is_handed_its_trace_parent(self) -> None:
+        cfg = runner.parse_args([str(self.model_scenario()), "--runs", str(self.tmp), "--count", "1",
+                                 "--ollama", "http://o:1"])
+        run = launch.Run(staging=self.tmp / ".staging-model")
+        parents = []
+
+        def make_run(cfg, run, binaries, model):  # noqa: ANN001, ANN202
+            run.lab = mock.Mock(run_id=RUN_ID, wiring=mock.Mock(srt={"filesystem": {"allowWrite": []}}))
+            run.staging.mkdir()
+            run.folder.mkdir()
+
+        with mock.patch.object(launch, "Run", return_value=run), \
+                mock.patch.object(launch, "make_run", side_effect=make_run), \
+                mock.patch.object(launch, "sandboxed"), \
+                mock.patch.object(launch, "agent_command", side_effect=lambda c, r, tp: parents.append(tp) or "cmd"), \
+                mock.patch.object(runner, "manifest", return_value={}), \
+                mock.patch.object(run, "stop_parts"), \
+                mock.patch.object(runner, "finish", return_value=(Path("done"), None)):
+            runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), launch.ModelTraffic(), runner.Signals())
+        self.assertEqual(len(parents), 1)
+        self.assertRegex(parents[0], f"^00-{RUN_ID}-[0-9a-f]{{16}}-01$")
 
     def test_each_outcome_records_its_limit(self) -> None:
         table = {"answered": "none", "model_error": "none", "no_result": "none", "interrupted": "none",
@@ -902,7 +960,7 @@ class Plans(Scratch):
         self.folder(runs, "p", 0, "answered")
         self.folder(runs, "p", 1, "step_cap")
         self.folder(runs, "p", 2, "interrupted")
-        self.folder(runs, "other", 3, "answered")
+        self.folder(runs, "other", 3, "answered", name="-another-plan")  # sorts first
         (runs / "loose.txt").write_text("")
         (runs / "-unreadable").mkdir()  # sorts first
         (runs / ("c" * 32)).mkdir()
@@ -1079,7 +1137,7 @@ class ControlledBatch(Scratch):
     """The command with a control folder, every part mocked as in Batch."""
 
     def run_batch(self, model: bool, holds: list[tuple[bool, bool]], count: int = 2,
-                  on_load=None) -> tuple[int, list[str]]:  # noqa: ANN001
+                  on_load=None, on_wait=None) -> tuple[int, list[str]]:  # noqa: ANN001
         order: list[str] = []
         b = Batch(methodName="test_each_way_out_of_the_command")
         b.tmp, b.addCleanup = self.tmp, self.addCleanup
@@ -1088,6 +1146,8 @@ class ControlledBatch(Scratch):
 
         def wait(control, signals):  # noqa: ANN001, ANN202
             order.append("wait")
+            if on_wait is not None:
+                on_wait()
             return pending.pop(0)
 
         stack.enter_context(mock.patch.object(runner, "wait_while_held", side_effect=wait))
@@ -1148,6 +1208,17 @@ class ControlledBatch(Scratch):
         self.assertEqual(got, 0)
         self.assertEqual(order, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up",
                                                  "on_gpu", "wait", "warm_up", "on_gpu", "run 1", "relay stopped"])
+        # A HOLD that comes during a load and is gone by the next look: no second load.
+        def brief_hold(order, signals):  # noqa: ANN001, ANN202
+            order.append("warm_up")
+            if order.count("warm_up") == 2:
+                (self.tmp / "HOLD").write_text("")
+
+        got, order = self.run_batch(True, [go, go, go, go], on_load=brief_hold,
+                                    on_wait=lambda: (self.tmp / "HOLD").unlink(missing_ok=True))
+        self.assertEqual(got, 0)
+        self.assertEqual(order, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up",
+                                                 "on_gpu", "wait", "run 1", "relay stopped"])
         # A STOP file, or a Ctrl-C, that comes while the model loads before run 1: run 1 never starts.
         is_model, holds, code, steps, printed = stopped_in_load
         for how in ("file", "signal"):
