@@ -793,8 +793,9 @@ class WindowsMachine:
         # engine use once, so each engine reading spans the whole time since the last.
         self.query, self.counter = self._query(self.GPU_ENGINE)
         self.memory_query, self.memory = self._query(self.GPU_MEMORY)
-        if self.query is not None:
-            # Primes the rate counter; a later reading works without it, one sample late.
+        # Primes the rate counter; a later reading works without it, one sample late. The test
+        # only keeps a missing query from PDH, which refuses it without harm.
+        if self.query is not None:  # nomut: Compare, Keyword
             self.pdh.PdhCollectQueryData(self.query)  # nomut: FuncCall
 
     def _query(self, path: str) -> tuple:

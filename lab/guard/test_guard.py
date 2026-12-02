@@ -443,6 +443,7 @@ class Gpu(unittest.TestCase):
         self.assertIsNone(guard.others_gpu_util(video, set(), None))
         self.assertEqual(guard.others_gpu_util([(f"pid_10_{here}", 5.0), (f"pid_20_{igpu}", 0.0)], set(), None), 5.0)
         self.assertEqual(guard.others_gpu_util([(f"pid_10_{here}", 0.0), (f"pid_20_{igpu}", 0.0)], set(), None), 0.0)
+        self.assertIsNone(guard.others_gpu_util([(f"pid_10_{here}", 5.0), (f"pid_20_{igpu}", 0.5)], set(), None))
 
     def test_the_scenario_or_plan_names_the_model_and_its_context(self) -> None:
         pilot = HERE.parent / "pilot"
@@ -1182,7 +1183,7 @@ class WindowsParts(unittest.TestCase):
         machine._times = lambda: (25, 50, 50)
         procs = [{"pid": 1, "ppid": 0, "name": "vmmemWSL", "created": 1, "working_set": 3 * 2**20},
                  {"pid": 2, "ppid": 0, "name": "ollama.exe", "created": 1, "working_set": 2**20},
-                 {"pid": 3, "ppid": 2, "name": "llama-server.exe", "created": 1, "working_set": 2**20},
+                 {"pid": 3, "ppid": 2, "name": "llama-server.exe", "created": 1, "working_set": 2**20 + 2**18},
                  {"pid": 4, "ppid": 0, "name": "game.exe", "created": 1, "working_set": 2**30},
                  {"pid": 5, "ppid": 4, "name": "llama-server.exe", "created": 1, "working_set": 7 * 2**20}]
         machine.processes = lambda: procs
@@ -1205,11 +1206,16 @@ class WindowsParts(unittest.TestCase):
             "cpu_pct": 75.0, "ram_avail_mb": 9000.0, "gpu_util_pct": 60.0, "gpu_mem_mb": 20000.0, "gpu_temp_c": 55.0,
             "ollama_vram_mb": 18432.0, "other_models_mb": 0.0, "others_vram_mb": 1568.0, "others_gpu_util_pct": 20.0,
             "vram_free_mb": 22996.0,
-            "model_on_gpu": True, "wsl_mb": 3.0, "ollama_mb": 2.0})
+            "model_on_gpu": True, "wsl_mb": 3.0, "ollama_mb": 2.2})
         self.assertEqual(machine.times, (25, 50, 50))
         self.assertGreater(sample.t, 1.0e9)
         self.assertEqual(readings, [], "memory is read once before nvidia-smi and once after")
         self.assertEqual(engines, [], "engine use is read once")
+        # Without Ollama running, its memory is unknown rather than 0.
+        procs[1:3] = []
+        engines.append([])
+        readings.extend([[], []])
+        self.assertIsNone(machine.sample().ollama_mb)
 
     def test_the_process_list_grows_its_buffer_or_refuses(self) -> None:
         machine = bare()
