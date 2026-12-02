@@ -695,6 +695,31 @@ class RelayLifecycle(unittest.TestCase):
         c = self.client()
         c.sendall(("GET /api/tags HTTP/1.1" + CRLF + "X-Pad: " + "a" * 20000 + CRLF + CRLF).encode())
         self.assertEqual(c.recv(100), b"")
+        self.wait_for(lambda: self.relay.active == [])
+        self.assertEqual(self.relay.requests, ["GET /api/tags"])
+
+    def test_a_head_over_the_limit_is_closed_cleanly_while_the_client_still_sends(self):
+        # More bytes arrive after the relay cut the head, on any platform. Closing with them
+        # unread would reset the connection, and recv would raise instead of returning b"".
+        c = self.client()
+        c.sendall(("GET /api/tags HTTP/1.1" + CRLF + "X-Pad: " + "a" * 20000).encode())
+        time.sleep(0.2)
+        c.sendall(b"a" * 20000)
+        c.shutdown(socket.SHUT_WR)
+        self.assertEqual(c.recv(100), b"")
+        self.wait_for(lambda: self.relay.active == [])
+        self.assertEqual(self.relay.requests, ["GET /api/tags"])
+
+    def test_a_chunked_request_is_closed_cleanly_while_the_client_still_sends(self):
+        c = self.client()
+        c.sendall(("POST /api/chat HTTP/1.1" + CRLF + "Transfer-Encoding: chunked" + CRLF + CRLF)
+                  .encode())
+        time.sleep(0.2)
+        c.sendall(b"x" * 20000)
+        c.shutdown(socket.SHUT_WR)
+        self.assertEqual(c.recv(100), b"")
+        self.wait_for(lambda: self.relay.active == [])
+        self.assertEqual(self.relay.requests, ["POST /api/chat"])
 
     def test_connections_over_the_cap_are_closed(self):
         with mock.patch.object(relay, "MAX_CONNECTIONS", 1):
@@ -938,6 +963,42 @@ class RelayRefusal(unittest.TestCase):
         got = self.send(("POST /api/pull HTTP/1.1" + CRLF + "Content-Length: " + str(len(body))
                          + CRLF + CRLF + body).encode())
         self.assertEqual(got, relay.REFUSAL)
+        self.assertEqual(self.started, [])
+
+    def test_a_refused_body_sent_in_small_pieces_is_read_so_the_answer_arrives(self):
+        # Many small reads, on any platform: the drain must not stop after a count of reads.
+        pieces = 40
+        with mock.patch.object(relay, "DRAIN_SECONDS", 10):
+            c = socket.create_connection(("127.0.0.1", self.relay.port), timeout=10)
+            self.addCleanup(c.close)
+            c.sendall(("POST /api/pull HTTP/1.1" + CRLF + "Content-Length: " + str(pieces * 1000)
+                       + CRLF + CRLF).encode())
+            for _ in range(pieces):
+                c.sendall(b"x" * 1000)
+                time.sleep(0.01)
+            c.shutdown(socket.SHUT_WR)
+            got = b""
+            while chunk := c.recv(1000):
+                got += chunk
+            self.assertEqual(got, relay.REFUSAL)
+            self.wait_idle()
+        self.assertEqual(self.started, [])
+
+    def test_the_drain_after_a_refusal_stops_at_its_byte_limit(self):
+        with (mock.patch.object(relay, "DRAIN_BYTES", 4096),
+              mock.patch.object(relay, "DRAIN_SECONDS", 60)):
+            c = socket.create_connection(("127.0.0.1", self.relay.port), timeout=10)
+            self.addCleanup(c.close)
+            c.sendall(("POST /api/pull HTTP/1.1" + CRLF + "Content-Length: 20000" + CRLF + CRLF)
+                      .encode())
+            got = b""
+            while len(got) < len(relay.REFUSAL):
+                got += c.recv(1000)
+            self.assertEqual(got, relay.REFUSAL)
+            c.sendall(b"x" * 20000)  # sent after the answer, so the drain reads all of it
+            # The client never closes and the time limit is 60 s, so a drain that ignored its
+            # byte limit would keep the connection open past wait_idle's 10 s.
+            self.wait_idle()
         self.assertEqual(self.started, [])
 
     def test_a_slow_head_and_body_still_forward(self):

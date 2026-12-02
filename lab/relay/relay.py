@@ -202,21 +202,43 @@ def read_head(conn: Conn) -> tuple[bytes | None, bytes]:
     return None, buf
 
 
-def refuse(sock: socket.socket) -> None:
-    """Answer 403 and close the connection.
+# How much a closing connection still reads from the client, and for how long at most.
+DRAIN_BYTES = 1 << 20
+DRAIN_SECONDS = 1.0
 
-    It reads what the client still sends for a moment, so the close does not reset the
-    connection before the client reads the answer.
+
+def close_gently(sock: socket.socket) -> None:
+    """Stop sending, then read and drop what the client still sends, before the socket closes.
+
+    Closing a socket with unread bytes resets the connection, and a reset can throw away
+    what the client has not read yet, such as a 403. So this waits for the client to finish,
+    up to DRAIN_BYTES or DRAIN_SECONDS, whichever comes first. It bounds bytes and time, not
+    reads, because one read returns a few KB on Windows and up to 64 KB on Linux.
     """
     try:
-        sock.sendall(REFUSAL)
         sock.shutdown(socket.SHUT_WR)
-        sock.settimeout(1)
-        for _ in range(16):
-            if not sock.recv(CHUNK):
+        deadline = time.monotonic() + DRAIN_SECONDS
+        left = DRAIN_BYTES
+        while left > 0:
+            wait = deadline - time.monotonic()
+            if wait <= 0:
                 break
+            sock.settimeout(wait)
+            chunk = sock.recv(min(CHUNK, left))
+            if not chunk:
+                break
+            left -= len(chunk)
     except OSError:
         pass
+
+
+def refuse(sock: socket.socket) -> None:
+    """Answer 403, then close the connection gently so the client reads the answer."""
+    try:
+        sock.sendall(REFUSAL)
+    except OSError:
+        return
+    close_gently(sock)
 
 
 class Conn:
@@ -318,12 +340,14 @@ class Relay:
             head, rest = read_head(conn)
             if head is None:
                 self._record(rest)
+                close_gently(conn.sock)
                 return
             if not allowed(self._record(head)):
                 refuse(conn.sock)
                 return
             left = body_length(head)
             if left is None:
+                close_gently(conn.sock)
                 return
             try:
                 child = subprocess.Popen(self.command, stdin=subprocess.PIPE,
