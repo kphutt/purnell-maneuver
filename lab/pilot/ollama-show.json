@@ -1,0 +1,29 @@
+{
+  "read_on": "2026-12-01",
+  "ollama_version": "0.40.13",
+  "request": "POST /api/show {\"model\": \"qwen3.6:27b-q4_K_M\"}",
+  "parameters": "min_p                          0\npresence_penalty               0\nrepeat_penalty                 1\ntemperature                    1\ntop_k                          20\ntop_p                          0.95",
+  "thinking": {
+    "values": [
+      false,
+      true
+    ],
+    "default": true
+  },
+  "capabilities": [
+    "completion",
+    "vision",
+    "tools",
+    "thinking"
+  ],
+  "details": {
+    "parent_model": "qwen3.6-source:27b-q4_K_M-20260824",
+    "format": "gguf",
+    "family": "qwen35",
+    "families": [
+      "qwen35"
+    ],
+    "parameter_size": "27.8B",
+    "quantization_level": "Q4_K_M"
+  }
+}

@@ -27,7 +27,7 @@ the standard library. It reads `nvidia-smi`, and Ollama's `/api/tags`, `/api/sho
 At start it reads the model and `num_ctx` the scenario or plan names (a plan's first row) and
 works out the GPU memory the model needs: its files (`/api/tags`), its KV cache at `num_ctx`
 (from `/api/show`: for each attention layer, its KV heads times the key and value lengths, at
-2 bytes each, Ollama's default cache type), and a margin for the compute buffers and the vision
+2 bytes each, as for an f16 cache), and a margin for the compute buffers and the vision
 projector. If it cannot work that out it refuses to start. Then it starts the command after
 `--`, and until the command ends, every `--interval` seconds it:
 
@@ -39,10 +39,18 @@ projector. If it cannot work that out it refuses to start. Then it starts the co
    control folder, and is logged with its reason.
 4. Logs the sample, the state and what keeps the pilot held, one JSON line each, to `--log`.
 
-On every way out, the command ending, a stop, Ctrl-C, or an error in the guard itself, it puts
-the priorities back, removes its own files from the control folder and writes a summary line
-to the log and to the screen: the minimum, median and peak of each metric, the time held, the
-time each reason kept the pilot held, and the counts of holds, resumes and stops.
+It makes the control folder and opens the log before it starts the command, and refuses to
+start the command if it cannot, so the command never runs unguarded.
+
+On every way out, the command ending, a stop, Ctrl-C, Ctrl-Break, or an error in the guard
+itself, it puts the priorities back, with Ctrl-C ignored while it does, removes its own files
+from the control folder and writes a summary line to the log and to the screen: the minimum,
+median and peak of each metric, the time held, the time each reason kept the pilot held, and
+the counts of holds, resumes and stops. After a Ctrl-C or an error it writes `guard-stop` and
+waits, in one-second steps so a second Ctrl-C can end the wait, for the command to finish its
+folder; if the command is still running when the guard leaves, `guard-stop` stays, so the
+command stops when it next looks. Closing the console window, logging off or shutting down
+gives a process a few seconds: the guard puts the priorities back in them.
 
 ### Other programs' GPU use
 
@@ -118,6 +126,11 @@ it leaves `priorities.json`, any lowered priorities and its own control files be
 guard refuses to start until `--restore` has put them back and removed the files. A runner
 holding on a `guard-hold` left that way waits until the file is gone.
 
+`priorities.json` is written whole or not at all. A process Windows will not put back stays in
+it: the guard says so, and `--restore` exits 1 naming each one, so it can be run again, from an
+elevated prompt if the guard that lowered it was elevated. A `priorities.json` that cannot be
+read is refused, so each process's priority is checked by hand.
+
 ## Tests
 
 `python -m unittest discover -s lab/guard`. The decision is table-tested on fake samples: every
@@ -132,7 +145,7 @@ processes, RAM, CPU times and GPU engine counters) and changes only its own prio
 
 - A real pilot under the guard. It waits for the maintainer's go.
 - A hold takes effect between runs: a run under way finishes, however long it takes.
-- The model's need counts the KV cache at Ollama's default type and no other buffer by name;
+- The model's need counts the KV cache as f16 and no other buffer by name;
   the margin covers the rest until a load shows the real `size_vram`.
 - Other programs' GPU memory counts all of Ollama's models as Ollama's, so another model loaded
   in Ollama by hand is not counted as another program's.

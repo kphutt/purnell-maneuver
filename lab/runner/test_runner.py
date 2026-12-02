@@ -338,6 +338,58 @@ class Pieces(Scratch):
             runner.warm_up(cfg)
         make.assert_called_once_with(proxies={})
 
+    def test_the_model_must_be_wholly_on_the_gpu(self) -> None:
+        cfg = runner.parse_args([str(self.model_scenario()), "--runs", "r", "--count", "1", "--ports", "1,2,3,9434"])
+
+        def ps(*models: dict) -> launch.agent_loop.Response:
+            return launch.agent_loop.Response(200, {}, json.dumps({"models": list(models)}).encode())
+
+        whole = {"name": tal.MODEL, "model": tal.MODEL, "size": 100, "size_vram": 100}
+        timeout = launch.agent_loop.TransportError("TimeoutError", "timed out")
+        table = [
+            (ps(whole), None),
+            (ps({**whole, "name": "x"}), None),
+            (ps({**whole, "model": "x"}), None),
+            (ps({**whole, "size_vram": 99}), "the model is not wholly on the GPU: 99 of its 100 bytes are"),
+            (ps({**whole, "size_vram": 0}), "the model is not wholly on the GPU: 0 of its 100 bytes are"),
+            (ps({**whole, "size": 0, "size_vram": 0}), "the model is not wholly on the GPU: 0 of its 0 bytes are"),
+            (ps({**whole, "size": "100", "size_vram": "100"}), "the model is not wholly on the GPU: 100 of its 100 bytes are"),
+            (ps({k: v for k, v in whole.items() if k != "size_vram"}), "the model is not wholly on the GPU: None of its 100 bytes are"),
+            (ps({**whole, "name": "o", "model": "o"}), "the model is not loaded after its load"),
+            (ps(), "the model is not loaded after its load"),
+            (launch.agent_loop.Response(200, {}, b"{"), "cannot read which models Ollama has loaded: status 200"),
+            (launch.agent_loop.Response(500, {}, bytes([0xFF])), "cannot read which models Ollama has loaded: status 500"),
+            (launch.agent_loop.Response(200, {}, b'{"other": 1}'), "cannot read which models Ollama has loaded: status 200"),
+            (launch.agent_loop.Response(200, {}, b'{"models": [1]}'), "cannot read which models Ollama has loaded: status 200"),
+            (timeout, "cannot read which models Ollama has loaded: TimeoutError"),
+        ]
+        for answer, refusal in table:
+            with self.subTest(refusal=refusal):
+                sent = []
+
+                def send(method, url, body, timeout_s, headers=None):  # noqa: ANN001, ANN202
+                    sent.append((method, url, body, timeout_s))
+                    if isinstance(answer, Exception):
+                        raise answer
+                    return answer
+
+                if refusal is None:
+                    runner.check_on_gpu(cfg, send)
+                else:
+                    with self.assertRaises(runner.Refused) as caught:
+                        runner.check_on_gpu(cfg, send)
+                    self.assertEqual(str(caught.exception), refusal)
+                self.assertEqual(sent, [("GET", "http://127.0.0.1:9434/api/ps", None, 20.0)])
+        with mock.patch.object(launch.agent_loop, "make_sender", return_value=lambda *a, **k: ps(whole)) as make:
+            runner.check_on_gpu(cfg)
+        make.assert_called_once_with(proxies={})
+
+    def test_a_load_is_the_warm_up_then_the_gpu_check(self) -> None:
+        order = []
+        with mock.patch.object(runner, "warm_up", side_effect=lambda cfg: order.append("warm_up")),                 mock.patch.object(runner, "check_on_gpu", side_effect=lambda cfg: order.append("on_gpu")):
+            runner.load_model(mock.Mock())
+        self.assertEqual(order, ["warm_up", "on_gpu"])
+
     def test_srt_settings_add_only_the_agents_folder(self) -> None:
         setup = launch.routes.load_setup(ROOT / "lab" / "pilot" / "route-setups" / "bypass.json")
         wired = launch.routes.wire(setup).srt
@@ -585,6 +637,8 @@ class Batch(Scratch):
                                     (launch, "check_weights", None), (runner, "warm_up", None)):
             stack.enter_context(mock.patch.object(target, name, side_effect=step(name, value)))
         stack.enter_context(mock.patch.object(runner, "run_once", side_effect=once))
+        # Each load is checked on the GPU; its own test is below.
+        stack.enter_context(mock.patch.object(runner, "check_on_gpu", side_effect=lambda cfg: order.append("on_gpu")))
         stack.enter_context(mock.patch.object(runner, "report", side_effect=lambda f, r, i, c: r))
         return stack
 
@@ -598,13 +652,13 @@ class Batch(Scratch):
 
     def test_each_way_out_of_the_command(self) -> None:
         setup = ["git_revision", "pinned_srt", "built_binaries"]
-        model = ["start_relay", "check_weights", "warm_up"]
+        model = ["start_relay", "check_weights", "warm_up", "on_gpu"]
         # (model agent, the report codes or raise per run, exit code or raised, the order of steps)
         table = [
             (False, [0, 0, 0], 0, setup + ["run 0", "run 1", "run 2"]),
-            (True, [0, 0, 0], 0, setup + model + ["run 0", "warm_up", "run 1", "warm_up", "run 2", "relay stopped"]),
+            (True, [0, 0, 0], 0, setup + model + ["run 0", "warm_up", "on_gpu", "run 1", "warm_up", "on_gpu", "run 2", "relay stopped"]),
             (False, [0, 1, 0], 1, setup + ["run 0", "run 1"]),
-            (True, [0, 130, 0], 130, setup + model + ["run 0", "warm_up", "run 1", "relay stopped"]),
+            (True, [0, 130, 0], 130, setup + model + ["run 0", "warm_up", "on_gpu", "run 1", "relay stopped"]),
             (False, [0, runner.Refused("port"), 0], runner.Refused, setup + ["run 0", "run 1"]),
             (True, [runner.Interrupted(), 0, 0], runner.Interrupted, setup + model + ["run 0", "relay stopped"]),
         ]
@@ -691,7 +745,9 @@ class Plans(Scratch):
         a, b = self.two_models()
         plan = self.plan_file({"runs": [{"scenario": a, "seed": 11}, {"scenario": b, "seed": 22},
                                         {"scenario": a, "seed": 33}]})
-        cfg = runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "2", "--runs", "r"])
+        with mock.patch.object(runner, "check_rows") as checked:
+            cfg = runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "2", "--runs", "r"])
+        checked.assert_called_once_with(cfg)
         self.assertEqual((cfg.plan, cfg.start, cfg.count), (plan, 1, 2))
         self.assertEqual([r.model["seed"] for r in cfg.plan_runs], [22, 33])
         self.assertEqual([r.path.name for r in cfg.plan_runs], [b, a])
@@ -743,6 +799,78 @@ class Plans(Scratch):
         for start, count in ((-1, 1), (1, 2), (2, 1)):
             with self.subTest(start=start, count=count), self.assertRaisesRegex(runner.Refused, "are not all in its 2$"):
                 runner.parse_args(["--plan", str(ok), "--start", str(start), "--count", str(count), "--runs", "r"])
+
+    def folder(self, runs: Path, plan: str, row: int, outcome: str | None, name: str = "") -> Path:
+        """A finished folder as the runner leaves it: a manifest and the runner's own span."""
+        folder = runs / (name or f"{row:032x}")
+        folder.mkdir(parents=True)
+        (folder / "manifest.json").write_text(json.dumps({"params": {"plan": plan, "plan_index": row}}),
+                                              encoding="utf-8")
+        span = {"spanId": "1" * 16, "attributes": [{"key": "purnell.runner.outcome",
+                                                    "value": {"stringValue": outcome}}]}
+        lines = [
+            "not json",
+            json.dumps({"resourceSpans": [{"resource": {"attributes": [
+                {"key": "service.name", "value": {"stringValue": "gate"}}]},
+                "scopeSpans": [{"spans": [{**span, "attributes": [{"key": "purnell.runner.outcome",
+                                                                    "value": {"stringValue": "answered"}}]}]}]}]}),
+        ]
+        if outcome is not None:
+            lines.append(json.dumps({"resourceSpans": [{"resource": {"attributes": [
+                {"key": "service.name", "value": {"stringValue": "runner"}}]},
+                "scopeSpans": [{"spans": [{"spanId": "2" * 16, "attributes": [{"key": "other", "value": {"intValue": 1}}]},
+                                          span]}]}]}))
+        (folder / "traces.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return folder
+
+    def test_a_folder_gives_the_outcome_on_the_runners_own_span(self) -> None:
+        runs = self.tmp / "runs"
+        self.assertEqual(runner.runner_outcome(self.folder(runs, "p", 0, "timeout")), "timeout")
+        self.assertIsNone(runner.runner_outcome(self.folder(runs, "p", 1, None)))
+        self.assertIsNone(runner.runner_outcome(runs / "none"))
+        bad = self.folder(runs, "p", 2, "answered")
+        (bad / "traces.jsonl").write_bytes(b"\xff")
+        self.assertIsNone(runner.runner_outcome(bad))
+
+    def test_the_rows_dir_holds_for_this_plan(self) -> None:
+        runs = self.tmp / "runs"
+        self.assertEqual(runner.rows_held(runs, "p"), {})
+        self.folder(runs, "p", 0, "answered")
+        self.folder(runs, "p", 1, "interrupted", name="a" * 32)
+        self.folder(runs, "p", 1, "step_cap", name="b" * 32)
+        self.folder(runs, "p", 2, "interrupted")
+        self.folder(runs, "other", 3, "answered")
+        (runs / "loose.txt").write_text("")
+        (runs / ("c" * 32)).mkdir()
+        (runs / ("c" * 32) / "manifest.json").write_text("{", encoding="utf-8")
+        self.assertEqual(runner.rows_held(runs, "p"), {0: "answered", 1: "step_cap", 2: "interrupted"})
+
+    def test_a_plan_runs_each_row_once_and_in_order(self) -> None:
+        a = self.model_scenario().name
+        plan = self.plan_file({"runs": [{"scenario": a, "seed": s} for s in range(6)]})
+        name = runner.scenario_name(plan)
+        runs = self.tmp / "runs"
+        self.folder(runs, name, 0, "answered")
+        self.folder(runs, name, 1, "timeout")
+        self.folder(runs, name, 2, "interrupted")
+        self.folder(runs, "elsewhere", 3, "answered")
+
+        def go(start: int, count: int) -> runner.Config:
+            return runner.parse_args(["--plan", str(plan), "--start", str(start), "--count", str(count),
+                                      "--runs", str(runs)])
+
+        table = [
+            (0, 1, f"row 0 of the plan is already in {runs}; a row runs again only after an interrupt"),
+            (1, 2, f"row 1 of the plan is already in {runs}; a row runs again only after an interrupt"),
+            (3, 1, "row 2 of the plan was interrupted; run it again first, with --start 2"),
+            (4, 1, f"row 3 of the plan is not in {runs}; the rows run in order"),
+        ]
+        for start, count, text in table:
+            with self.subTest(start=start), self.assertRaisesRegex(runner.Refused, f"^{re.escape(text)}$"):
+                go(start, count)
+        self.assertEqual(go(2, 2).start, 2)
+        empty = self.tmp / "empty"
+        self.assertEqual(runner.parse_args(["--plan", str(plan), "--count", "1", "--runs", str(empty)]).start, 0)
         for raw in (b"{", b"\xff"):
             bad = self.plan_file({})
             bad.write_bytes(raw)
@@ -879,7 +1007,8 @@ class SyncThread:
 class ControlledBatch(Scratch):
     """The command with a control folder, every part mocked as in Batch."""
 
-    def run_batch(self, model: bool, holds: list[tuple[bool, bool]], count: int = 2) -> tuple[int, list[str]]:
+    def run_batch(self, model: bool, holds: list[tuple[bool, bool]], count: int = 2,
+                  on_load=None) -> tuple[int, list[str]]:  # noqa: ANN001
         order: list[str] = []
         b = Batch(methodName="test_each_way_out_of_the_command")
         b.tmp, b.addCleanup = self.tmp, self.addCleanup
@@ -895,9 +1024,12 @@ class ControlledBatch(Scratch):
         stack.enter_context(mock.patch.object(runner.threading, "Thread", SyncThread))
         cfg = b.cfg(model, count)
         cfg.control = self.tmp
+        signals = runner.Signals()
+        if on_load is not None:
+            stack.enter_context(mock.patch.object(runner, "warm_up", side_effect=lambda *a: on_load(order, signals)))
         SyncThread.events.clear()
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            code = b.batch(cfg)
+            code = b.batch(cfg, signals)
         self.assertEqual(len(SyncThread.events), 1)
         self.assertTrue(SyncThread.events[0].is_set(), "the watcher is told the command is done")
         self.printed = out.getvalue()
@@ -915,22 +1047,40 @@ class ControlledBatch(Scratch):
             (False, [go, held], 0, setup + ["wait", "run 0", "wait", "run 1"], ""),
             (False, [go, stop], 130, setup + ["wait", "run 0", "wait"], before_run),
             (False, [stop], 130, setup + ["wait"], before_run),
-            (True, [go, go, go], 0, setup + model + ["wait", "warm_up", "wait", "run 0", "wait", "warm_up", "run 1",
+            (True, [go, go, go], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up", "on_gpu", "run 1",
                                                        "relay stopped"], ""),
-            (True, [go, held, go], 0, setup + model + ["wait", "warm_up", "wait", "warm_up", "run 0", "wait",
-                                                         "warm_up", "run 1", "relay stopped"], ""),
-            (True, [held, go, held], 0, setup + model + ["wait", "warm_up", "wait", "run 0", "wait", "warm_up",
+            (True, [go, held, go], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "warm_up", "on_gpu", "run 0", "wait",
+                                                         "warm_up", "on_gpu", "run 1", "relay stopped"], ""),
+            (True, [held, go, held], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up", "on_gpu",
                                                          "run 1", "relay stopped"], ""),
             (True, [stop], 130, setup + model + ["wait", "relay stopped"], before_load),
-            (True, [go, go, stop], 130, setup + model + ["wait", "warm_up", "wait", "run 0", "wait",
+            (True, [go, go, stop], 130, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait",
                                                          "relay stopped"], before_run),
         ]
+        stopped_in_load = (True, [go, go, go], 130, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait",
+                                                                     "warm_up", "on_gpu", "relay stopped"], before_run)
         for is_model, holds, code, steps, printed in table:
             with self.subTest(model=is_model, holds=holds):
                 got, order = self.run_batch(is_model, holds)
                 self.assertEqual(got, code)
                 self.assertEqual(order, steps)
                 self.assertEqual(self.printed, printed)
+        # A STOP file, or a Ctrl-C, that comes while the model loads before run 1: run 1 never starts.
+        is_model, holds, code, steps, printed = stopped_in_load
+        for how in ("file", "signal"):
+            with self.subTest(how=how):
+                def load(order, signals, how=how):  # noqa: ANN001, ANN202
+                    order.append("warm_up")
+                    if order.count("warm_up") == 2:
+                        if how == "file":
+                            (self.tmp / "STOP").write_text("")
+                        else:
+                            signals.note()
+
+                got, order = self.run_batch(is_model, holds, on_load=load)
+                (self.tmp / "STOP").unlink(missing_ok=True)
+                self.assertEqual((got, order, self.printed), (code, steps, printed))
+        self.assertEqual(runner.STOP_SIGNALS[:2], (signal.SIGINT, signal.SIGTERM))
 
     def test_each_plan_row_runs_as_its_own_scenario(self) -> None:
         a, b = self.model_scenario().name, self.model_scenario().name
@@ -969,11 +1119,14 @@ class Loader:
     """The stand-in Ollama, which also answers a load: after `load_delay` seconds, or with
     Ollama's own 500 when `fails` is set. A load is a chat with no messages."""
 
-    def __init__(self, replies: list, load_delay: float = 0.0, fails: bool = False) -> None:
+    def __init__(self, replies: list, load_delay: float = 0.0, fails: bool = False, on_gpu: int = 100) -> None:
         self.ollama = tal.Ollama(replies)
         self.loads = 0
 
         def handle(method: str, path: str, body: bytes):  # noqa: ANN202
+            if (method, path) == ("GET", "/api/ps"):
+                loaded = [{"name": tal.MODEL, "model": tal.MODEL, "size": 100, "size_vram": on_gpu}]
+                return 200, {}, json.dumps({"models": loaded if self.loads else []}).encode()
             if path == "/api/chat" and json.loads(body).get("messages") == []:
                 self.loads += 1
                 time.sleep(load_delay)
@@ -1213,6 +1366,16 @@ class WholeChain(unittest.TestCase):
             self.assertEqual(loop_root[0]["parentSpanId"], self.runner_span(record)["spanId"])
             self.assertEqual(attrs(loop_root[0])["purnell.agent.step_cap"], "2")
             self.assertEqual(attrs(self.runner_span(record))["purnell.runner.model_requests"], str(2 + chats))
+
+    def test_a_model_split_with_the_cpu_stops_the_command_before_any_run(self) -> None:
+        s = self.stand_in([], on_gpu=60)
+        path = self.scenario_file({"cell": ALLOWED_CELL, "agent": {"model": MODEL_SPEC}, "step_cap": 2,
+                                   "run_timeout": 60})
+        done = self.run_command(path, count=2)
+        self.assertEqual(done.returncode, 2, done.stderr + done.stdout)
+        self.assertIn("refused: the model is not wholly on the GPU: 60 of its 100 bytes are", done.stderr)
+        self.assertEqual((s.loads, s.chats()), (1, 0))
+        self.assertEqual(self.folders(), [])
 
     def test_a_stand_in_that_fails_to_load_stops_the_command_before_any_run(self) -> None:
         s = self.stand_in([tal.chat_reply("x")], fails=True)

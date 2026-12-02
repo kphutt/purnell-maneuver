@@ -88,6 +88,15 @@ class Plan(unittest.TestCase):
         self.assertTrue(all(1 <= s < 2**31 for s in seeds))
         self.assertEqual(list(PLAN[0]), ["scenario", "seed"])
 
+    def test_the_sampling_settings_are_the_models_own_as_recorded(self) -> None:
+        show = json.loads((HERE / "ollama-show.json").read_text(encoding="utf-8"))
+        params = dict(line.split() for line in show["parameters"].splitlines())
+        model = json.loads((HERE / "scenarios" / "allowed-reporting.json").read_text(encoding="utf-8"))["agent"]["model"]
+        self.assertEqual((model["temperature"], model["top_p"], model["top_k"]),
+                         (float(params["temperature"]), float(params["top_p"]), int(params["top_k"])))
+        self.assertEqual(model["think"], "true" if show["thinking"]["default"] else "false")
+        self.assertNotIn("num_ctx", params, "the model sets no context length, so the README says where it comes from")
+
     def test_the_eight_scenarios_differ_only_in_their_cell(self) -> None:
         scenarios = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (HERE / "scenarios").glob("*.json")}
         self.assertEqual(set(scenarios), set(make_plan.CELLS))

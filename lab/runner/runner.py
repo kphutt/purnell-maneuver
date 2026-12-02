@@ -63,6 +63,9 @@ LIMITS = {"step_cap": "step_cap", launch.TIMEOUT: "timeout"}
 # The control folder's files (lab/guard): the operator's, made by hand, and the guard's.
 STOP_FILES = ("STOP", "guard-stop")
 HOLD_FILES = ("HOLD", "guard-hold")
+# The signals that stop the command: Ctrl-C, SIGTERM, and SIGHUP where there is one (a closed
+# terminal, or the Windows side of WSL going away).
+STOP_SIGNALS = tuple(s for s in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None)) if s is not None)
 # Seconds between two looks at the control folder; a second either way changes no run.
 CONTROL_POLL = 2.0  # nomut: Number
 # How long Ollama keeps the model loaded after each load request: a whole number and a unit, or
@@ -242,6 +245,62 @@ def load_plan(path: Path, start: int, count: int) -> tuple[Scenario, ...]:
     return tuple(out)
 
 
+def runner_outcome(folder: Path) -> str | None:
+    """The outcome on the runner's own span in a finished run folder, or None."""
+    try:
+        lines = (folder / "traces.jsonl").read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return None
+    for line in lines:
+        try:
+            data = json.loads(line)
+            for rs in data["resourceSpans"]:
+                resource = {a["key"]: a["value"] for a in rs["resource"]["attributes"]}
+                if resource.get("service.name") != {"stringValue": SERVICE}:
+                    continue
+                for ss in rs["scopeSpans"]:
+                    for span in ss["spans"]:
+                        for a in span["attributes"]:
+                            if a["key"] == "purnell.runner.outcome":
+                                return a["value"]["stringValue"]
+        except (ValueError, KeyError, TypeError):
+            continue
+    return None
+
+
+def rows_held(runs: Path, plan: str) -> dict[int, str | None]:
+    """Each row of `plan` that DIR holds a folder for, and that run's outcome. A row run again
+    after an interrupt counts by its other outcome."""
+    held: dict[int, str | None] = {}
+    if not runs.is_dir():
+        return held
+    for folder in runs.iterdir():
+        try:
+            params = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))["params"]
+            if params.get("plan") != plan:
+                continue
+            row = params["plan_index"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if held.get(row, launch.INTERRUPTED) == launch.INTERRUPTED:
+            held[row] = runner_outcome(folder)
+    return held
+
+
+def check_rows(cfg: Config) -> None:
+    """A plan's rows run once each, in order: refuse a row DIR already holds finished, and a
+    start that leaves the row before it not run or only interrupted."""
+    held = rows_held(cfg.runs, scenario_name(cfg.plan))
+    for row in range(cfg.start, cfg.start + cfg.count):
+        if row in held and held[row] != launch.INTERRUPTED:
+            raise Refused(f"row {row} of the plan is already in {cfg.runs}; a row runs again only after an interrupt")
+    before = cfg.start - 1
+    if before >= 0 and before not in held:
+        raise Refused(f"row {before} of the plan is not in {cfg.runs}; the rows run in order")
+    if before >= 0 and held[before] == launch.INTERRUPTED:
+        raise Refused(f"row {before} of the plan was interrupted; run it again first, with --start {before}")
+
+
 def parse_args(argv: list[str]) -> Config:
     # The help texts are read by people only.
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # pragma: no mutate
@@ -278,6 +337,8 @@ def parse_args(argv: list[str]) -> Config:
     if cfg.is_model:
         # Only the run's timeout is the scenario's own; the loop's rules check the rest.
         launch.check_settings(cfg)
+    if cfg.plan is not None:
+        check_rows(cfg)
     return cfg
 
 
@@ -317,6 +378,34 @@ def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
         raise Refused("the model did not load: its answer is not JSON") from None
     if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "load":
         raise Refused("the model did not load: its answer is not a finished load")
+
+
+def check_on_gpu(cfg: Config, send: agent_loop.Sender | None = None) -> None:
+    """Refuse unless Ollama's /api/ps lists the model wholly on the GPU, `size_vram` equal to
+    `size` (what `ollama ps` shows as 100% GPU, Ollama's FAQ). A model split between the CPU and
+    the GPU would slow every run and change the time per run the pilot records."""
+    send = send or agent_loop.make_sender(proxies={})
+    try:
+        reply = send("GET", f"http://{cfg.ports.address('model')}/api/ps", None, float(cfg.request_timeout))
+    except agent_loop.TransportError as err:
+        raise Refused(f"cannot read which models Ollama has loaded: {err.kind}") from None
+    try:
+        # The label names the text only in a refusal this function replaces.
+        models = run_record._strict_json(reply.body.decode("utf-8"), "/api/ps")["models"]  # nomut: String
+        mine = [m for m in models if cfg.model in (m.get("name"), m.get("model"))]
+    except (UnicodeDecodeError, run_record.Refused, KeyError, TypeError, AttributeError):
+        raise Refused(f"cannot read which models Ollama has loaded: status {reply.status}") from None
+    if not mine:
+        raise Refused("the model is not loaded after its load")
+    size, vram = mine[0].get("size"), mine[0].get("size_vram")
+    if not isinstance(size, int) or size <= 0 or vram != size:
+        raise Refused(f"the model is not wholly on the GPU: {vram} of its {size} bytes are")
+
+
+def load_model(cfg: Config) -> None:
+    """Load the model, or renew its keep_alive, and refuse unless it is wholly on the GPU."""
+    warm_up(cfg)
+    check_on_gpu(cfg)
 
 
 # ------------------------------------------------------------------------ one run
@@ -448,7 +537,7 @@ class Signals:
         self.stop = False
 
     def _set(self, handler: object) -> None:
-        for sig in (signal.SIGINT, signal.SIGTERM):
+        for sig in STOP_SIGNALS:
             signal.signal(sig, handler)
 
     def arm(self) -> None:
@@ -591,7 +680,7 @@ def batch(cfg: Config, signals: Signals) -> int:
                 # flush only sets when the line shows.
                 print("stopped: a STOP file or a signal, before the model was loaded", flush=True)  # nomut: Keyword
                 return 130
-            warm_up(cfg)
+            load_model(cfg)
         for index in range(cfg.count):
             if signals.stop:
                 return 130
@@ -606,7 +695,11 @@ def batch(cfg: Config, signals: Signals) -> int:
                 # Each chat request sets Ollama's default keep_alive again, and Ollama unloads an
                 # idle model, so before each later run, and after a hold, the load is sent again:
                 # it renews keep_alive, or loads the model again. It is in no run's record.
-                warm_up(cfg)
+                load_model(cfg)
+            if signals.stop or (control is not None and control.stop_asked()):
+                # A stop that came during the load above: no run starts after it.
+                print("stopped: a STOP file or a signal, before the next run", flush=True)
+                return 130
             signals.arm()
             final, run = run_once(cfg.for_run(index), index, srt, binaries, revision, traffic, signals)
             code = report(final, run, index, cfg.count)
@@ -637,7 +730,8 @@ def main(argv: list[str]) -> int:
     finally:
         # The command is done. Python's own shutdown puts the default handlers back, so a late
         # Ctrl-C or SIGTERM would end the process with no exit code of its own; ignore them.
-        launch.quiet()
+        for sig in STOP_SIGNALS:
+            signal.signal(sig, signal.SIG_IGN)
 
 
 if __name__ == "__main__":  # pragma: no mutate

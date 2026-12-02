@@ -42,6 +42,9 @@ model may take to load. The agent loop's own rules check them before anything st
 
 A plan file (`--plan`) lists runs in order, `{"runs": [{"scenario": PATH, "seed": S}, ...]}`, with
 paths relative to it. The command runs `--count` rows from row `--start` (from 0). Each row runs
+once and in order: it refuses a row DIR already holds finished, and a start whose row before
+it DIR does not hold, or holds only interrupted; an interrupted row runs again with the same
+seed. Each row runs
 its scenario with the row's seed in place of the scenario's own, so the seed the run used is the
 one in its manifest's `params`, which also gets `plan` (the plan's path) and `plan_index` (the
 row). Every row runs a model agent with the same settings but the seed, since the relay, the
@@ -55,7 +58,8 @@ write there:
 
 - `STOP` or `guard-stop` stops the command through its stop path: the command sends itself
   SIGTERM, so a run under way completes its folder as `interrupted`, as with Ctrl-C, and no new
-  run starts. A thread looks for the files every 2 seconds.
+  run starts. A thread looks for the files every 2 seconds, and the command looks again right
+  before each run starts, so a stop that comes during a load starts no run.
 - `HOLD` or `guard-hold` keeps the next run from starting: before the model's first load and
   before each run, the command waits while one is there. After a wait it loads the model again,
   outside any run's record, since Ollama unloads an idle model.
@@ -74,7 +78,9 @@ Once, before any run:
    `num_ctx`, since Ollama loads the model again for another context length, and `keep_alive`
    (`--keep-alive`, default `40m`), how long Ollama keeps the model loaded. Each chat request
    sets Ollama's default `keep_alive` again, so the command sends the load again before each
-   later run, which keeps the one copy of the model loaded for the whole command. A load that fails, or
+   later run, which keeps the one copy of the model loaded for the whole command. After each
+   load it reads Ollama's `/api/ps` and refuses unless the model is wholly on the GPU
+   (`size_vram` equal to `size`), since a model split with the CPU slows every run. A load that fails, or
    takes longer than `load_timeout`, stops the command before its first run, as a fault in the
    set-up, not a run's outcome. None of this is in any run's record.
 
@@ -124,6 +130,8 @@ recorded. The grader's rule counts it as errored (`docs/run-record.md`, The fact
 
 ## Every way out
 
+Ctrl-C, SIGTERM and, where there is one, SIGHUP all take the same stop path.
+
 | How it ends | Exit | What DIR holds |
 |---|---|---|
 | Every run ends, however it ends: answered, at the step cap, a model error, no result, or the timeout | 0 | N run folders |
@@ -132,8 +140,8 @@ recorded. The grader's rule counts it as errored (`docs/run-record.md`, The fact
 | Ctrl-C or SIGTERM while a folder is being completed, or between runs | 130 | the folders so far, the one in hand completed |
 | A STOP file during run k, after srt started | 130 | k folders, the last `interrupted` |
 | A STOP file between runs, or while a HOLD file holds the next run | 130 | the folders so far |
-| A refusal in the set-up: the scenario, `--count`, a dirty revision, srt, the build, the relay, the weights, the load | 2 | nothing |
-| A refusal starting run k: the model's load before it, a port in use, the principal, the test-API or the gate | 2 | k - 1 folders |
+| A refusal in the set-up: the scenario, `--count`, a plan row out of turn, a dirty revision, srt, the build, the relay, the weights, the load, the model not wholly on the GPU | 2 | nothing |
+| A refusal starting run k: the model's load before it or its place on the GPU, a port in use, the principal, the test-API or the gate | 2 | k - 1 folders |
 | The reader refuses run k's folder | 1 | k folders, the last named in the output |
 
 Every part runs in its own process group, and every way out stops every group it started and

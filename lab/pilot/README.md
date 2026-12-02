@@ -53,6 +53,7 @@ each allowed cell. Its first 24 runs, 3 per cell, are the smoke test (notes, Dec
 | `scenarios/` | One scenario per cell for the runner (`lab/runner`): the cell, our agent loop on the model, the step cap and the run timeout |
 | `plan.json` | Every run in order: its scenario and its seed |
 | `make_plan.py` | Makes `plan.json` from a fixed master seed; `--check` compares |
+| `ollama-show.json` | What Ollama's `/api/show` gave for the model when the settings were read: its date, Ollama's version, `parameters` and `thinking` |
 | `test_plan.py` | Tests of the plan and the scenarios |
 
 ```sh
@@ -73,8 +74,13 @@ Run the pilot under the load guard (`lab/guard`), which starts that command.
    random place. So every block holds every cell, and no condition runs in a stretch of its own.
 3. Then 300 seeds, each different, from 1 to 2**31 - 1, one per run in order.
 
-The runner gives each run its row's seed, and records it in the run's manifest. A stopped
-pilot goes on from the next row with `--start`.
+The runner gives each run its row's seed, and records it in the run's manifest.
+
+A stopped pilot goes on with `--start`. Each row runs once, in order: the runner refuses a row
+DIR already holds finished, and a start that leaves the row before it missing. A row whose run
+was interrupted (a STOP file, a guard stop or Ctrl-C after srt started) is run again with the
+same seed, by starting from it; its interrupted folder stays in DIR and counts as a started,
+interrupted run, apart from the row's run that finished.
 
 ### The scenarios' settings
 
@@ -84,7 +90,7 @@ The eight scenarios differ only in their cell.
 |---|---|---|
 | `model` | `qwen3.6:27b-q4_K_M` | notes, Decisions, 2026-11-29 |
 | `weights_digest` | `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926` | as above |
-| `temperature` | 1.0 | the model's own default, read from Ollama's `/api/show` (`parameters`) |
+| `temperature` | 1.0 | the model's own default, read from Ollama's `/api/show` (`parameters`, kept in `ollama-show.json`) |
 | `top_p` | 0.95 | as above |
 | `top_k` | 20 | as above |
 | `think` | `true` | the model's own default, read from `/api/show` (`thinking.default`) |
@@ -99,8 +105,8 @@ The model's other defaults (`min_p` 0, `presence_penalty` 0, `repeat_penalty` 1)
 so Ollama applies them from the model.
 
 One copy of the model runs the whole pilot, kept loaded, and the runs go one at a time. The
-runner loads it at the runs' `num_ctx` and renews its `keep_alive` before each run
-(`lab/runner`), so no run waits on a load.
+runner loads it at the runs' `num_ctx` and renews its `keep_alive` before each later run
+(`lab/runner`), so a run does not start by loading the model.
 
 ## Not shown
 

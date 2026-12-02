@@ -19,7 +19,9 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
+import signal
 import statistics
 import subprocess
 import sys
@@ -47,7 +49,7 @@ OLLAMA_NAMES = frozenset({"ollama.exe", "ollama app.exe", "llama-server.exe"})
 NVIDIA_QUERY = ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
                 "--format=csv,noheader,nounits"]
 MIB = 2**20
-# Bytes per element of Ollama's KV cache at its default type, f16.
+# Bytes per element of an f16 KV cache.
 KV_BYTES = 2
 
 
@@ -77,7 +79,7 @@ class Thresholds:
     @property
     def samples(self) -> int:
         """How many samples make one window."""
-        return max(1, math.ceil(self.window / self.interval))
+        return math.ceil(self.window / self.interval)
 
     def check(self) -> None:
         if not (self.interval > 0 and self.window >= self.interval and self.stop_samples >= 1):
@@ -346,10 +348,14 @@ class Priorities:
         self.save()
 
     def save(self) -> None:
-        self.state_file.write_text(json.dumps(list(self.lowered.values())), encoding="utf-8")
+        """Write the state file whole or not at all, so a kill mid-write leaves the last one."""
+        part = self.state_file.with_name(self.state_file.name + ".part")
+        part.write_text(json.dumps(list(self.lowered.values())), encoding="utf-8")
+        os.replace(part, self.state_file)
 
-    def restore(self) -> None:
-        """Put back each process lowered, if it is still the same process, then forget them."""
+    def restore(self) -> list[dict]:
+        """Put back each process lowered, if it is still the same process. One that could not
+        be put back stays in the state file for a later --restore; returns those."""
         alive = {self.key(p) for p in self.osapi.processes()}
         for key, p in list(self.lowered.items()):
             if key in alive:
@@ -358,14 +364,24 @@ class Priorities:
                     self.note({"event": "restored", "name": p["name"], "pid": p["pid"], "to": p["class"]})
                 except OSError as err:
                     self.note({"event": "not restored", "name": p["name"], "pid": p["pid"], "error": str(err)})
+                    continue
             del self.lowered[key]
-        self.state_file.unlink(missing_ok=True)
+        if self.lowered:
+            self.save()
+        else:
+            self.state_file.unlink(missing_ok=True)
+        return list(self.lowered.values())
 
     def load(self) -> None:
         """Read what a guard that did not finish left lowered."""
         if self.state_file.exists():
-            for p in json.loads(self.state_file.read_text(encoding="utf-8")):
-                self.lowered[self.key(p)] = p
+            try:
+                left = json.loads(self.state_file.read_text(encoding="utf-8"))
+                for p in left:
+                    self.lowered[self.key(p)] = p
+            except (ValueError, TypeError, KeyError) as err:
+                raise ValueError(f"{self.state_file} cannot be read ({type(err).__name__}); "
+                                 "check each process's priority by hand, then delete it") from None
 
 
 # ------------------------------------------------------------------------ the guard
@@ -388,6 +404,22 @@ class Guard:
         self.held_s = 0.0
         self.held_by: dict[str, float] = {}
         self.blocking: list[str] = []
+        self.prepared = False
+
+    def prepare(self) -> None:
+        """Make the control folder, clear the guard's files and open the log, before the
+        command starts, so a guard that cannot do these never leaves a command unguarded."""
+        self.control.mkdir(parents=True, exist_ok=True)
+        self.files()
+        self.log({"event": "start", "thresholds": asdict(self.th)})
+        self.prepared = True
+
+    def quietly(self, record: dict) -> None:
+        """Log on a way out; a log that cannot be written must not cut the way out short."""
+        try:
+            self.log(record)
+        except OSError:
+            pass
 
     def log(self, record: dict) -> None:
         with open(self.log_path, "a", encoding="utf-8", newline="\n") as out:
@@ -429,16 +461,21 @@ class Guard:
         self.log({"sample": asdict(sample), "state": self.state, "blocking": self.blocking})
 
     def wait_child(self) -> None:
-        """Wait for the runner to finish its folder and exit. A second Ctrl-C stops waiting."""
+        """Wait for the runner to finish its folder and exit. The wait is in short steps, since
+        Windows lets no Ctrl-C into an endless one, so a second Ctrl-C stops waiting."""
         try:
-            self.child.wait()
+            while True:
+                try:
+                    self.child.wait(timeout=1)
+                    return
+                except subprocess.TimeoutExpired:
+                    continue
         except KeyboardInterrupt:
-            self.log({"event": "stopped waiting for the command"})
+            self.quietly({"event": "stopped waiting for the command"})
 
     def run(self) -> int:
-        self.control.mkdir(parents=True, exist_ok=True)
-        self.files()
-        self.log({"event": "start", "thresholds": asdict(self.th)})
+        if not self.prepared:
+            self.prepare()
         crash: BaseException | None = None
         try:
             try:
@@ -458,20 +495,42 @@ class Guard:
                 crash = err
                 self.state = STOP
                 self.files()
-                self.log({"event": "guard error", "error": repr(err)})
+                self.quietly({"event": "guard error", "error": repr(err)})
                 self.wait_child()
         finally:
+            ignored = ignore_ctrl_c()
             try:
                 self.priorities.restore()
             finally:
-                self.state = RUN
+                # A command still running keeps its stop file, so it stops when it next looks.
+                self.state = STOP if self.child.poll() is None else RUN
                 self.files()
                 total = summary(self.samples, self.held_s, self.held_by, self.events)
-                self.log({"summary": total})
+                self.quietly({"summary": total})
                 self.say("guard summary: " + json.dumps(total))
+                ignored()
         if crash is not None:
             raise crash
         return self.child.returncode if self.child.returncode is not None else 1
+
+
+def ignore_ctrl_c():  # noqa: ANN201
+    """Ignore Ctrl-C until the returned call, so none cuts the putting back short."""
+    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    return lambda: signal.signal(signal.SIGINT, before)
+
+
+CLOSE_EVENTS = frozenset({2, 5, 6})  # CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT
+
+
+def console_event(event: int, on_close) -> bool:  # noqa: ANN001
+    """A console event: closing the window, logging off or shutting down puts the priorities
+    back at once, since Windows ends the process a few seconds later. Ctrl-C and Ctrl-Break
+    are left to Python, which raises KeyboardInterrupt for both."""
+    if event in CLOSE_EVENTS:
+        on_close()
+        return True
+    return False
 
 
 # ------------------------------------------------------------------------ Windows
@@ -511,7 +570,8 @@ def read_scenario_model(path: Path) -> tuple[str, int]:
     """The model and num_ctx a scenario, or a plan's first row's scenario, runs."""
     data = json.loads(path.read_text(encoding="utf-8"))
     if isinstance(data, dict) and "runs" in data:
-        path = path.parent / data["runs"][0]["scenario"]
+        # Every row of a plan runs the same model (the runner refuses a plan that does not).
+        path = path.parent / data["runs"][0]["scenario"]  # nomut: Number
         data = json.loads(path.read_text(encoding="utf-8"))
     model = data["agent"]["model"]
     return model["model"], int(model["num_ctx"])
@@ -541,7 +601,7 @@ class WindowsMachine:
     BELOW_NORMAL = 0x4000
     GPU_ENGINE = "\\GPU Engine(*)\\Utilization Percentage"
 
-    def __init__(self, ollama: str, model: str = "", nvidia: list[str] = NVIDIA_QUERY) -> None:
+    def __init__(self, ollama: str, model: str, nvidia: list[str] = NVIDIA_QUERY) -> None:
         import ctypes
         from ctypes import wintypes
 
@@ -558,14 +618,17 @@ class WindowsMachine:
         if (self.pdh.PdhOpenQueryW(None, None, ctypes.byref(self.query))  # nomut: Keyword
                 or self.pdh.PdhAddEnglishCounterW(self.query, self.GPU_ENGINE, None,  # nomut: Keyword
                                                   ctypes.byref(self.counter))):
-            self.query = None
+            # Reached only if Windows has no GPU engine counters.
+            self.query = None  # nomut: Keyword
         else:
             self.pdh.PdhCollectQueryData(self.query)
 
     def _times(self) -> tuple[int, int, int]:
-        ft = [self.wintypes.FILETIME() for _ in range(3)]
+        # The call reads three times; a fourth argument is never read.
+        ft = [self.wintypes.FILETIME() for _ in range(3)]  # nomut: Number
         if not self.k32.GetSystemTimes(*(self.ctypes.byref(f) for f in ft)):
-            raise OSError(self.ctypes.get_last_error(), "GetSystemTimes failed")
+            # A failure Windows gives a caller no way to cause.
+            raise OSError(self.ctypes.get_last_error(), "GetSystemTimes failed")  # pragma: no mutate
         return tuple((f.dwHighDateTime << 32) | f.dwLowDateTime for f in ft)
 
     def _ram_avail_mb(self) -> float:
@@ -579,10 +642,13 @@ class WindowsMachine:
         st = Status()
         st.dwLength = ctypes.sizeof(Status)
         if not self.k32.GlobalMemoryStatusEx(ctypes.byref(st)):
-            raise OSError(ctypes.get_last_error(), "GlobalMemoryStatusEx failed")
-        return round(st.avail / MIB, 1)
+            # A failure Windows gives a caller no way to cause.
+            raise OSError(ctypes.get_last_error(), "GlobalMemoryStatusEx failed")  # pragma: no mutate
+        # A tenth of a MB changes no decision.
+        return round(st.avail / MIB, 1)  # nomut: Number
 
-    def processes(self, size: int = 1 << 20) -> list[dict]:
+    # The buffer grows to whatever size the call asks for, so the first size is only a guess.
+    def processes(self, size: int = 1 << 20) -> list[dict]:  # nomut: Number
         """Every process: pid, parent pid, image name, creation time and working set. Read
         with NtQuerySystemInformation(SystemProcessInformation), at its x64 offsets. The buffer
         grows until the list fits."""
@@ -607,7 +673,8 @@ class WindowsMachine:
             # Each field is read whole; one byte fewer changes no value below 2**24.
             nxt = int.from_bytes(raw[off:off + 4], "little")  # nomut: Number
             length = int.from_bytes(raw[off + 56:off + 58], "little")
-            ptr = int.from_bytes(raw[off + 64:off + 72], "little")
+            # A user-mode address fits in 7 bytes, so one byte fewer reads the same.
+            ptr = int.from_bytes(raw[off + 64:off + 72], "little")  # nomut: Number
             name = raw[ptr - base:ptr - base + length].decode("utf-16-le") if ptr else "System Idle Process"
             out.append({
                 "pid": int.from_bytes(raw[off + 80:off + 88], "little"),  # nomut: Number
@@ -616,7 +683,7 @@ class WindowsMachine:
                 "created": int.from_bytes(raw[off + 32:off + 40], "little"),
                 "working_set": int.from_bytes(raw[off + 144:off + 152], "little"),  # nomut: Number
             })
-            if nxt == 0:
+            if not nxt:
                 break
             off += nxt
         return out
@@ -632,14 +699,18 @@ class WindowsMachine:
 
         # The first call sets both, so their start values are never read.
         size, count = w.DWORD(0), w.DWORD(0)  # nomut: Number
-        fmt = 0x200  # PDH_FMT_DOUBLE
-        self.pdh.PdhGetFormattedCounterArrayW(self.counter, fmt, ctypes.byref(size), ctypes.byref(count), None)
+        # PDH_FMT_DOUBLE; the raw flag beside it changes no value read.
+        fmt = 0x200  # nomut: Number
+        # This first call passes no buffer: it only asks for the size.
+        self.pdh.PdhGetFormattedCounterArrayW(self.counter, fmt, ctypes.byref(size), ctypes.byref(count),  # nomut: Keyword
+                                              None)  # nomut: Keyword
         if not size.value:
             # Reached only when Windows lists no GPU engine counter at all.
             return []  # nomut: Return
         buf = ctypes.create_string_buffer(size.value)
         if self.pdh.PdhGetFormattedCounterArrayW(self.counter, fmt, ctypes.byref(size), ctypes.byref(count), buf):
-            return []
+            # Reached only if the counters change between the two calls.
+            return []  # nomut: Return
         items = ctypes.cast(buf, ctypes.POINTER(Item))
         # PDH_CSTATUS_VALID_DATA and PDH_CSTATUS_NEW_DATA
         # A counter's first reading can be NEW_DATA rather than VALID_DATA; both are kept.
@@ -675,7 +746,9 @@ class WindowsMachine:
 
     def _open(self, pid: int) -> int:
         # PROCESS_SET_INFORMATION | PROCESS_QUERY_LIMITED_INFORMATION
-        handle = self.k32.OpenProcess(0x0200 | 0x1000, False, pid)
+        # The handle is never inherited, so the flag changes nothing.
+        # A terminate right beside these changes nothing the guard does with the handle.
+        handle = self.k32.OpenProcess(0x0200 | 0x1000, False, pid)  # nomut: Keyword, Number
         if not handle:
             err = self.ctypes.get_last_error()
             raise OSError(err, "access denied" if err == 5 else f"OpenProcess failed ({err})")
@@ -689,7 +762,8 @@ class WindowsMachine:
                 raise OSError(self.ctypes.get_last_error(), "GetPriorityClass failed")
             return cls
         finally:
-            self.k32.CloseHandle(handle)
+            # A handle left open changes no reading; it closes when the guard ends.
+            self.k32.CloseHandle(handle)  # nomut: FuncCall
 
     def set_priority(self, pid: int, cls: int) -> None:
         handle = self._open(pid)
@@ -697,7 +771,8 @@ class WindowsMachine:
             if not self.k32.SetPriorityClass(handle, cls):
                 raise OSError(self.ctypes.get_last_error(), "SetPriorityClass failed")
         finally:
-            self.k32.CloseHandle(handle)
+            # A handle left open changes no reading; it closes when the guard ends.
+            self.k32.CloseHandle(handle)  # nomut: FuncCall
 
 
 # ------------------------------------------------------------------------ the command
@@ -752,19 +827,45 @@ def main(argv: list[str], platform: str = sys.platform, machine_of=None, start=s
         say(f"guard: {model} at num_ctx {num_ctx} needs {need:.0f} MB of GPU memory")
     machine = (machine_of or WindowsMachine)(ns.ollama or "", model)
     priorities = Priorities(machine, ns.control / PRIORITIES, lambda record: say(json.dumps(record)))
-    priorities.load()
+    try:
+        priorities.load()
+    except ValueError as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 2
     if ns.restore:
-        priorities.restore()
+        left = priorities.restore()
         for name in (GUARD_HOLD, GUARD_STOP):
             (ns.control / name).unlink(missing_ok=True)
-        return 0
+        for p in left:
+            print(f"still lowered: {p['name']} (pid {p['pid']}); run --restore again, from an elevated "
+                  "prompt if Windows refused", file=sys.stderr)
+        return 1 if left else 0
     if priorities.lowered:
         print("refused: a guard left priorities lowered; run --restore first", file=sys.stderr)
         return 2
-    child = start(command)
-    guard = Guard(th, ns.control, ns.log, machine, priorities, child, sleep=sleep, say=say)
-    priorities.note = guard.log
+    guard = Guard(th, ns.control, ns.log, machine, priorities, None, sleep=sleep, say=say)
+    try:
+        guard.prepare()
+    except OSError as err:
+        print(f"refused: cannot prepare the control folder or the log: {err}", file=sys.stderr)
+        return 2
+    priorities.note = guard.quietly
+    if machine_of is None:
+        watch_console(priorities)
+    guard.child = start(command)
     return guard.run()
+
+
+def watch_console(priorities: Priorities) -> None:
+    """Put the priorities back when the console window closes. Ctrl-Break raises
+    KeyboardInterrupt, as Ctrl-C does. These need a real console, so no test reaches them."""
+    import ctypes  # pragma: no mutate
+
+    signal.signal(signal.SIGBREAK, signal.default_int_handler)  # pragma: no mutate
+    handler = ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.c_uint)(  # pragma: no mutate
+        lambda event: console_event(event, priorities.restore))  # pragma: no mutate
+    watch_console.keep = handler  # pragma: no mutate
+    ctypes.windll.kernel32.SetConsoleCtrlHandler(handler, True)  # pragma: no mutate
 
 
 if __name__ == "__main__":  # pragma: no mutate
