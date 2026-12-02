@@ -28,6 +28,32 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+      # Standard-library Python, so no dependencies. All three run on every commit, as CI runs
+      # them on every pull request: the check, a copy with a broken row it must refuse, then that refusal's own test.
+      - id: check-backlog
+        name: check the backlog files
+        entry: python scripts/check_backlog.py purnell-maneuver PM .
+        language: python
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: check-backlog-bites
+        name: the backlog check refuses a broken row
+        entry: python scripts/check_backlog_bites.py
+        language: python
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: test-check-backlog-bites
+        name: unittest scripts/test_check_backlog_bites.py
+        entry: python -m unittest scripts/test_check_backlog_bites.py
+        language: python
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+
       - id: gitleaks
         name: gitleaks (staged changes)
         entry: gitleaks git --staged --no-banner --config .gitleaks.toml
