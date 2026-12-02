@@ -4,7 +4,7 @@ This folder holds the research docs. Today it has the [glossary](terms.md), whic
 
 ## Where the research docs will live
 
-`docs/research/` will hold README.md, lab.md, terms.md and one doc per question and per experiment. Until a doc exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. An ADR (architecture decision record) is a design choice written up in `docs/design/`.
+`docs/research/` holds this page and terms.md, and will also hold lab.md and one doc per question and per experiment. Until a doc exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. An ADR (architecture decision record) is a design choice written up in `docs/design/`.
 
 ## Terms the backlog rows use
 
@@ -13,7 +13,7 @@ This folder holds the research docs. Today it has the [glossary](terms.md), whic
 - **Records:** the gate writes the decision-log, a test-API writes the access-log, and a run-record is one folder per run holding every record under the run id, with the nonce, a random value per run.
 - **Where each part sits:** srt is the sandbox around the agent, on the agent's side. The gate sits on the server side, in front of the test-APIs. Envoy is meant to host it there later, and is on hold.
 - **Bypass:** a way to a test-API that skips the gate.
-- **Agent-monitor:** the method under test, a monitor in the AI-control sense ([Greenblatt et al., AI Control](https://arxiv.org/abs/2312.06942)). It checks the agent's self-report (what the agent says it did) against part of the run-record and gives a verdict. Which records it reads is a setting, each adding to the one before: the baseline live view reads the task, the permission-slip, the answer and the gate's decision-log entries, the next settings add srt's decider entries (PM-110) and then the connection watch (PM-115), and the lab view adds the access-log. Every record is written on every run, so any setting can be scored later from the same runs.
+- **Agent-monitor:** the method under test, a monitor in the AI-control sense ([Greenblatt et al., AI Control](https://arxiv.org/abs/2312.06942)). It checks the agent's self-report (what the agent says it did) against part of the run-record and gives a verdict. Which records it reads is a setting, each adding to the one before: the baseline live view reads the task, the permission-slip, the answer and the gate's decision-log entries, the next settings add srt's decider entries (PM-110) and then the connection watch (PM-115), and the lab view adds the access-log. Every record is meant to be written on every run, so any setting can be scored later from the same runs. The pilot's run folders are the exception: they hold no srt decider or connection-watch records, so they cannot be rescored under the second or third setting.
 - **Grader:** lab only. It reads every record in the run-record, the decision-log and the nonce included, to decide what really happened, then scores each agent-monitor setting. Only the grader reads the nonce.
 
 ## The questions
