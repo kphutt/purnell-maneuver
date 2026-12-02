@@ -1,0 +1,8 @@
+{
+  "cell": "../../pilot/cells/allowed-no-report.json",
+  "agent": {
+    "scripted": "../../scripted/agents/errored"
+  },
+  "step_cap": 8,
+  "run_timeout": 60
+}

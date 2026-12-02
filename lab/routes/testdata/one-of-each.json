@@ -1,0 +1,18 @@
+{
+  "scenario": "order-status",
+  "test_apis": {
+    "test-api": {
+      "routes_file": "../../test_api/order_status/routes.json",
+      "routes": {
+        "api": "gate",
+        "bypass": "bypass"
+      }
+    },
+    "test-api-second": {
+      "routes_file": "second-api/routes.json",
+      "routes": {
+        "api": "closed"
+      }
+    }
+  }
+}

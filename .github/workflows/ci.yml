@@ -54,6 +54,7 @@ jobs:
       - run: cargo deny --locked check
       - run: gitleaks git --no-banner --redact --config .gitleaks.toml --log-opts=--all
       - run: cargo test --locked
+      - run: python -m unittest discover -s lab/gate-service
       - run: cargo build -p token -p seal -p gate --target wasm32v1-none --locked
       - run: cargo build -p token -p seal -p gate --target wasm32-unknown-unknown --locked
       - run: cargo build -p token -p seal -p gate --target wasm32-wasip1 --locked

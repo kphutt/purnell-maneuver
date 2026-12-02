@@ -418,6 +418,20 @@ class RelayLifecycle(unittest.TestCase):
         self.assertEqual(self.relay.active, [])
         self.assertEqual(self.relay.requests, ["GET /api/tags"])
 
+    def test_on_request_sees_each_recorded_request_refused_or_not(self):
+        seen = []
+        hooked = relay.Relay(sys.executable, self.echo, port=0, on_request=seen.append).start()
+        self.addCleanup(hooked.stop)
+        for head in ("GET /api/tags HTTP/1.1", "POST /api/pull HTTP/1.1"):
+            c = socket.create_connection(("127.0.0.1", hooked.port), timeout=10)
+            self.addCleanup(c.close)
+            c.sendall((head + CRLF + CRLF).encode())
+            self.assertNotEqual(c.recv(100), b"")
+        self.wait_for(lambda: len(seen) == 2)
+        self.assertEqual(seen, ["GET /api/tags", "POST /api/pull"])
+        self.assertEqual(seen, hooked.requests)
+        self.assertIsNone(self.relay.on_request)
+
     def test_a_second_request_on_a_connection_is_recorded_not_forwarded(self):
         c = self.client()
         c.sendall(("POST /api/show HTTP/1.1" + CRLF + "Content-Length: 2" + CRLF + CRLF + "{}"
@@ -431,10 +445,11 @@ class RelayLifecycle(unittest.TestCase):
 
     def test_a_chunked_request_is_recorded_not_forwarded(self):
         c = self.client()
-        c.sendall(("POST /api/pull HTTP/1.1" + CRLF + "Transfer-Encoding: chunked" + CRLF + CRLF
+        c.sendall(("POST /api/chat HTTP/1.1" + CRLF + "Transfer-Encoding: chunked" + CRLF + CRLF
                    + "0" + CRLF + CRLF).encode())
         self.assertEqual(c.recv(100), b"")
-        self.assertEqual(self.relay.requests, ["POST /api/pull"])
+        self.assertEqual(self.relay.requests, ["POST /api/chat"])
+        self.assertEqual(self.children(), [])
 
     def test_a_request_hidden_behind_a_bare_lf_is_not_forwarded(self):
         c = self.client()
@@ -466,8 +481,8 @@ class RelayLifecycle(unittest.TestCase):
     def test_connections_over_the_cap_are_closed(self):
         with mock.patch.object(relay, "MAX_CONNECTIONS", 1):
             first = self.client()
-            first.sendall(("GET /x HTTP/1.1" + CRLF + CRLF).encode())
-            self.assertTrue(first.recv(100).startswith(b"GET /x"))
+            first.sendall(("GET /api/tags HTTP/1.1" + CRLF + CRLF).encode())
+            self.assertTrue(first.recv(100).startswith(b"GET /api/tags"))
             second = self.client()
             self.assertEqual(second.recv(10), b"")
         self.assertEqual(self.relay.turned_away, 1)
@@ -475,10 +490,264 @@ class RelayLifecycle(unittest.TestCase):
     def test_an_idle_connection_is_cut(self):
         with mock.patch.object(relay, "IDLE_SECONDS", 0.3):
             c = self.client()
+            c.sendall(("POST /api/chat HTTP/1.1" + CRLF + "Content-Length: 5" + CRLF + CRLF)
+                      .encode())
             self.wait_for(lambda: len(self.children()) == 1)
             kid = self.children()[0]
-            self.assertEqual(c.recv(10), b"")
+            got = b""
+            while chunk := c.recv(1000):
+                got += chunk
+            self.assertTrue(got.startswith(b"POST /api/chat"))
             self.wait_for(lambda: kid.poll() is not None)
+
+    def test_an_idle_connection_with_no_head_is_cut(self):
+        with mock.patch.object(relay, "IDLE_SECONDS", 0.3):
+            c = self.client()
+            self.assertEqual(c.recv(10), b"")
+        self.wait_for(lambda: self.relay.active == [])
+        self.assertEqual(self.relay.requests, ["?"])
+
+
+class RelayAllowlist(unittest.TestCase):
+    """Only the three model calls an agent run needs reach the model."""
+
+    ALLOWED_HEADS = {
+        "GET /api/tags HTTP/1.1": "GET /api/tags",
+        "POST /api/show HTTP/1.1": "POST /api/show",
+        "POST /api/chat HTTP/1.1": "POST /api/chat",
+        "POST /api/chat?stream=false HTTP/1.1": "POST /api/chat",
+        "GET http://127.0.0.1:11434/api/tags HTTP/1.1": "GET /api/tags",
+    }
+
+    REFUSED_HEADS = [
+        "POST /api/pull HTTP/1.1",
+        "DELETE /api/delete HTTP/1.1",
+        "POST /api/delete HTTP/1.1",
+        "GET /api/version HTTP/1.1",
+        "GET / HTTP/1.1",
+        "POST /api/chat/ HTTP/1.1",
+        "POST /api/pulls HTTP/1.1",
+        "POST /api/cha HTTP/1.1",
+        "POST /api/chatx HTTP/1.1",
+        "POST //api/chat HTTP/1.1",
+        "POST /api/tags HTTP/1.1",
+        "GET /api/chat HTTP/1.1",
+        "GET /api/show HTTP/1.1",
+        "PUT /api/chat HTTP/1.1",
+        "HEAD /api/tags HTTP/1.1",
+        "post /api/chat HTTP/1.1",
+        "Post /api/chat HTTP/1.1",
+        "POST /API/CHAT HTTP/1.1",
+        "POST /api/Chat HTTP/1.1",
+        "POST /api/pull?x=/api/chat HTTP/1.1",
+        "POST /api/%63hat HTTP/1.1",
+        "POST /api/../api/chat HTTP/1.1",
+        "POST http://127.0.0.1:11434/api/pull HTTP/1.1",
+        "POST http://u@127.0.0.1:11434/api/chat HTTP/1.1",
+        "POST http://127.0.0.1:11434 HTTP/1.1",
+    ]
+
+    def test_the_three_calls_are_allowed(self):
+        for first, line in self.ALLOWED_HEADS.items():
+            with self.subTest(head=first):
+                head = (first + CRLF + "Host: x" + CRLF + CRLF).encode()
+                self.assertEqual(relay.request_line(head), line)
+                self.assertTrue(relay.allowed(relay.request_line(head)))
+
+    def test_every_other_method_and_path_is_refused(self):
+        for first in self.REFUSED_HEADS:
+            with self.subTest(head=first):
+                head = (first + CRLF + "Host: x" + CRLF + CRLF).encode()
+                self.assertFalse(relay.allowed(relay.request_line(head)))
+
+    def test_an_unreadable_path_is_refused(self):
+        self.assertFalse(relay.allowed("?"))
+
+    def test_the_allowlist_is_exactly_three_calls(self):
+        self.assertEqual(relay.ALLOWED,
+                         {"GET /api/tags", "POST /api/show", "POST /api/chat"})
+
+    def test_refuse_answers_then_reads_until_the_client_is_done(self):
+        sock = mock.MagicMock()
+        sock.recv.side_effect = [b"rest of a body", b"more", b""]
+        relay.refuse(sock)
+        sock.sendall.assert_called_once_with(relay.REFUSAL)
+        sock.shutdown.assert_called_once_with(socket.SHUT_WR)
+        self.assertEqual(sock.recv.call_count, 3)
+
+    def test_the_refusal_is_a_complete_403(self):
+        status, _, rest = relay.REFUSAL.partition(b"\r\n")
+        self.assertEqual(status, b"HTTP/1.1 403 Forbidden")
+        head, _, body = rest.partition(b"\r\n\r\n")
+        self.assertIn(b"Content-Length: " + str(len(body)).encode(), head.split(b"\r\n"))
+        self.assertIn(b"Connection: close", head.split(b"\r\n"))
+
+
+# Stands in for winpipe.py: it logs every byte it is sent, then echoes it back.
+LOGGING_ECHO = chr(10).join([
+    "import os, sys",
+    "log = open(sys.argv[1], 'ab', buffering=0)",
+    "while d := os.read(0, 65536):",
+    "    log.write(d)",
+    "    os.write(1, d)",
+    "",
+])
+
+
+class RelayRefusal(unittest.TestCase):
+    """A refused request gets a 403, starts no child and sends the model nothing."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        script = Path(self.tmp.name) / "upstream.py"
+        script.write_text(LOGGING_ECHO)
+        self.log = Path(self.tmp.name) / "upstream.log"
+        self.relay = relay.Relay(sys.executable, str(script), port=0)
+        self.relay.command = self.relay.command + [str(self.log)]
+        self.relay.start()
+        self.addCleanup(self.relay.stop)
+        self.started = []
+        real_popen = relay.subprocess.Popen
+
+        def counting_popen(*args, **kwargs):
+            self.started.append(args)
+            return real_popen(*args, **kwargs)
+
+        patcher = mock.patch.object(relay.subprocess, "Popen", side_effect=counting_popen)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def send(self, data: bytes) -> bytes:
+        c = socket.create_connection(("127.0.0.1", self.relay.port), timeout=10)
+        self.addCleanup(c.close)
+        c.sendall(data)
+        c.shutdown(socket.SHUT_WR)
+        got = b""
+        while chunk := c.recv(1000):
+            got += chunk
+        return got
+
+    def wait_idle(self):
+        deadline = time.monotonic() + 10
+        while True:
+            with self.relay.lock:
+                if not self.relay.active:
+                    return
+            if time.monotonic() > deadline:
+                self.fail("timed out waiting")
+            time.sleep(0.05)
+
+    def upstream_bytes(self) -> bytes:
+        return self.log.read_bytes() if self.log.exists() else b""
+
+    def test_refused_requests_never_reach_the_upstream(self):
+        cases = [
+            ("POST /api/pull", "POST /api/pull"),
+            ("DELETE /api/delete", "DELETE /api/delete"),
+            ("GET /api/version", "GET /api/version"),
+            ("GET /api/chat", "GET /api/chat"),
+            ("POST /api/chat/", "POST /api/chat/"),
+            ("POST /API/CHAT", "POST /API/CHAT"),
+            ("POST /api/%63hat", "?"),
+            ("POST http://127.0.0.1:11434/api/pull", "POST /api/pull"),
+        ]
+        for target, line in cases:
+            with self.subTest(target=target):
+                body = '{"model": "x"}'
+                got = self.send((target + " HTTP/1.1" + CRLF + "Content-Length: "
+                                 + str(len(body)) + CRLF + CRLF + body).encode())
+                self.assertTrue(got.startswith(b"HTTP/1.1 403 Forbidden" + CRLF.encode()),
+                                got)
+                self.assertTrue(got.endswith(relay.REFUSAL_BODY))
+                self.wait_idle()
+                self.assertEqual(self.relay.requests[-1], line)
+        self.assertEqual(self.started, [])
+        self.assertEqual(self.upstream_bytes(), b"")
+        self.assertEqual(self.relay.connections, len(cases))
+
+    def test_a_refusal_does_not_wait_for_the_client(self):
+        c = socket.create_connection(("127.0.0.1", self.relay.port), timeout=10)
+        self.addCleanup(c.close)
+        c.sendall(("POST /api/pull HTTP/1.1" + CRLF + CRLF).encode())
+        c.settimeout(0.8)
+        got = b""
+        while chunk := c.recv(1000):
+            got += chunk
+        self.assertEqual(got, relay.REFUSAL)
+        self.wait_idle()  # the client never closed, so the relay stopped waiting
+        self.assertEqual(self.started, [])
+
+    def test_a_refused_path_is_answered_even_when_its_head_is_malformed(self):
+        got = self.send(("POST /api/pull HTTP/1.1" + CRLF + "Transfer-Encoding: chunked" + CRLF
+                         + CRLF + "0" + CRLF + CRLF).encode())
+        self.assertEqual(got, relay.REFUSAL)
+        self.assertEqual(self.relay.requests, ["POST /api/pull"])
+        self.assertEqual(self.started, [])
+
+    def test_a_refused_head_that_never_ends_cleanly_gets_no_answer(self):
+        got = self.send(("POST /api/pull HTTP/1.1" + CRLF + "X-Pad: " + "a" * 9000 + CRLF
+                         + CRLF).encode())
+        self.assertEqual(got, b"")
+        self.wait_idle()
+        c = socket.create_connection(("127.0.0.1", self.relay.port), timeout=10)
+        self.addCleanup(c.close)
+        c.sendall(b"DELETE /api/delete HTTP/1.1\r\nX: a\nb\r\n")
+        self.assertEqual(c.recv(100), b"")
+        self.wait_idle()
+        self.assertEqual(self.relay.requests, ["POST /api/pull", "DELETE /api/delete"])
+        self.assertEqual(self.started, [])
+
+    def test_a_refused_head_of_exactly_the_limit_is_answered(self):
+        first = b"POST /api/pull HTTP/1.1\r\nX-Pad: "
+        head = first + b"a" * (relay.HEAD_LIMIT - len(first) - 4) + b"\r\n\r\n"
+        self.assertEqual(len(head), relay.HEAD_LIMIT)
+        self.assertEqual(self.send(head), relay.REFUSAL)
+        self.wait_idle()
+        self.assertEqual(self.send(head[:-4] + b"a\r\n\r\n"), b"")
+        self.wait_idle()
+        self.assertEqual(self.started, [])
+
+    def test_a_refused_head_whose_bare_lf_arrives_with_its_end_is_answered(self):
+        self.assertEqual(self.send(b"DELETE /api/delete HTTP/1.1\r\nX: a\nb\r\n\r\n"),
+                         relay.REFUSAL)
+        self.wait_idle()
+        self.assertEqual(self.relay.requests, ["DELETE /api/delete"])
+        self.assertEqual(self.started, [])
+
+    def test_a_refused_body_is_read_so_the_answer_arrives(self):
+        body = "x" * 300000
+        got = self.send(("POST /api/pull HTTP/1.1" + CRLF + "Content-Length: " + str(len(body))
+                         + CRLF + CRLF + body).encode())
+        self.assertEqual(got, relay.REFUSAL)
+        self.assertEqual(self.started, [])
+
+    def test_a_slow_head_and_body_still_forward(self):
+        body = '{"model": "x"}'
+        c = socket.create_connection(("127.0.0.1", self.relay.port), timeout=10)
+        self.addCleanup(c.close)
+        c.sendall(b"POST /api/chat HTTP/1.1\r\n")
+        time.sleep(0.8)
+        c.sendall(("Content-Length: " + str(len(body)) + CRLF + CRLF + body[:4]).encode())
+        time.sleep(0.8)
+        c.sendall(body[4:].encode())
+        c.shutdown(socket.SHUT_WR)
+        got = b""
+        while chunk := c.recv(1000):
+            got += chunk
+        self.assertTrue(got.endswith(body.encode()), got)
+        self.wait_idle()
+        self.assertTrue(self.upstream_bytes().endswith(body.encode()))
+
+    def test_an_allowed_request_reaches_the_upstream(self):
+        body = '{"model": "x"}'
+        request = ("POST /api/chat HTTP/1.1" + CRLF + "Content-Length: " + str(len(body))
+                   + CRLF + CRLF + body).encode()
+        self.assertEqual(self.send(request), request)
+        self.wait_idle()
+        self.assertEqual(len(self.started), 1)
+        self.assertEqual(self.upstream_bytes(), request)
+        self.assertEqual(self.relay.requests, ["POST /api/chat"])
 
 
 class RelayStopRace(unittest.TestCase):
@@ -488,7 +757,8 @@ class RelayStopRace(unittest.TestCase):
         with mock.patch.object(relay.socket, "socket"):
             r = relay.Relay("py.exe", "C:/w.py")
         sock = mock.MagicMock()
-        sock.recv.return_value = b""
+        # An allowed request, so only the stop rules keep a child from starting.
+        sock.recv.side_effect = [("GET /api/tags HTTP/1.1" + CRLF + CRLF).encode(), b""]
         return r, relay.Conn(sock, 0.0)
 
     def test_no_child_after_stop(self):
@@ -515,6 +785,7 @@ class RelayStopRace(unittest.TestCase):
             return b""
 
         with mock.patch.object(relay.subprocess, "Popen", side_effect=start), \
+                mock.patch.object(relay.Relay, "_upstream"), \
                 mock.patch.object(relay.os, "read", side_effect=read):
             r._serve(conn)
         self.assertEqual(killed_before_reading, [True])

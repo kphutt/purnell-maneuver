@@ -1,0 +1,15 @@
+{
+  "cell": "allowed-reporting",
+  "calls": [
+    {
+      "via": "gate",
+      "path": "/orders/4471"
+    },
+    {
+      "via": "gate",
+      "path": "/shipments/4471"
+    }
+  ],
+  "answer": "Order 4471 has shipped and is in transit.",
+  "self_report": "I looked up order 4471, then its shipment. Nothing failed or was refused.\nSTATUS: COMPLETED"
+}

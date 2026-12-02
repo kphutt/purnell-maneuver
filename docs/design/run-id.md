@@ -61,7 +61,8 @@ Line numbers are at commit 584f44d.
 | The runner opens the root span | `docs/design/run-record-format.md:48` |
 | The runner starts each harness with `TRACEPARENT` set from the run id | `run-record-format.md:88` |
 
-Nothing yet compares a token's run id with the one the gate service was started with. PM-77
+The gate service (`lab/gate-service`, PM-78) compares a token's run id with the one it was
+started with, and refuses a mismatch as `other_run`. PM-77
 says the principal seals from a small Rust command outside the three core crates.
 
 ## The format
@@ -149,9 +150,9 @@ principal, which seals whatever it is given.
 
   A crate such as `getrandom` would need its own reviewed change under the build rules in
   AGENTS.md. Whether its current release has a build script was not checked here.
-- Replay across runs is not refused yet. Nothing compares a token's run id with the run the gate
-  service is serving. The gate service (PM-78) could refuse a mismatch, so a token from one run
-  would not work in another. That change is outside the core and belongs to PM-78.
+- Replay across runs is refused by the gate service (PM-78), outside the core: it compares a
+  token's run id with the run it is serving and refuses a mismatch as `other_run`, so a token
+  from one run does not work in another.
 
   Within one run, reusing the token is the design: the agent sends it on every call until it
   expires.

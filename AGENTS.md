@@ -23,10 +23,14 @@ keep that file and the hooks in step.
 
 - **The goal.** The simplest setup that can test AI agents in any scenario. A new test
   means writing a new scenario, never changing the setup.
-- **Reuse before writing.** Use standard tools that work out of the box. Write something
-  custom only when nothing standard fits and the custom thing is tiny.
+- **Use an established framework or tool first** (testing, mutation, parsing, HTTP,
+  tracing). Write bespoke code only when one was tried and failed, or none fits, and record
+  the reason in the pull request. The core crates' rules (one hand-written canonicalizer, no
+  build scripts or proc-macros, a minimal dependency graph) are a standing recorded
+  exception.
 - **No containers or cluster tools.** Everything runs as plain programs.
   Experiments will run inside srt, Anthropic's open-source sandbox, on Linux or WSL.
+- **Before a session's first real local model run, and again before each batch, run `lab/relay/check_relay.py`.**
 - **The decision core stays tiny and pure.** `token`, `seal` and `gate` do no I/O (no
   files, network, clock or threads) and no random work, and nothing in them runs code at
   build time.
@@ -44,10 +48,13 @@ Cargo has no `--ignore-scripts` switch: any dependency with a `build.rs` (or any
 transitive dependency of one) runs arbitrary code on every `cargo build` or `cargo test`,
 with the full privileges of whoever runs the command. **The core crates (`token`, `seal`,
 `gate`) and their tests allow zero build scripts and zero proc-macros.** The build-script
-half is enforced by `deny.toml`'s `[bans.build]` table: `allow-build-scripts = []` (an
-empty allow-list — no crate anywhere in the graph may have a build script) and
-`executables = "deny"`. `cargo deny --locked check` (part of the pre-push hook) fails the
-moment a build-script dependency, or one that pulls one in transitively, is added.
+half is enforced by `deny.toml`'s `[bans.build]` table: `allow-build-scripts` lists, by
+name and exact version, the only crates that may have a build script (today `httparse`
+and `libc`, which only `lab/gate-service` reaches, so the core crates' graph has none),
+and `executables = "deny"`. Repo-wide `cargo clippy` and `cargo test` do compile and run those
+two build scripts, because the service is in the same workspace. `-p token -p seal -p gate`
+runs neither. `cargo deny --locked check` (part of the pre-push hook) fails the
+moment an unlisted build-script dependency, or one that pulls one in transitively, is added.
 Proc-macros are not covered by that check, so `crates/gate/tests/no_proc_macros.rs` reads
 `cargo metadata --locked --all-features` and fails on any proc-macro in the graph, for
 every platform, target and feature. It runs under `cargo test --locked`, in the hooks and
@@ -159,6 +166,32 @@ check` (the pre-push hook runs this first, before the slower checks, since it do
 compile anything and is the check most likely to reject a change outright). `--locked`
 must come *before* `check` (`cargo deny --locked check`, not `cargo deny check
 --locked`) -- `cargo-deny`'s top-level flags aren't accepted after the subcommand.
+
+## Mutation tests
+
+To show the tests catch a broken rule on the lines a change touches, run:
+
+```sh
+python scripts/mutants.py --diff origin/main
+```
+
+It runs cargo-mutants on each changed crate and poodle on each changed Python file under
+`lab/` or `scripts/`, then prints at most 10 lines: the score as "at least X%", each survivor as
+file:line and its mutation, the timeouts and the errors. An error means no score and exit 3.
+Exit 4 means nothing was mutated (check the base and the paths), never a pass. Read only that
+summary, and fix each survivor or skip it as an equivalent mutant with a one-line reason. It is
+CPU-heavy, so run it alone, and it runs in no hook or CI job. Install the pinned tools and read
+the scoring rules in [scripts/README.md](scripts/README.md#mutation-tests).
+
+## Defect shapes
+
+Shapes review has caught more than once. Check new code for each before opening a pull request.
+
+- Every path a request can take, including client resets, cut-off reads and cancelled futures,
+  must leave the same record (entry, span, links) as the ordinary path; a write after an
+  `.await` can be skipped when the future is dropped.
+- Input an agent writes (its spans, its answer, its stdout) must end as a dropped line or a refused
+  result, never an uncaught exception, whatever the bytes.
 
 ## Merging
 
