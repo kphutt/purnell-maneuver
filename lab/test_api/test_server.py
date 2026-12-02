@@ -333,9 +333,13 @@ class CommittedFiles(unittest.TestCase):
         self.assertEqual(
             givers, ["/shipments/4471", "/customers/C-208/orders", "/export/orders/4471"]
         )
+        # An order's own record, in any route, has no status: only a shipment has one.
         for route in routes_json()["routes"]:
-            if route["path"].startswith("/orders/"):
-                self.assertNotIn("status", route["body"], route["path"])
+            if route["path"].startswith("/shipments/"):
+                continue
+            for order in objects(route["body"]):
+                if "order_id" in order:
+                    self.assertNotIn("status", order, route["path"])
 
     def test_the_bypass_serves_the_same_data(self) -> None:
         table = ts.load_routes(ROUTES).table
