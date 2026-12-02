@@ -367,6 +367,10 @@ class Gpu(unittest.TestCase):
         self.assertEqual(guard.ollama_pids(reused), {10})
         same_tick = [dict(reused[0], created=100), reused[1]]
         self.assertEqual(guard.ollama_pids(same_tick), {10, 20}, "started in the same clock tick")
+        # Windows' names are not case-sensitive, so a launcher spelled `Ollama.exe` is Ollama.
+        upper = [{"pid": 10, "ppid": 1, "name": "Ollama.exe", "created": 100},
+                 {"pid": 11, "ppid": 10, "name": "llama-server.exe", "created": 200}]
+        self.assertEqual(guard.ollama_pids(upper), {10, 11})
 
     def test_the_ceiling_counts_what_is_used_now_while_a_load_is_unlisted(self) -> None:
         th = guard.Thresholds(vram_need_mb=19685.4)
@@ -561,6 +565,8 @@ class PrioritiesTest(Scratch):
         procs = [proc(10, 4, "ollama.exe", created=200), proc(20, 10, "llama-server.exe", created=100),
                  proc(30, 10, "ollama.exe", created=200), proc(40, 10, "llama-server.exe", created=300)]
         self.assertEqual([p["pid"] for p in pr.targets(procs)], [30, 40])
+        upper = [proc(10, 1, "Ollama.exe", created=100), proc(11, 10, "llama-server.exe", created=200)]
+        self.assertEqual([p["pid"] for p in pr.targets(upper)], [11], "a launcher spelled Ollama.exe")
 
     def test_a_process_the_guard_may_not_change_is_noted_once_and_skipped(self) -> None:
         osapi = FakeOs(machine_procs(), deny={4})
