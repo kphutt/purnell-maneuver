@@ -289,9 +289,11 @@ class Gpu(unittest.TestCase):
             ((9200.0, 24564.0, None, "m:1", 0.0), (None, None, None, None, None)),
             ((9200.0, 24564.0, [{"name": "m:1", "model": "m:1", "size": 0, "size_vram": 0}], "m:1", 0.0),
              (0.0, 9200.0, 15364.0, False, 0.0)),
-            ((9200.0, 24564.0, [{"name": "m:1"}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False, 0.0)),
+            ((9200.0, 24564.0, [{"name": "m:1"}], "m:1", 0.0), (None, None, None, None, None)),
             ((9200.0, 24564.0, [{"name": "m:1", "size_vram": 5}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False, 0.0)),
-            ((9200.0, 24564.0, [{"name": "m:1", "size": 1}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False, 0.0)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size": 1}], "m:1", 0.0), (None, None, None, None, None)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size": 1, "size_vram": 0}], "m:1", 0.0),
+             (0.0, 9200.0, 15364.0, False, 0.0)),
             ((9200.0, 24564.0, [{"name": "m:1", "size": 1, "size_vram": 1}], "m:1", 0.0), (0.0, 9200.0, 15364.0, True, 0.0)),
             ((9200.3, 24564.0, [], "m:1", 0.0), (0.0, 9200.3, 15363.7, None, 0.0)),
             ((9200.37, 24564.0, [], "m:1", 0.0), (0.0, 9200.4, 15363.6, None, 0.0)),
@@ -324,14 +326,58 @@ class Gpu(unittest.TestCase):
         items = [(f"pid_27388_{luid}", 18840 * 2**20), (f"pid_1928_{luid}", 8638 * 2**20),
                  (f"pid_44644_{luid}", 1.25 * 2**20), ("not a process", 2**30)]
         gpu = (0, 0x1673C)
-        for at in (gpu, None):
-            self.assertEqual(guard.process_vram_mb(items, {27388, 44644}, at), 18841.2)
-            self.assertEqual(guard.process_vram_mb(items, {27388}, at), 18840.0)
-            self.assertEqual(guard.process_vram_mb(items, set(), at), 0.0)
-            self.assertIsNone(guard.process_vram_mb([], {27388}, at), "no counters is unreadable")
-            self.assertIsNone(guard.process_vram_mb([("not a process", 1.0)], {27388}, at))
-            self.assertEqual(guard.process_vram_mb([("not a process", 1.0), (f"pid_5_{luid}", 2**20)], {5}, at), 1.0)
-        self.assertEqual(guard.process_vram_mb(items, {27388}, (1, 0x1673C)), 0.0, "the high word counts")
+        self.assertEqual(guard.process_vram_mb(items, {27388, 44644}, gpu), 18841.2)
+        self.assertEqual(guard.process_vram_mb(items, {27388}, gpu), 18840.0)
+        self.assertEqual(guard.process_vram_mb(items, set(), gpu), 0.0)
+        self.assertIsNone(guard.process_vram_mb([], {27388}, gpu), "no counters is unreadable")
+        self.assertIsNone(guard.process_vram_mb([("not a process", 1.0)], {27388}, gpu))
+        self.assertEqual(guard.process_vram_mb([("not a process", 1.0), (f"pid_5_{luid}", 2**20)], {5}, gpu), 1.0)
+        self.assertIsNone(guard.process_vram_mb(items, {27388}, None), "the GPU's adapter not known")
+        self.assertIsNone(guard.process_vram_mb(items, {27388}, (1, 0x1673C)), "the high word counts")
+        # No counter names the adapter, as after a driver restart gives it a new id: unknown, not 0.
+        self.assertIsNone(guard.process_vram_mb(items, {27388}, (0, 0x99999)))
+        self.assertEqual(guard.process_vram_mb([(f"pid_5_{luid}", 0.0)], {27388}, gpu), 0.0, "named, Ollama absent")
+
+    def test_an_unexpected_api_ps_reads_as_unknown(self) -> None:
+        mine = {"name": "m:1", "model": "m:1", "size": 2**30, "size_vram": 2**30}
+        unknown = (None, None, None, None, None)
+        for ps in (None, {"models": []}, [None], ["m:1"], [{"name": "o:1", "size_vram": None}],
+                   [mine, {"name": "o:1", "size_vram": "1"}], [{"name": "o:1", "size_vram": 1.5}],
+                   [{"name": "o:1", "size_vram": True}], [{"name": "o:1", "size_vram": -1}]):
+            with self.subTest(ps=ps):
+                self.assertEqual(guard.gpu_view(4000.0, 24564.0, ps, "m:1", 1000.0), unknown)
+        self.assertEqual(guard.gpu_view(4000.0, 24564.0, [mine, {"name": "o:1", "size_vram": 0}], "m:1", 1100.0),
+                         (1100.0, 2900.0, 21664.0, True, 0.0))
+        self.assertFalse(guard.is_count(False))
+        self.assertTrue(guard.is_count(0))
+
+    def test_only_runners_ollama_started_are_ollamas(self) -> None:
+        procs = [{"pid": 2, "ppid": 1, "name": "ollama.exe"},
+                 {"pid": 3, "ppid": 2, "name": "llama-server.exe"},
+                 {"pid": 4, "ppid": 2, "name": "Ollama.exe"},
+                 {"pid": 5, "ppid": 9, "name": "llama-server.exe"},
+                 {"pid": 6, "ppid": 1, "name": "ollama app.exe"},
+                 {"pid": 7, "ppid": 6, "name": "llama-server.exe"},
+                 {"pid": 8, "ppid": 2, "name": "game.exe"},
+                 {"pid": 9, "ppid": 1, "name": "LLAMA-SERVER.EXE"}]
+        self.assertEqual(guard.ollama_pids(procs), {2, 3, 4, 6})
+
+    def test_the_ceiling_counts_what_is_used_now_while_a_load_is_unlisted(self) -> None:
+        th = guard.Thresholds(vram_need_mb=19685.4)
+        # A load past its projected need, before /api/ps lists the model.
+        loading = s(used=24000.0, others=2969.0, on_gpu=None)
+        self.assertEqual(guard.gpu_total_with_model(th, loading), 24000.0)
+        self.assertIn("vram_ceiling", guard.holding(th, [loading] * 3))
+        projected = s(used=5000.0, others=2969.0, on_gpu=None)
+        self.assertEqual(guard.gpu_total_with_model(th, projected), 22654.4)
+        self.assertEqual(guard.gpu_total_with_model(th, s(used=None, others=2969.0, on_gpu=None)), 22654.4)
+        self.assertEqual(guard.gpu_total_with_model(th, s(used=24000.0, others=None, on_gpu=None)), 24000.0)
+        self.assertEqual(guard.gpu_total_with_model(th, s(used=24000.0, other_models=None, on_gpu=None)), 24000.0)
+        self.assertIsNone(guard.gpu_total_with_model(th, s(used=None, others=None, on_gpu=None)))
+        self.assertTrue(guard.over_ceiling(th, s(used=23552.1, others=None, on_gpu=None)))
+        self.assertFalse(guard.over_ceiling(th, s(used=23552.0, others=None, on_gpu=None)))
+        self.assertFalse(guard.over_ceiling(th, s(used=None, others=None, on_gpu=None)))
+        self.assertEqual(guard.gpu_total_with_model(th, s(used=21000.0, others=2969.0, on_gpu=True)), 21000.0)
 
     def test_the_gpu_is_the_one_nvidia_adapter(self) -> None:
         nv, amd, soft = 0x10DE, 0x1002, 0x1414
@@ -357,37 +403,46 @@ class Gpu(unittest.TestCase):
         self.assertEqual(this, 1000.0)
         self.assertEqual(guard.gpu_view(4000.0, 24564.0, [], "m:1", this)[1], 3000.0)
         self.assertEqual(guard.process_vram_mb(items, {7}, (0, 0x2AAAA)), 3000.0)
-        # The adapter not known: with memory on two adapters, which is this GPU's cannot be told.
-        self.assertIsNone(guard.process_vram_mb(items, {7}, None))
-        self.assertIsNone(guard.gpu_view(4000.0, 24564.0, [], "m:1", None)[1])
-        # An empty entry on a second adapter splits nothing.
-        quiet = [items[0], ("pid_7_luid_0x00000000_0x0002AAAA_phys_0", 0.0)]
-        self.assertEqual(guard.process_vram_mb(quiet, {7}, None), 1000.0)
-        one_byte = [items[0], ("pid_7_luid_0x00000000_0x0002AAAA_phys_0", 1.0)]
-        self.assertIsNone(guard.process_vram_mb(one_byte, {7}, None))
-        # That holds whoever's memory sits on the second adapter: Ollama may be wholly on it.
-        self.assertIsNone(guard.process_vram_mb(items[:1] + items[2:], {7}, None))
-        self.assertIsNone(guard.process_vram_mb(items[:1] + items[2:], {8}, None))
-        self.assertEqual(guard.process_vram_mb(items[1:], {8}, None), 500.0, "one adapter is this GPU")
         self.assertEqual(guard.process_vram_mb(items[:1] + items[2:], {7}, (0, 0x1673C)), 1000.0)
+        # The adapter not known, as with two NVIDIA GPUs: even memory on one adapter alone may be
+        # the second GPU's, so the reading is unknown and the guard holds.
+        for some in (items, items[:1], items[1:], [("pid_7_luid_0x00000000_0x0002AAAA_phys_0", 0.0)]):
+            self.assertIsNone(guard.process_vram_mb(some, {7, 8}, None))
+        self.assertIsNone(guard.gpu_view(4000.0, 24564.0, [], "m:1", None)[1])
 
     def test_other_programs_gpu_use_leaves_out_ollamas_processes(self) -> None:
         e0 = "luid_0x00000000_0x0001673C_phys_0_eng_0"
         e1 = "luid_0x00000000_0x0001673C_phys_0_eng_1"
+        gpu = (0, 0x1673C)
         items = [(f"pid_10_{e0}_engtype_3D", 40.0), (f"pid_11_{e0}_engtype_3D", 15.0),
                  (f"pid_12_{e1}_engtype_Compute", 90.0), (f"pid_13_{e1}_engtype_Compute", 5.0),
                  ("not an engine", 99.0)]
-        self.assertEqual(guard.others_gpu_util(items, {12}), 55.0)
-        self.assertEqual(guard.others_gpu_util(items, set()), 95.0)
-        self.assertEqual(guard.others_gpu_util(items, {10, 11, 12, 13}), 0.0)
+        self.assertEqual(guard.others_gpu_util(items, {12}, gpu), 55.0)
+        self.assertEqual(guard.others_gpu_util(items, set(), gpu), 95.0)
+        self.assertEqual(guard.others_gpu_util(items, {10, 11, 12, 13}, gpu), 0.0)
         two = [(f"pid_1_{e0}_engtype_3D", 80.0), (f"pid_2_{e0}_engtype_3D", 70.0)]
-        self.assertEqual(guard.others_gpu_util(two, set()), 100.0)
+        self.assertEqual(guard.others_gpu_util(two, set(), gpu), 100.0)
         self.assertEqual(guard.others_gpu_util([(f"pid_1_{e0}_engtype_3D", 40.33), (f"pid_2_{e0}_engtype_3D", 15.0)],
-                                               set()), 55.3)
+                                               set(), gpu), 55.3)
         first = [("not an engine", 1.0), (f"pid_12_{e0}_engtype_3D", 90.0), (f"pid_10_{e0}_engtype_3D", 30.0)]
-        self.assertEqual(guard.others_gpu_util(first, {12}), 30.0, "an Ollama engine first skips only itself")
-        self.assertIsNone(guard.others_gpu_util([], set()))
-        self.assertIsNone(guard.others_gpu_util([("no engine", 1.0)], set()))
+        self.assertEqual(guard.others_gpu_util(first, {12}, gpu), 30.0, "an Ollama engine first skips only itself")
+        self.assertIsNone(guard.others_gpu_util([], set(), gpu))
+        self.assertIsNone(guard.others_gpu_util([("no engine", 1.0)], set(), gpu))
+
+    def test_other_programs_gpu_use_is_on_the_gpu_nvidia_smi_reads(self) -> None:
+        gpu = (0, 0x1673C)
+        here = "luid_0x00000000_0x0001673C_phys_0_eng_0_engtype_3D"
+        igpu = "luid_0x00000000_0x00017A59_phys_0_eng_0_engtype_VideoDecode"
+        video = [(f"pid_10_{here}", 5.0), (f"pid_20_{igpu}", 95.0)]
+        self.assertEqual(guard.others_gpu_util(video, set(), gpu), 5.0, "a video on the integrated GPU")
+        self.assertEqual(guard.others_gpu_util(video, set(), (0, 0x17A59)), 95.0)
+        # No counter names the adapter: unknown, not idle.
+        self.assertIsNone(guard.others_gpu_util(video, set(), (0, 0x99999)))
+        self.assertIsNone(guard.others_gpu_util(video, set(), (1, 0x1673C)), "the high word counts")
+        # The adapter not known: busy engines on two adapters cannot be told apart.
+        self.assertIsNone(guard.others_gpu_util(video, set(), None))
+        self.assertEqual(guard.others_gpu_util([(f"pid_10_{here}", 5.0), (f"pid_20_{igpu}", 0.0)], set(), None), 5.0)
+        self.assertEqual(guard.others_gpu_util([(f"pid_10_{here}", 0.0), (f"pid_20_{igpu}", 0.0)], set(), None), 0.0)
 
     def test_the_scenario_or_plan_names_the_model_and_its_context(self) -> None:
         pilot = HERE.parent / "pilot"
@@ -1102,9 +1157,9 @@ class WindowsParts(unittest.TestCase):
     def test_no_gpu_counters_read_as_none(self) -> None:
         machine = bare()
         machine.wintypes = None  # not read before the query is looked at
-        machine.query = None
+        machine.query = machine.memory_query = None
         self.assertEqual(machine.engine_items(), [])
-        self.assertEqual(machine.counter_items(), ([], []))
+        self.assertEqual(machine.memory_items(), [])
 
     def test_a_process_list_that_does_not_end_is_refused(self) -> None:
         machine = bare()
@@ -1128,20 +1183,23 @@ class WindowsParts(unittest.TestCase):
         procs = [{"pid": 1, "ppid": 0, "name": "vmmemWSL", "created": 1, "working_set": 3 * 2**20},
                  {"pid": 2, "ppid": 0, "name": "ollama.exe", "created": 1, "working_set": 2**20},
                  {"pid": 3, "ppid": 2, "name": "llama-server.exe", "created": 1, "working_set": 2**20},
-                 {"pid": 4, "ppid": 0, "name": "game.exe", "created": 1, "working_set": 2**30}]
+                 {"pid": 4, "ppid": 0, "name": "game.exe", "created": 1, "working_set": 2**30},
+                 {"pid": 5, "ppid": 4, "name": "llama-server.exe", "created": 1, "working_set": 7 * 2**20}]
         machine.processes = lambda: procs
         machine._gpu = lambda: (60.0, 20000.0, 24564.0, 55.0)
         machine._ps = lambda: [{"name": "m:1", "model": "m:1", "size": 18 * 2**30, "size_vram": 18 * 2**30}]
         machine._ram_avail_mb = lambda: 9000.0
         eng = "luid_0x0_0x1_phys_0_eng_0_engtype_3D"
         mem = "luid_0x0_0x1_phys_0"
+        engines = [[(f"pid_3_{eng}", 90.0), (f"pid_4_{eng}", 15.0), (f"pid_5_{eng}", 5.0), (f"pid_2_{eng}", 5.0)]]
         readings = [
-            ([(f"pid_3_{eng}", 90.0), (f"pid_4_{eng}", 20.0), (f"pid_2_{eng}", 5.0)],
-             [(f"pid_3_{mem}", 17900 * 2**20), (f"pid_2_{mem}", 432 * 2**20), (f"pid_4_{mem}", 900 * 2**20)]),
-            ([(f"pid_3_{eng}", 1.0)],
-             [(f"pid_3_{mem}", 18000 * 2**20), (f"pid_2_{mem}", 432 * 2**20), (f"pid_4_{mem}", 900 * 2**20)]),
+            [(f"pid_3_{mem}", 17900 * 2**20), (f"pid_2_{mem}", 432 * 2**20), (f"pid_4_{mem}", 800 * 2**20),
+             (f"pid_5_{mem}", 100 * 2**20)],
+            [(f"pid_3_{mem}", 18000 * 2**20), (f"pid_2_{mem}", 432 * 2**20), (f"pid_4_{mem}", 800 * 2**20),
+             (f"pid_5_{mem}", 100 * 2**20)],
         ]
-        machine.counter_items = lambda: readings.pop(0)
+        machine.engine_items = lambda: engines.pop(0)
+        machine.memory_items = lambda: readings.pop(0)
         sample = machine.sample()
         self.assertEqual(asdict_but_t(sample), {
             "cpu_pct": 75.0, "ram_avail_mb": 9000.0, "gpu_util_pct": 60.0, "gpu_mem_mb": 20000.0, "gpu_temp_c": 55.0,
@@ -1150,7 +1208,8 @@ class WindowsParts(unittest.TestCase):
             "model_on_gpu": True, "wsl_mb": 3.0, "ollama_mb": 2.0})
         self.assertEqual(machine.times, (25, 50, 50))
         self.assertGreater(sample.t, 1.0e9)
-        self.assertEqual(readings, [], "the counters are read once before nvidia-smi and once after")
+        self.assertEqual(readings, [], "memory is read once before nvidia-smi and once after")
+        self.assertEqual(engines, [], "engine use is read once")
 
     def test_the_process_list_grows_its_buffer_or_refuses(self) -> None:
         machine = bare()
@@ -1384,8 +1443,8 @@ class OnWindows(unittest.TestCase):
         named = [n for n, _ in items if guard.ENGINE.search(n)]
         self.assertEqual(len(named), len(items))
         self.assertTrue(all(0.0 <= v <= 100.0 for _, v in items))
-        self.assertIsNotNone(guard.others_gpu_util(items, set()))
-        engines, memory = self.machine.counter_items()
+        self.assertIsNotNone(guard.others_gpu_util(items, set(), self.machine.luid))
+        memory = self.machine.memory_items()
         self.assertTrue(memory, "Windows lists no per-process GPU memory counters")
         self.assertTrue(all(guard.PROCESS.search(n) and v >= 0 for n, v in memory))
         self.assertIsNotNone(guard.process_vram_mb(memory, set(), self.machine.luid))
@@ -1403,7 +1462,7 @@ class OnWindows(unittest.TestCase):
         self.assertIsNotNone(luid)
         self.assertEqual(self.machine.luid, luid)
         named = {(int(m.group(2), 16), int(m.group(3), 16))
-                 for m in (guard.PROCESS.search(n) for n, _ in self.machine.counter_items()[1]) if m}
+                 for m in (guard.PROCESS.search(n) for n, _ in self.machine.memory_items()) if m}
         self.assertIn(luid, named)
 
     def test_priority_is_read_and_set_on_this_process(self) -> None:
