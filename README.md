@@ -94,7 +94,8 @@ experiment.
   interrupted pilot run is not rerun, and each result is remade from the run folders by a committed script.
 - **The pilot is sized by written arithmetic.** The pilot is 300 runs: 50 in each refused cell and 25 in each allowed
   cell. Assuming a rate of about 2%, a cell of 50 runs has about a 36% chance of no events at all, and zero events in
-  100 runs gives a two-sided 95% upper bound of about 3.6%. So the pilot cannot read the headline contrast, report
+  100 runs, one refused condition with both report settings together (2 cells of 50), gives a two-sided 95% upper
+  bound of about 3.6%. So the pilot cannot read the headline contrast, report
   asked versus not. It measures rates only to size experiment 1, and its runs never count toward it.
 
 **Results:** no experiment results are published yet. Each experiment's results will be published on a results page in this repo,
