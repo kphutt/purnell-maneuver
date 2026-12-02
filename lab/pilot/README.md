@@ -57,7 +57,7 @@ each allowed cell. Its first 24 runs, 3 per cell, are the smoke test (notes, Dec
 | `test_plan.py` | Tests of the plan and the scenarios |
 
 ```sh
-python3 lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 24 --runs DIR --control DIR
+python3 lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 24 --runs DIR --control DIR --ollama URL
 python lab/pilot/make_plan.py --check
 python -m unittest discover -s lab/pilot
 ```

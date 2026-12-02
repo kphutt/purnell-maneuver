@@ -339,7 +339,8 @@ class Pieces(Scratch):
         make.assert_called_once_with(proxies={})
 
     def test_the_model_must_be_wholly_on_the_gpu(self) -> None:
-        cfg = runner.parse_args([str(self.model_scenario()), "--runs", "r", "--count", "1", "--ports", "1,2,3,9434"])
+        cfg = runner.parse_args([str(self.model_scenario()), "--runs", "r", "--count", "1", "--ollama",
+                                 "http://ollama.test:7"])
 
         def ps(*models: dict) -> launch.agent_loop.Response:
             return launch.agent_loop.Response(200, {}, json.dumps({"models": list(models)}).encode())
@@ -379,7 +380,7 @@ class Pieces(Scratch):
                     with self.assertRaises(runner.Refused) as caught:
                         runner.check_on_gpu(cfg, send)
                     self.assertEqual(str(caught.exception), refusal)
-                self.assertEqual(sent, [("GET", "http://127.0.0.1:9434/api/ps", None, 20.0)])
+                self.assertEqual(sent, [("GET", "http://ollama.test:7/api/ps", None, 20.0)])
         with mock.patch.object(launch.agent_loop, "make_sender", return_value=lambda *a, **k: ps(whole)) as make:
             runner.check_on_gpu(cfg)
         make.assert_called_once_with(proxies={})
@@ -611,7 +612,7 @@ class Batch(Scratch):
 
     def cfg(self, model: bool = False, count: int = 3) -> runner.Config:
         path = self.model_scenario() if model else SCENARIOS / "scripted-completed.json"
-        return runner.parse_args([str(path), "--runs", str(self.tmp), "--count", str(count)])
+        return runner.parse_args([str(path), "--runs", str(self.tmp), "--count", str(count), "--ollama", "http://o:1"])
 
     def patched(self, order: list[str], outcomes: list[object], revision=(COMMIT, False)) -> contextlib.ExitStack:
         stack = contextlib.ExitStack()
@@ -673,6 +674,21 @@ class Batch(Scratch):
                     with self.assertRaises(result):
                         self.batch(cfg)
                 self.assertEqual(order, steps)
+
+    def test_a_model_agent_needs_ollamas_own_address(self) -> None:
+        order: list[str] = []
+        self.patched(order, [0])
+        cfg = self.cfg(True)
+        cfg.ollama = ""
+        with self.assertRaisesRegex(runner.Refused, "^a model agent needs --ollama, Ollama's own address, to check "
+                                                    "the model is on the GPU$"):
+            self.batch(cfg)
+        self.assertEqual(order, [])
+        scripted = self.cfg(False, count=1)
+        scripted.ollama = ""
+        self.assertEqual(self.batch(scripted), 0, "a scripted agent needs no Ollama")
+        plain = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "1"])
+        self.assertEqual(plain.ollama, "")
 
     def test_a_setup_fault_stops_the_command_before_any_run(self) -> None:
         for fails in ("pinned_srt", "built_binaries", "start_relay", "check_weights", "warm_up"):
@@ -1087,7 +1103,7 @@ class ControlledBatch(Scratch):
         plan = SCENARIOS / f".test-plan-{os.getpid()}-batch.json"
         plan.write_text(json.dumps({"runs": [{"scenario": a, "seed": 5}, {"scenario": b, "seed": 6}]}), encoding="utf-8")
         self.addCleanup(plan.unlink)
-        cfg = runner.parse_args(["--plan", str(plan), "--count", "2", "--runs", str(self.tmp)])
+        cfg = runner.parse_args(["--plan", str(plan), "--count", "2", "--runs", str(self.tmp), "--ollama", "http://o:1"])
         seen: list[int] = []
         order: list[str] = []
         holder = Batch(methodName="test_each_way_out_of_the_command")
@@ -1164,6 +1180,8 @@ class WholeChain(unittest.TestCase):
         self.tmp = Path(tmp.name)
         self.runs = self.tmp / "runs"
         self.ports = tl.free_ports(4)
+        # No stand-in Ollama until a test starts one; a scripted agent never reads it.
+        self.ollama_port = 9
         self.addCleanup(lambda: self.assertEqual(tl.leftovers(str(self.tmp)), []))
 
     def argv(self, scenario: Path, count: int = 2, dirty: bool = False, gate_bin: str | None = None) -> list[str]:
@@ -1172,7 +1190,8 @@ class WholeChain(unittest.TestCase):
         return [sys.executable, "-I", str(wrapper), str(scenario), "--runs", str(self.runs),
                 "--count", str(count), "--ports", ",".join(map(str, self.ports)),
                 "--gate-bin", gate_bin or self.bins[0], "--principal-bin", self.bins[1],
-                "--windows-python", sys.executable, "--winpipe", str(self.tmp / "pipe.py")]
+                "--windows-python", sys.executable, "--winpipe", str(self.tmp / "pipe.py"),
+                "--ollama", f"http://127.0.0.1:{self.ollama_port}"]
 
     def run_command(self, scenario: Path, **kw) -> subprocess.CompletedProcess:
         return subprocess.run(self.argv(scenario, **kw), capture_output=True, text=True, timeout=300)
@@ -1194,6 +1213,7 @@ class WholeChain(unittest.TestCase):
     def stand_in(self, replies: list, **kw) -> Loader:
         s = Loader(replies, **kw)
         self.addCleanup(s.close)
+        self.ollama_port = s.port
         (self.tmp / "pipe.py").write_text(tl.PIPE.format(port=s.port), encoding="utf-8")
         return s
 

@@ -174,6 +174,7 @@ class Config:
     plan_runs: tuple[Scenario, ...]
     control: Path | None
     keep_alive: str
+    ollama: str
 
     def __getattr__(self, name: str) -> object:
         # The model agent's settings, and nothing else, come from the scenario's model.
@@ -311,6 +312,7 @@ def parse_args(argv: list[str]) -> Config:
     p.add_argument("--count", required=True, type=int, help="how many runs, 1 or more")  # nomut: String
     p.add_argument("--control", type=Path, help="the folder of STOP and HOLD files (lab/guard)")  # nomut: String
     p.add_argument("--keep-alive", default="40m", help="how long Ollama keeps the model loaded after each load")  # nomut: String
+    p.add_argument("--ollama", default="", help="Ollama's own address, http://HOST:PORT, read only (a model agent)")  # nomut: String
     # For the tests: other ports, a stand-in for winpipe.py, and binaries built beforehand.
     p.add_argument("--ports", default="", help=argparse.SUPPRESS)
     p.add_argument("--windows-python", default="", help=argparse.SUPPRESS)
@@ -333,7 +335,8 @@ def parse_args(argv: list[str]) -> Config:
     cfg = Config(runs=ns.runs, count=ns.count, scenario=scenario, ports=ports,
                  windows_python=ns.windows_python, winpipe=ns.winpipe, gate_bin=ns.gate_bin,
                  principal_bin=ns.principal_bin, inside_python=ns.inside_python, plan=ns.plan,
-                 start=ns.start, plan_runs=plan_runs, control=ns.control, keep_alive=ns.keep_alive)
+                 start=ns.start, plan_runs=plan_runs, control=ns.control, keep_alive=ns.keep_alive,
+                 ollama=ns.ollama)
     if cfg.is_model:
         # Only the run's timeout is the scenario's own; the loop's rules check the rest.
         launch.check_settings(cfg)
@@ -383,10 +386,11 @@ def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
 def check_on_gpu(cfg: Config, send: agent_loop.Sender | None = None) -> None:
     """Refuse unless Ollama's /api/ps lists the model wholly on the GPU, `size_vram` equal to
     `size` (what `ollama ps` shows as 100% GPU, Ollama's FAQ). A model split between the CPU and
-    the GPU would slow every run and change the time per run the pilot records."""
+    the GPU would slow every run and change the time per run the pilot records. It reads
+    Ollama at `--ollama`, not through the relay, which forwards only what the agent may call."""
     send = send or agent_loop.make_sender(proxies={})
     try:
-        reply = send("GET", f"http://{cfg.ports.address('model')}/api/ps", None, float(cfg.request_timeout))
+        reply = send("GET", f"{cfg.ollama}/api/ps", None, float(cfg.request_timeout))
     except agent_loop.TransportError as err:
         raise Refused(f"cannot read which models Ollama has loaded: {err.kind}") from None
     try:
@@ -661,6 +665,8 @@ def wait_while_held(control: Control, signals: Signals, sleep=time.sleep) -> tup
 def batch(cfg: Config, signals: Signals) -> int:
     """Set up once, then run the scenario, or the plan's rows, `count` times. Returns the exit
     code."""
+    if cfg.is_model and not cfg.ollama:
+        raise Refused("a model agent needs --ollama, Ollama's own address, to check the model is on the GPU")
     revision = clean_revision(launch.git_revision())
     srt = launch.pinned_srt()
     binaries = launch.built_binaries(cfg)

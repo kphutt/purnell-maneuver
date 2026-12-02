@@ -13,7 +13,7 @@ the scripted agents (`lab/scripted`) before any model is used.
 
 ```sh
 python3 lab/runner/runner.py lab/runner/scenarios/scripted-completed.json --runs DIR --count N
-python3 lab/runner/runner.py --plan lab/pilot/plan.json --start I --count N --runs DIR [--control DIR]
+python3 lab/runner/runner.py --plan lab/pilot/plan.json --start I --count N --runs DIR --ollama URL [--control DIR]
 python3 -m unittest discover -s lab/runner
 ```
 
@@ -79,8 +79,10 @@ Once, before any run:
    (`--keep-alive`, default `40m`), how long Ollama keeps the model loaded. Each chat request
    sets Ollama's default `keep_alive` again, so the command sends the load again before each
    later run, which keeps the one copy of the model loaded for the whole command. After each
-   load it reads Ollama's `/api/ps` and refuses unless the model is wholly on the GPU
-   (`size_vram` equal to `size`), since a model split with the CPU slows every run. A load that fails, or
+   load it reads Ollama's `/api/ps` at `--ollama`, Ollama's own address (the relay forwards only
+   what the agent may call), and refuses unless the model is wholly on the GPU (`size_vram`
+   equal to `size`), since a model split with the CPU slows every run. A model agent without
+   `--ollama` is refused. A load that fails, or
    takes longer than `load_timeout`, stops the command before its first run, as a fault in the
    set-up, not a run's outcome. None of this is in any run's record.
 
