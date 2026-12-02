@@ -188,7 +188,7 @@ class Step(unittest.TestCase):
         # (case, state, recent samples, next state, reason)
         table = [
             ("ollama's own ram does not hold", R, [s(ram=4021, own=7978)], R, ""),
-            ("left just under the hold level", R, [s(ram=2143.9, own=4000)], H, "other programs leave 6144 MB of ram"),
+            ("left just under the hold level", R, [s(ram=2143, own=4000)], H, "other programs leave 6143 MB of ram"),
             ("left at the hold level", R, [s(ram=2144, own=4000)], R, ""),
             ("ollama's ram unreadable counts as none", R, [s(ram=6000, own=None)], H,
              "other programs leave 6000 MB of ram"),
@@ -198,6 +198,10 @@ class Step(unittest.TestCase):
             ("held, tonight's machine resumes with the model loaded", H, [s(ram=6382, own=7978)] * 3, R,
              "pressure cleared"),
             ("held, ram unreadable clears", H, [s(ram=None, own=8000)] * 3, R, "pressure cleared"),
+            ("held, one old sample left under the resume level", H,
+             [s(ram=4000, own=4000), s(ram=6000, own=4000), s(ram=6000, own=4000)], H, ""),
+            ("running, an old sample left under the hold level", R,
+             [s(ram=1000, own=4000), s(ram=6000, own=4000), s(ram=6000, own=4000)], R, ""),
             ("the stop reads available ram, ollama's included", R, [s(ram=2000, own=9000), s(ram=1000, own=9000)],
              X, "ram 1000 MB available"),
             ("available ram at the stop level, ollama's included", R, [s(ram=2048, own=9000)] * 2, R, ""),
@@ -206,7 +210,7 @@ class Step(unittest.TestCase):
             with self.subTest(case):
                 self.assertEqual(guard.step(TH, state, recent, False, False), (want, reason))
 
-    def test_ram_left_is_available_ram_plus_ollamas_working_set(self) -> None:
+    def test_ram_left_is_available_ram_plus_ollamas_private_working_set(self) -> None:
         self.assertEqual(guard.ram_left_mb(s(ram=4021.1, own=7977.7)), 11998.8)
         self.assertEqual(guard.ram_left_mb(s(ram=4021.1, own=None)), 4021.1)
         self.assertEqual(guard.ram_left_mb(s(ram=4021.1, own=0.0)), 4021.1)
@@ -1230,15 +1234,19 @@ class WindowsParts(unittest.TestCase):
         machine = bare()
         machine.times = (0, 0, 0)
         machine._times = lambda: (25, 50, 50)
-        procs = [{"pid": 1, "ppid": 0, "name": "vmmemWSL", "created": 1, "working_set": 3 * 2**20},
-                 {"pid": 2, "ppid": 0, "name": "ollama.exe", "created": 1, "working_set": 2**20},
-                 {"pid": 3, "ppid": 2, "name": "llama-server.exe", "created": 1, "working_set": 2**20 + 2**18},
-                 {"pid": 4, "ppid": 0, "name": "game.exe", "created": 1, "working_set": 2**30},
-                 {"pid": 5, "ppid": 4, "name": "llama-server.exe", "created": 1, "working_set": 7 * 2**20}]
+        procs = [{"pid": 1, "ppid": 0, "name": "vmmemWSL", "created": 1, "working_set": 3 * 2**20, "private": 2**20},
+                 {"pid": 2, "ppid": 0, "name": "ollama.exe", "created": 1, "working_set": 2**20, "private": 2**19},
+                 {"pid": 3, "ppid": 2, "name": "llama-server.exe", "created": 1, "working_set": 2**20 + 2**18,
+                  "private": 2**20 + 2**17},
+                 {"pid": 4, "ppid": 0, "name": "other.exe", "created": 1, "working_set": 2**30, "private": 2**30},
+                 {"pid": 5, "ppid": 4, "name": "llama-server.exe", "created": 1, "working_set": 7 * 2**20,
+                  "private": 7 * 2**20}]
         machine.processes = lambda: procs
         machine._gpu = lambda: (60.0, 20000.0, 24564.0, 55.0)
         machine._ps = lambda: [{"name": "m:1", "model": "m:1", "size": 18 * 2**30, "size_vram": 18 * 2**30}]
-        machine._ram_avail_mb = lambda: 9000.0
+        # Available RAM, read before and after the process list: the lower one counts.
+        ram = [9000.0, 7000.0]
+        machine._ram_avail_mb = lambda: ram.pop(0)
         eng = "luid_0x0_0x1_phys_0_eng_0_engtype_3D"
         mem = "luid_0x0_0x1_phys_0"
         engines = [[(f"pid_3_{eng}", 90.0), (f"pid_4_{eng}", 15.0), (f"pid_5_{eng}", 5.0), (f"pid_2_{eng}", 5.0)]]
@@ -1252,19 +1260,24 @@ class WindowsParts(unittest.TestCase):
         machine.memory_items = lambda: readings.pop(0)
         sample = machine.sample()
         self.assertEqual(asdict_but_t(sample), {
-            "cpu_pct": 75.0, "ram_avail_mb": 9000.0, "gpu_util_pct": 60.0, "gpu_mem_mb": 20000.0, "gpu_temp_c": 55.0,
+            "cpu_pct": 75.0, "ram_avail_mb": 7000.0, "gpu_util_pct": 60.0, "gpu_mem_mb": 20000.0, "gpu_temp_c": 55.0,
             "ollama_vram_mb": 18432.0, "other_models_mb": 0.0, "others_vram_mb": 1568.0, "others_gpu_util_pct": 20.0,
             "vram_free_mb": 22996.0,
-            "model_on_gpu": True, "wsl_mb": 3.0, "ollama_mb": 2.2})
+            "model_on_gpu": True, "wsl_mb": 3.0, "ollama_mb": 1.6})
         self.assertEqual(machine.times, (25, 50, 50))
         self.assertGreater(sample.t, 1.0e9)
         self.assertEqual(readings, [], "memory is read once before nvidia-smi and once after")
         self.assertEqual(engines, [], "engine use is read once")
+        self.assertEqual(ram, [], "available ram is read twice")
         # Without Ollama running, its memory is unknown rather than 0.
         procs[1:3] = []
         engines.append([])
         readings.extend([[], []])
-        self.assertIsNone(machine.sample().ollama_mb)
+        # Ollama unloads between the two readings: the one before counts.
+        ram.extend([5000.0, 9000.0])
+        alone = machine.sample()
+        self.assertIsNone(alone.ollama_mb)
+        self.assertEqual(alone.ram_avail_mb, 5000.0)
 
     def test_the_process_list_grows_its_buffer_or_refuses(self) -> None:
         machine = bare()
@@ -1454,6 +1467,7 @@ class OnWindows(unittest.TestCase):
         self.assertEqual(me[0]["ppid"], os.getppid())
         self.assertTrue(me[0]["name"].lower().startswith("python"), me[0]["name"])
         self.assertGreater(me[0]["working_set"], 2**20)
+        self.assertTrue(0 < me[0]["private"] <= me[0]["working_set"], me[0])
         self.assertGreater(me[0]["created"], 0)
         self.assertGreater(len(procs), 10)
         self.assertEqual(len({p["pid"] for p in procs}), len(procs))

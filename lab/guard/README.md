@@ -33,7 +33,8 @@ projector. If it cannot work that out it refuses to start. Then it starts the co
 
 1. Samples the machine: system CPU, available RAM, the GPU's utilisation, memory used and
    temperature (`nvidia-smi`), the dedicated GPU memory of Ollama's processes, other programs'
-   GPU memory and GPU use, and the memory of the WSL VM (`vmmemWSL`) and of Ollama's processes.
+   GPU memory and GPU use, the memory of the WSL VM (`vmmemWSL`), and the private working set
+   of Ollama's processes.
 2. Lowers the priority of any target process it has not lowered yet (see Priority).
 3. Decides: run, hold or stop (see Thresholds). Each change writes or removes its file in the
    control folder, and is logged with its reason.
@@ -96,11 +97,14 @@ busy, the figure is unknown.
 Ollama's model runner keeps several GB of host RAM while the model is loaded, even wholly on
 the GPU, and holds it until Ollama unloads the model. Counted against available RAM, that
 memory held the pilot until each unload. So the hold and the resume read the RAM other
-programs leave: available RAM plus the working set of Ollama's processes, the same processes
-the GPU memory above counts as Ollama's. With no Ollama process, it is available RAM alone.
+programs leave: available RAM plus the private working set of Ollama's processes (the pages
+no other process shares), the same processes the GPU memory above counts as Ollama's. With
+no Ollama process running, nothing is added. Available RAM is read just before and just after
+the process list, and the lower reading kept, so memory Ollama frees in between (an unload)
+is not counted twice.
 
-The stop does not read this. It reads available RAM alone, Ollama's included, so it stays a
-floor on the whole machine, whoever fills it.
+The stop does not read this. It reads available RAM alone, Ollama's included: it stops when
+available RAM is under `--ram-stop-mb` for `--stop-samples` samples in a row, whoever fills it.
 
 ## The control folder
 
@@ -131,8 +135,8 @@ idle model.
 ## Thresholds
 
 Every threshold is a flag with the default below (`--cpu-hold 95`, and so on). Each resume level
-sits under its hold level, so the state does not flap, and a resume needs every condition under
-its resume level for a whole window. CPU and other programs' GPU use count as a mean over a whole
+sits on the safe side of its hold level (under it, or for RAM above it), so the state does not
+flap, and a resume needs every condition past its resume level for a whole window. CPU and other programs' GPU use count as a mean over a whole
 window, so a short burst holds nothing.
 
 | Flag | Default | Does | Rests on |
@@ -203,8 +207,7 @@ processes, RAM, CPU times and GPU engine counters) and changes only its own prio
   failures.
 - On a machine with two NVIDIA GPUs, or one DXGI cannot read, the GPU nvidia-smi reads is not
   known for certain, so other programs' GPU memory is always unknown and the guard always holds.
-- With the model loaded, available RAM can sit anywhere above the stop level without a hold,
-  since Ollama's own memory holds nothing. Only the stop guards that range, and a stop is final.
-- A working set counts pages the processes share once for each process, so the RAM other
-  programs leave can read a little high.
+- While Ollama's processes hold memory, available RAM can sit anywhere above the stop level
+  without a hold, since their private working set holds nothing. Only the stop guards that
+  range, and a stop is final.
 - Lowering `vmmemWSL` needs admin rights, which the guard does not ask for.
