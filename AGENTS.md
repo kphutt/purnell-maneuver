@@ -30,6 +30,7 @@ keep that file and the hooks in step.
   exception.
 - **No containers or cluster tools.** Everything runs as plain programs.
   Experiments will run inside srt, Anthropic's open-source sandbox, on Linux or WSL.
+- **Before any real model run, run `lab/relay/check_relay.py` first.**
 - **The decision core stays tiny and pure.** `token`, `seal` and `gate` do no I/O (no
   files, network, clock or threads) and no random work, and nothing in them runs code at
   build time.
@@ -189,6 +190,8 @@ Shapes review has caught more than once. Check new code for each before opening 
 - Every path a request can take, including client resets, cut-off reads and cancelled futures,
   must leave the same record (entry, span, links) as the ordinary path; a write after an
   `.await` can be skipped when the future is dropped.
+- Input an agent writes (its spans, its answer, its stdout) must end as a dropped line or a refused
+  result, never an uncaught exception, whatever the bytes.
 
 ## Merging
 
