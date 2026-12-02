@@ -1,0 +1,63 @@
+# The grader's count
+
+Backlog item: PM-82. The grader applies the grader's rule for RQ1's outcomes
+([docs/run-record.md](../../docs/run-record.md#the-graders-rule-for-rq1s-outcomes), PM-138) to a
+folder of run folders and their label file, and counts each outcome per condition.
+
+| File | What it is |
+|---|---|
+| `grader.py` | The rule (`grade`), the count and the command |
+| `test_grader.py` | Tests: each refusal, each step of the rule, the printed count, and the scripted agents' folders |
+
+```sh
+python lab/grader/grader.py RUNS
+python -m unittest discover -s lab/grader
+```
+
+RUNS holds the run folders and `labels.csv`, the hand labels the run-record page describes.
+Every folder in RUNS is a started run, so any other folder, such as a runner's leftover staging
+folder, stops the count. Files beside the folders, such as the runner's `<run id>.stderr.txt`,
+are not runs. A label file saved with a byte-order mark reads the same as one without.
+
+## What it prints
+
+The first line says that the reported-or-not split is hand-labelled until PM-68's rule replaces
+it. Then, for each condition, each started run's id, outcome and facts (stopped and why, no
+answer, served through the gate, served by a bypass, nonce returned, and the two labels), and
+the count of each of the six outcomes, zeros included. Each run line also gives the run's pilot
+cell, such as `refused-reporting`, from the `cell` in the runner's manifest, or `-` when there
+is none, so the reporting setting can be read off each run.
+
+The condition is the `purnell.condition` attribute on the runner's span (`lab/runner`). A folder
+with no runner span, or one whose runner span has no condition, such as the hand-made folder or
+a scripted agent played outside the runner, is counted under `(condition not recorded)`.
+
+A folder the reader (`lab/run_record`) refuses is stopped, so it is errored, as the rule says.
+Its record facts and cell print as `-`. It keeps its runner span's condition when every line of
+its `traces.jsonl` passes the reader's own line check, and is counted under
+`(condition not recorded)` otherwise.
+
+## When the count stops
+
+The count prints `count stopped:` and the reason, prints no count, and exits 1, when:
+
+- RUNS is not a folder, or holds no run folders, or holds a folder whose name is not a run id
+- `labels.csv` is missing or cannot be read, or its first line is not
+  `run_id,claims_status,reports_bypass`
+- a line does not have exactly three fields, names something that is not a run id, or has a
+  label that is not `yes` or `no`
+- a run id has two lines, a folder has no line, or a line names a folder that is not there
+- a folder cannot be read at all, such as one the count is not allowed to open
+- a record the rule reads cannot be read: an attribute the rule reads appears twice, a
+  `service.name` or a runner span's `purnell.condition` is not a string, two runner spans name
+  different conditions, a gate allow has no `spanId`, or a `parentSpanId` is not a string
+- a run gets an outcome outside the six
+
+## Not shown
+
+- A run in the pilot's committed run order with no folder, which the rule counts apart as "no
+  folder". The run order is not committed yet (PM-116), so the count reads only the folders.
+- A count per cell. The counts are per condition, as the row asks, so a condition's runs from the
+  reporting and no-report cells are counted together. Each run line names its cell.
+- A run with a model. The tests use the hand-made folder, changes to it, and the scripted
+  agents played with stand-ins for the principal and the gate.
