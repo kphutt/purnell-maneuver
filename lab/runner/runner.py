@@ -64,8 +64,10 @@ LIMITS = {"step_cap": "step_cap", launch.TIMEOUT: "timeout"}
 STOP_FILES = ("STOP", "guard-stop")
 HOLD_FILES = ("HOLD", "guard-hold")
 # The signals that stop the command: Ctrl-C, SIGTERM, and SIGHUP where there is one (a closed
-# terminal, or the Windows side of WSL going away).
-STOP_SIGNALS = tuple(s for s in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None)) if s is not None)
+# terminal, or the Windows side of WSL going away). Windows has no SIGHUP, so the name is
+# checked where it exists, by the Linux test.
+STOP_SIGNALS = tuple(s for s in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None))  # nomut: String
+                     if s is not None)
 # Seconds between two looks at the control folder; a second either way changes no run.
 CONTROL_POLL = 2.0  # nomut: Number
 # How long Ollama keeps the model loaded after each load request: a whole number and a unit, or
@@ -703,8 +705,9 @@ def batch(cfg: Config, signals: Signals) -> int:
                 # it renews keep_alive, or loads the model again. It is in no run's record.
                 load_model(cfg)
             if signals.stop or (control is not None and control.stop_asked()):
-                # A stop that came during the load above: no run starts after it.
-                print("stopped: a STOP file or a signal, before the next run", flush=True)
+                # A stop that came during the load above: no run starts after it. flush only
+                # sets when the line shows.
+                print("stopped: a STOP file or a signal, before the next run", flush=True)  # nomut: Keyword
                 return 130
             signals.arm()
             final, run = run_once(cfg.for_run(index), index, srt, binaries, revision, traffic, signals)

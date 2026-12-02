@@ -259,7 +259,8 @@ def model_need_mb(size_bytes: int, model_info: dict, num_ctx: int, margin_mb: fl
     total_heads = sum(heads) if isinstance(heads, list) else (heads or 0) * (layers or 0)
     if not (total_heads and width and size_bytes > 0 and num_ctx > 0):
         raise ValueError(f"cannot size the model: {arch} gives no head counts or key and value lengths")
-    kv = total_heads * width * KV_BYTES * num_ctx
+    # In floats, so a broken formula overflows rather than growing an integer without end.
+    kv = float(total_heads) * width * KV_BYTES * num_ctx
     return round((size_bytes + kv) / MIB + margin_mb, 1)
 
 
@@ -275,7 +276,8 @@ def gpu_view(used_mb: float | None, total_mb: float | None, ps: list[dict] | Non
     mine = [m for m in ps if model in (m.get("name"), m.get("model"))]
     on_gpu = None
     if mine:
-        on_gpu = all(m.get("size_vram", 0) >= m.get("size", 0) > 0 for m in mine)
+        on_gpu = all(isinstance(m.get("size"), int) and m["size"] > 0 and m.get("size_vram") == m["size"]
+                     for m in mine)
     if used_mb is None or total_mb is None:
         return ollama, None, None, on_gpu
     others = max(0.0, round(used_mb - ollama, 1))
@@ -621,7 +623,8 @@ class WindowsMachine:
             # Reached only if Windows has no GPU engine counters.
             self.query = None  # nomut: Keyword
         else:
-            self.pdh.PdhCollectQueryData(self.query)
+            # Primes the rate counter; a later reading works without it, one sample late.
+            self.pdh.PdhCollectQueryData(self.query)  # nomut: FuncCall
 
     def _times(self) -> tuple[int, int, int]:
         # The call reads three times; a fourth argument is never read.
@@ -843,7 +846,8 @@ def main(argv: list[str], platform: str = sys.platform, machine_of=None, start=s
     if priorities.lowered:
         print("refused: a guard left priorities lowered; run --restore first", file=sys.stderr)
         return 2
-    guard = Guard(th, ns.control, ns.log, machine, priorities, None, sleep=sleep, say=say)
+    # The command is given once it starts, below.
+    guard = Guard(th, ns.control, ns.log, machine, priorities, None, sleep=sleep, say=say)  # nomut: Keyword
     try:
         guard.prepare()
     except OSError as err:

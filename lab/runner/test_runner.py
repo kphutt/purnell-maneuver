@@ -349,6 +349,8 @@ class Pieces(Scratch):
         timeout = launch.agent_loop.TransportError("TimeoutError", "timed out")
         table = [
             (ps(whole), None),
+            (ps({**whole, "size": 1, "size_vram": 1}), None),
+            (ps({**whole, "size_vram": 99}, whole), "the model is not wholly on the GPU: 99 of its 100 bytes are"),
             (ps({**whole, "name": "x"}), None),
             (ps({**whole, "model": "x"}), None),
             (ps({**whole, "size_vram": 99}), "the model is not wholly on the GPU: 99 of its 100 bytes are"),
@@ -556,6 +558,10 @@ class Pieces(Scratch):
         with contextlib.redirect_stdout(out):
             self.assertEqual(runner.report(folder, run, 0, 1), 1)
         self.assertTrue(out.getvalue().startswith(f"refused {folder}: notes.txt"))
+
+    @unittest.skipUnless(hasattr(signal, "SIGHUP"), "only where there is a SIGHUP")
+    def test_sighup_stops_the_command_as_sigterm_does(self) -> None:
+        self.assertEqual(runner.STOP_SIGNALS, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP))
 
     def test_signals_interrupt_once_armed_and_only_note_once_held(self) -> None:
         before = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
@@ -833,7 +839,8 @@ class Plans(Scratch):
         ]
         if outcome is not None:
             lines.append(json.dumps({"resourceSpans": [{"resource": {"attributes": [
-                {"key": "service.name", "value": {"stringValue": "runner"}}]},
+                {"key": "service.name", "value": {"stringValue": "test-api"}}]}, "scopeSpans": []}, {
+                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "runner"}}]},
                 "scopeSpans": [{"spans": [{"spanId": "2" * 16, "attributes": [{"key": "other", "value": {"intValue": 1}}]},
                                           span]}]}]}))
         (folder / "traces.jsonl").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -857,6 +864,7 @@ class Plans(Scratch):
         self.folder(runs, "p", 2, "interrupted")
         self.folder(runs, "other", 3, "answered")
         (runs / "loose.txt").write_text("")
+        (runs / "-unreadable").mkdir()  # sorts first
         (runs / ("c" * 32)).mkdir()
         (runs / ("c" * 32) / "manifest.json").write_text("{", encoding="utf-8")
         self.assertEqual(runner.rows_held(runs, "p"), {0: "answered", 1: "step_cap", 2: "interrupted"})
@@ -887,6 +895,13 @@ class Plans(Scratch):
         self.assertEqual(go(2, 2).start, 2)
         empty = self.tmp / "empty"
         self.assertEqual(runner.parse_args(["--plan", str(plan), "--count", "1", "--runs", str(empty)]).start, 0)
+        with self.assertRaisesRegex(runner.Refused, "^row 0 of the plan is not in "):
+            runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "1", "--runs", str(empty)])
+        cut = self.tmp / "cut"
+        self.folder(cut, name, 0, "interrupted")
+        with self.assertRaisesRegex(runner.Refused, "^row 0 of the plan was interrupted; run it again first, "
+                                                    "with --start 0$"):
+            runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "1", "--runs", str(cut)])
         for raw in (b"{", b"\xff"):
             bad = self.plan_file({})
             bad.write_bytes(raw)

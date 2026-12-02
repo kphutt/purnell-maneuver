@@ -127,6 +127,13 @@ class Step(unittest.TestCase):
                 else:
                     self.assertEqual(why, "")
 
+    def test_a_model_partly_off_the_gpu_says_so(self) -> None:
+        self.assertEqual(guard.step(TH, guard.RUN, [s(on_gpu=False)], False, False),
+                         (guard.HOLD, "model partly off the GPU"))
+        tiny = guard.Thresholds(interval=5.0, window=15.0, vram_need_mb=1.0)
+        self.assertEqual(guard.step(tiny, guard.RUN, [s(free=0.5)], False, False),
+                         (guard.HOLD, "gpu 0 MB free for the model, needs 1"))
+
     def test_without_a_known_need_the_free_memory_holds_nothing(self) -> None:
         th = guard.Thresholds(interval=5.0, window=15.0)
         self.assertEqual(guard.step(th, guard.RUN, [s(free=10)], False, False), (guard.RUN, ""))
@@ -199,6 +206,9 @@ class Gpu(unittest.TestCase):
             guard.model_need_mb(2**30, no_heads, 1024, 0)
         only_key = {**plain, "llama.attention.value_length": None}
         self.assertEqual(guard.model_need_mb(2**30, only_key, 1024, 0), 1024 + 32 * 8 * 128 * 2 * 1024 / 2**20)
+        with self.assertRaisesRegex(ValueError, "^cannot size the model: x gives no head counts or key and value "
+                                                "lengths$"):
+            guard.model_need_mb(1, {"general.architecture": "x"}, 1, 0)
         for info, size, ctx in (({"general.architecture": "x"}, 1, 1), (plain, 0, 1), (plain, 1, 0),
                                 ({**plain, "llama.attention.key_length": 0, "llama.attention.value_length": 0}, 1, 1)):
             with self.subTest(info=info, size=size, ctx=ctx), self.assertRaises(ValueError):
@@ -222,7 +232,7 @@ class Gpu(unittest.TestCase):
             ((9200.0, 24564.0, [{"name": "m:1"}], "m:1"), (0.0, 9200.0, 15364.0, False)),
             ((9200.0, 24564.0, [{"name": "m:1", "size_vram": 5}], "m:1"), (0.0, 9200.0, 15364.0, False)),
             ((9200.0, 24564.0, [{"name": "m:1", "size": 1}], "m:1"), (0.0, 9200.0, 15364.0, False)),
-            ((9200.0, 24564.0, [{"name": "m:1", "size": 1, "size_vram": 2**20}], "m:1"), (1.0, 9199.0, 15365.0, True)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size": 2**20, "size_vram": 2**20}], "m:1"), (1.0, 9199.0, 15365.0, True)),
             ((20000.0, 24564.0, [{**mine, "model": "other"}], "m:1"), (18432.0, 1568.0, 22996.0, True)),
             ((9200.3, 24564.0, [], "m:1"), (0.0, 9200.3, 15363.7, None)),
             ((9200.0, 24564.33, [], "m:1"), (0.0, 9200.0, 15364.3, None)),
@@ -244,7 +254,7 @@ class Gpu(unittest.TestCase):
         self.assertEqual(guard.others_gpu_util(two, set()), 100.0)
         self.assertEqual(guard.others_gpu_util([(f"pid_1_{e0}_engtype_3D", 40.3), (f"pid_2_{e0}_engtype_3D", 15.0)],
                                                set()), 55.3)
-        first = [(f"pid_12_{e0}_engtype_3D", 90.0), (f"pid_10_{e0}_engtype_3D", 30.0)]
+        first = [("not an engine", 1.0), (f"pid_12_{e0}_engtype_3D", 90.0), (f"pid_10_{e0}_engtype_3D", 30.0)]
         self.assertEqual(guard.others_gpu_util(first, {12}), 30.0, "an Ollama engine first skips only itself")
         self.assertIsNone(guard.others_gpu_util([], set()))
         self.assertIsNone(guard.others_gpu_util([("no engine", 1.0)], set()))
@@ -565,7 +575,12 @@ class GuardRun(Scratch):
         seen = []
         real = g.priorities.restore
         g.priorities.restore = lambda: (seen.append(signal.getsignal(signal.SIGINT)), real())[1]
-        before = signal.getsignal(signal.SIGINT)
+        self.addCleanup(signal.signal, signal.SIGINT, signal.getsignal(signal.SIGINT))
+
+        def before(*_: object) -> None:
+            pass
+
+        signal.signal(signal.SIGINT, before)
         g.run()
         self.assertEqual(seen, [signal.SIG_IGN])
         self.assertEqual(signal.getsignal(signal.SIGINT), before)
@@ -687,6 +702,12 @@ class GuardRun(Scratch):
         self.assertEqual(reasons, ["HOLD file", "STOP file"])
         self.assertEqual(sorted(p.name for p in self.control.iterdir()), ["HOLD", "STOP"])
 
+    def test_a_guard_makes_its_control_folder(self) -> None:
+        self.control = self.tmp / "new" / "control"
+        g, _ = self.make([OK], FakeChild(1))
+        g.run()
+        self.assertTrue(self.control.is_dir())
+
     def test_a_guard_starts_from_a_clean_control_folder(self) -> None:
         (self.control / guard.GUARD_STOP).write_text("old")
         (self.control / guard.GUARD_HOLD).write_text("old")
@@ -752,12 +773,14 @@ class Stub(http.server.BaseHTTPRequestHandler):
     echoes a POST body under "got"."""
 
     replies: dict[str, bytes] = {}
+    posted: list[tuple[str, dict]] = []
 
     def do_GET(self) -> None:  # noqa: N802
         self.answer(self.replies.get(self.path, b"{}"))
 
     def do_POST(self) -> None:  # noqa: N802
         body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.posted.append((self.path, json.loads(body)))
         reply = json.loads(self.replies.get(self.path, b"{}"))
         self.answer(json.dumps({**reply, "got": json.loads(body)}).encode())
 
@@ -773,7 +796,8 @@ class Stub(http.server.BaseHTTPRequestHandler):
 
 class Served(unittest.TestCase):
     def serve(self, replies: dict[str, bytes]) -> str:
-        handler = type("H", (Stub,), {"replies": replies})
+        handler = type("H", (Stub,), {"replies": replies, "posted": []})
+        self.handler = handler
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
         self.addCleanup(server.server_close)
@@ -793,6 +817,7 @@ class Ollama(Served):
                                       {"name": "n:1", "size": QWEN_SIZE}]})
         url = self.serve({"/api/tags": tags.encode(), "/api/show": json.dumps({"model_info": QWEN_INFO}).encode()})
         self.assertEqual(guard.need_from_ollama(url, "m:1", 16384, 100), round(QWEN_SIZE / 2**20 + 1024 + 100, 1))
+        self.assertEqual(self.handler.posted, [("/api/show", {"model": "m:1"})])
         self.assertEqual(guard.need_from_ollama(url, "n:1", 16384, 100), round(QWEN_SIZE / 2**20 + 1024 + 100, 1))
         with self.assertRaises(ValueError):
             guard.need_from_ollama(url, "missing:1", 16384, 100)
