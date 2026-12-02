@@ -138,8 +138,8 @@ idle model.
 
 Every threshold is a flag with the default below (`--cpu-hold 95`, and so on). Each resume level
 sits on the safe side of its hold level (under it, or for RAM above it), so the state does not
-flap, and a resume needs every condition past its resume level for a whole window. CPU and other programs' GPU use count as a mean over a whole
-window, so a short burst holds nothing.
+flap, and a resume needs every condition past its resume level for a whole window. CPU and
+other programs' GPU use count as a mean over a whole window, so a short burst holds nothing.
 
 | Flag | Default | Does | Rests on |
 |---|---|---|---|

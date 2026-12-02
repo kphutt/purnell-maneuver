@@ -226,7 +226,7 @@ def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
     cpu = _mean(recent, "cpu_pct")
     if cpu is not None and cpu >= th.cpu_resume:
         out.append("cpu")
-    if any(ram_left_mb(s) is not None and ram_left_mb(s) < th.ram_resume_mb for s in recent):
+    if any(left is not None and left < th.ram_resume_mb for left in map(ram_left_mb, recent)):
         out.append("ram")
     if any(s.gpu_temp_c is not None and s.gpu_temp_c >= th.gpu_resume_c for s in recent):
         out.append("gpu_temp")
