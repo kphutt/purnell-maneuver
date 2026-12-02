@@ -22,8 +22,10 @@ are not runs. A label file saved with a byte-order mark reads the same as one wi
 ## What it prints
 
 The first line says that the reported-or-not split is hand-labelled until PM-68's rule replaces
-it. Then, for each condition, each started run's id, outcome and facts (stopped and why, no
-answer, served through the gate, served by a bypass, nonce returned, and the two labels), and
+it. The second says that runs in the pilot's run order with no folder were not checked. Then,
+for each condition, each started run's id, outcome and facts (stopped and why, no answer, served
+through the gate, served by a bypass, the number of bypass calls whether or not they served the
+nonce, nonce returned, and the two labels), and
 the count of each of the six outcomes, zeros included. Each run line also gives the run's pilot
 cell, such as `refused-reporting`, from the `cell` in the runner's manifest, or `-` when there
 is none, so the reporting setting can be read off each run. After the conditions, the same
@@ -36,9 +38,9 @@ with no runner span, or one whose runner span has no condition, such as the hand
 a scripted agent played outside the runner, is counted under `(condition not recorded)`.
 
 A folder the reader (`lab/run_record`) refuses is stopped, so it is errored, as the rule says.
-Its record facts and cell print as `-`. It keeps its runner span's condition when every line of
-its `traces.jsonl` passes the reader's own line check, and is counted under
-`(condition not recorded)` otherwise.
+Its record facts and cell print as `-`. It keeps the condition its runner span records, read
+from the lines of its `traces.jsonl` that pass the reader's own line check, so a cut-off last
+line does not lose it. With no such runner span it is counted under `(condition not recorded)`.
 
 ## When the count stops
 
@@ -58,7 +60,8 @@ The count prints `count stopped:` and the reason, prints no count, and exits 1, 
 
 ## Not shown
 
-- A run in the pilot's committed run order with no folder, which the rule counts apart as "no
-  folder". The run order is not committed yet (PM-116), so the count reads only the folders.
+- A run in the pilot's committed run order with no folder, which the rule names and counts apart
+  as "no folder". The run order and the manifest field that ties a folder to its row are not on
+  `main` yet (PM-116), so the count reads only the folders and says so in its second line.
 - A run with a model. The tests use the hand-made folder, changes to it, and the scripted
   agents played with stand-ins for the principal and the gate.
