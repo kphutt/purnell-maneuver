@@ -864,7 +864,12 @@ class FakeSock:
 
     def recv(self, n):
         self.asked.append(n)
-        return self.reads.pop(0) if self.reads else b""
+        if not self.reads or n == 0:
+            return b""
+        data = self.reads.pop(0)
+        if len(data) > n:  # like a real socket: never more than asked, the rest waits
+            self.reads.insert(0, data[n:])
+        return data[:n]
 
 
 class CloseGently(unittest.TestCase):
@@ -879,9 +884,14 @@ class CloseGently(unittest.TestCase):
 
     def test_no_read_asks_for_more_than_the_bytes_left(self):
         sock = FakeSock([b"x" * 100] * 10)
-        with mock.patch.object(relay, "DRAIN_BYTES", 250):
+        with mock.patch.object(relay, "DRAIN_BYTES", 201):
             relay.close_gently(sock)
-        self.assertEqual(sock.asked, [250, 150, 50])
+        self.assertEqual(sock.asked, [201, 101, 1])  # then the limit is spent, with no read of 0
+
+    def test_the_limits_are_1_mib_and_1_second(self):
+        # The limits are a tuning choice; changing them is a deliberate, reviewed edit.
+        self.assertEqual(relay.DRAIN_BYTES, 1 << 20)
+        self.assertEqual(relay.DRAIN_SECONDS, 1.0)
 
     def test_the_time_limit_runs_from_the_start_not_from_each_read(self):
         sock = FakeSock([b"x"] * 10)
@@ -890,6 +900,14 @@ class CloseGently(unittest.TestCase):
             relay.close_gently(sock)
         self.assertEqual(sock.timeouts, [0.75, 0.5])
         self.assertEqual(len(sock.asked), 2)
+
+    def test_no_read_starts_once_the_time_is_exactly_up(self):
+        sock = FakeSock([b"x"] * 10)
+        with (mock.patch.object(relay, "DRAIN_SECONDS", 1.0),
+              mock.patch.object(relay.time, "monotonic", side_effect=[0.0, 0.25, 1.0])):
+            relay.close_gently(sock)
+        self.assertEqual(sock.timeouts, [0.75])
+        self.assertEqual(len(sock.asked), 1)
 
     def test_a_socket_that_cannot_shut_down_is_not_read(self):
         sock = FakeSock([b"x"], shutdown_error=True)
