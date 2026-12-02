@@ -39,7 +39,7 @@ keep that file and the hooks in step.
   below).
 - **Every external setting the gate depends on must be committed and tested.** The first will
   be srt's settings for the sandbox around the agent. If a setting is missing or changed, the
-  request reader refuses rather than guesses.
+  gate refuses rather than guesses.
 - **Don't build for problems we don't have yet.**
 
 ## No build scripts, no proc-macros
