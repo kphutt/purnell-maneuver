@@ -612,6 +612,10 @@ def main(argv: list[str]) -> int:
     except Interrupted:
         print("interrupted before a run started; no folder made for it", file=sys.stderr)
         return 130
+    finally:
+        # The command is done. Python's own shutdown puts the default handlers back, so a late
+        # Ctrl-C or SIGTERM would end the process with no exit code of its own; ignore them.
+        launch.quiet()
 
 
 if __name__ == "__main__":  # pragma: no mutate

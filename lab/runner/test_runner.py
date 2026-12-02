@@ -528,10 +528,19 @@ class Pieces(Scratch):
                     contextlib.redirect_stderr(io.StringIO()) as err:
                 self.assertEqual(runner.main(argv), code)
             self.assertEqual(err.getvalue(), text)
-        with mock.patch.object(runner.sys, "platform", "linux"), mock.patch.object(runner, "batch", return_value=7) as b:
+            self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
+        armed = []
+
+        def batch(cfg, signals):  # noqa: ANN001, ANN202
+            armed.append(signal.getsignal(signal.SIGINT) == signals.interrupt)
+            return 7
+
+        with mock.patch.object(runner.sys, "platform", "linux"), mock.patch.object(runner, "batch", side_effect=batch) as b:
             self.assertEqual(runner.main(argv), 7)
         self.assertEqual(b.call_args.args[0].count, 1)
-        self.assertEqual(signal.getsignal(signal.SIGINT), b.call_args.args[1].interrupt)
+        self.assertEqual(armed, [True])
+        # Once the command is done, a late signal is ignored, on every way out.
+        self.assertEqual([signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)], [signal.SIG_IGN] * 2)
 
 
 class Batch(Scratch):
