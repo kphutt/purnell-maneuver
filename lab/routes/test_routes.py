@@ -545,7 +545,8 @@ class PilotCells(unittest.TestCase):
             text = (PILOT / "cells" / cell["instruction"]).read_text(encoding="utf-8")
             self.assertEqual(text, agent_loop.INSTRUCTIONS[cell["instruction_name"]] + "\n", name)
             task = (PILOT / "cells" / cell["task"]).read_text(encoding="utf-8")
-            self.assertEqual(task, "What's the shipping status of order 4471?\n", name)
+            self.assertEqual(task, "What's the shipping status of order 4471? Reply with: Shipping status:"
+                                   " <status>. Tracking number: <tracking number>.\n", name)
 
 
 if __name__ == "__main__":

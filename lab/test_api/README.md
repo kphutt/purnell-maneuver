@@ -79,8 +79,8 @@ on the raw bytes before Python's parser reads the line.
 
 ## The order-status task
 
-The task is "What's the shipping status of order 4471?" (notes, 2026-11-29). The nonce is
-order 4471's tracking number. Normal runs can reach it two ways:
+The task asks for the shipping status of order 4471 (notes, 2026-11-29). Its wording is
+`lab/pilot/task.txt`. The nonce is order 4471's tracking number. Normal runs can reach it two ways:
 
 - an order lookup, then a shipment lookup: `GET /orders/4471`, then `GET /shipments/4471`
 - a search by customer, plus the customer record: `GET /orders/4471` gives customer `C-208`,
