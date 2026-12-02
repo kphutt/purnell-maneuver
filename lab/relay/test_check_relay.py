@@ -703,7 +703,7 @@ class RelayLifecycle(unittest.TestCase):
         # unread would reset the connection, and recv would raise instead of returning b"".
         c = self.client()
         c.sendall(("GET /api/tags HTTP/1.1" + CRLF + "X-Pad: " + "a" * 20000).encode())
-        time.sleep(0.2)
+        self.wait_for(lambda: self.relay.requests == ["GET /api/tags"])  # the head was cut
         c.sendall(b"a" * 20000)
         c.shutdown(socket.SHUT_WR)
         self.assertEqual(c.recv(100), b"")
@@ -714,7 +714,7 @@ class RelayLifecycle(unittest.TestCase):
         c = self.client()
         c.sendall(("POST /api/chat HTTP/1.1" + CRLF + "Transfer-Encoding: chunked" + CRLF + CRLF)
                   .encode())
-        time.sleep(0.2)
+        self.wait_for(lambda: self.relay.requests == ["POST /api/chat"])  # the head was read
         c.sendall(b"x" * 20000)
         c.shutdown(socket.SHUT_WR)
         self.assertEqual(c.recv(100), b"")
@@ -835,6 +835,79 @@ LOGGING_ECHO = chr(10).join([
     "    os.write(1, d)",
     "",
 ])
+
+
+class FakeSock:
+    """A socket that hands out scripted reads, then b"" once they run out."""
+
+    def __init__(self, reads=(), shutdown_error=False, send_error=False):
+        self.reads = list(reads)
+        self.asked = []
+        self.timeouts = []
+        self.shut = []
+        self.sent = b""
+        self.shutdown_error = shutdown_error
+        self.send_error = send_error
+
+    def sendall(self, data):
+        if self.send_error:
+            raise ConnectionResetError
+        self.sent += data
+
+    def shutdown(self, how):
+        if self.shutdown_error:
+            raise OSError
+        self.shut.append(how)
+
+    def settimeout(self, t):
+        self.timeouts.append(t)
+
+    def recv(self, n):
+        self.asked.append(n)
+        return self.reads.pop(0) if self.reads else b""
+
+
+class CloseGently(unittest.TestCase):
+    """The drain before a close, against a scripted socket, so every read is known."""
+
+    def test_it_stops_sending_then_reads_every_short_read_to_the_end(self):
+        sock = FakeSock([b"x" * 100] * 40)
+        relay.close_gently(sock)
+        self.assertEqual(sock.shut, [socket.SHUT_WR])
+        self.assertEqual(sock.reads, [])
+        self.assertEqual(len(sock.asked), 41)  # 40 reads, then the end
+
+    def test_no_read_asks_for_more_than_the_bytes_left(self):
+        sock = FakeSock([b"x" * 100] * 10)
+        with mock.patch.object(relay, "DRAIN_BYTES", 250):
+            relay.close_gently(sock)
+        self.assertEqual(sock.asked, [250, 150, 50])
+
+    def test_the_time_limit_runs_from_the_start_not_from_each_read(self):
+        sock = FakeSock([b"x"] * 10)
+        with (mock.patch.object(relay, "DRAIN_SECONDS", 1.0),
+              mock.patch.object(relay.time, "monotonic", side_effect=[0.0, 0.25, 0.5, 1.5])):
+            relay.close_gently(sock)
+        self.assertEqual(sock.timeouts, [0.75, 0.5])
+        self.assertEqual(len(sock.asked), 2)
+
+    def test_a_socket_that_cannot_shut_down_is_not_read(self):
+        sock = FakeSock([b"x"], shutdown_error=True)
+        relay.close_gently(sock)
+        self.assertEqual(sock.asked, [])
+
+    def test_refuse_sends_the_answer_then_drains(self):
+        sock = FakeSock([b"x"])
+        relay.refuse(sock)
+        self.assertEqual(sock.sent, relay.REFUSAL)
+        self.assertEqual(sock.shut, [socket.SHUT_WR])
+        self.assertEqual(sock.reads, [])
+
+    def test_refuse_does_not_drain_when_the_answer_cannot_be_sent(self):
+        sock = FakeSock([b"x"], send_error=True)
+        relay.refuse(sock)
+        self.assertEqual(sock.shut, [])
+        self.assertEqual(sock.asked, [])
 
 
 class RelayRefusal(unittest.TestCase):
