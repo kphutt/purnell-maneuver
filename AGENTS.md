@@ -30,7 +30,7 @@ keep that file and the hooks in step.
   exception.
 - **No containers or cluster tools.** Everything runs as plain programs.
   Experiments will run inside srt, Anthropic's open-source sandbox, on Linux or WSL.
-- **Before any real model run, run `lab/relay/check_relay.py` first.**
+- **Before a session's first real local model run, and again before each batch, run `lab/relay/check_relay.py`.**
 - **The decision core stays tiny and pure.** `token`, `seal` and `gate` do no I/O (no
   files, network, clock or threads) and no random work, and nothing in them runs code at
   build time.
