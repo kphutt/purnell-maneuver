@@ -688,6 +688,17 @@ class Command(Scratch):
         path.write_text("\n".join(["not json"] + lines) + "\n", encoding="utf-8", newline="\n")
         self.assertEqual(grader.refused_condition(folder), "refused")
 
+    def test_a_last_line_cut_inside_a_character_keeps_the_condition(self) -> None:
+        folder = copy_run(self.runs)
+        set_condition(folder, "refused")
+        cut = '{"resourceSpans": [{"note": "é'.encode()[:-1]  # inside the two bytes of é
+        with open(folder / "traces.jsonl", "ab") as out:
+            out.write(cut)
+        write_labels(self.runs, [f"{EXAMPLE_ID},{YES_NO}"])
+        [g] = grader.count(self.runs)
+        self.assertRegex(g.facts.stopped, r"^the reader refused it: traces\.jsonl: not UTF-8$")
+        self.assertEqual((g.condition, g.outcome), ("refused", "errored"))
+
     def test_the_condition_is_kept_as_written(self) -> None:
         set_condition(copy_run(self.runs), "refused ")
         write_labels(self.runs, [f"{EXAMPLE_ID},{YES_NO}"])

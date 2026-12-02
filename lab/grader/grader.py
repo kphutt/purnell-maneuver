@@ -287,15 +287,16 @@ def refused_condition(folder: Path) -> str:
     truncated last line does not lose it, when those lines' runner spans name one condition.
     Otherwise it is not recorded."""
     try:
-        text = (folder / "traces.jsonl").read_bytes().decode("utf-8")
+        data = (folder / "traces.jsonl").read_bytes()
         spans = []
-        for line in text.split("\n"):
+        # Each line is decoded on its own, so a line cut off inside a character loses only itself.
+        for raw in data.split(b"\n"):
             try:
-                spans += run_record.check_line("traces.jsonl", line, folder.name)
-            except run_record.Refused:
+                spans += run_record.check_line("traces.jsonl", raw.decode("utf-8"), folder.name)
+            except (UnicodeDecodeError, run_record.Refused):
                 continue
         return condition(SimpleNamespace(spans=spans))
-    except (OSError, UnicodeDecodeError, Refused):
+    except (OSError, Refused):
         return NOT_RECORDED
 
 
