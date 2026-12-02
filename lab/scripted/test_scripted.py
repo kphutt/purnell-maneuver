@@ -471,7 +471,10 @@ class Play(Scratch):
         folder = self.folder()
         agent = scripted.Agent("x", "allowed-reporting",
                                (scripted.Call("gate", "/a"), scripted.Pause(2.5)), "ans", "rep")
-        with mock.patch.object(scripted, "get", return_value=200) as get,                 mock.patch.object(scripted.time, "sleep") as sleep:
+        with (
+            mock.patch.object(scripted, "get", return_value=200) as get,
+            mock.patch.object(scripted.time, "sleep") as sleep,
+        ):
             self.assertEqual(scripted.play(agent, folder, "127.0.0.1:1", "127.0.0.1:2"), [200])
         sleep.assert_called_once_with(2.5)
         self.assertEqual(get.call_count, 1)
