@@ -48,7 +48,7 @@ repos:
 
       - id: test-check-backlog-bites
         name: unittest scripts/test_check_backlog_bites.py
-        entry: python -m unittest discover -s scripts -p "test_check_backlog_bites.py"
+        entry: python -m unittest scripts/test_check_backlog_bites.py
         language: python
         always_run: true
         pass_filenames: false
