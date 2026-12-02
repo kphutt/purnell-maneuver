@@ -40,7 +40,7 @@ for sub in ("shakedown", "agent", "gate-service"):
     sys.path.insert(0, str(ROOT / "lab" / sub))
 import runner  # noqa: E402
 import test_agent_loop as tal  # noqa: E402
-import test_end_to_end as e2e  # noqa: E402  (its `grade` is the rule, until PM-82's script lands)
+import test_end_to_end as e2e  # noqa: E402  (its `grade` is lab/grader's, the rule's one copy)
 import test_launch as tl  # noqa: E402
 
 launch = runner.launch

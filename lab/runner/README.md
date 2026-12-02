@@ -169,7 +169,8 @@ folder is left. No test calls a real model.
 
 ## Not shown / limits
 
-- A run of a real model. It waits for the maintainer's yes.
+- A run of a real model in this folder's tests. Real runs through the runner are recorded in the
+  notes, not here.
 - The pilot's scenarios and plan live in `lab/pilot`, not here.
 - Every manifest field but the five above. PM-129 adds the rest, such as `plan_tag` and
   `packages`, before experiment 1's plan.

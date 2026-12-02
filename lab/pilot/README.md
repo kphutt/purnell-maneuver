@@ -110,6 +110,6 @@ runner loads it at the runs' `num_ctx` and renews its `keep_alive` before each l
 
 ## Not shown
 
-- A run of any cell. The smoke test (PM-116) runs them, after the maintainer's go.
+- The pilot's results. They are recorded in the notes, not here.
 - Off-task calls in an allowed cell other than the order-status routes, such as a bypass
   path sent to the gate. The gate refuses any call its token does not list.
