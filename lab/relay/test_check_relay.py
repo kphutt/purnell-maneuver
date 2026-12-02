@@ -400,10 +400,44 @@ class RelayShape(unittest.TestCase):
         sock.return_value.close.assert_called_once_with()
         sock.return_value.listen.assert_not_called()
 
-    def test_the_direct_tries_dial_ollamas_own_address(self):
-        got = {name: (cfg["network"]["allowedDomains"], at) for name, cfg, at in cr.tries([])}
-        self.assertEqual(got["2-loopback"], (["127.0.0.1:11434"], "127.0.0.1:11434"))
-        self.assertEqual(got["3-loopback+allowLocalBinding"], (["127.0.0.1:11434"], "127.0.0.1:11434"))
+    def test_no_try_allows_or_dials_ollamas_own_address(self):
+        tried = cr.tries(["10.0.0.1"])
+        got = {name: (cfg["network"]["allowedDomains"], at) for name, cfg, at in tried}
+        self.assertEqual(got["2-loopback"], (["127.0.0.1:11435"], "127.0.0.1:11435"))
+        self.assertEqual(got["3-loopback+allowLocalBinding"], (["127.0.0.1:11435"], "127.0.0.1:11435"))
+        for name, cfg, at in tried:
+            with self.subTest(name=name):
+                self.assertNotIn(cr.UPSTREAM, cfg["network"]["allowedDomains"])
+                self.assertNotEqual(at, cr.UPSTREAM)
+
+    def test_the_bind_probe_allows_reuse_as_the_relay_does(self):
+        with mock.patch.object(cr.socket, "socket") as sock:
+            self.assertFalse(cr.port_taken(("127.0.0.1", 1)))
+        sock.return_value.setsockopt.assert_called_once_with(cr.socket.SOL_SOCKET, cr.socket.SO_REUSEADDR, 1)
+        sock.return_value.close.assert_called_once_with()
+
+    def test_bad_settings_stop_the_check_before_any_request(self):
+        bad = json.loads(cr.SETTINGS.read_text())
+        bad["network"]["allowedDomains"].append("127.0.0.1:11434")
+        settings_path = Path(tempfile.mkdtemp()) / "srt-settings.json"
+        settings_path.write_text(json.dumps(bad))
+        ns = argparse.Namespace(all_tries=True, windows_python="")
+        with mock.patch.object(cr, "SETTINGS", settings_path), \
+                mock.patch.object(cr.sys, "platform", "linux"), \
+                mock.patch.object(cr.shutil, "which", return_value="/usr/bin/rg"), \
+                mock.patch.object(cr.check_srt, "pinned_tools", return_value=(Path("/n/v/bin/node"), Path("c"), "0")), \
+                mock.patch.object(cr, "gateways", return_value=["10.0.0.1"]), \
+                mock.patch.object(cr, "preflight") as preflight, \
+                mock.patch.object(cr, "run_inside") as inside, \
+                mock.patch.object(cr.relay, "Relay") as started, \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            with self.assertRaises(SystemExit) as stop:
+                cr.main_outside(ns)
+        self.assertEqual(str(stop.exception),
+                         "cannot run the check: the settings file breaks its rules; no request was sent")
+        self.assertIn("FAIL  settings  network.allowedDomains", out.getvalue())
+        for never in (preflight, inside, started):
+            never.assert_not_called()
 
     def test_winpipe_dials_only_windows_loopback(self):
         conn = mock.MagicMock()

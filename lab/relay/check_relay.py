@@ -242,7 +242,8 @@ def run_srt(cmd: list[str], timeout: float, popen=subprocess.Popen) -> tuple[int
 def tries(gws: list[str]) -> list[tuple[str, dict, str]]:
     """The three ways that did not reach the model, as (name, settings, model address).
 
-    Tries 2 and 3 dial Ollama's own address with no relay, as they were first run.
+    Tries 2 and 3 dial the relay's address before the relay starts, so nothing listens there.
+    No try allows Ollama's own address: in mirrored mode that would reach the model directly.
     """
     base = json.loads(SETTINGS.read_text())
     out = []
@@ -250,12 +251,10 @@ def tries(gws: list[str]) -> list[tuple[str, dict, str]]:
         cfg = json.loads(json.dumps(base))
         cfg["network"]["allowedDomains"] = [f"{gw}:11434"]
         out.append((f"1-windows-host-ip-{gw}", cfg, f"{gw}:11434"))
-    direct = json.loads(json.dumps(base))
-    direct["network"]["allowedDomains"] = [UPSTREAM]
-    out.append(("2-loopback", direct, UPSTREAM))
-    cfg = json.loads(json.dumps(direct))
+    out.append(("2-loopback", base, OLLAMA))
+    cfg = json.loads(json.dumps(base))
     cfg["network"]["allowLocalBinding"] = True
-    out.append(("3-loopback+allowLocalBinding", cfg, UPSTREAM))
+    out.append(("3-loopback+allowLocalBinding", cfg, OLLAMA))
     return out
 
 
@@ -276,6 +275,8 @@ def report_try(name: str, settings: dict, result: dict) -> None:
 def port_taken(address: tuple[str, int]) -> bool:
     """True when something already holds a loopback port the check must listen on."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # As the relay and the sentinel set it, so a port left in TIME_WAIT is not read as taken.
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     try:
         sock.bind(address)
     except OSError:
@@ -328,7 +329,9 @@ def main_outside(ns: argparse.Namespace) -> int:
     problems = settings_problems(cfg)
     for p in problems:
         print(f"  FAIL  settings  {p}")
-    failures += len(problems)
+    if problems:
+        # Settings that let more through could reach Ollama directly, so nothing is sent.
+        sys.exit("cannot run the check: the settings file breaks its rules; no request was sent")
     targets = refusal_targets(gws)
     # Before any call that could reach the model, the tries included.
     causes = preflight()

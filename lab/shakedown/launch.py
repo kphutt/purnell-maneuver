@@ -21,6 +21,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -61,7 +62,7 @@ TOKEN_MARGIN = 600  # nomut: Number
 STOP_WAIT = 5  # nomut: Number
 SERVICE = "launcher"
 # How a run ended, besides the loop's own stop reasons.
-TIMEOUT, INTERRUPTED, NO_RESULT = "timeout", "interrupted", "no_result"
+TIMEOUT, INTERRUPTED, NO_RESULT, SRT_FAILED = "timeout", "interrupted", "no_result", "srt_failed"
 LOOP_REASONS = ("answered", "step_cap", "model_error")
 # The keys of the line the loop prints, and no others (lab/agent/README.md).
 RESULT_KEYS = frozenset({"run_id", "answer", "stop_reason", "steps", "tool_calls"})
@@ -87,7 +88,7 @@ class Ports:
     bypass: int = 8403
     # The model's address for the agent: the relay's, never Ollama's own.
     model: int = relay.LISTEN[1]
-    # Ollama's own address, the relay's upstream, which srt denies.
+    # Ollama's own address, the relay's upstream, which srt denies. Fixed: winpipe.py dials it.
     ollama: int = relay.UPSTREAM[1]
 
     def address(self, name: str) -> str:
@@ -99,14 +100,18 @@ class Ports:
         return {Ports().address(n): self.address(n) for n in names}
 
 
+PORT = re.compile(r"[0-9]{1,5}")
+
+
 def parse_ports(text: str) -> Ports:
-    """The tests' --ports: 4 or 5 ports, gate, api, bypass, model and maybe Ollama's own, each
-    0 to 65535 (0 lets the OS pick), the relay apart from Ollama. Empty gives the committed ports."""
+    """The tests' --ports: 4 ports, gate, api, bypass and model, each 0 to 65535 (0 lets the OS
+    pick), the model's apart from Ollama's. Empty gives the committed ports. Ollama's own port
+    is not among them: winpipe.py dials only the relay's upstream, so it cannot move."""
     if text == "":
         return Ports()
     parts = text.split(",")
-    if len(parts) not in (4, 5) or not all(p.isdigit() and int(p) <= 65535 for p in parts):
-        raise Refused("--ports takes 4 or 5 ports, each 0 to 65535, split by commas")
+    if len(parts) != 4 or not all(PORT.fullmatch(p) and int(p) <= 65535 for p in parts):
+        raise Refused("--ports takes 4 ports, each 0 to 65535 in ASCII digits, split by commas")
     ports = Ports(*(int(p) for p in parts))
     if ports.model == ports.ollama:
         raise Refused(f"the relay may not listen on Ollama's own port, {ports.ollama}")
@@ -504,9 +509,15 @@ def sandboxed(run: Run, srt: tuple[Path, Path], settings: dict, command: str,
     out_file = run.agent_dir / "stdout.txt"  # nomut: String
     with open(out_file, "wb") as out, open(run.staging / f"{run.run_id}.stderr.txt", "wb") as err:
         run.started = True
-        run.srt = subprocess.Popen([str(node), str(cli), "--settings", str(settings_file), "-c",
-                                    command], stdout=out, stderr=err, cwd=ROOT,
-                                   start_new_session=True)
+        try:
+            run.srt = subprocess.Popen([str(node), str(cli), "--settings", str(settings_file),
+                                        "-c", command], stdout=out, stderr=err, cwd=ROOT,
+                                       start_new_session=True)
+        except OSError as failed:
+            # Node vanished, or cannot run: the run started, so its folder is still completed.
+            err.write(f"srt did not start: {failed}\n".encode("utf-8", "replace"))
+            run.outcome = SRT_FAILED
+            return
     try:
         run.srt_exit = run.srt.wait(timeout=timeout)
     except subprocess.TimeoutExpired:

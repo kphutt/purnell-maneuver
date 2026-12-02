@@ -89,14 +89,16 @@ class Pieces(unittest.TestCase):
     def test_test_ports_are_checked_before_anything_starts(self) -> None:
         self.assertEqual(launch.parse_ports(""), launch.Ports())
         self.assertEqual(launch.parse_ports("1,2,3,4"), launch.Ports(1, 2, 3, 4, 11434))
-        self.assertEqual(launch.parse_ports("1,2,3,4,65535"), launch.Ports(1, 2, 3, 4, 65535))
-        self.assertEqual(launch.parse_ports("0,0,0,0").model, 0)
-        for text in ("1,2,3", "1,2,3,4,5,6", "1,2,3,x", "1,2,3,65536", "1,2,3,-4", "1,2,3,"):
+        self.assertEqual(launch.parse_ports("0,0,0,65535").model, 65535)
+        # Ollama's port is not a setting: winpipe.py dials only the relay's upstream.
+        self.assertEqual(launch.parse_ports("1,2,3,4").ollama, launch.relay.UPSTREAM[1])
+        for text in ("1,2,3", "1,2,3,4,5", "1,2,3,4,5,6", "1,2,3,x", "1,2,3,65536", "1,2,3,-4", "1,2,3,",
+                     "1,2,3,²", "1,2,3,٤", "1,2,3, 4", "1,2,3,123456"):
             with self.subTest(text=text):
-                with self.assertRaisesRegex(launch.Refused, "^--ports takes 4 or 5 ports, each 0 to 65535"):
+                with self.assertRaisesRegex(launch.Refused, "^--ports takes 4 ports, each 0 to 65535 in ASCII digits"):
                     launch.parse_ports(text)
-        with self.assertRaisesRegex(launch.Refused, "^the relay may not listen on Ollama's own port, 9$"):
-            launch.parse_ports("1,2,3,9,9")
+        with self.assertRaisesRegex(launch.Refused, "^the relay may not listen on Ollama's own port, 11434$"):
+            launch.parse_ports("1,2,3,11434")
 
     def test_the_relay_listens_apart_from_ollama(self) -> None:
         self.assertEqual((launch.Ports().model, launch.Ports().ollama), (11435, 11434))
@@ -668,6 +670,23 @@ class Pieces(unittest.TestCase):
         # The first interrupt turns the rest off, before any clean-up starts.
         self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
+
+    def test_srt_that_cannot_start_is_a_started_run_with_its_cause(self) -> None:
+        from types import SimpleNamespace
+
+        staging = self.tmp / "staging"
+        staging.mkdir()
+        lab = SimpleNamespace(run_id=RUN_ID, srt_settings=staging / f"{RUN_ID}.srt-settings.json", close=lambda: None)
+        run = launch.Run(staging=staging, lab=lab)
+        run.agent_dir.mkdir()
+        launch.sandboxed(run, (self.tmp / "no-such-node", self.tmp / "cli.js"), {"network": {}}, "true", 5)
+        self.assertTrue(run.started)
+        self.assertIsNone(run.srt)
+        self.assertIsNone(run.srt_exit)
+        self.assertEqual(run.outcome, "srt_failed")
+        said = (staging / f"{RUN_ID}.stderr.txt").read_text(encoding="utf-8")
+        self.assertTrue(said.startswith("srt did not start: "), said)
+        run.stop_parts()
 
     def test_the_launch_refuses_anywhere_but_linux(self) -> None:
         err = io.StringIO()
