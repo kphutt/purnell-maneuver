@@ -333,6 +333,20 @@ class Gpu(unittest.TestCase):
             self.assertEqual(guard.process_vram_mb([("not a process", 1.0), (f"pid_5_{luid}", 2**20)], {5}, at), 1.0)
         self.assertEqual(guard.process_vram_mb(items, {27388}, (1, 0x1673C)), 0.0, "the high word counts")
 
+    def test_the_gpu_is_the_one_nvidia_adapter(self) -> None:
+        nv, amd, soft = 0x10DE, 0x1002, 0x1414
+        cases = [
+            ([], None),
+            ([(nv, 0, 0x1673C)], (0, 0x1673C)),
+            ([(nv, 0, 0x1673C), (amd, 0, 0x17A59), (soft, 0, 0x17A17)], (0, 0x1673C)),
+            ([(amd, 0, 0x17A59), (soft, 0, 0x17A17)], None),
+            ([(nv, 0, 0x1673C), (nv, 0, 0x1673C)], (0, 0x1673C)),
+            ([(nv, 0, 0x1673C), (nv, 1, 0x1673C)], None),
+        ]
+        for adapters, want in cases:
+            with self.subTest(adapters=adapters):
+                self.assertEqual(guard.pick_nvidia(adapters), want)
+
     def test_ollamas_memory_on_another_gpu_is_not_taken_from_this_ones(self) -> None:
         # This GPU uses 4000 MiB: the desktop 3000 and Ollama 1000. Ollama holds 3000 more on a
         # second adapter, which nvidia-smi's figure for this GPU leaves out.
@@ -349,6 +363,8 @@ class Gpu(unittest.TestCase):
         # An empty entry on a second adapter splits nothing.
         quiet = [items[0], ("pid_7_luid_0x00000000_0x0002AAAA_phys_0", 0.0)]
         self.assertEqual(guard.process_vram_mb(quiet, {7}, None), 1000.0)
+        one_byte = [items[0], ("pid_7_luid_0x00000000_0x0002AAAA_phys_0", 1.0)]
+        self.assertIsNone(guard.process_vram_mb(one_byte, {7}, None))
         # That holds whoever's memory sits on the second adapter: Ollama may be wholly on it.
         self.assertIsNone(guard.process_vram_mb(items[:1] + items[2:], {7}, None))
         self.assertIsNone(guard.process_vram_mb(items[:1] + items[2:], {8}, None))
@@ -1375,9 +1391,16 @@ class OnWindows(unittest.TestCase):
         self.assertIsNotNone(guard.process_vram_mb(memory, set(), self.machine.luid))
 
     def test_this_machines_one_nvidia_gpu_is_named_by_the_counters(self) -> None:
-        luid = guard.nvidia_luid()
-        if luid is None:
+        try:
+            listed = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=10).stdout
+        except OSError:
+            listed = ""
+        if len([line for line in listed.splitlines() if line.startswith("GPU ")]) != 1:
             self.skipTest("no single NVIDIA GPU on this machine")
+        adapters = guard.dxgi_adapters()
+        self.assertIn(0x1414, [vendor for vendor, _, _ in adapters], "Windows' software adapter")
+        luid = guard.nvidia_luid()
+        self.assertIsNotNone(luid)
         self.assertEqual(self.machine.luid, luid)
         named = {(int(m.group(2), 16), int(m.group(3), 16))
                  for m in (guard.PROCESS.search(n) for n, _ in self.machine.counter_items()[1]) if m}

@@ -352,43 +352,59 @@ def process_vram_mb(items: list[tuple[str, float]], ollama_pids: set[int],
     return round(sum(value for at, value in mine) / MIB, 1)
 
 
-def nvidia_luid() -> tuple[int, int] | None:
-    """The adapter id (high, low) of this machine's one NVIDIA GPU, from DXGI, the id Windows'
-    GPU counters name. None when DXGI cannot be read or lists no NVIDIA GPU or more than one,
-    since nvidia-smi's first GPU then cannot be told apart for certain."""
+def pick_nvidia(adapters: list[tuple[int, int, int]]) -> tuple[int, int] | None:
+    """The adapter id (high, low) of the one NVIDIA GPU among (vendor id, high, low) adapters.
+    None when there is no NVIDIA GPU or more than one, since nvidia-smi's first GPU then cannot
+    be told apart for certain."""
+    found = {(high, low) for vendor, high, low in adapters if vendor == NVIDIA}
+    return found.pop() if len(found) == 1 else None
+
+
+def dxgi_adapters() -> list[tuple[int, int, int]]:
+    """(vendor id, adapter id high, low) for each adapter DXGI lists, the id Windows' GPU
+    counters name. Empty when DXGI cannot be read."""
     import ctypes
+    import struct
 
-    class Desc(ctypes.Structure):
-        _fields_ = [("description", ctypes.c_wchar * 128), ("vendor", ctypes.c_uint), ("device", ctypes.c_uint),
-                    ("subsys", ctypes.c_uint), ("revision", ctypes.c_uint), ("video", ctypes.c_size_t),
-                    ("system", ctypes.c_size_t), ("shared", ctypes.c_size_t), ("low", ctypes.c_uint32),
-                    ("high", ctypes.c_int32), ("flags", ctypes.c_uint)]
-
-    def call(obj: ctypes.c_void_p, index: int, *types) -> object:  # noqa: ANN002
-        table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]
-        return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(table[index])
+    def call(obj: ctypes.c_void_p, slot: int, *types) -> object:  # noqa: ANN002
+        # A wrong slot calls another method with these arguments, which can crash Python
+        # rather than fail a test; the live test pins the slots that matter.
+        table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p)))[0]  # nomut: Number
+        return ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *types)(table[slot])
 
     # IDXGIFactory1's interface id.
     iid = (ctypes.c_ubyte * 16)(*bytes.fromhex("78ae0a776ff2ba4da829253c83d1b387"))
     factory = ctypes.c_void_p()
     try:
-        if ctypes.WinDLL("dxgi").CreateDXGIFactory1(iid, ctypes.byref(factory)) or not factory:
-            return None
+        if ctypes.WinDLL("dxgi").CreateDXGIFactory1(iid, ctypes.byref(factory)):
+            # Reached only if DXGI refuses a factory, which a test cannot cause.
+            return []  # pragma: no mutate
     except (OSError, AttributeError):
         # Reached only on a Windows without DXGI.
-        return None  # pragma: no mutate
-    found = set()
-    index = 0
+        return []  # pragma: no mutate
+    found = []
     adapter = ctypes.c_void_p()
+    # DXGI_ADAPTER_DESC1 on 64-bit Windows: a 128-character name, then the vendor id at byte
+    # 256 and the adapter id (low, high) at byte 296. A larger buffer reads the same.
+    desc = (ctypes.c_ubyte * 312)()  # nomut: Number
     # Slot 12 is EnumAdapters1, 10 GetDesc1 and 2 Release, in DXGI's fixed interface layout.
-    while not call(factory, 12, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p))(factory, index, ctypes.byref(adapter)):
-        desc = Desc()
-        if not call(adapter, 10, ctypes.POINTER(Desc))(adapter, ctypes.byref(desc)) and desc.vendor == NVIDIA:
-            found.add((desc.high & 0xFFFFFFFF, desc.low))
-        call(adapter, 2)(adapter)  # nomut: Number
-        index += 1
-    call(factory, 2)(factory)  # nomut: Number
-    return found.pop() if len(found) == 1 else None
+    # No machine has 64 adapters; the bound only keeps a broken enumeration from looping.
+    for index in range(64):  # nomut: Number
+        if call(factory, 12, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p))(factory, index, ctypes.byref(adapter)):
+            break
+        if not call(adapter, 10, ctypes.c_void_p)(adapter, desc):  # nomut: Number
+            (vendor,) = struct.unpack_from("<I", desc, 256)
+            low, high = struct.unpack_from("<II", desc, 296)
+            found.append((vendor, high, low))
+        # A missed release leaks one reference for the guard's life, which no test can see.
+        call(adapter, 2)(adapter)  # pragma: no mutate
+    call(factory, 2)(factory)  # pragma: no mutate
+    return found
+
+
+def nvidia_luid() -> tuple[int, int] | None:
+    """The adapter id (high, low) of this machine's one NVIDIA GPU, or None."""
+    return pick_nvidia(dxgi_adapters())
 
 
 def others_gpu_util(items: list[tuple[str, float]], ollama_pids: set[int]) -> float | None:
