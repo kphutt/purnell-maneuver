@@ -51,6 +51,9 @@ OLLAMA_NAMES = frozenset({"ollama.exe", "ollama app.exe", "llama-server.exe"})
 NVIDIA_QUERY = ["nvidia-smi", "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
                 "--format=csv,noheader,nounits"]
 MIB = 2**20
+# How far Ollama's processes may read above the GPU's whole use before the readings are taken
+# as not matching (another GPU's memory, or two readings taken apart while memory moved).
+MISMATCH_MB = 256.0
 # Bytes per element of an f16 KV cache.
 KV_BYTES = 2
 
@@ -114,6 +117,7 @@ class Sample:
     gpu_mem_mb: float | None
     gpu_temp_c: float | None
     ollama_vram_mb: float | None
+    other_models_mb: float | None
     others_vram_mb: float | None
     others_gpu_util_pct: float | None
     vram_free_mb: float | None
@@ -181,15 +185,20 @@ def short_of_vram(th: Thresholds, s: Sample) -> bool:
 
 def gpu_total_with_model(th: Thresholds, s: Sample) -> float:
     """The GPU memory in use once the model is loaded: what is used now when it is loaded,
-    otherwise other programs' share plus the model's need, so a load under way is not counted
-    twice."""
-    return s.gpu_mem_mb if s.model_on_gpu is True else s.others_vram_mb + th.vram_need_mb
+    otherwise other programs' share, Ollama's other models and the model's need, so a load
+    under way is not counted twice."""
+    if s.model_on_gpu is True:
+        return s.gpu_mem_mb
+    return s.others_vram_mb + s.other_models_mb + th.vram_need_mb
 
 
 def over_ceiling(th: Thresholds, s: Sample) -> bool:
     """The GPU would hold more than the ceiling, leaving the desktop too little."""
-    known = s.gpu_mem_mb if s.model_on_gpu is True else s.others_vram_mb
-    return known is not None and gpu_total_with_model(th, s) > th.vram_ceiling_mb
+    if s.model_on_gpu is True:
+        known = s.gpu_mem_mb is not None
+    else:
+        known = s.others_vram_mb is not None and s.other_models_mb is not None
+    return known and gpu_total_with_model(th, s) > th.vram_ceiling_mb
 
 
 def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
@@ -285,26 +294,29 @@ def model_need_mb(size_bytes: int, model_info: dict, num_ctx: int, margin_mb: fl
     return round((size_bytes + kv) / MIB + margin_mb, 1)
 
 
-def gpu_view(used_mb: float | None, total_mb: float | None, ps: list[dict] | None,
-             model: str, ollama: float | None) -> tuple[float | None, float | None, float | None, bool | None]:
+def gpu_view(used_mb: float | None, total_mb: float | None, ps: list[dict] | None, model: str,
+             ollama: float | None) -> tuple[float | None, float | None, float | None, bool | None, float | None]:
     """(Ollama's GPU memory, other programs', the memory free for the model, whether the
-    model is wholly on the GPU), from nvidia-smi's totals, Ollama's processes' own GPU memory
-    (`ollama`, from Windows' per-process counters) and Ollama's /api/ps. nvidia-smi gives no
-    per-process memory on this kind of driver ([N/A]), and /api/ps's `size_vram` leaves out
-    the KV cache and the CUDA context and lists no model while one loads, so other programs'
-    share is the total used less what Ollama's processes hold. `size_vram` only says whether
-    the model is wholly on the GPU. Unknown when any source is unreadable."""
+    model is wholly on the GPU, Ollama's other models' memory), from nvidia-smi's totals,
+    Ollama's processes' own GPU memory (`ollama`, from Windows' per-process counters) and
+    Ollama's /api/ps. nvidia-smi gives no per-process memory on this kind of driver ([N/A]),
+    and /api/ps's `size_vram` leaves out the KV cache and the CUDA context and lists no model
+    while one loads, so other programs' share is the total used less what Ollama's processes
+    hold. `size_vram` says whether the model is wholly on the GPU, and what other models
+    loaded in Ollama hold. Unknown when any source is unreadable, or when Ollama's processes
+    read more than the GPU's whole use."""
     if ps is None:
-        return None, None, None, None
+        return None, None, None, None, None
     mine = [m for m in ps if model in (m.get("name"), m.get("model"))]
+    foreign = round(sum(m["size_vram"] for m in ps if m not in mine and "size_vram" in m) / MIB, 1)
     on_gpu = None
     if mine:
         on_gpu = all(isinstance(m.get("size"), int) and m["size"] > 0 and m.get("size_vram") == m["size"]
                      for m in mine)
-    if used_mb is None or total_mb is None or ollama is None:
-        return ollama, None, None, on_gpu
+    if used_mb is None or total_mb is None or ollama is None or ollama - used_mb > MISMATCH_MB:
+        return ollama, None, None, on_gpu, foreign
     others = max(0.0, round(used_mb - ollama, 1))
-    return ollama, others, round(total_mb - others, 1), on_gpu
+    return ollama, others, round(total_mb - others - foreign, 1), on_gpu, foreign
 
 
 ENGINE = re.compile(r"pid_(\d+)_(luid_\w+?_phys_\d+_eng_\d+)_engtype_")
@@ -813,15 +825,18 @@ class WindowsMachine:
         now = self._times()
         cpu = cpu_pct(self.times, now)
         self.times = now
-        procs = self.processes()
-        util, used, total, temp = self._gpu()
-        pids = {p["pid"] for p in procs if p["name"].lower() in OLLAMA_NAMES}
+        # The per-process counters, nvidia-smi and the process list are read back to back, so
+        # Ollama's memory and the GPU's whole use come from the same moment.
         engines, memory = self.counter_items()
-        ollama_vram, others_vram, free, on_gpu = gpu_view(used, total, self._ps(), self.model,
-                                                          process_vram_mb(memory, pids))
+        util, used, total, temp = self._gpu()
+        procs = self.processes()
+        pids = {p["pid"] for p in procs if p["name"].lower() in OLLAMA_NAMES}
+        ollama_vram, others_vram, free, on_gpu, other_models = gpu_view(used, total, self._ps(), self.model,
+                                                                        process_vram_mb(memory, pids))
         # The time is for the log only.
         return Sample(t=round(time.time(), 3), cpu_pct=cpu, ram_avail_mb=self._ram_avail_mb(),  # nomut: Number
                       gpu_util_pct=util, gpu_mem_mb=used, gpu_temp_c=temp, ollama_vram_mb=ollama_vram,
+                      other_models_mb=other_models,
                       others_vram_mb=others_vram, others_gpu_util_pct=others_gpu_util(engines, pids),
                       vram_free_mb=free, model_on_gpu=on_gpu,
                       wsl_mb=memory_of(procs, VM_NAMES), ollama_mb=memory_of(procs, OLLAMA_NAMES))

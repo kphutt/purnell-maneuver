@@ -64,10 +64,12 @@ programs' GPU memory is the total used less the dedicated GPU memory of Ollama's
 `size_vram` leaves out the KV cache and the CUDA context, and while a model loads it lists no
 model at all, so the loading process's memory would read as other programs'. A process loading
 the model is one of Ollama's, so its memory counts as Ollama's from its first byte. `size_vram`
-only says whether the model is wholly on the GPU. When nvidia-smi, the per-process counters or
+says whether the model is wholly on the GPU, and what other models left loaded in Ollama hold,
+which is not free for the pilot's model. Ollama's processes reading more than the GPU's whole
+use (another GPU, or readings taken apart) count as unknown. When nvidia-smi, the per-process counters or
 `/api/ps` cannot be read, the figure is unknown, and a whole window of that holds the pilot.
-While the model is not loaded, the ceiling is judged on other programs' memory plus the
-model's need, so a load under way is not counted twice. Other programs' GPU use
+While the model is not loaded, the ceiling is judged on other programs' memory, Ollama's other
+models and the model's need, so a load under way is not counted twice. Other programs' GPU use
 comes from Windows' own per-process GPU engine counters (`\GPU Engine(*)\Utilization
 Percentage`): for each engine, the sum over every process but Ollama's, then the busiest
 engine. A game or a video on the GPU therefore holds the pilot, and Ollama's own work does not.

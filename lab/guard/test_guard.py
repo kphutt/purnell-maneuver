@@ -41,9 +41,9 @@ QWEN_SIZE = 17420433079
 
 def s(cpu: float | None = 10.0, ram: float | None = 20000.0, gpu: float | None = 50.0, *,
       others: float | None = 1000.0, util: float | None = 2.0, free: float | None = 23000.0,
-      on_gpu: bool | None = None, used: float | None = 2700.0) -> guard.Sample:
+      on_gpu: bool | None = None, used: float | None = 2700.0, other_models: float | None = 0.0) -> guard.Sample:
     return guard.Sample(t=0.0, cpu_pct=cpu, ram_avail_mb=ram, gpu_util_pct=90.0, gpu_mem_mb=used,
-                        gpu_temp_c=gpu, ollama_vram_mb=17000.0, others_vram_mb=others, others_gpu_util_pct=util,
+                        gpu_temp_c=gpu, ollama_vram_mb=17000.0, other_models_mb=other_models, others_vram_mb=others, others_gpu_util_pct=util,
                         vram_free_mb=free, model_on_gpu=on_gpu, wsl_mb=3000.0, ollama_mb=4000.0)
 
 
@@ -83,6 +83,10 @@ class Step(unittest.TestCase):
             ("loading the model would pass the ceiling", R, [s(others=3600)], False, False, H,
              "gpu memory would reach 23600 MB, over the 23552 MB ceiling"),
             ("loading the model would reach the ceiling", R, [s(others=3552)], False, False, R, ""),
+            ("loading beside another ollama model would pass the ceiling", R, [s(others=1000, other_models=2600)],
+             False, False, H, "gpu memory would reach 23600 MB, over the 23552 MB ceiling"),
+            ("other ollama models unreadable", R, [s(other_models=None)], False, False, R, ""),
+            ("the model loaded, used unreadable", R, [s(used=None, on_gpu=True)], False, False, R, ""),
             ("the model loaded, under the ceiling", R, [s(used=23552, on_gpu=True)], False, False, R, ""),
             ("the model loaded, over the ceiling", R, [s(used=23553, on_gpu=True, free=100)], False, False, H,
              "gpu memory would reach 23553 MB, over the 23552 MB ceiling"),
@@ -155,8 +159,8 @@ class Step(unittest.TestCase):
         mine = {"name": "m:1", "model": "m:1", "size": 18254670067, "size_vram": 18254670067}
 
         def sample(used: float, ps: list[dict], ollama_mb: float) -> guard.Sample:
-            own, others, free, on_gpu = guard.gpu_view(used, total, ps, "m:1", ollama_mb)
-            return s(used=used, others=others, free=free, on_gpu=on_gpu)
+            own, others, free, on_gpu, other_models = guard.gpu_view(used, total, ps, "m:1", ollama_mb)
+            return s(used=used, others=others, free=free, on_gpu=on_gpu, other_models=other_models)
 
         loaded = sample(desktop + ollama, [mine], ollama)
         self.assertEqual((loaded.gpu_mem_mb, loaded.others_vram_mb), (21807.0, 2969.0))
@@ -168,6 +172,12 @@ class Step(unittest.TestCase):
                 self.assertEqual(loading.others_vram_mb, desktop)
                 self.assertEqual(guard.holding(th, [loading] * 3), {})
                 self.assertEqual(guard.not_cleared(th, [loading] * 3), [])
+        # Another model of 11 GB left loaded in Ollama: the pilot's load would pass the ceiling.
+        other = {"name": "o:1", "model": "o:1", "size": 11 * 2**30, "size_vram": 11 * 2**30}
+        crowded = sample(desktop + 11264.0, [other], 11264.0)
+        self.assertEqual(crowded.others_vram_mb, desktop)
+        self.assertIn("vram_ceiling", guard.holding(th, [crowded] * 3))
+        self.assertIn("vram_need", guard.holding(th, [crowded] * 3))
         # Measured by size_vram alone, the same machine reads 4.4 GB of other programs and holds.
         size_only = sample(desktop + ollama, [mine], mine["size_vram"] / 2**20)
         self.assertGreater(size_only.others_vram_mb, th.others_vram_resume_mb)
@@ -260,32 +270,41 @@ class Gpu(unittest.TestCase):
 
     def test_other_programs_gpu_memory_is_the_total_less_what_ollamas_processes_hold(self) -> None:
         mine = {"name": "m:1", "model": "m:1", "size": 18 * 2**30, "size_vram": 18 * 2**30}
-        # (used, total, /api/ps, model, Ollama's processes' MB) -> (ollama, others, free for the model, on the GPU)
+        # (used, total, /api/ps, model, Ollama's processes' MB)
+        #   -> (ollama, others, free for the model, on the GPU, Ollama's other models)
         table = [
-            ((9200.0, 24564.0, [], "m:1", 0.0), (0.0, 9200.0, 15364.0, None)),
-            ((20000.0, 24564.0, [mine], "m:1", 18432.0), (18432.0, 1568.0, 22996.0, True)),
+            ((9200.0, 24564.0, [], "m:1", 0.0), (0.0, 9200.0, 15364.0, None, 0.0)),
+            ((20000.0, 24564.0, [mine], "m:1", 18432.0), (18432.0, 1568.0, 22996.0, True, 0.0)),
             # Ollama's processes hold more than size_vram: the KV cache and the CUDA context.
-            ((21807.0, 24564.0, [mine], "m:1", 18838.0), (18838.0, 2969.0, 21595.0, True)),
-            ((20000.0, 24564.0, [{**mine, "size_vram": 2**30}], "m:1", 1024.0), (1024.0, 18976.0, 5588.0, False)),
+            ((21807.0, 24564.0, [mine], "m:1", 18838.0), (18838.0, 2969.0, 21595.0, True, 0.0)),
+            ((20000.0, 24564.0, [{**mine, "size_vram": 2**30}], "m:1", 1024.0), (1024.0, 18976.0, 5588.0, False, 0.0)),
             ((20000.0, 24564.0, [{**mine, "name": "o:1", "model": "o:1"}], "m:1", 18432.0),
-             (18432.0, 1568.0, 22996.0, None)),
-            ((20000.0, 24564.0, [{**mine, "name": "alias"}], "m:1", 18432.0), (18432.0, 1568.0, 22996.0, True)),
-            ((20000.0, 24564.0, [{**mine, "model": "other"}], "m:1", 18432.0), (18432.0, 1568.0, 22996.0, True)),
-            ((100.0, 24564.0, [mine], "m:1", 18432.0), (18432.0, 0.0, 24564.0, True)),
-            ((None, 24564.0, [mine], "m:1", 18432.0), (18432.0, None, None, True)),
-            ((9200.0, None, [], "m:1", 0.0), (0.0, None, None, None)),
-            ((9200.0, 24564.0, [mine], "m:1", None), (None, None, None, True)),
-            ((9200.0, 24564.0, None, "m:1", 0.0), (None, None, None, None)),
+             (18432.0, 1568.0, 4564.0, None, 18432.0)),
+            ((20000.0, 24564.0, [{**mine, "name": "alias"}], "m:1", 18432.0), (18432.0, 1568.0, 22996.0, True, 0.0)),
+            ((20000.0, 24564.0, [{**mine, "model": "other"}], "m:1", 18432.0), (18432.0, 1568.0, 22996.0, True, 0.0)),
+            ((100.0, 24564.0, [mine], "m:1", 18432.0), (18432.0, None, None, True, 0.0)),
+            ((None, 24564.0, [mine], "m:1", 18432.0), (18432.0, None, None, True, 0.0)),
+            ((9200.0, None, [], "m:1", 0.0), (0.0, None, None, None, 0.0)),
+            ((9200.0, 24564.0, [mine], "m:1", None), (None, None, None, True, 0.0)),
+            ((9200.0, 24564.0, None, "m:1", 0.0), (None, None, None, None, None)),
             ((9200.0, 24564.0, [{"name": "m:1", "model": "m:1", "size": 0, "size_vram": 0}], "m:1", 0.0),
-             (0.0, 9200.0, 15364.0, False)),
-            ((9200.0, 24564.0, [{"name": "m:1"}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False)),
-            ((9200.0, 24564.0, [{"name": "m:1", "size_vram": 5}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False)),
-            ((9200.0, 24564.0, [{"name": "m:1", "size": 1}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False)),
-            ((9200.0, 24564.0, [{"name": "m:1", "size": 1, "size_vram": 1}], "m:1", 0.0), (0.0, 9200.0, 15364.0, True)),
-            ((9200.3, 24564.0, [], "m:1", 0.0), (0.0, 9200.3, 15363.7, None)),
-            ((9200.37, 24564.0, [], "m:1", 0.0), (0.0, 9200.4, 15363.6, None)),
-            ((9200.0, 24564.33, [], "m:1", 0.0), (0.0, 9200.0, 15364.3, None)),
-            ((9200.0, 24564.0, [], "m:1", 1.25), (1.25, 9198.8, 15365.2, None)),
+             (0.0, 9200.0, 15364.0, False, 0.0)),
+            ((9200.0, 24564.0, [{"name": "m:1"}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False, 0.0)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size_vram": 5}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False, 0.0)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size": 1}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False, 0.0)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size": 1, "size_vram": 1}], "m:1", 0.0), (0.0, 9200.0, 15364.0, True, 0.0)),
+            ((9200.3, 24564.0, [], "m:1", 0.0), (0.0, 9200.3, 15363.7, None, 0.0)),
+            ((9200.37, 24564.0, [], "m:1", 0.0), (0.0, 9200.4, 15363.6, None, 0.0)),
+            ((9200.0, 24564.33, [], "m:1", 0.0), (0.0, 9200.0, 15364.3, None, 0.0)),
+            ((9200.0, 24564.0, [], "m:1", 1.25), (1.25, 9198.8, 15365.2, None, 0.0)),
+            # Another model loaded in Ollama by hand: its memory is not free for the pilot's model.
+            ((13969.0, 24564.0, [{"name": "o:1", "size": 11 * 2**30, "size_vram": 11 * 2**30}], "m:1", 11000.0),
+             (11000.0, 2969.0, 10331.0, None, 11264.0)),
+            ((21000.0, 24564.0, [mine, {"name": "o:1", "size_vram": int(1.25 * 2**20)}], "m:1", 18000.0),
+             (18000.0, 3000.0, 21562.8, True, 1.2)),
+            # Ollama's processes reading more than the GPU's whole use: not to be believed.
+            ((9200.0, 24564.0, [], "m:1", 9456.0), (9456.0, 0.0, 24564.0, None, 0.0)),
+            ((9200.0, 24564.0, [], "m:1", 9456.1), (9456.1, None, None, None, 0.0)),
         ]
         for args, want in table:
             with self.subTest(args=args):
@@ -1071,7 +1090,8 @@ class WindowsParts(unittest.TestCase):
         sample = machine.sample()
         self.assertEqual(asdict_but_t(sample), {
             "cpu_pct": 75.0, "ram_avail_mb": 9000.0, "gpu_util_pct": 60.0, "gpu_mem_mb": 20000.0, "gpu_temp_c": 55.0,
-            "ollama_vram_mb": 18432.0, "others_vram_mb": 1568.0, "others_gpu_util_pct": 20.0, "vram_free_mb": 22996.0,
+            "ollama_vram_mb": 18432.0, "other_models_mb": 0.0, "others_vram_mb": 1568.0, "others_gpu_util_pct": 20.0,
+            "vram_free_mb": 22996.0,
             "model_on_gpu": True, "wsl_mb": 3.0, "ollama_mb": 2.0})
         self.assertEqual(machine.times, (25, 50, 50))
         self.assertGreater(sample.t, 1.0e9)
