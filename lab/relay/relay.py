@@ -207,21 +207,21 @@ DRAIN_BYTES = 1 << 20
 DRAIN_SECONDS = 1.0
 
 
-def close_gently(sock: socket.socket) -> None:
+def close_gently(sock: socket.socket, clock: Callable[[], float] = time.monotonic) -> None:
     """Stop sending, then read and drop what the client still sends, before the socket closes.
 
     Closing a socket with unread bytes resets the connection, and a reset can throw away
     what the client has not read yet, such as a 403. So this waits for the client to finish,
     up to DRAIN_BYTES or DRAIN_SECONDS, whichever comes first. It bounds bytes and time, not
     reads, because one read returns a few KB on Windows and up to 64 KB on Linux. A client
-    still sending past either limit may still see a reset.
+    still sending past either limit may still see a reset. `clock` is for the tests.
     """
     try:
         sock.shutdown(socket.SHUT_WR)
-        deadline = time.monotonic() + DRAIN_SECONDS
+        deadline = clock() + DRAIN_SECONDS
         left = DRAIN_BYTES
         while left > 0:
-            wait = deadline - time.monotonic()
+            wait = deadline - clock()
             if wait <= 0:
                 break
             sock.settimeout(wait)

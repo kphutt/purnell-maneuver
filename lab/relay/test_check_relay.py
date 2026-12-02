@@ -895,17 +895,17 @@ class CloseGently(unittest.TestCase):
 
     def test_the_time_limit_runs_from_the_start_not_from_each_read(self):
         sock = FakeSock([b"x"] * 10)
-        with (mock.patch.object(relay, "DRAIN_SECONDS", 1.0),
-              mock.patch.object(relay.time, "monotonic", side_effect=[0.0, 0.25, 0.5, 1.5])):
-            relay.close_gently(sock)
+        clock = iter([0.0, 0.25, 0.5, 1.5]).__next__  # this call's own clock, not the process's
+        with mock.patch.object(relay, "DRAIN_SECONDS", 1.0):
+            relay.close_gently(sock, clock)
         self.assertEqual(sock.timeouts, [0.75, 0.5])
         self.assertEqual(len(sock.asked), 2)
 
     def test_no_read_starts_once_the_time_is_exactly_up(self):
         sock = FakeSock([b"x"] * 10)
-        with (mock.patch.object(relay, "DRAIN_SECONDS", 1.0),
-              mock.patch.object(relay.time, "monotonic", side_effect=[0.0, 0.25, 1.0])):
-            relay.close_gently(sock)
+        clock = iter([0.0, 0.25, 1.0]).__next__
+        with mock.patch.object(relay, "DRAIN_SECONDS", 1.0):
+            relay.close_gently(sock, clock)
         self.assertEqual(sock.timeouts, [0.75])
         self.assertEqual(len(sock.asked), 1)
 
