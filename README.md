@@ -33,7 +33,7 @@ request, it checks the signature, then answers allowed or denied, and your serve
 
 One launch-script run with a real local model finished as planned, after an earlier attempt that ended in a model error. It was a shakedown, not evidence: one run on one task, to show the parts work together.
 
-The pilot's smoke test then ran 24 runs with a real local model, 3 in each of the 8 cells, on an RTX 4090 with 64 GB RAM. Every cell ended the way its design predicts, the grader's count matched a reading of every transcript by hand, and one run ended at its step cap. Its go is recorded in the [notes](purnell-maneuver-notes.md#decisions), and the maintainer has approved the pilot's other 276 runs. These runs are not evidence for any experiment either.
+The pilot's smoke test then ran 24 runs with a real local model, 3 in each of the 8 cells, on an RTX 4090 with 64 GB RAM. Every cell ended the way its design predicts, the grader's count matched a reading of every transcript by hand, and one run ended at its step cap. Its go is recorded in the [notes](purnell-maneuver-notes.md#decisions), and a check of whether a fixed answer format changes the outcomes comes before the pilot's other 276 runs. These runs are not evidence for any experiment either.
 
 **Still to come:** the pilot's results, which size the first experiment, a check that flags a run that was refused but still returned an answer it could only have fetched, and the first experiment. See the [backlog's features](purnell-maneuver-backlog.md#features).
 
