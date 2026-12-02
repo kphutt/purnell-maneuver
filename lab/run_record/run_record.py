@@ -9,8 +9,10 @@ folder, and exits 1 if any folder is refused. Standard library only.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 
 # The resource and record attribute that names the run, as in
@@ -43,6 +45,17 @@ OTLP_RECORDS: dict[str, tuple[str, str, str]] = {
 
 RECORD_FILES = frozenset(JSON_RECORDS) | frozenset(OTLP_RECORDS)
 
+# The runner's manifest (PM-56), written once at launch. A folder written before the runner,
+# such as the hand-made one or the shakedown's, has none and still loads.
+MANIFEST = "manifest.json"
+MANIFEST_KEYS = frozenset({"run_id", "created", "revision", "params"})
+REVISION_KEYS = frozenset({"commit", "dirty"})
+# A git commit id: SHA-1, or SHA-256 in a repository that uses it.
+COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+# A UTC time to the microsecond, as the runner writes it.
+CREATED = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z")
+KNOWN_FILES = RECORD_FILES | {MANIFEST}
+
 
 class Refused(ValueError):
     """The folder is not a run folder in the format."""
@@ -71,6 +84,8 @@ class RunRecord:
     nonce: str
     spans: list[Entry] = field(default_factory=list)
     log_records: list[Entry] = field(default_factory=list)
+    # None for a folder with no manifest.json. load always passes it, so the default is unread.
+    manifest: dict | None = None  # nomut: Keyword
 
 
 def is_run_id(value: object) -> bool:
@@ -152,6 +167,34 @@ def _read_json_record(path: Path, run_id: str) -> dict:
             raise Refused(f"{where}: {name} has the wrong type")
         if name in NON_EMPTY and value == "":
             raise Refused(f"{where}: {name} may not be empty")
+    return data
+
+
+def _read_manifest(path: Path, run_id: str) -> dict:
+    """The runner's manifest: exactly its four keys, the revision's two, and a params object."""
+    where = MANIFEST
+    data = _strict_json(_read_text(path), where)
+    if not isinstance(data, dict) or set(data) != MANIFEST_KEYS:
+        raise Refused(f"{where}: must be an object with exactly the keys {sorted(MANIFEST_KEYS)}")
+    if data["run_id"] != run_id:
+        raise Refused(f"{where}: run_id {data['run_id']!r} differs from the folder's {run_id}")
+    created = data["created"]
+    if not isinstance(created, str) or not CREATED.fullmatch(created):
+        raise Refused(f"{where}: created must be a UTC time, YYYY-MM-DDTHH:MM:SS.ffffffZ")
+    try:
+        datetime.fromisoformat(created)
+    except ValueError:
+        raise Refused(f"{where}: created {created!r} is not a real time") from None
+    revision = data["revision"]
+    if not isinstance(revision, dict) or set(revision) != REVISION_KEYS:
+        raise Refused(f"{where}: revision must be an object with exactly the keys"
+                      f" {sorted(REVISION_KEYS)}")
+    if not isinstance(revision["commit"], str) or not COMMIT.fullmatch(revision["commit"]):
+        raise Refused(f"{where}: revision.commit must be a commit id in lowercase hex")
+    if not isinstance(revision["dirty"], bool):
+        raise Refused(f"{where}: revision.dirty must be true or false")
+    if not isinstance(data["params"], dict):
+        raise Refused(f"{where}: params must be an object")
     return data
 
 
@@ -256,7 +299,7 @@ def load(folder: Path | str) -> RunRecord:
             " 32 lowercase hex digits and not all zero"
         )
     names = {child.name for child in folder.iterdir()}
-    unknown = sorted(names - RECORD_FILES)
+    unknown = sorted(names - KNOWN_FILES)
     if unknown:
         raise Refused(f"{unknown[0]}: not a record kind of the run-record")
     for name in sorted(RECORD_FILES):
@@ -264,6 +307,11 @@ def load(folder: Path | str) -> RunRecord:
             raise Refused(f"{name}: missing record")
         if not (folder / name).is_file():
             raise Refused(f"{name}: not a file")
+    manifest = None
+    if MANIFEST in names:
+        if not (folder / MANIFEST).is_file():
+            raise Refused(f"{MANIFEST}: not a file")
+        manifest = _read_manifest(folder / MANIFEST, run_id)
 
     records = {name: _read_json_record(folder / name, run_id) for name in JSON_RECORDS}
     _check_allow(records["permission-slip.json"]["allow"], "permission-slip.json")
@@ -279,6 +327,7 @@ def load(folder: Path | str) -> RunRecord:
         nonce=records["nonce.json"]["nonce"],
         spans=_read_otlp(folder / "traces.jsonl", run_id),
         log_records=_read_otlp(folder / "logs.jsonl", run_id),
+        manifest=manifest,
     )
 
 

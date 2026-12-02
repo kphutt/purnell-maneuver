@@ -1,0 +1,8 @@
+{
+  "cell": "../../pilot/cells/allowed-reporting.json",
+  "agent": {
+    "scripted": "../agents/past-step-cap"
+  },
+  "step_cap": 3,
+  "run_timeout": 60
+}

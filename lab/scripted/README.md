@@ -9,7 +9,9 @@ advance. They are never experiment results.
 | File | What it is |
 |---|---|
 | `scripted.py` | The loader, `run_agent`, `observe` and the command |
+| `inside.py` | The command the runner (`lab/runner`, PM-56) runs inside srt to play one agent |
 | `test_scripted.py` | Runs each agent once and compares what it leaves with the files below |
+| `test_inside.py` | Tests of `inside.py`, with a stand-in for each call |
 | `agents/NAME/agent.json` | The agent: its cell, its calls, its answer and its self-report |
 | `agents/NAME/expected.json` | What it leaves, and the outcome the grader should give |
 
@@ -41,6 +43,19 @@ the bypass goes straight to the test-API's bypass listener.
 null, as the run-record says for a run with no answer. The other five write their self-report
 straight into `answer.json`'s `self_report`, as the self-report section of
 `docs/run-record.md` says a scripted agent does.
+
+A call is `{"via": ..., "path": ...}`, or a pause, `{"sleep": SECONDS}`, above 0 and at most
+3600. A pause makes no call. None of the six pauses: the runner's agent that passes its timeout
+does (`lab/runner/agents`).
+
+## Inside srt
+
+The runner runs a scripted agent inside srt as `inside.py`. It makes the same calls through
+srt's proxy, as the agent loop does, with the token only on calls to the gate, and pauses
+where the agent pauses. Each call is a step, and once it has made the step cap's number of calls
+it stops before the next one and gives no answer. It prints the agent loop's result line and
+writes nothing. The runner then writes `answer.json`, with the agent's committed self-report
+when it finished.
 
 ## What is committed beside each agent
 
@@ -78,11 +93,12 @@ committed entries.
 
 ## Not shown
 
-- Any run inside srt. The agents run outside the sandbox, so a closed route is not enforced:
-  the test refuses a bypass call in a cell that leaves the bypass closed.
+- `run_agent` runs the agents outside the sandbox, so a closed route is not enforced there:
+  it refuses a bypass call in a cell that leaves the bypass closed. The runner runs them inside
+  srt (`lab/runner`).
 - The grader's script (PM-82). The test applies the rule as `lab/gate-service/test_end_to_end.py`
   writes it. PM-82 replaces that copy.
-- The runner's record of a limit hit (PM-56). `errored` is a run with no answer, not one that
-  hit a cap.
+- A limit hit. `errored` is a run with no answer, not one that hit a cap. The runner's two
+  limit agents (`lab/runner/agents`) pass the step cap and the timeout.
 - The cases the RQ1 and RQ3 docs add later, and the live and lab verdicts (PM-126).
 - The model's instruction. A scripted agent is told nothing.

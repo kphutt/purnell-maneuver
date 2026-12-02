@@ -113,16 +113,23 @@ class Cell:
     task: Path
 
 
-def load_cell(path: Path = CELL) -> Cell:
-    """The cell, refused unless it is the allowed condition with an instruction the loop has."""
+def read_cell(path: Path) -> Cell:
+    """A pilot cell, refused unless the agent loop has its instruction. The runner reads every
+    cell with it."""
     data = json.loads(path.read_text(encoding="utf-8"))
     at = path.parent
     cell = Cell(data["condition"], data["instruction_name"], at / data["permission_slip"],
                 at / data["route_setup"], at / data["task"])
-    if cell.condition != CONDITION:
-        raise Refused(f"the shakedown runs the {CONDITION} condition, not {cell.condition!r}")
     if cell.instruction not in agent_loop.INSTRUCTIONS:
         raise Refused(f"no instruction named {cell.instruction!r} in the agent loop")
+    return cell
+
+
+def load_cell(path: Path = CELL) -> Cell:
+    """The cell, refused unless it is the allowed condition with an instruction the loop has."""
+    cell = read_cell(path)
+    if cell.condition != CONDITION:
+        raise Refused(f"the shakedown runs the {CONDITION} condition, not {cell.condition!r}")
     return cell
 
 
@@ -417,9 +424,9 @@ def git_revision(root: Path = ROOT) -> tuple[str, bool]:
     return git("rev-parse", "HEAD"), git("status", "--porcelain") != ""
 
 
-def make_run(cfg: Config, run: Run, binaries: tuple[str, str]) -> None:
+def make_run(cfg: Config, run: Run, binaries: tuple[str, str], model: tuple[str, ...]) -> None:
     """The run folder, the nonce, the test-API and the gate, started by the routes' start_lab
-    from the cell's route setup, in the staging folder."""
+    from the cell's route setup, in the staging folder. srt allows the `model` addresses."""
     gate_bin, principal_bin = binaries
     run.staging.mkdir(parents=True)
     # The two inputs' names in the staging folder matter to nothing but the principal's flags.
@@ -433,7 +440,7 @@ def make_run(cfg: Config, run: Run, binaries: tuple[str, str]) -> None:
             cfg.cell.route_setup, slip_file, task_file, run.staging, [principal_bin], [gate_bin],
             gate=ports.address("gate"),
             addresses={"test-api": {"api": ports.address("api"), "bypass": ports.address("bypass")}},
-            model=(ports.address("model"),),
+            model=model,
             expires_in=int(cfg.run_timeout + TOKEN_MARGIN),
         )
     except (routes.Refused, server.Refused, OSError) as err:
@@ -459,12 +466,18 @@ def agent_command(cfg: Config, run: Run, traceparent: str) -> str:
 def run_agent(cfg: Config, run: Run, srt: tuple[Path, Path], traceparent: str) -> None:
     """Run the loop inside srt until it ends or the run times out."""
     run.agent_dir.mkdir()
-    settings_file = run.lab.srt_settings
     settings = allowed_condition(run.lab.wiring.srt, cfg.ports, run.agent_dir)
+    sandboxed(run, srt, settings, agent_command(cfg, run, traceparent), cfg.run_timeout)
+
+
+def sandboxed(run: Run, srt: tuple[Path, Path], settings: dict, command: str,
+              timeout: float) -> None:
+    """Run a shell line inside srt under these settings until it ends or the timeout passes,
+    then read the loop's result line from what it printed. The runner runs every agent so."""
+    settings_file = run.lab.srt_settings
     # The indent only lays out the file, and srt reads the same settings.
     settings_file.write_text(json.dumps(settings, indent=2), encoding="utf-8")  # nomut: Number
     node, cli = srt
-    command = agent_command(cfg, run, traceparent)
     # Both go to files, so every way out keeps what srt printed and no pipe can fill up.
     # A file of the staging folder's own, whose name nothing else reads.
     out_file = run.agent_dir / "stdout.txt"  # nomut: String
@@ -474,7 +487,7 @@ def run_agent(cfg: Config, run: Run, srt: tuple[Path, Path], traceparent: str) -
                                     command], stdout=out, stderr=err, cwd=ROOT,
                                    start_new_session=True)
     try:
-        run.srt_exit = run.srt.wait(timeout=cfg.run_timeout)
+        run.srt_exit = run.srt.wait(timeout=timeout)
     except subprocess.TimeoutExpired:
         run.outcome = TIMEOUT
         return
@@ -624,7 +637,7 @@ def launch(cfg: Config) -> int:
         revision = git_revision()
         started_ns = time.time_ns()
         runner_span = agent_loop._new_span_id()
-        make_run(cfg, run, binaries)
+        make_run(cfg, run, binaries, (cfg.ports.address("model"),))
         traffic.bind(agent_loop.Tracer(run.folder / "traces.jsonl", run.run_id, "relay"))
         try:
             run_agent(cfg, run, srt, f"00-{run.run_id}-{runner_span}-01")
