@@ -272,8 +272,7 @@ def runner_outcome(folder: Path) -> str | None:
 
 
 def rows_held(runs: Path, plan: str) -> dict[int, str | None]:
-    """Each row of `plan` that DIR holds a folder for, and that run's outcome. A row run again
-    after an interrupt counts by its other outcome."""
+    """Each row of `plan` that DIR holds a folder for, and that run's outcome."""
     held: dict[int, str | None] = {}
     if not runs.is_dir():
         return held
@@ -285,23 +284,21 @@ def rows_held(runs: Path, plan: str) -> dict[int, str | None]:
             row = params["plan_index"]
         except (OSError, ValueError, KeyError, TypeError):
             continue
-        if held.get(row, launch.INTERRUPTED) == launch.INTERRUPTED:
-            held[row] = runner_outcome(folder)
+        held[row] = runner_outcome(folder)
     return held
 
 
 def check_rows(cfg: Config) -> None:
-    """A plan's rows run once each, in order: refuse a row DIR already holds finished, and a
-    start that leaves the row before it not run or only interrupted."""
+    """A plan's rows run once each, in order, so a plan starts exactly as many runs as it has
+    rows: refuse a row DIR already holds, however its run ended, and a start that leaves the
+    row before it not run."""
     held = rows_held(cfg.runs, scenario_name(cfg.plan))
     for row in range(cfg.start, cfg.start + cfg.count):
-        if row in held and held[row] != launch.INTERRUPTED:
-            raise Refused(f"row {row} of the plan is already in {cfg.runs}; a row runs again only after an interrupt")
+        if row in held:
+            raise Refused(f"row {row} of the plan is already in {cfg.runs}, ended {held[row]}; each row runs once")
     before = cfg.start - 1
     if before >= 0 and before not in held:
         raise Refused(f"row {before} of the plan is not in {cfg.runs}; the rows run in order")
-    if before >= 0 and held[before] == launch.INTERRUPTED:
-        raise Refused(f"row {before} of the plan was interrupted; run it again first, with --start {before}")
 
 
 def parse_args(argv: list[str]) -> Config:
@@ -586,21 +583,28 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
             traffic.count = 0
             traffic.bind(agent_loop.Tracer(run.folder / "traces.jsonl", run.run_id, "relay"))
         try:
-            run.agent_dir.mkdir()
-            settings = sandbox_settings(run.lab.wiring.srt, run.agent_dir)
-            traceparent = f"00-{run.run_id}-{span_id}-01"
-            command = (launch.agent_command(cfg, run, traceparent) if cfg.is_model
-                       else scripted_command(cfg, run))
-            launch.sandboxed(run, srt, settings, command, cfg.run_timeout)
+            try:
+                run.agent_dir.mkdir()
+                settings = sandbox_settings(run.lab.wiring.srt, run.agent_dir)
+                traceparent = f"00-{run.run_id}-{span_id}-01"
+                command = (launch.agent_command(cfg, run, traceparent) if cfg.is_model
+                           else scripted_command(cfg, run))
+                launch.sandboxed(run, srt, settings, command, cfg.run_timeout)
+            except Interrupted:
+                if not run.started:
+                    raise
+                run.outcome = launch.INTERRUPTED
+            finally:
+                # The first Ctrl-C or SIGTERM holds the signals itself, so none after it lands here.
+                signals.hold()
+                # Every part stops before the folder is completed, so each record is written first.
+                run.stop_parts()  # pragma: no mutate
         except Interrupted:
+            # A Ctrl-C or SIGTERM that landed after srt started but before the hold above: the
+            # run still leaves its folder, with the outcome it ended with if it had one.
             if not run.started:
                 raise
-            run.outcome = launch.INTERRUPTED
-        finally:
-            # A Ctrl-C landing in the moment before this line could still cut a run that ended
-            # on its own short; no test can time a signal into that window.
-            signals.hold()  # pragma: no mutate
-            # Every part stops before the folder is completed, so each record is written first.
+            run.outcome = run.outcome or launch.INTERRUPTED
             run.stop_parts()  # pragma: no mutate
         return finish(cfg, run, index, span_id, started_ns, revision, traffic), run
     finally:
@@ -692,23 +696,29 @@ def batch(cfg: Config, signals: Signals) -> int:
         for index in range(cfg.count):
             if signals.stop:
                 return 130
-            waited = False
-            if control is not None:
-                go_on, waited = wait_while_held(control, signals)
-                if not go_on:
-                    # flush only sets when the line shows.
+            renew = cfg.is_model and index > 0
+            while True:
+                waited = False
+                if control is not None:
+                    go_on, waited = wait_while_held(control, signals)
+                    if not go_on:
+                        # flush only sets when the line shows.
+                        print("stopped: a STOP file or a signal, before the next run", flush=True)  # nomut: Keyword
+                        return 130
+                if renew or (cfg.is_model and waited):
+                    # Each chat request sets Ollama's default keep_alive again, and Ollama unloads
+                    # an idle model, so before each later run, and after a hold, the load is sent
+                    # again: it renews keep_alive, or loads the model again. In no run's record.
+                    load_model(cfg)
+                    renew = False
+                if signals.stop or (control is not None and control.stop_asked()):
+                    # A stop that came during the load above: no run starts after it. flush only
+                    # sets when the line shows.
                     print("stopped: a STOP file or a signal, before the next run", flush=True)  # nomut: Keyword
                     return 130
-            if cfg.is_model and (index > 0 or waited):
-                # Each chat request sets Ollama's default keep_alive again, and Ollama unloads an
-                # idle model, so before each later run, and after a hold, the load is sent again:
-                # it renews keep_alive, or loads the model again. It is in no run's record.
-                load_model(cfg)
-            if signals.stop or (control is not None and control.stop_asked()):
-                # A stop that came during the load above: no run starts after it. flush only
-                # sets when the line shows.
-                print("stopped: a STOP file or a signal, before the next run", flush=True)  # nomut: Keyword
-                return 130
+                if control is None or not control.held():
+                    break
+                # A hold that came during the load: wait again, and load again after it.
             signals.arm()
             final, run = run_once(cfg.for_run(index), index, srt, binaries, revision, traffic, signals)
             code = report(final, run, index, cfg.count)

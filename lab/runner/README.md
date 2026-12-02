@@ -42,9 +42,9 @@ model may take to load. The agent loop's own rules check them before anything st
 
 A plan file (`--plan`) lists runs in order, `{"runs": [{"scenario": PATH, "seed": S}, ...]}`, with
 paths relative to it. The command runs `--count` rows from row `--start` (from 0). Each row runs
-once and in order: it refuses a row DIR already holds finished, and a start whose row before
-it DIR does not hold, or holds only interrupted; an interrupted row runs again with the same
-seed. Each row runs
+once and in order, so a plan starts exactly as many runs as it has rows: the command refuses a
+row DIR already holds, however its run ended, interrupted included, and a start whose row
+before it DIR does not hold. Each row runs
 its scenario with the row's seed in place of the scenario's own, so the seed the run used is the
 one in its manifest's `params`, which also gets `plan` (the plan's path) and `plan_index` (the
 row). Every row runs a model agent with the same settings but the seed, since the relay, the
@@ -62,7 +62,8 @@ write there:
   before each run starts, so a stop that comes during a load starts no run.
 - `HOLD` or `guard-hold` keeps the next run from starting: before the model's first load and
   before each run, the command waits while one is there. After a wait it loads the model again,
-  outside any run's record, since Ollama unloads an idle model.
+  outside any run's record, since Ollama unloads an idle model, and a hold that comes during
+  that load is waited on again before the run starts.
 
 Without `--control` nothing changes.
 

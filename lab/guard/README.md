@@ -39,11 +39,14 @@ projector. If it cannot work that out it refuses to start. Then it starts the co
    control folder, and is logged with its reason.
 4. Logs the sample, the state and what keeps the pilot held, one JSON line each, to `--log`.
 
-It makes the control folder and opens the log before it starts the command, and refuses to
-start the command if it cannot, so the command never runs unguarded.
+It makes the control folder, opens the log and writes `guard-hold` before it starts the
+command, and refuses to start the command if it cannot, so the command never runs unguarded.
+It starts held, and lets the command go on only once a whole window of samples is clear, so
+the first load waits until every condition, the ones judged over a window included, has been
+read.
 
 On every way out, the command ending, a stop, Ctrl-C, Ctrl-Break, or an error in the guard
-itself, it puts the priorities back, with Ctrl-C ignored while it does, removes its own files
+itself, it puts the priorities back, with Ctrl-C and Ctrl-Break ignored while it does, removes its own files
 from the control folder and writes a summary line to the log and to the screen: the minimum,
 median and peak of each metric, the time held, the time each reason kept the pilot held, and
 the counts of holds, resumes and stops. After a Ctrl-C or an error it writes `guard-stop` and
@@ -73,7 +76,11 @@ engine. A game or a video on the GPU therefore holds the pilot, and Ollama's own
 
 The runner reads the files itself (`--control`), so the operator's files work with or without
 the guard. The guard never removes the operator's files, and clears its own at start and on
-every way out. A stop is final: the guard holds the stop until the command ends.
+every way out. A stop is final: the guard holds the stop until the command ends. It writes a
+new file before it removes the old one, so going from a hold to a stop never leaves neither.
+A GPU reading that is missing anywhere in a window (`nvidia-smi` failing) keeps a hold in place.
+Lowering and putting back take one lock, so a console close that puts priorities back on its
+own thread waits for a lowering under way to finish.
 
 The runner stops through its own stop path: it sends itself SIGTERM, as Ctrl-C does, so a run
 under way leaves one complete folder and nothing else. Before the model's first load and before

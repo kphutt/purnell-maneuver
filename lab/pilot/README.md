@@ -76,11 +76,11 @@ Run the pilot under the load guard (`lab/guard`), which starts that command.
 
 The runner gives each run its row's seed, and records it in the run's manifest.
 
-A stopped pilot goes on with `--start`. Each row runs once, in order: the runner refuses a row
-DIR already holds finished, and a start that leaves the row before it missing. A row whose run
-was interrupted (a STOP file, a guard stop or Ctrl-C after srt started) is run again with the
-same seed, by starting from it; its interrupted folder stays in DIR and counts as a started,
-interrupted run, apart from the row's run that finished.
+A stopped pilot goes on with `--start`. Each row runs once, in order, so the pilot starts
+exactly 300 runs: the runner refuses a row DIR already holds, however its run ended, and a
+start that leaves the row before it missing. A run interrupted by a STOP file, a guard stop or
+Ctrl-C after srt started is its row's run: its folder records the outcome `interrupted`, which
+the grader's rule counts as errored, and the pilot goes on from the next row.
 
 ### The scenarios' settings
 

@@ -24,6 +24,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -105,7 +106,11 @@ class Step(unittest.TestCase):
             ("held, cleared but not for a window", H, [OK] * 2, False, False, H, ""),
             ("resume", H, [s(cpu=69.9, ram=8192, gpu=74.9, others=3583, util=29.9, free=20000)] * 3, False, False, R,
              "pressure cleared"),
-            ("resume with unreadable metrics", H, [NONE] * 3, False, False, R, "pressure cleared"),
+            ("resume with only the cpu, ram and other programs' use unreadable", H,
+             [s(None, None, others=None, util=None, free=None)] * 3, False, False, R, "pressure cleared"),
+            ("held, the gpu unreadable for the whole window", H, [NONE] * 3, False, False, H, ""),
+            ("held, the gpu temperature unreadable once", H, [OK, s(gpu=None), OK], False, False, H, ""),
+            ("held, the gpu memory unreadable once", H, [OK, OK, s(used=None)], False, False, H, ""),
             ("held, one old sample still hot", H, [s(gpu=76), OK, OK], False, False, H, ""),
             ("stop: ram nearly gone twice", R, [OK, s(ram=2000), s(ram=1000)], False, False, X, "ram 1000 MB available"),
             ("stop from a hold", H, [s(ram=2000)] * 2, False, False, X, "ram 2000 MB available"),
@@ -148,7 +153,8 @@ class Step(unittest.TestCase):
         self.assertEqual(guard.not_cleared(TH, [OK]), ["window"])
         self.assertEqual(guard.not_cleared(TH, [OK] * 3), [])
         held = [s(cpu=80, ram=7000, gpu=76, free=100, others=5000, util=35, used=5000)] * 3
-        self.assertEqual(guard.not_cleared(TH, held), list(guard.CONDITIONS))
+        self.assertEqual(guard.not_cleared(TH, held), list(guard.CONDITIONS[:-2]))
+        self.assertEqual(guard.not_cleared(TH, [OK, s(used=None), OK]), ["gpu_unreadable"])
 
     def test_samples_and_thresholds_cannot_change(self) -> None:
         with self.assertRaises(dataclasses.FrozenInstanceError):
@@ -455,6 +461,32 @@ class PrioritiesTest(Scratch):
                                                         "then delete it$"):
                     guard.Priorities(FakeOs([]), self.state, lambda r: None).load()
 
+    def test_lowering_and_restoring_never_run_at_once(self) -> None:
+        osapi = FakeOs(machine_procs())
+        pr = guard.Priorities(osapi, self.state, lambda r: None)
+        inside = threading.Event()
+        go_on = threading.Event()
+        real_get = osapi.get_priority
+
+        def slow_get(pid: int) -> int:
+            inside.set()
+            go_on.wait(5)
+            return real_get(pid)
+
+        osapi.get_priority = slow_get
+        lowering = threading.Thread(target=pr.lower, args=(osapi.processes(),), daemon=True)
+        lowering.start()
+        inside.wait(5)
+        restoring = threading.Thread(target=pr.restore, daemon=True)
+        restoring.start()
+        restoring.join(0.2)
+        self.assertTrue(restoring.is_alive(), "restore waits while lower runs")
+        go_on.set()
+        lowering.join(5)
+        restoring.join(5)
+        self.assertEqual(osapi.classes, {1: NORMAL, 2: NORMAL, 3: ABOVE, 4: NORMAL, 5: NORMAL, 6: NORMAL, 7: NORMAL})
+        self.assertFalse(self.state.exists())
+
     def test_a_restore_with_nothing_lowered_does_nothing(self) -> None:
         osapi = FakeOs(machine_procs())
         guard.Priorities(osapi, self.state, lambda r: None).restore()
@@ -600,6 +632,10 @@ class GuardRun(Scratch):
                 if case == "Ctrl-C while waiting":
                     self.assertIn("stopped waiting for the command", [r.get("event") for r in records])
 
+    def test_ctrl_c_and_ctrl_break_are_the_signals_ignored(self) -> None:
+        want = (signal.SIGINT, signal.SIGBREAK) if hasattr(signal, "SIGBREAK") else (signal.SIGINT,)
+        self.assertEqual(guard.CTRL_SIGNALS, want)
+
     def test_ctrl_c_is_ignored_while_the_priorities_go_back(self) -> None:
         g, osapi = self.make([OK], FakeChild(1))
         seen = []
@@ -736,6 +772,47 @@ class GuardRun(Scratch):
         reasons = [r.get("reason") for r in self.records() if r.get("event") in ("hold", "stop")]
         self.assertEqual(reasons, ["HOLD file", "STOP file"])
         self.assertEqual(sorted(p.name for p in self.control.iterdir()), ["HOLD", "STOP"])
+
+    def test_a_guard_held_at_start_holds_until_a_full_window_clears(self) -> None:
+        osapi = FakeOs(machine_procs())
+        files: list[list[str]] = []
+        log = self.tmp / "guard.jsonl"
+        clock = iter(range(0, 10_000, 5))
+        g = guard.Guard(TH, self.control, log, FakeMachine([OK] * 4, osapi), None, FakeChild(4),
+                        clock=lambda: next(clock), sleep=lambda s: None, wall=lambda: 1.0, say=self.said.append,
+                        held_at_start=True)
+        g.priorities = guard.Priorities(osapi, self.state, g.log)
+        g.prepare()
+        self.assertEqual(sorted(p.name for p in self.control.iterdir()), [guard.GUARD_HOLD],
+                         "held before the command starts")
+        real_tick = g.tick
+        g.tick = lambda: (real_tick(), files.append(sorted(p.name for p in self.control.iterdir()
+                                                           if p.name != guard.PRIORITIES)))
+        g.run()
+        H = [guard.GUARD_HOLD]
+        self.assertEqual(files, [H, H, [], []])
+        records = self.records()
+        self.assertEqual(records[0]["state"], "hold")
+        self.assertEqual([r["blocking"] for r in records if "sample" in r], [["window"], ["window"], [], []])
+        self.assertEqual(records[-1]["summary"]["held_s_by_reason"], {"window": 10.0})
+        self.assertEqual(guard.Guard(TH, self.control, log, None, None, None).state, guard.RUN)
+
+    def test_a_hold_that_becomes_a_stop_never_leaves_neither_file(self) -> None:
+        g, _ = self.make([OK], FakeChild(0))
+        g.state = guard.HOLD
+        g.files()
+        seen = []
+        real_unlink = Path.unlink
+
+        def unlink(path: Path, missing_ok: bool = False) -> None:
+            seen.append(sorted(q.name for q in self.control.iterdir()))
+            real_unlink(path, missing_ok=missing_ok)
+
+        g.state = guard.STOP
+        with mock.patch.object(Path, "unlink", unlink):
+            g.files()
+        self.assertEqual(seen[0], [guard.GUARD_HOLD, guard.GUARD_STOP])
+        self.assertEqual(sorted(p.name for p in self.control.iterdir()), [guard.GUARD_STOP])
 
     def test_a_guard_makes_its_control_folder(self) -> None:
         self.control = self.tmp / "new" / "control"
@@ -1044,6 +1121,8 @@ class Main(Scratch):
         self.assertEqual(self.started, [["runner"]])
         self.assertEqual(len(self.watched), 1)
         self.assertEqual(self.watched[0][1], [], "the console is watched before the command starts")
+        start_line = json.loads((self.tmp / "g.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        self.assertEqual(start_line["state"], "hold", "a guard from the command line starts held")
         self.assertEqual(self.made, [("http://h:1", "qwen3.6:27b-q4_K_M")])
         self.assertEqual(said[0], "guard: qwen3.6:27b-q4_K_M at num_ctx 32768 needs 19685 MB of GPU memory")
         self.assertTrue(said[-1].startswith("guard summary: "))

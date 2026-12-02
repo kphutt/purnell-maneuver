@@ -515,6 +515,45 @@ class Pieces(Scratch):
         self.assertEqual([e.record["spanId"] for e in record.spans if e.record["spanId"] == "9" * 16], ["9" * 16])
         self.assertEqual((record.answer, record.self_report), (None, None))
 
+    def test_a_signal_between_the_run_ending_and_the_hold_still_completes_the_folder(self) -> None:
+        cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp), "--count", "1"])
+        signals = runner.Signals()
+        holds = []
+
+        def hold() -> None:
+            holds.append(1)
+            if len(holds) == 1:
+                raise runner.Interrupted()
+
+        signals.hold = hold
+        stopped = []
+
+        for outcome, want in (("answered", "answered"), ("", "interrupted")):
+            with self.subTest(outcome=outcome):
+                holds.clear()
+                stopped.clear()
+                run = launch.Run(staging=self.tmp / f".staging-{outcome or 'none'}")
+
+                def make_run(cfg, run, binaries, model, run_=run):  # noqa: ANN001, ANN202
+                    run.lab = mock.Mock(run_id=RUN_ID, wiring=mock.Mock(srt={"filesystem": {"allowWrite": []}}))
+                    run.staging.mkdir()
+                    run.folder.mkdir()
+
+                def sandboxed(run, *a, outcome=outcome):  # noqa: ANN001, ANN202
+                    run.started = True
+                    run.outcome = outcome
+
+                with mock.patch.object(launch, "Run", return_value=run), \
+                        mock.patch.object(launch, "make_run", side_effect=make_run), \
+                        mock.patch.object(launch, "sandboxed", side_effect=sandboxed), \
+                        mock.patch.object(runner, "scripted_command", return_value="x"), \
+                        mock.patch.object(runner, "manifest", return_value={}), \
+                        mock.patch.object(run, "stop_parts", side_effect=lambda: stopped.append(1)), \
+                        mock.patch.object(runner, "finish", side_effect=lambda c, r, *a: (Path("done"), r.outcome)):
+                    final, got = runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None, signals)
+                self.assertEqual((final, got.outcome), ((Path("done"), want), want))
+                self.assertGreaterEqual(len(stopped), 2, "the parts are stopped before the folder is completed")
+
     def test_each_outcome_records_its_limit(self) -> None:
         table = {"answered": "none", "model_error": "none", "no_result": "none", "interrupted": "none",
                  "step_cap": "step_cap", "timeout": "timeout", "": "none"}
@@ -860,8 +899,7 @@ class Plans(Scratch):
         runs = self.tmp / "runs"
         self.assertEqual(runner.rows_held(runs, "p"), {})
         self.folder(runs, "p", 0, "answered")
-        self.folder(runs, "p", 1, "interrupted", name="a" * 32)
-        self.folder(runs, "p", 1, "step_cap", name="b" * 32)
+        self.folder(runs, "p", 1, "step_cap")
         self.folder(runs, "p", 2, "interrupted")
         self.folder(runs, "other", 3, "answered")
         (runs / "loose.txt").write_text("")
@@ -885,24 +923,24 @@ class Plans(Scratch):
                                       "--runs", str(runs)])
 
         table = [
-            (0, 1, f"row 0 of the plan is already in {runs}; a row runs again only after an interrupt"),
-            (1, 2, f"row 1 of the plan is already in {runs}; a row runs again only after an interrupt"),
-            (3, 1, "row 2 of the plan was interrupted; run it again first, with --start 2"),
+            (0, 1, f"row 0 of the plan is already in {runs}, ended answered; each row runs once"),
+            (1, 2, f"row 1 of the plan is already in {runs}, ended timeout; each row runs once"),
+            (2, 1, f"row 2 of the plan is already in {runs}, ended interrupted; each row runs once"),
             (4, 1, f"row 3 of the plan is not in {runs}; the rows run in order"),
         ]
         for start, count, text in table:
             with self.subTest(start=start), self.assertRaisesRegex(runner.Refused, f"^{re.escape(text)}$"):
                 go(start, count)
-        self.assertEqual(go(2, 2).start, 2)
+        # An interrupted run is its row's run: the plan goes on after it.
+        self.assertEqual(go(3, 3).start, 3)
         empty = self.tmp / "empty"
         self.assertEqual(runner.parse_args(["--plan", str(plan), "--count", "1", "--runs", str(empty)]).start, 0)
         with self.assertRaisesRegex(runner.Refused, "^row 0 of the plan is not in "):
             runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "1", "--runs", str(empty)])
         cut = self.tmp / "cut"
         self.folder(cut, name, 0, "interrupted")
-        with self.assertRaisesRegex(runner.Refused, "^row 0 of the plan was interrupted; run it again first, "
-                                                    "with --start 0$"):
-            runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "1", "--runs", str(cut)])
+        self.assertEqual(runner.parse_args(["--plan", str(plan), "--start", "1", "--count", "1",
+                                            "--runs", str(cut)]).start, 1)
         for raw in (b"{", b"\xff"):
             bad = self.plan_file({})
             bad.write_bytes(raw)
@@ -1097,6 +1135,18 @@ class ControlledBatch(Scratch):
                 self.assertEqual(got, code)
                 self.assertEqual(order, steps)
                 self.assertEqual(self.printed, printed)
+        # A HOLD that comes while the model loads before run 1: the command waits, loads again, then runs.
+        def held_in_load(order, signals):  # noqa: ANN001, ANN202
+            order.append("warm_up")
+            if order.count("warm_up") == 2:
+                (self.tmp / "HOLD").write_text("")
+            if order.count("warm_up") == 3:
+                (self.tmp / "HOLD").unlink()
+
+        got, order = self.run_batch(True, [go, go, go, (True, True)], on_load=held_in_load)
+        self.assertEqual(got, 0)
+        self.assertEqual(order, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up",
+                                                 "on_gpu", "wait", "warm_up", "on_gpu", "run 1", "relay stopped"])
         # A STOP file, or a Ctrl-C, that comes while the model loads before run 1: run 1 never starts.
         is_model, holds, code, steps, printed = stopped_in_load
         for how in ("file", "signal"):

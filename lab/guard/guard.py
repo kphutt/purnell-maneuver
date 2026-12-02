@@ -25,6 +25,7 @@ import signal
 import statistics
 import subprocess
 import sys
+import threading
 import time
 import urllib.request
 from collections import deque
@@ -38,7 +39,8 @@ PRIORITIES = "priorities.json"
 METRICS = ("cpu_pct", "ram_avail_mb", "gpu_util_pct", "gpu_mem_mb", "gpu_temp_c", "ollama_vram_mb",
            "others_vram_mb", "others_gpu_util_pct", "wsl_mb", "ollama_mb")
 # Why the pilot is held: each condition's key, as the log and the summary name it.
-CONDITIONS = ("cpu", "ram", "gpu_temp", "vram_need", "vram_ceiling", "others_vram", "others_gpu_util")
+CONDITIONS = ("cpu", "ram", "gpu_temp", "vram_need", "vram_ceiling", "others_vram", "others_gpu_util",
+              "gpu_unreadable", "window")
 HOLD_FILE_KEY = "HOLD file"
 # The processes whose priority the guard lowers: the WSL VM, and Ollama's model runners, the
 # processes an `ollama.exe` starts to hold a model.
@@ -181,6 +183,9 @@ def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
     if len(recent) < th.samples:
         return ["window"]
     out = []
+    # A GPU reading missing anywhere in the window keeps a hold: it may be what holds it.
+    if any(s.gpu_mem_mb is None or s.gpu_temp_c is None for s in recent):
+        out.append("gpu_unreadable")
     cpu = _mean(recent, "cpu_pct")
     if cpu is not None and cpu >= th.cpu_resume:
         out.append("cpu")
@@ -319,6 +324,8 @@ class Priorities:
     note: object = print
     lowered: dict[str, dict] = field(default_factory=dict)
     failed: set[str] = field(default_factory=set)
+    # A console close calls restore on another thread while lower may be running.
+    lock: threading.Lock = field(default_factory=threading.Lock)
 
     @staticmethod
     def key(proc: dict) -> str:
@@ -335,6 +342,10 @@ class Priorities:
         return out
 
     def lower(self, procs: list[dict]) -> None:
+        with self.lock:
+            self._lower(procs)
+
+    def _lower(self, procs: list[dict]) -> None:
         for p in self.targets(procs):
             key = self.key(p)
             if key in self.lowered or key in self.failed:
@@ -362,6 +373,10 @@ class Priorities:
     def restore(self) -> list[dict]:
         """Put back each process lowered, if it is still the same process. One that could not
         be put back stays in the state file for a later --restore; returns those."""
+        with self.lock:
+            return self._restore()
+
+    def _restore(self) -> list[dict]:
         alive = {self.key(p) for p in self.osapi.processes()}
         for key, p in list(self.lowered.items()):
             if key in alive:
@@ -399,11 +414,13 @@ class Guard:
     the summary."""
 
     def __init__(self, th: Thresholds, control: Path, log: Path, machine, priorities: Priorities,  # noqa: ANN001
-                 child, clock=time.monotonic, sleep=time.sleep, wall=time.time, say=print) -> None:  # noqa: ANN001
+                 child, clock=time.monotonic, sleep=time.sleep, wall=time.time, say=print,  # noqa: ANN001
+                 held_at_start: bool = False) -> None:
         self.th, self.control, self.log_path = th, control, log
         self.machine, self.priorities, self.child = machine, priorities, child
         self.clock, self.sleep, self.wall, self.say = clock, sleep, wall, say
-        self.state = RUN
+        # Held at start, the command waits until a full window of samples clears the machine.
+        self.state = HOLD if held_at_start else RUN
         self.samples: list[Sample] = []
         self.recent: deque[Sample] = deque(maxlen=th.samples)
         self.events = {"holds": 0, "resumes": 0, "stops": 0}
@@ -417,7 +434,7 @@ class Guard:
         command starts, so a guard that cannot do these never leaves a command unguarded."""
         self.control.mkdir(parents=True, exist_ok=True)
         self.files()
-        self.log({"event": "start", "thresholds": asdict(self.th)})
+        self.log({"event": "start", "thresholds": asdict(self.th), "state": self.state})
         self.prepared = True
 
     def quietly(self, record: dict) -> None:
@@ -433,13 +450,15 @@ class Guard:
 
     def files(self) -> None:
         """The control folder's guard files match the state."""
-        for name, on in ((GUARD_HOLD, self.state == HOLD), (GUARD_STOP, self.state == STOP)):
-            path = self.control / name
+        wanted = ((GUARD_HOLD, self.state == HOLD), (GUARD_STOP, self.state == STOP))
+        # Write before removing, so going from a hold to a stop never leaves neither file.
+        for name, on in wanted:
             if on:
                 # The runner reads only whether the file is there.
-                path.write_text(self.state + "\n", encoding="utf-8")  # nomut: String
-            else:
-                path.unlink(missing_ok=True)
+                (self.control / name).write_text(self.state + "\n", encoding="utf-8")  # nomut: String
+        for name, on in wanted:
+            if not on:
+                (self.control / name).unlink(missing_ok=True)
 
     def move(self, state: str, reason: str) -> None:
         if state == self.state:
@@ -464,6 +483,9 @@ class Guard:
             # What keeps the pilot held: each condition at its hold level, or not yet back
             # under its resume level.
             keys = set(holding(self.th, recent)) | set(not_cleared(self.th, recent))
+            # "window" names a hold only when nothing else does, such as at start.
+            if keys - {"window"} or hold_file:
+                keys.discard("window")
             self.blocking = ([HOLD_FILE_KEY] if hold_file else []) + [k for k in CONDITIONS if k in keys]
         self.log({"sample": asdict(sample), "state": self.state, "blocking": self.blocking})
 
@@ -521,10 +543,14 @@ class Guard:
         return self.child.returncode if self.child.returncode is not None else 1
 
 
+# Ctrl-C, and Ctrl-Break where there is one (Windows).
+CTRL_SIGNALS = tuple(s for s in (signal.SIGINT, getattr(signal, "SIGBREAK", None)) if s is not None)  # nomut: String
+
+
 def ignore_ctrl_c():  # noqa: ANN201
-    """Ignore Ctrl-C until the returned call, so none cuts the putting back short."""
-    before = signal.signal(signal.SIGINT, signal.SIG_IGN)
-    return lambda: signal.signal(signal.SIGINT, before)
+    """Ignore Ctrl-C and Ctrl-Break until the returned call, so none cuts the putting back short."""
+    before = {sig: signal.signal(sig, signal.SIG_IGN) for sig in CTRL_SIGNALS}
+    return lambda: [signal.signal(sig, handler) for sig, handler in before.items()]
 
 
 CLOSE_EVENTS = frozenset({2, 5, 6})  # CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT
@@ -858,7 +884,8 @@ def main(argv: list[str], platform: str = sys.platform, machine_of=None, start=s
         print("refused: a guard left priorities lowered; run --restore first", file=sys.stderr)
         return 2
     # The command is given once it starts, below.
-    guard = Guard(th, ns.control, ns.log, machine, priorities, None, sleep=sleep, say=say)  # nomut: Keyword
+    guard = Guard(th, ns.control, ns.log, machine, priorities, None, sleep=sleep, say=say,  # nomut: Keyword
+                  held_at_start=True)
     try:
         guard.prepare()
     except OSError as err:
