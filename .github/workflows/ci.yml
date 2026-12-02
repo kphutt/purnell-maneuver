@@ -50,12 +50,13 @@ jobs:
       - run: python scripts/check_backlog.py purnell-maneuver PM .
       - run: python scripts/check_backlog_bites.py
       - run: python -m unittest scripts/test_check_backlog_bites.py
+      - run: python -m unittest scripts/test_lab_tests.py
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo deny --locked check
       - run: gitleaks git --no-banner --redact --config .gitleaks.toml --log-opts=--all
       - run: cargo test --locked
-      - run: python -m unittest discover -s lab/gate-service
+      - run: python scripts/lab_tests.py
       - run: cargo build -p token -p seal -p gate --target wasm32v1-none --locked
       - run: cargo build -p token -p seal -p gate --target wasm32-unknown-unknown --locked
       - run: cargo build -p token -p seal -p gate --target wasm32-wasip1 --locked

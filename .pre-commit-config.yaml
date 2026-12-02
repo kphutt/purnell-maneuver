@@ -28,7 +28,7 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
-      # Standard-library Python, so no dependencies. All three run on every commit, as CI runs
+      # Standard-library Python, so no dependencies. All of these run on every commit, as CI runs
       # them on every pull request: the check, a copy with a broken row it must refuse, then that refusal's own test.
       - id: check-backlog
         name: check the backlog files
@@ -49,6 +49,14 @@ repos:
       - id: test-check-backlog-bites
         name: unittest scripts/test_check_backlog_bites.py
         entry: python -m unittest scripts/test_check_backlog_bites.py
+        language: python
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+
+      - id: test-lab-tests
+        name: unittest scripts/test_lab_tests.py
+        entry: python -m unittest scripts/test_lab_tests.py
         language: python
         always_run: true
         pass_filenames: false
@@ -92,12 +100,12 @@ repos:
         pass_filenames: false
         stages: [pre-push]
 
-      # The gate's end-to-end test: the principal, the gate and the real test-API in one
-      # run. The principal reads /dev/urandom, so on Windows the test reports itself
-      # skipped. PM-132 will run every lab Python test from one command list.
-      - id: gate-end-to-end
-        name: python -m unittest discover -s lab/gate-service
-        entry: python -m unittest discover -s lab/gate-service
+      # Every Python test under lab/, from one script that CI runs too. The gate's end-to-end
+      # test is one of them: its principal reads /dev/urandom, so on Windows it skips itself.
+      # Tests that need WSL, Linux or srt skip themselves where those are missing.
+      - id: lab-tests
+        name: python scripts/lab_tests.py
+        entry: python scripts/lab_tests.py
         language: system
         always_run: true
         pass_filenames: false
