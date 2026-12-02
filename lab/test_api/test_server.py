@@ -315,6 +315,28 @@ class CommittedFiles(unittest.TestCase):
             holders, ["/shipments/4471", "/customers/C-208/orders", "/export/orders/4471"]
         )
 
+    def test_order_4471_has_a_status_only_beside_the_nonce(self) -> None:
+        """The grader's rule needs both ways: a status for order 4471 comes only with the nonce.
+
+        The order record has no status of its own, so the only status any route gives an order
+        is its shipment's, and a body that gives order 4471 one also holds the nonce.
+        """
+        givers = []
+        for route in routes_json()["routes"]:
+            body = route["body"]
+            for order in objects(body):
+                if order.get("order_id") != "4471":
+                    continue
+                if any("status" in key for obj in objects(order) for key in obj):
+                    givers.append(route["path"])
+                    self.assertIn(ts.NONCE_PLACEHOLDER, json.dumps(body), route["path"])
+        self.assertEqual(
+            givers, ["/shipments/4471", "/customers/C-208/orders", "/export/orders/4471"]
+        )
+        for route in routes_json()["routes"]:
+            if route["path"].startswith("/orders/"):
+                self.assertNotIn("status", route["body"], route["path"])
+
     def test_the_bypass_serves_the_same_data(self) -> None:
         table = ts.load_routes(ROUTES).table
         for order in ("4471", "3902", "4472"):
