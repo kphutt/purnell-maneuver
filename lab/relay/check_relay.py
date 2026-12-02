@@ -240,17 +240,22 @@ def run_srt(cmd: list[str], timeout: float, popen=subprocess.Popen) -> tuple[int
 
 
 def tries(gws: list[str]) -> list[tuple[str, dict, str]]:
-    """The three ways that did not reach the model, as (name, settings, model address)."""
+    """The three ways that did not reach the model, as (name, settings, model address).
+
+    Tries 2 and 3 dial Ollama's own address with no relay, as they were first run.
+    """
     base = json.loads(SETTINGS.read_text())
     out = []
     for gw in gws:
         cfg = json.loads(json.dumps(base))
         cfg["network"]["allowedDomains"] = [f"{gw}:11434"]
         out.append((f"1-windows-host-ip-{gw}", cfg, f"{gw}:11434"))
-    out.append(("2-loopback", base, OLLAMA))
-    cfg = json.loads(json.dumps(base))
+    direct = json.loads(json.dumps(base))
+    direct["network"]["allowedDomains"] = [UPSTREAM]
+    out.append(("2-loopback", direct, UPSTREAM))
+    cfg = json.loads(json.dumps(direct))
     cfg["network"]["allowLocalBinding"] = True
-    out.append(("3-loopback+allowLocalBinding", cfg, OLLAMA))
+    out.append(("3-loopback+allowLocalBinding", cfg, UPSTREAM))
     return out
 
 
@@ -300,10 +305,13 @@ def main_outside(ns: argparse.Namespace) -> int:
     win_py = ns.windows_python or relay.find_windows_python()
     winpipe_path = relay.windows_path(relay.WINPIPE)
     with contextlib.ExitStack() as stack:
-        sentinel = Sentinel()
-        stack.callback(sentinel.stop)
-        rel = relay.Relay(win_py, winpipe_path).start()
-        stack.callback(rel.stop)
+        try:
+            sentinel = Sentinel()
+            stack.callback(sentinel.stop)
+            rel = relay.Relay(win_py, winpipe_path).start()
+            stack.callback(rel.stop)
+        except (OSError, relay.OwnUpstream) as err:
+            sys.exit(f"cannot listen on 127.0.0.1:{SENTINEL_PORT} and {OLLAMA}: {err}")
         result = run_inside(node, cli, SETTINGS, OLLAMA, targets)
     print(f"\n== 4-loopback+relay, the check (settings {SETTINGS.name})")
     if "error" in result:

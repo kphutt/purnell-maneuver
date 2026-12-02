@@ -304,10 +304,23 @@ class RelayShape(unittest.TestCase):
         self.assertEqual(relay.UPSTREAM, winpipe.TARGET)
         self.assertNotEqual(relay.LISTEN, relay.UPSTREAM)
         with mock.patch.object(relay.socket, "socket") as sock:
-            with self.assertRaisesRegex(ValueError, "^the relay may not listen on its upstream's address,"
+            with self.assertRaisesRegex(relay.OwnUpstream, "^the relay may not listen on its upstream's address,"
                                                     " 127.0.0.1:11434$"):
                 relay.Relay("py.exe", "C:/w.py", port=11434)
         sock.assert_not_called()
+
+    def test_a_failed_bind_closes_the_socket(self):
+        with mock.patch.object(relay.socket, "socket") as sock:
+            sock.return_value.bind.side_effect = OSError("taken")
+            with self.assertRaisesRegex(OSError, "^taken$"):
+                relay.Relay("py.exe", "C:/w.py")
+        sock.return_value.close.assert_called_once_with()
+        sock.return_value.listen.assert_not_called()
+
+    def test_the_direct_tries_dial_ollamas_own_address(self):
+        got = {name: (cfg["network"]["allowedDomains"], at) for name, cfg, at in cr.tries([])}
+        self.assertEqual(got["2-loopback"], (["127.0.0.1:11434"], "127.0.0.1:11434"))
+        self.assertEqual(got["3-loopback+allowLocalBinding"], (["127.0.0.1:11434"], "127.0.0.1:11434"))
 
     def test_winpipe_dials_only_windows_loopback(self):
         conn = mock.MagicMock()

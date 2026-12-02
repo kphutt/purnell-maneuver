@@ -99,6 +99,20 @@ class Ports:
         return {Ports().address(n): self.address(n) for n in names}
 
 
+def parse_ports(text: str) -> Ports:
+    """The tests' --ports: 4 or 5 ports, gate, api, bypass, model and maybe Ollama's own, each
+    0 to 65535 (0 lets the OS pick), the relay apart from Ollama. Empty gives the committed ports."""
+    if text == "":
+        return Ports()
+    parts = text.split(",")
+    if len(parts) not in (4, 5) or not all(p.isdigit() and int(p) <= 65535 for p in parts):
+        raise Refused("--ports takes 4 or 5 ports, each 0 to 65535, split by commas")
+    ports = Ports(*(int(p) for p in parts))
+    if ports.model == ports.ollama:
+        raise Refused(f"the relay may not listen on Ollama's own port, {ports.ollama}")
+    return ports
+
+
 def remap(text: str, ports: Ports) -> str:
     """Text with each committed lab address replaced by this launch's address."""
     for committed, actual in ports.mapping().items():
@@ -243,7 +257,7 @@ def parse_args(argv: list[str]) -> Config:
     p.add_argument("--principal-bin", default="", help=argparse.SUPPRESS)
     p.add_argument("--inside-python", default="python3", help=argparse.SUPPRESS)
     ns = p.parse_args(argv)
-    ports = Ports(*(int(x) for x in ns.ports.split(","))) if ns.ports else Ports()
+    ports = parse_ports(ns.ports)
     return Config(
         runs=Path(ns.runs), model=ns.model, weights_digest=ns.weights_digest,
         temperature=ns.temperature, top_p=ns.top_p, top_k=ns.top_k, num_ctx=ns.num_ctx,
@@ -308,7 +322,7 @@ def start_relay(cfg: Config, on_request) -> relay.Relay:
         winpipe = relay.windows_path(relay.WINPIPE)
     try:
         return relay.Relay(win_py, winpipe, port=cfg.ports.model, on_request=on_request).start()
-    except (OSError, ValueError) as err:
+    except (OSError, relay.OwnUpstream) as err:
         raise Refused(f"the relay cannot listen on {cfg.ports.address('model')}: {err}") from None
 
 

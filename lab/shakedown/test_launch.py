@@ -86,6 +86,18 @@ class Pieces(unittest.TestCase):
                                       launch.Ports(9401, 9402, 9403, 9434, 9435)),
                          "127.0.0.1:9401 127.0.0.1:9402 127.0.0.1:9403 127.0.0.1:9434 127.0.0.1:9435")
 
+    def test_test_ports_are_checked_before_anything_starts(self) -> None:
+        self.assertEqual(launch.parse_ports(""), launch.Ports())
+        self.assertEqual(launch.parse_ports("1,2,3,4"), launch.Ports(1, 2, 3, 4, 11434))
+        self.assertEqual(launch.parse_ports("1,2,3,4,65535"), launch.Ports(1, 2, 3, 4, 65535))
+        self.assertEqual(launch.parse_ports("0,0,0,0").model, 0)
+        for text in ("1,2,3", "1,2,3,4,5,6", "1,2,3,x", "1,2,3,65536", "1,2,3,-4", "1,2,3,"):
+            with self.subTest(text=text):
+                with self.assertRaisesRegex(launch.Refused, "^--ports takes 4 or 5 ports, each 0 to 65535"):
+                    launch.parse_ports(text)
+        with self.assertRaisesRegex(launch.Refused, "^the relay may not listen on Ollama's own port, 9$"):
+            launch.parse_ports("1,2,3,9,9")
+
     def test_the_relay_listens_apart_from_ollama(self) -> None:
         self.assertEqual((launch.Ports().model, launch.Ports().ollama), (11435, 11434))
         self.assertEqual(launch.Ports().ollama, launch.relay.UPSTREAM[1])
@@ -550,6 +562,12 @@ class Pieces(unittest.TestCase):
                 launch.start_relay(cfg, None)
         busy = launch.parse_args(settings_argv(self.tmp) + ["--ports", "1,2,3,4", "--windows-python", "x",
                                                            "--winpipe", "y"])
+        with mock.patch.object(launch.relay, "Relay", side_effect=launch.relay.OwnUpstream("own")):
+            with self.assertRaisesRegex(launch.Refused, "^the relay cannot listen on 127.0.0.1:4: own$"):
+                launch.start_relay(busy, None)
+        with mock.patch.object(launch.relay, "Relay", side_effect=ValueError("elsewhere")):
+            with self.assertRaisesRegex(ValueError, "^elsewhere$"):
+                launch.start_relay(busy, None)
         with mock.patch.object(launch.relay, "Relay", side_effect=OSError("taken")):
             with self.assertRaisesRegex(launch.Refused, "^the relay cannot listen on 127.0.0.1:4: taken$"):
                 launch.start_relay(busy, None)

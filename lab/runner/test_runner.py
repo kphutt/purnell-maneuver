@@ -326,14 +326,26 @@ class Pieces(Scratch):
 
     def test_srt_settings_add_only_the_agents_folder(self) -> None:
         setup = launch.routes.load_setup(ROOT / "lab" / "pilot" / "route-setups" / "bypass.json")
-        wired = launch.routes.wire(setup).srt
-        out = runner.sandbox_settings(wired, self.tmp)
+        ports = launch.Ports()
+        wired = launch.routes.wire(setup, model=(ports.address("model"),),
+                                   model_upstream=(ports.address("ollama"),)).srt
+        out = runner.sandbox_settings(wired, self.tmp, ports)
         self.assertEqual(out["filesystem"], {"denyRead": [], "allowWrite": [str(self.tmp)], "denyWrite": []})
         self.assertEqual(out["network"], wired["network"])
         self.assertEqual(wired["filesystem"]["allowWrite"], [])
-        for bad in ({}, {"filesystem": {}}, {"filesystem": {"allowWrite": ["/"]}}):
+        # The generated settings allow the relay's port and deny Ollama's own.
+        self.assertIn("127.0.0.1:11435", out["network"]["allowedDomains"])
+        self.assertIn("127.0.0.1:11434", out["network"]["deniedDomains"])
+        for bad in ({"network": wired["network"]}, {"network": wired["network"], "filesystem": {}},
+                    {"network": wired["network"], "filesystem": {"allowWrite": ["/"]}}):
             with self.assertRaisesRegex(runner.Refused, "^srt's settings must allow no writes"):
-                runner.sandbox_settings(bad, self.tmp)
+                runner.sandbox_settings(bad, self.tmp, ports)
+        open_ollama = json.loads(json.dumps(wired))
+        open_ollama["network"]["allowedDomains"].append("127.0.0.1:11434")
+        for bad in ({}, launch.routes.wire(setup).srt, open_ollama):
+            with self.assertRaisesRegex(runner.Refused, "^srt's settings must deny Ollama's own address,"
+                                                        " 127.0.0.1:11434, and not allow it$"):
+                runner.sandbox_settings(bad, self.tmp, ports)
 
     def test_the_scripted_command_runs_the_agent_through_srts_proxy(self) -> None:
         cfg = runner.parse_args([str(SCENARIOS / "past-step-cap.json"), "--runs", str(self.tmp), "--count", "1",
