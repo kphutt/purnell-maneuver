@@ -445,7 +445,8 @@ class RelayMain(unittest.TestCase):
                         mock.patch.object(relay.sys, "argv", ["relay.py", "--windows-python", "/w/python.exe"]), \
                         mock.patch.object(relay.shutil, "which", return_value="/w/python.exe"), \
                         mock.patch.object(relay, "windows_path", return_value="C:/w.py"), \
-                        mock.patch.object(relay, "Relay", side_effect=effect) as made:
+                        mock.patch.object(relay, "Relay", side_effect=effect) as made, \
+                        mock.patch.object(relay.threading, "Event", side_effect=AssertionError("the relay ran")):
                     with self.assertRaises(SystemExit) as stop:
                         relay.main()
                 self.assertEqual(str(stop.exception), f"the relay cannot listen on 127.0.0.1:11435: {said}")

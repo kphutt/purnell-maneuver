@@ -515,7 +515,9 @@ def sandboxed(run: Run, srt: tuple[Path, Path], settings: dict, command: str,
                                        start_new_session=True)
         except OSError as failed:
             # Node vanished, or cannot run: the run started, so its folder is still completed.
-            err.write(f"srt did not start: {failed}\n".encode("utf-8", "replace"))
+            # OSError's text quotes the file name with repr, so it holds no lone surrogate and
+            # "replace" never acts; it stays so a future message cannot stop the write.
+            err.write(f"srt did not start: {failed}\n".encode("utf-8", "replace"))  # nomut: String
             run.outcome = SRT_FAILED
             return
     try:
