@@ -266,6 +266,16 @@ class Pieces(Scratch):
         self.assertEqual((moved.ports, moved.gate_bin, moved.principal_bin, moved.inside_python,
                           moved.windows_python, moved.winpipe),
                          (launch.Ports(1, 2, 3, 4), "g", "p", "py", "w", "x"))
+        self.assertEqual(cfg.keep_alive, "40m")
+        for keep in ("-1", "5s", "90m", "2h", "10m"):
+            got = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "o", "--count", "1",
+                                     "--keep-alive", keep])
+            self.assertEqual(got.keep_alive, keep)
+        for keep in ("", "0m", "5", "m", "5d", "-2", "1.5h", " 5m", "5m "):
+            with self.subTest(keep=keep), self.assertRaisesRegex(
+                    runner.Refused, r"^--keep-alive is a whole number and a unit, s, m or h, or -1$"):
+                runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "o", "--count", "1",
+                                   "--keep-alive", keep])
         for count in ("0", "-1"):
             with self.assertRaisesRegex(runner.Refused, "^--count must be 1 or more$"):
                 runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "o", "--count", count])
@@ -322,7 +332,8 @@ class Pieces(Scratch):
                     self.assertIn(refusal, str(caught.exception))
                     self.assertTrue(str(caught.exception).startswith("the model did not load"))
                 self.assertEqual(sent, [("POST", "http://127.0.0.1:9434/api/chat",
-                                         {"model": tal.MODEL, "messages": []}, 7.5, None)])
+                                         {"model": tal.MODEL, "messages": [], "keep_alive": "40m",
+                                          "options": {"num_ctx": MODEL_SPEC["num_ctx"]}}, 7.5, None)])
         with mock.patch.object(launch.agent_loop, "make_sender", return_value=lambda *a, **k: reply(200, loaded)) as make:
             runner.warm_up(cfg)
         make.assert_called_once_with(proxies={})
@@ -591,9 +602,9 @@ class Batch(Scratch):
         # (model agent, the report codes or raise per run, exit code or raised, the order of steps)
         table = [
             (False, [0, 0, 0], 0, setup + ["run 0", "run 1", "run 2"]),
-            (True, [0, 0, 0], 0, setup + model + ["run 0", "run 1", "run 2", "relay stopped"]),
+            (True, [0, 0, 0], 0, setup + model + ["run 0", "warm_up", "run 1", "warm_up", "run 2", "relay stopped"]),
             (False, [0, 1, 0], 1, setup + ["run 0", "run 1"]),
-            (True, [0, 130, 0], 130, setup + model + ["run 0", "run 1", "relay stopped"]),
+            (True, [0, 130, 0], 130, setup + model + ["run 0", "warm_up", "run 1", "relay stopped"]),
             (False, [0, runner.Refused("port"), 0], runner.Refused, setup + ["run 0", "run 1"]),
             (True, [runner.Interrupted(), 0, 0], runner.Interrupted, setup + model + ["run 0", "relay stopped"]),
         ]
@@ -764,6 +775,20 @@ class Plans(Scratch):
             launch.check_settings(dataclasses.replace(cfg, scenario=run))
 
 
+class Counting(runner.Control):
+    """A control folder that fails a loop which looks at it again without waiting."""
+
+    def __init__(self, folder: Path) -> None:
+        super().__init__(folder)
+        self.looks = 0
+
+    def held(self) -> bool:
+        self.looks += 1
+        if self.looks > 20:
+            raise RuntimeError("the wait looks again without sleeping")
+        return super().held()
+
+
 class ControlFolder(Scratch):
     """The STOP and HOLD files the guard and the operator write."""
 
@@ -808,16 +833,18 @@ class ControlFolder(Scratch):
                 signals = runner.Signals()
                 signals.stop = stop
                 with contextlib.redirect_stdout(io.StringIO()) as out:
-                    self.assertEqual(runner.wait_while_held(runner.Control(self.tmp), signals, sleep), want)
+                    self.assertEqual(runner.wait_while_held(Counting(self.tmp), signals, sleep), want)
                 self.assertEqual(slept, [runner.CONTROL_POLL] * sleeps)
-                self.assertEqual(out.getvalue().count("held: a HOLD file is in"), 1 if want[1] else 0)
+                line = f"held: a HOLD file is in {self.tmp}; the next run waits\n"
+                self.assertEqual(out.getvalue(), line if want[1] else "")
 
     def test_a_stop_file_sends_this_process_sigterm_once(self) -> None:
         control = runner.Control(self.tmp)
         kills: list[tuple[int, int]] = []
         done = threading.Event()
         with mock.patch.object(runner, "CONTROL_POLL", 0.01):
-            watcher = threading.Thread(target=control.watch, args=(done, lambda pid, sig: kills.append((pid, sig))))
+            watcher = threading.Thread(target=control.watch, args=(done, lambda pid, sig: kills.append((pid, sig))),
+                                       daemon=True)
             watcher.start()
             time.sleep(0.05)
             self.assertEqual(kills, [])
@@ -827,7 +854,8 @@ class ControlFolder(Scratch):
             self.assertEqual(kills, [(os.getpid(), signal.SIGTERM)])
             (self.tmp / "guard-stop").unlink()
             done.set()
-            quiet = threading.Thread(target=control.watch, args=(done, lambda pid, sig: kills.append((pid, sig))))
+            quiet = threading.Thread(target=control.watch, args=(done, lambda pid, sig: kills.append((pid, sig))),
+                                     daemon=True)
             (self.tmp / "STOP").write_text("")
             quiet.start()
             quiet.join(2)
@@ -835,10 +863,14 @@ class ControlFolder(Scratch):
 
 
 class SyncThread:
-    """A thread that runs its target at start, so the order of steps is fixed."""
+    """A thread that runs its target at start, so the order of steps is fixed. It keeps the
+    event it was handed, so a test can check the command sets it on the way out."""
+
+    events: list[threading.Event] = []
 
     def __init__(self, target, args, daemon) -> None:  # noqa: ANN001
         self.target, self.args = target, args
+        SyncThread.events.append(args[0])
 
     def start(self) -> None:
         self.target(*self.args)
@@ -863,33 +895,42 @@ class ControlledBatch(Scratch):
         stack.enter_context(mock.patch.object(runner.threading, "Thread", SyncThread))
         cfg = b.cfg(model, count)
         cfg.control = self.tmp
-        with contextlib.redirect_stdout(io.StringIO()):
+        SyncThread.events.clear()
+        with contextlib.redirect_stdout(io.StringIO()) as out:
             code = b.batch(cfg)
+        self.assertEqual(len(SyncThread.events), 1)
+        self.assertTrue(SyncThread.events[0].is_set(), "the watcher is told the command is done")
+        self.printed = out.getvalue()
         return code, order
 
     def test_each_way_through_the_control_folder(self) -> None:
         setup = ["git_revision", "pinned_srt", "built_binaries", "watch"]
         model = ["start_relay", "check_weights"]
         go, held, stop = (True, False), (True, True), (False, False)
-        # (model agent, the waits' answers, exit code, the order of steps)
+        before_load = "stopped: a STOP file or a signal, before the model was loaded\n"
+        before_run = "stopped: a STOP file or a signal, before the next run\n"
+        # (model agent, the waits' answers, exit code, the order of steps, what it prints)
         table = [
-            (False, [go, go], 0, setup + ["wait", "run 0", "wait", "run 1"]),
-            (False, [go, held], 0, setup + ["wait", "run 0", "wait", "run 1"]),
-            (False, [go, stop], 130, setup + ["wait", "run 0", "wait"]),
-            (False, [stop], 130, setup + ["wait"]),
-            (True, [go, go, go], 0, setup + model + ["wait", "warm_up", "wait", "run 0", "wait", "run 1",
-                                                       "relay stopped"]),
+            (False, [go, go], 0, setup + ["wait", "run 0", "wait", "run 1"], ""),
+            (False, [go, held], 0, setup + ["wait", "run 0", "wait", "run 1"], ""),
+            (False, [go, stop], 130, setup + ["wait", "run 0", "wait"], before_run),
+            (False, [stop], 130, setup + ["wait"], before_run),
+            (True, [go, go, go], 0, setup + model + ["wait", "warm_up", "wait", "run 0", "wait", "warm_up", "run 1",
+                                                       "relay stopped"], ""),
+            (True, [go, held, go], 0, setup + model + ["wait", "warm_up", "wait", "warm_up", "run 0", "wait",
+                                                         "warm_up", "run 1", "relay stopped"], ""),
             (True, [held, go, held], 0, setup + model + ["wait", "warm_up", "wait", "run 0", "wait", "warm_up",
-                                                         "run 1", "relay stopped"]),
-            (True, [stop], 130, setup + model + ["wait", "relay stopped"]),
+                                                         "run 1", "relay stopped"], ""),
+            (True, [stop], 130, setup + model + ["wait", "relay stopped"], before_load),
             (True, [go, go, stop], 130, setup + model + ["wait", "warm_up", "wait", "run 0", "wait",
-                                                         "relay stopped"]),
+                                                         "relay stopped"], before_run),
         ]
-        for is_model, holds, code, steps in table:
+        for is_model, holds, code, steps, printed in table:
             with self.subTest(model=is_model, holds=holds):
                 got, order = self.run_batch(is_model, holds)
                 self.assertEqual(got, code)
                 self.assertEqual(order, steps)
+                self.assertEqual(self.printed, printed)
 
     def test_each_plan_row_runs_as_its_own_scenario(self) -> None:
         a, b = self.model_scenario().name, self.model_scenario().name
@@ -1152,7 +1193,12 @@ class WholeChain(unittest.TestCase):
                                    "run_timeout": 60})
         done = self.run_command(path, count=2)
         self.assertEqual(done.returncode, 0, done.stderr + done.stdout)
-        self.assertEqual(s.loads, 1)
+        # One load before the first run, and one before the second that renews keep_alive.
+        self.assertEqual(s.loads, 2)
+        loads = [json.loads(b) for m, p, b in s.ollama.server.requests
+                 if p == "/api/chat" and json.loads(b).get("messages") == []]
+        self.assertEqual(loads, [{"model": tal.MODEL, "messages": [], "keep_alive": "40m",
+                                  "options": {"num_ctx": MODEL_SPEC["num_ctx"]}}] * 2)
         records = sorted((run_record.load(f) for f in self.folders()), key=lambda r: r.manifest["params"]["run_index"])
         first, second = (attrs(self.runner_span(r)) for r in records)
         self.assertEqual((first["purnell.runner.outcome"], first[runner.LIMIT_HIT]), ("answered", "none"))

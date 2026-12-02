@@ -20,6 +20,7 @@ import dataclasses
 import json
 import math
 import os
+import re
 import secrets
 import shlex
 import shutil
@@ -64,6 +65,9 @@ STOP_FILES = ("STOP", "guard-stop")
 HOLD_FILES = ("HOLD", "guard-hold")
 # Seconds between two looks at the control folder; a second either way changes no run.
 CONTROL_POLL = 2.0  # nomut: Number
+# How long Ollama keeps the model loaded after each load request: a whole number and a unit, or
+# -1 for as long as Ollama runs (Ollama's keep_alive).
+KEEP_ALIVE = re.compile(r"-1|[1-9][0-9]*[smh]")
 
 
 # ------------------------------------------------------------------------ the scenario
@@ -162,10 +166,11 @@ class Config:
     gate_bin: str
     principal_bin: str
     inside_python: str
-    plan: Path | None = None
-    start: int = 0
-    plan_runs: tuple[Scenario, ...] = ()
-    control: Path | None = None
+    plan: Path | None
+    start: int
+    plan_runs: tuple[Scenario, ...]
+    control: Path | None
+    keep_alive: str
 
     def __getattr__(self, name: str) -> object:
         # The model agent's settings, and nothing else, come from the scenario's model.
@@ -197,6 +202,10 @@ class Config:
         return dataclasses.replace(self, scenario=self.plan_runs[index])
 
 
+def _but_seed(model: dict) -> dict:
+    return {key: value for key, value in model.items() if key != "seed"}
+
+
 def load_plan(path: Path, start: int, count: int) -> tuple[Scenario, ...]:
     """Rows start to start + count - 1 of a plan file, each its scenario with the row's seed,
     or raise Refused. Every row runs a model agent with the same settings but the seed, since
@@ -226,7 +235,7 @@ def load_plan(path: Path, start: int, count: int) -> tuple[Scenario, ...]:
         changed = json.loads(json.dumps(scenario.data))
         changed["agent"]["model"]["seed"] = row["seed"]
         scenario = parse_scenario(json.dumps(changed), scenario_path)
-        if out and {**scenario.model, "seed": 0} != {**out[0].model, "seed": 0}:
+        if out and _but_seed(scenario.model) != _but_seed(out[0].model):
             raise Refused(f"{where}: every run in a plan has the same model settings but the seed")
         out.append(scenario)
     return tuple(out)
@@ -241,6 +250,7 @@ def parse_args(argv: list[str]) -> Config:
     p.add_argument("--runs", required=True, type=Path, help="the folder the run folders go in")  # nomut: String
     p.add_argument("--count", required=True, type=int, help="how many runs, 1 or more")  # nomut: String
     p.add_argument("--control", type=Path, help="the folder of STOP and HOLD files (lab/guard)")  # nomut: String
+    p.add_argument("--keep-alive", default="40m", help="how long Ollama keeps the model loaded after each load")  # nomut: String
     # For the tests: other ports, a stand-in for winpipe.py, and binaries built beforehand.
     p.add_argument("--ports", default="", help=argparse.SUPPRESS)
     p.add_argument("--windows-python", default="", help=argparse.SUPPRESS)
@@ -255,13 +265,15 @@ def parse_args(argv: list[str]) -> Config:
         raise Refused("give a scenario or --plan, not both")
     if ns.plan is None and ns.start != 0:
         raise Refused("--start reads a plan's rows, so it needs --plan")
+    if not KEEP_ALIVE.fullmatch(ns.keep_alive):
+        raise Refused("--keep-alive is a whole number and a unit, s, m or h, or -1")
     plan_runs = load_plan(ns.plan, ns.start, ns.count) if ns.plan is not None else ()
     ports = launch.Ports(*(int(x) for x in ns.ports.split(","))) if ns.ports else launch.Ports()
     scenario = plan_runs[0] if plan_runs else load_scenario(ns.scenario)
     cfg = Config(runs=ns.runs, count=ns.count, scenario=scenario, ports=ports,
                  windows_python=ns.windows_python, winpipe=ns.winpipe, gate_bin=ns.gate_bin,
                  principal_bin=ns.principal_bin, inside_python=ns.inside_python, plan=ns.plan,
-                 start=ns.start, plan_runs=plan_runs, control=ns.control)
+                 start=ns.start, plan_runs=plan_runs, control=ns.control, keep_alive=ns.keep_alive)
     if cfg.is_model:
         # Only the run's timeout is the scenario's own; the loop's rules check the rest.
         launch.check_settings(cfg)
@@ -279,14 +291,17 @@ def clean_revision(revision: tuple[str, bool]) -> tuple[str, bool]:
 
 
 def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
-    """Load the model before any run, through the relay, and refuse if it does not load.
+    """Load the model, through the relay, and refuse if it does not load.
 
-    A chat request with no messages only loads the model (Ollama's API docs). It is sent before
-    any run folder exists, so it is in no run's record, and a load that fails or passes
-    `load_timeout` stops the command before its first run.
+    A chat request with no messages only loads the model (Ollama's API docs). It loads it at
+    the runs' `num_ctx`, since Ollama loads the model again for a request with another context
+    length, and keeps it loaded for `keep_alive`. It is sent outside every run, so it is in no
+    run's record. Before the first run a load that fails or passes `load_timeout` stops the
+    command before any run; before a later run it renews the model's keep_alive.
     """
     send = send or agent_loop.make_sender(proxies={})
-    body = json.dumps({"model": cfg.model, "messages": []}).encode()
+    body = json.dumps({"model": cfg.model, "messages": [], "keep_alive": cfg.keep_alive,
+                       "options": {"num_ctx": cfg.num_ctx}}).encode()
     url = f"http://{cfg.ports.address('model')}/api/chat"
     try:
         reply = send("POST", url, body, float(cfg.load_timeout))
@@ -547,7 +562,8 @@ def wait_while_held(control: Control, signals: Signals, sleep=time.sleep) -> tup
         if not control.held():
             return True, waited
         if not waited:
-            print(f"held: a HOLD file is in {control.folder}; the next run waits", flush=True)
+            # flush only sets when the line shows.
+            print(f"held: a HOLD file is in {control.folder}; the next run waits", flush=True)  # nomut: Keyword
             waited = True
         sleep(CONTROL_POLL)
 
@@ -563,28 +579,33 @@ def batch(cfg: Config, signals: Signals) -> int:
     done = threading.Event()
     try:
         if control is not None:
-            threading.Thread(target=control.watch, args=(done,), daemon=True).start()
+            # `done` is set on every way out, so the thread ends within one poll either way.
+            threading.Thread(target=control.watch, args=(done,), daemon=True).start()  # nomut: Keyword
         if cfg.is_model:
             traffic = launch.ModelTraffic()
             rly = launch.start_relay(cfg, traffic)
             launch.check_weights(cfg)
             # The guard holds while the GPU cannot take the model, so the load waits too.
             if control is not None and not wait_while_held(control, signals)[0]:
-                print("stopped: a STOP file or a signal, before the model was loaded", flush=True)
+                # flush only sets when the line shows.
+                print("stopped: a STOP file or a signal, before the model was loaded", flush=True)  # nomut: Keyword
                 return 130
             warm_up(cfg)
         for index in range(cfg.count):
             if signals.stop:
                 return 130
+            waited = False
             if control is not None:
                 go_on, waited = wait_while_held(control, signals)
                 if not go_on:
-                    print("stopped: a STOP file or a signal, before the next run", flush=True)
+                    # flush only sets when the line shows.
+                    print("stopped: a STOP file or a signal, before the next run", flush=True)  # nomut: Keyword
                     return 130
-                if waited and cfg.is_model:
-                    # Ollama unloads an idle model after a while, so after a hold the model is
-                    # loaded again here, outside any run's record.
-                    warm_up(cfg)
+            if cfg.is_model and (index > 0 or waited):
+                # Each chat request sets Ollama's default keep_alive again, and Ollama unloads an
+                # idle model, so before each later run, and after a hold, the load is sent again:
+                # it renews keep_alive, or loads the model again. It is in no run's record.
+                warm_up(cfg)
             signals.arm()
             final, run = run_once(cfg.for_run(index), index, srt, binaries, revision, traffic, signals)
             code = report(final, run, index, cfg.count)

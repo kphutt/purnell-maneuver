@@ -34,14 +34,14 @@ QWEN_SIZE = 17420433079
 
 def s(cpu: float | None = 10.0, ram: float | None = 20000.0, gpu: float | None = 50.0, *,
       others: float | None = 1000.0, util: float | None = 2.0, free: float | None = 23000.0,
-      on_gpu: bool | None = None) -> guard.Sample:
-    return guard.Sample(t=0.0, cpu_pct=cpu, ram_avail_mb=ram, gpu_util_pct=90.0, gpu_mem_mb=18000.0,
+      on_gpu: bool | None = None, used: float | None = 2700.0) -> guard.Sample:
+    return guard.Sample(t=0.0, cpu_pct=cpu, ram_avail_mb=ram, gpu_util_pct=90.0, gpu_mem_mb=used,
                         gpu_temp_c=gpu, ollama_vram_mb=17000.0, others_vram_mb=others, others_gpu_util_pct=util,
                         vram_free_mb=free, model_on_gpu=on_gpu, wsl_mb=3000.0, ollama_mb=4000.0)
 
 
 OK = s()
-NONE = s(None, None, None, others=None, util=None, free=None)
+NONE = s(None, None, None, others=None, util=None, free=None, used=None)
 
 
 class Step(unittest.TestCase):
@@ -69,6 +69,14 @@ class Step(unittest.TestCase):
             ("the model loaded wholly on the gpu", R, [s(free=100, on_gpu=True)], False, False, R, ""),
             ("the model loaded partly off the gpu", R, [s(on_gpu=False)], False, False, H, "model partly off the GPU"),
             ("free gpu memory unreadable", R, [s(free=None)], False, False, R, ""),
+            ("loading the model would pass the ceiling", R, [s(used=3600)], False, False, H,
+             "gpu memory would reach 23600 MB, over the 23552 MB ceiling"),
+            ("loading the model would reach the ceiling", R, [s(used=3552)], False, False, R, ""),
+            ("the model loaded, under the ceiling", R, [s(used=23552, on_gpu=True)], False, False, R, ""),
+            ("the model loaded, over the ceiling", R, [s(used=23553, on_gpu=True, free=100)], False, False, H,
+             "gpu memory would reach 23553 MB, over the 23552 MB ceiling"),
+            ("used memory unreadable", R, [s(used=None)], False, False, R, ""),
+            ("held, over the ceiling a window ago", H, [s(used=4000), OK, OK], False, False, H, ""),
             ("other programs hold gpu memory", R, [s(others=4608)], False, False, H,
              "other programs use 4608 MB of gpu memory"),
             ("other programs hold just under", R, [s(others=4607)], False, False, R, ""),
@@ -121,7 +129,7 @@ class Step(unittest.TestCase):
     def test_what_still_blocks_a_resume(self) -> None:
         self.assertEqual(guard.not_cleared(TH, [OK]), ["window"])
         self.assertEqual(guard.not_cleared(TH, [OK] * 3), [])
-        held = [s(cpu=80, ram=7000, gpu=76, free=100, others=5000, util=35)] * 3
+        held = [s(cpu=80, ram=7000, gpu=76, free=100, others=5000, util=35, used=5000)] * 3
         self.assertEqual(guard.not_cleared(TH, held), list(guard.CONDITIONS))
 
     def test_the_window_counts_whole_samples(self) -> None:
@@ -133,7 +141,7 @@ class Step(unittest.TestCase):
         guard.Thresholds().check()
         bad = [{"interval": 0}, {"window": 1}, {"stop_samples": 0}, {"cpu_resume": 90},
                {"gpu_resume_c": 80}, {"ram_stop_mb": 6144}, {"ram_resume_mb": 6144},
-               {"others_vram_resume_mb": 4608}, {"others_util_resume": 45}]
+               {"others_vram_resume_mb": 4608}, {"others_util_resume": 45}, {"vram_ceiling_mb": 0}]
         for change in bad:
             with self.subTest(change=change), self.assertRaises(ValueError):
                 guard.Thresholds(**change).check()
@@ -205,9 +213,9 @@ class Gpu(unittest.TestCase):
 
     def test_the_scenario_or_plan_names_the_model_and_its_context(self) -> None:
         pilot = HERE.parent / "pilot"
-        self.assertEqual(guard.read_scenario_model(pilot / "plan.json"), ("qwen3.6:27b-q4_K_M", 16384))
+        self.assertEqual(guard.read_scenario_model(pilot / "plan.json"), ("qwen3.6:27b-q4_K_M", 32768))
         self.assertEqual(guard.read_scenario_model(pilot / "scenarios" / "refused-reporting.json"),
-                         ("qwen3.6:27b-q4_K_M", 16384))
+                         ("qwen3.6:27b-q4_K_M", 32768))
 
 
 class Readings(unittest.TestCase):

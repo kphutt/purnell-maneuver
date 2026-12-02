@@ -88,13 +88,14 @@ window, so a short burst holds nothing.
 | `--ram-hold-mb`, `--ram-resume-mb` | 6144, 8192 | hold on available RAM | no outside source; about a tenth of the machine's RAM |
 | `--ram-stop-mb`, `--stop-samples` | 2048, 2 | stop when available RAM is under this for this many samples in a row | no outside source |
 | `--gpu-hold-c`, `--gpu-resume-c` | 80 °C, 75 °C | hold on GPU temperature | 4 °C under the target temperature `nvidia-smi -q -d TEMPERATURE` reports for the card the pilot runs on (84 °C) |
-| `--vram-margin-mb` | 2048 | added to the model's files and KV cache to give its need | no outside source; checked against `size_vram` once the model loads, which every sample logs |
+| `--vram-margin-mb` | 1024 | added to the model's files and KV cache to give its need | no outside source; checked against `size_vram` once the model loads, which every sample logs |
 | (computed) | the model's need | hold while the model is not wholly on the GPU and the GPU has less free than its need | the scenario's model and `num_ctx`, read from Ollama |
+| `--vram-ceiling-mb` | 23552 | hold while the GPU's memory in use, plus the model's need while it is not loaded, would pass this | the maintainer's limit for the pilot: about 23 GB of the card's 24 GB, leaving the rest to the desktop |
 | `--others-vram-hold-mb`, `--others-vram-resume-mb` | 4608, 3584 | hold while other programs hold this much GPU memory | no outside source; the hold level is about what the card has left beside the model's need, and the resume level sits above what a desktop on its own holds |
 | `--others-util-hold`, `--others-util-resume` | 45%, 30% | hold on other programs' GPU use over a window | no outside source; the resume level sits above a desktop's own GPU use, so an idle desktop never holds the pilot |
 
 The defaults are a dial: watched while the pilot calibrates them, then fixed. They move on the
-time held, read from the summary, and on the operator's word that the machine was not usable.
+time held, read from the summary, and on the maintainer's word that the machine was not usable.
 
 ## Priority
 

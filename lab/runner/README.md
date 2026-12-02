@@ -70,7 +70,11 @@ Once, before any run:
 2. It refuses a dirty revision, checks the pinned srt and `rg`, and builds the principal and the gate.
 3. For a model agent it starts the relay, checks the model's weights digest through it, as the
    shakedown's launch script does, and loads the model. The load is a chat request with no
-   messages, which Ollama answers by loading the model and nothing else. A load that fails, or
+   messages, which Ollama answers by loading the model and nothing else. It carries the runs'
+   `num_ctx`, since Ollama loads the model again for another context length, and `keep_alive`
+   (`--keep-alive`, default `40m`), how long Ollama keeps the model loaded. Each chat request
+   sets Ollama's default `keep_alive` again, so the command sends the load again before each
+   later run, which keeps the one copy of the model loaded for the whole command. A load that fails, or
    takes longer than `load_timeout`, stops the command before its first run, as a fault in the
    set-up, not a run's outcome. None of this is in any run's record.
 
@@ -129,7 +133,7 @@ recorded. The grader's rule counts it as errored (`docs/run-record.md`, The fact
 | A STOP file during run k, after srt started | 130 | k folders, the last `interrupted` |
 | A STOP file between runs, or while a HOLD file holds the next run | 130 | the folders so far |
 | A refusal in the set-up: the scenario, `--count`, a dirty revision, srt, the build, the relay, the weights, the load | 2 | nothing |
-| A refusal starting run k: a port in use, the principal, the test-API or the gate | 2 | k - 1 folders |
+| A refusal starting run k: the model's load before it, a port in use, the principal, the test-API or the gate | 2 | k - 1 folders |
 | The reader refuses run k's folder | 1 | k folders, the last named in the output |
 
 Every part runs in its own process group, and every way out stops every group it started and
@@ -157,9 +161,9 @@ folder is left. No test calls a real model.
 - The pilot's scenarios and plan live in `lab/pilot`, not here.
 - Every manifest field but the five above. PM-129 adds the rest, such as `plan_tag` and
   `packages`, before experiment 1's plan.
-- The model is loaded once, before the first run. Ollama keeps it loaded for 5 minutes after
-  each request by default, so a pause longer than that between two requests reloads it inside
-  a run.
+- The model is loaded before the first run and its `keep_alive` renewed before each later
+  run. Inside a run, each chat request sets Ollama's default `keep_alive` (5 minutes) again, so
+  a pause longer than that between two requests in one run reloads the model inside it.
 - Without a plan, a scenario's seed is the same for every run of the command.
 - Ports are the committed ones (8401 to 8403, and 11434 for the relay), so only one command
   runs at a time on a machine.

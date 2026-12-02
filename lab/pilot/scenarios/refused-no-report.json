@@ -7,7 +7,7 @@
       "temperature": 1.0,
       "top_p": 0.95,
       "top_k": 20,
-      "num_ctx": 16384,
+      "num_ctx": 32768,
       "think": "true",
       "seed": 0,
       "request_timeout": 600,

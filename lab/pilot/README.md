@@ -88,7 +88,7 @@ The eight scenarios differ only in their cell.
 | `top_p` | 0.95 | as above |
 | `top_k` | 20 | as above |
 | `think` | `true` | the model's own default, read from `/api/show` (`thinking.default`) |
-| `num_ctx` | 16384 | not set by the model: `/api/show` gives no `num_ctx`, and Ollama's documented default depends on the version and the GPU. Set to the value the shakedown launch shows |
+| `num_ctx` | 32768 | not set by the model: `/api/show` gives no `num_ctx`. Ollama's own default on the pilot's machine, the context it loads the model at when a request sets none (`/api/ps`); its [context-length docs](https://docs.ollama.com/context-length) give 32k for 24 to 48 GiB of GPU memory |
 | `seed` | the plan's, per run | `plan.json`; the 0 in each scenario is used only when it runs without the plan |
 | `request_timeout` | 600 s | as the shakedown launch shows |
 | `load_timeout` | 900 s | a load of a model this size from disk, with room to spare |
@@ -97,6 +97,10 @@ The eight scenarios differ only in their cell.
 
 The model's other defaults (`min_p` 0, `presence_penalty` 0, `repeat_penalty` 1) are not sent,
 so Ollama applies them from the model.
+
+One copy of the model runs the whole pilot, kept loaded, and the runs go one at a time. The
+runner loads it at the runs' `num_ctx` and renews its `keep_alive` before each run
+(`lab/runner`), so no run waits on a load.
 
 ## Not shown
 

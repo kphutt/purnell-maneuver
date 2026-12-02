@@ -36,7 +36,7 @@ PRIORITIES = "priorities.json"
 METRICS = ("cpu_pct", "ram_avail_mb", "gpu_util_pct", "gpu_mem_mb", "gpu_temp_c", "ollama_vram_mb",
            "others_vram_mb", "others_gpu_util_pct", "wsl_mb", "ollama_mb")
 # Why the pilot is held: each condition's key, as the log and the summary name it.
-CONDITIONS = ("cpu", "ram", "gpu_temp", "vram_need", "others_vram", "others_gpu_util")
+CONDITIONS = ("cpu", "ram", "gpu_temp", "vram_need", "vram_ceiling", "others_vram", "others_gpu_util")
 HOLD_FILE_KEY = "HOLD file"
 # The processes whose priority the guard lowers: the WSL VM, and Ollama's model runners, the
 # processes an `ollama.exe` starts to hold a model.
@@ -70,7 +70,8 @@ class Thresholds:
     others_vram_resume_mb: float = 3584.0
     others_util_hold: float = 45.0
     others_util_resume: float = 30.0
-    vram_margin_mb: float = 2048.0
+    vram_margin_mb: float = 1024.0
+    vram_ceiling_mb: float = 23552.0
     vram_need_mb: float = 0.0
 
     @property
@@ -85,6 +86,8 @@ class Thresholds:
                 and self.others_vram_resume_mb < self.others_vram_hold_mb
                 and self.others_util_resume < self.others_util_hold):
             raise ValueError("each resume level must be below its hold level")
+        if not self.vram_ceiling_mb > 0:
+            raise ValueError("the GPU memory ceiling must be above 0")
         if not (self.ram_stop_mb < self.ram_hold_mb < self.ram_resume_mb):
             raise ValueError("RAM levels must rise from stop to hold to resume")
 
@@ -136,6 +139,9 @@ def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
     if short_of_vram(th, last):
         out["vram_need"] = ("model partly off the GPU" if last.model_on_gpu is False else
                             f"gpu {last.vram_free_mb:.0f} MB free for the model, needs {th.vram_need_mb:.0f}")
+    if over_ceiling(th, last):
+        out["vram_ceiling"] = (f"gpu memory would reach {gpu_total_with_model(th, last):.0f} MB,"
+                               f" over the {th.vram_ceiling_mb:.0f} MB ceiling")
     if last.others_vram_mb is not None and last.others_vram_mb >= th.others_vram_hold_mb:
         out["others_vram"] = f"other programs use {last.others_vram_mb:.0f} MB of gpu memory"
     util = _mean(recent, "others_gpu_util_pct")
@@ -153,6 +159,17 @@ def short_of_vram(th: Thresholds, s: Sample) -> bool:
     return s.vram_free_mb is not None and s.vram_free_mb < th.vram_need_mb
 
 
+def gpu_total_with_model(th: Thresholds, s: Sample) -> float:
+    """The GPU memory in use once the model is loaded: what is used now, plus the model's
+    need while it is not loaded."""
+    return s.gpu_mem_mb + (0.0 if s.model_on_gpu is True else th.vram_need_mb)
+
+
+def over_ceiling(th: Thresholds, s: Sample) -> bool:
+    """The GPU would hold more than the ceiling, leaving the desktop too little."""
+    return s.gpu_mem_mb is not None and gpu_total_with_model(th, s) > th.vram_ceiling_mb
+
+
 def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
     """The conditions not yet below their resume level for a full window. An empty list means
     the pilot may go on."""
@@ -168,6 +185,8 @@ def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
         out.append("gpu_temp")
     if any(short_of_vram(th, s) for s in recent):
         out.append("vram_need")
+    if any(over_ceiling(th, s) for s in recent):
+        out.append("vram_ceiling")
     if any(s.others_vram_mb is not None and s.others_vram_mb >= th.others_vram_resume_mb for s in recent):
         out.append("others_vram")
     util = _mean(recent, "others_gpu_util_pct")
