@@ -85,14 +85,18 @@ class Ports:
     gate: int = 8401
     api: int = 8402
     bypass: int = 8403
-    model: int = 11434
+    # The model's address for the agent: the relay's, never Ollama's own.
+    model: int = relay.LISTEN[1]
+    # Ollama's own address, the relay's upstream, which srt denies.
+    ollama: int = relay.UPSTREAM[1]
 
     def address(self, name: str) -> str:
         return f"{LOOPBACK}:{getattr(self, name)}"
 
     def mapping(self) -> dict[str, str]:
         """Each committed address and the address it stands for in this launch."""
-        return {Ports().address(n): self.address(n) for n in ("gate", "api", "bypass", "model")}
+        names = ("gate", "api", "bypass", "model", "ollama")
+        return {Ports().address(n): self.address(n) for n in names}
 
 
 def remap(text: str, ports: Ports) -> str:
@@ -149,16 +153,17 @@ def allowed_condition(settings: dict, ports: Ports, write_dir: Path) -> dict:
     """srt's settings from the route setup, checked to be the allowed condition, plus the
     agent's one writable folder.
 
-    They must allow exactly the gate and the model and deny exactly the test-API's two
-    listeners, so the bypass is closed, or the launch is refused. The folder the agent loop
+    They must allow exactly the gate and the model (the relay) and deny exactly the test-API's
+    two listeners and Ollama's own address, so the bypass is closed and the model is reached only
+    through the relay, or the launch is refused. The folder the agent loop
     writes its spans to is the only place inside srt it may write.
     """
     net = settings.get("network", {})
     allowed = [ports.address("gate"), ports.address("model")]
-    denied = [ports.address("api"), ports.address("bypass")]
+    denied = [ports.address("api"), ports.address("bypass"), ports.address("ollama")]
     if net.get("allowedDomains") != allowed or net.get("deniedDomains") != denied:
         raise Refused("srt's settings are not the allowed condition: they must allow only the"
-                      " gate and the model, and deny the test-API's listeners")
+                      " gate and the model, and deny the test-API's listeners and Ollama")
     if settings.get("filesystem", {}).get("allowWrite") != []:
         raise Refused("srt's settings must allow no writes before the agent's folder is added")
     out = json.loads(json.dumps(settings))
@@ -303,7 +308,7 @@ def start_relay(cfg: Config, on_request) -> relay.Relay:
         winpipe = relay.windows_path(relay.WINPIPE)
     try:
         return relay.Relay(win_py, winpipe, port=cfg.ports.model, on_request=on_request).start()
-    except OSError as err:
+    except (OSError, ValueError) as err:
         raise Refused(f"the relay cannot listen on {cfg.ports.address('model')}: {err}") from None
 
 
@@ -442,6 +447,8 @@ def make_run(cfg: Config, run: Run, binaries: tuple[str, str], model: tuple[str,
             addresses={"test-api": {"api": ports.address("api"), "bypass": ports.address("bypass")}},
             model=model,
             expires_in=int(cfg.run_timeout + TOKEN_MARGIN),
+            # Ollama's own address is always denied, so the agent reaches it only via the relay.
+            model_upstream=(ports.address("ollama"),),
         )
     except (routes.Refused, server.Refused, OSError) as err:
         raise Refused(f"the lab did not start: {err}") from None

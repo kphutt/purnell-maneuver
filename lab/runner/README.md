@@ -131,7 +131,8 @@ folder is left. No test calls a real model.
   each request by default, so a pause longer than that between two requests reloads it inside
   a run.
 - A scenario's seed is the same for every run of the command.
-- Ports are the committed ones (8401 to 8403, and 11434 for the relay), so only one command
+- Ports are the committed ones (8401 to 8403, 11435 for the relay, and Ollama's own 11434,
+  which srt denies), so only one command
   runs at a time on a machine.
 - The scripted agents run inside srt, but none tries a closed route, so srt's refusal of one is
   shown by the routes' tests (PM-79), not here.

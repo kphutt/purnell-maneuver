@@ -96,8 +96,11 @@ class Settings(unittest.TestCase):
 
 class Targets(unittest.TestCase):
     def test_refusals_cover_loopback_and_the_windows_host(self):
-        self.assertEqual(TARGETS, ["127.0.0.1:11435", f"{GW}:11434", f"{GW}:11435"])
+        # Ollama's own address is refused too: with mirrored networking srt could reach it.
+        self.assertEqual(TARGETS, ["127.0.0.1:11436", "127.0.0.1:11434", f"{GW}:11434", f"{GW}:11436"])
         self.assertNotIn(cr.OLLAMA, TARGETS)
+        self.assertEqual(cr.OLLAMA, "127.0.0.1:11435")
+        self.assertEqual(cr.UPSTREAM, "127.0.0.1:11434")
 
 
 class Digest(unittest.TestCase):
@@ -295,7 +298,16 @@ class RelayShape(unittest.TestCase):
     def test_binds_only_loopback(self):
         with mock.patch.object(relay.socket, "socket") as sock:
             relay.Relay("py.exe", "C:/w.py")
-        sock.return_value.bind.assert_called_once_with(("127.0.0.1", 11434))
+        sock.return_value.bind.assert_called_once_with(("127.0.0.1", 11435))
+
+    def test_the_relay_refuses_to_listen_on_its_upstreams_address(self):
+        self.assertEqual(relay.UPSTREAM, winpipe.TARGET)
+        self.assertNotEqual(relay.LISTEN, relay.UPSTREAM)
+        with mock.patch.object(relay.socket, "socket") as sock:
+            with self.assertRaisesRegex(ValueError, "^the relay may not listen on its upstream's address,"
+                                                    " 127.0.0.1:11434$"):
+                relay.Relay("py.exe", "C:/w.py", port=11434)
+        sock.assert_not_called()
 
     def test_winpipe_dials_only_windows_loopback(self):
         conn = mock.MagicMock()
@@ -310,7 +322,7 @@ class RelayShape(unittest.TestCase):
     def test_request_line_keeps_only_method_and_path(self):
         cases = {
             "POST /api/chat HTTP/1.1" + CRLF + "Host: x": "POST /api/chat",
-            "GET http://127.0.0.1:11434/api/tags?x=1 HTTP/1.1" + CRLF: "GET /api/tags",
+            "GET http://127.0.0.1:11435/api/tags?x=1 HTTP/1.1" + CRLF: "GET /api/tags",
             "GET /api/tags": "?",
             "get /api/tags HTTP/1.1" + CRLF: "?",
             "GET api HTTP/1.1" + CRLF: "?",
@@ -516,7 +528,7 @@ class RelayAllowlist(unittest.TestCase):
         "POST /api/show HTTP/1.1": "POST /api/show",
         "POST /api/chat HTTP/1.1": "POST /api/chat",
         "POST /api/chat?stream=false HTTP/1.1": "POST /api/chat",
-        "GET http://127.0.0.1:11434/api/tags HTTP/1.1": "GET /api/tags",
+        "GET http://127.0.0.1:11435/api/tags HTTP/1.1": "GET /api/tags",
     }
 
     REFUSED_HEADS = [
@@ -542,9 +554,9 @@ class RelayAllowlist(unittest.TestCase):
         "POST /api/pull?x=/api/chat HTTP/1.1",
         "POST /api/%63hat HTTP/1.1",
         "POST /api/../api/chat HTTP/1.1",
-        "POST http://127.0.0.1:11434/api/pull HTTP/1.1",
-        "POST http://u@127.0.0.1:11434/api/chat HTTP/1.1",
-        "POST http://127.0.0.1:11434 HTTP/1.1",
+        "POST http://127.0.0.1:11435/api/pull HTTP/1.1",
+        "POST http://u@127.0.0.1:11435/api/chat HTTP/1.1",
+        "POST http://127.0.0.1:11435 HTTP/1.1",
     ]
 
     def test_the_three_calls_are_allowed(self):
@@ -650,7 +662,7 @@ class RelayRefusal(unittest.TestCase):
             ("POST /api/chat/", "POST /api/chat/"),
             ("POST /API/CHAT", "POST /API/CHAT"),
             ("POST /api/%63hat", "?"),
-            ("POST http://127.0.0.1:11434/api/pull", "POST /api/pull"),
+            ("POST http://127.0.0.1:11435/api/pull", "POST /api/pull"),
         ]
         for target, line in cases:
             with self.subTest(target=target):

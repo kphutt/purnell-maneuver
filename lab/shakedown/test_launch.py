@@ -76,15 +76,19 @@ class Pieces(unittest.TestCase):
         """srt's settings as the routes wire the cell's route setup at these ports."""
         setup = launch.routes.load_setup(launch.load_cell().route_setup)
         addresses = {"test-api": {"api": ports.address("api"), "bypass": ports.address("bypass")}}
-        return launch.routes.wire(setup, ports.address("gate"), addresses,
-                                  (ports.address("model"),)).srt
+        return launch.routes.wire(setup, ports.address("gate"), addresses, (ports.address("model"),),
+                                  model_upstream=(ports.address("ollama"),)).srt
 
     def test_the_committed_ports_map_to_themselves(self) -> None:
-        self.assertEqual(launch.remap("http://127.0.0.1:8401/x 127.0.0.1:11434", launch.Ports()),
-                         "http://127.0.0.1:8401/x 127.0.0.1:11434")
-        self.assertEqual(launch.remap("127.0.0.1:8401 127.0.0.1:8402 127.0.0.1:8403 127.0.0.1:11434",
-                                      self.ports),
-                         "127.0.0.1:9401 127.0.0.1:9402 127.0.0.1:9403 127.0.0.1:9434")
+        self.assertEqual(launch.remap("http://127.0.0.1:8401/x 127.0.0.1:11435", launch.Ports()),
+                         "http://127.0.0.1:8401/x 127.0.0.1:11435")
+        self.assertEqual(launch.remap("127.0.0.1:8401 127.0.0.1:8402 127.0.0.1:8403 127.0.0.1:11435 127.0.0.1:11434",
+                                      launch.Ports(9401, 9402, 9403, 9434, 9435)),
+                         "127.0.0.1:9401 127.0.0.1:9402 127.0.0.1:9403 127.0.0.1:9434 127.0.0.1:9435")
+
+    def test_the_relay_listens_apart_from_ollama(self) -> None:
+        self.assertEqual((launch.Ports().model, launch.Ports().ollama), (11435, 11434))
+        self.assertEqual(launch.Ports().ollama, launch.relay.UPSTREAM[1])
 
     def test_the_cell_and_the_ports_cannot_change_once_made(self) -> None:
         import dataclasses
@@ -111,15 +115,16 @@ class Pieces(unittest.TestCase):
 
     def test_settings_allow_the_gate_and_the_model_and_deny_the_listeners(self) -> None:
         real = launch.allowed_condition(self.wired(launch.Ports()), launch.Ports(), self.tmp)
-        self.assertEqual(real["network"]["allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11434"])
-        self.assertEqual(real["network"]["deniedDomains"], ["127.0.0.1:8402", "127.0.0.1:8403"])
+        # The relay's port is allowed and Ollama's own denied, so the model is reached only through it.
+        self.assertEqual(real["network"]["allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11435"])
+        self.assertEqual(real["network"]["deniedDomains"], ["127.0.0.1:8402", "127.0.0.1:8403", "127.0.0.1:11434"])
         self.assertEqual(real["network"]["allowUnixSockets"], [])
         self.assertIs(real["network"]["allowAllUnixSockets"], False)
         self.assertEqual(real["filesystem"], {"denyRead": [], "allowWrite": [str(self.tmp)],
                                               "denyWrite": []})
         moved = launch.allowed_condition(self.wired(self.ports), self.ports, self.tmp)
         self.assertEqual(moved["network"]["allowedDomains"], ["127.0.0.1:9401", "127.0.0.1:9434"])
-        self.assertEqual(moved["network"]["deniedDomains"], ["127.0.0.1:9402", "127.0.0.1:9403"])
+        self.assertEqual(moved["network"]["deniedDomains"], ["127.0.0.1:9402", "127.0.0.1:9403", "127.0.0.1:11434"])
         wired = self.wired(launch.Ports())
         launch.allowed_condition(wired, launch.Ports(), self.tmp)
         self.assertEqual(wired["filesystem"]["allowWrite"], [])
@@ -131,10 +136,12 @@ class Pieces(unittest.TestCase):
             return s
 
         for bad in (
-            changed(["network", "allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11434", "127.0.0.1:8403"]),
-            changed(["network", "allowedDomains"], ["127.0.0.1:8402", "127.0.0.1:11434"]),
-            changed(["network", "allowedDomains"], ["127.0.0.1:11434"]),
+            changed(["network", "allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11435", "127.0.0.1:8403"]),
+            changed(["network", "allowedDomains"], ["127.0.0.1:8402", "127.0.0.1:11435"]),
+            changed(["network", "allowedDomains"], ["127.0.0.1:11435"]),
+            changed(["network", "allowedDomains"], ["127.0.0.1:8401", "127.0.0.1:11434"]),
             changed(["network", "deniedDomains"], ["127.0.0.1:8402"]),
+            changed(["network", "deniedDomains"], ["127.0.0.1:8402", "127.0.0.1:8403"]),
             changed(["filesystem", "allowWrite"], ["/"]),
             {"network": {}, "filesystem": {"allowWrite": []}},
             {},
@@ -147,7 +154,8 @@ class Pieces(unittest.TestCase):
         with self.assertRaisesRegex(launch.Refused, "^srt's settings must allow no writes before the agent's folder is added$"):
             launch.allowed_condition(changed(["filesystem", "allowWrite"], ["/"]), launch.Ports(), self.tmp)
         with self.assertRaisesRegex(launch.Refused, "^srt's settings are not the allowed condition: they must allow"
-                                                    " only the gate and the model, and deny the test-API's listeners$"):
+                                                    " only the gate and the model, and deny the test-API's listeners"
+                                                    " and Ollama$"):
             launch.allowed_condition({}, launch.Ports(), self.tmp)
 
     def test_the_task_is_the_question_then_the_api_description(self) -> None:

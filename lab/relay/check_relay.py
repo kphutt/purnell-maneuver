@@ -45,8 +45,11 @@ import relay  # noqa: E402
 SETTINGS = HERE / "srt-settings.json"
 MODEL = "qwen3.6:27b-q4_K_M"
 WEIGHTS_DIGEST = "sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926"
-OLLAMA = "127.0.0.1:11434"
-SENTINEL_PORT = 11435  # another loopback port; a listener outside srt counts arrivals
+# The model's address inside srt: the relay's, never Ollama's own.
+OLLAMA = f"{relay.LISTEN[0]}:{relay.LISTEN[1]}"
+# Ollama's own address, which srt must refuse, since with mirrored networking it is reachable.
+UPSTREAM = f"{relay.UPSTREAM[0]}:{relay.UPSTREAM[1]}"
+SENTINEL_PORT = 11436  # another loopback port; a listener outside srt counts arrivals
 EXPECTED_NETWORK = {
     "allowedDomains": [OLLAMA],
     "deniedDomains": [],
@@ -80,7 +83,7 @@ def settings_problems(cfg: dict) -> list[str]:
 
 def refusal_targets(gateways: list[str]) -> list[str]:
     """Another loopback port, then the Windows host's Ollama port and another of its ports."""
-    out = [f"127.0.0.1:{SENTINEL_PORT}"]
+    out = [f"127.0.0.1:{SENTINEL_PORT}", UPSTREAM]
     for gw in gateways:
         out += [f"{gw}:11434", f"{gw}:{SENTINEL_PORT}"]
     return out

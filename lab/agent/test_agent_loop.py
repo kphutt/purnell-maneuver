@@ -160,7 +160,7 @@ class Ollama:
         return [json.loads(b) for m, p, b in self.server.requests if p == "/api/chat"]
 
 
-def settings(ollama: str = "http://127.0.0.1:11434", **changes) -> al.Settings:
+def settings(ollama: str = "http://127.0.0.1:11435", **changes) -> al.Settings:
     values = dict(
         run_id=RUN_ID,
         model=MODEL,

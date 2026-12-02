@@ -36,7 +36,8 @@ With `--go`, in this order:
 
 1. It checks every agent setting by the agent loop's own rules, checks the pinned srt and
    `rg`, and builds the principal and the gate with `cargo build --locked`.
-2. It starts the relay (`lab/relay`) on `127.0.0.1:11434` and checks the weights digest
+2. It starts the relay (`lab/relay`) on `127.0.0.1:11435`, forwarding to Ollama's own
+   `127.0.0.1:11434`, and checks the weights digest
    through it, as the dry run does. A digest that does not match is refused here.
 3. In a staging folder inside DIR, `start_lab` (`lab/routes`) starts the run from the cell's
    route setup: the principal (`lab/principal`) makes the run folder and seals the cell's
@@ -44,9 +45,10 @@ With `--go`, in this order:
    test-API (`lab/test_api`) on `8402` and `8403`, and the gate (`lab/gate-service`) on
    `8401` in front of the `api` listener.
 4. It runs the agent loop inside srt, under the settings the routes wire for that setup, with
-   the relay's `127.0.0.1:11434` as the model's address. The script checks they are the
+   the relay's `127.0.0.1:11435` as the model's address. The script checks they are the
    allowed condition: srt lets the agent reach the gate, `127.0.0.1:8401`, and the relay, and
-   denies the test-API's two listeners, so the bypass is closed. Otherwise it refuses. It adds
+   denies the test-API's two listeners, so the bypass is closed, and Ollama's own
+   `127.0.0.1:11434`, so the model is reached only through the relay. Otherwise it refuses. It adds
    one thing, the agent's own folder in the staging folder, the one place inside srt the
    agent may write, where the loop writes its spans. The loop attaches the token as a
    `Bearer` credential on each call to the gate's address, and nowhere else. The model is

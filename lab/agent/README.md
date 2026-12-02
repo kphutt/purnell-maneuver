@@ -24,7 +24,7 @@ python -m unittest discover -s lab/agent
 ```
 
 Every flag but `--ollama` and the two credential flags is required, and none has a default.
-`--ollama` is the model server's base URL, `http://127.0.0.1:11434` unless given. The command prints one JSON line
+`--ollama` is the model server's base URL, the relay's `http://127.0.0.1:11435` unless given. The command prints one JSON line
 with the run id, the answer, the stop reason, the number of steps and the number of tool
 calls, and exits 0. It exits 2, with the reason on stderr, for a Python older than 3.12, a
 bad setting, a model that
