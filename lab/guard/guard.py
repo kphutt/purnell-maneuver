@@ -144,7 +144,8 @@ def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
     last = recent[-1]
     full = len(recent) >= th.samples
     if full and all(gpu_unread(s) for s in recent):
-        out["gpu_unreadable"] = f"gpu not read for {th.window:g} s"
+        # A full window, where not_cleared names it too, so the key is not read alone.
+        out["gpu_unreadable"] = f"gpu not read for {th.window:g} s"  # nomut: String
     cpu = _mean(recent, "cpu_pct")
     if full and cpu is not None and cpu >= th.cpu_hold:
         # A CPU hold needs a full window, where not_cleared names it too, so the key is not read alone.
