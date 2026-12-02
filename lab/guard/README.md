@@ -98,7 +98,9 @@ Ollama's model runner keeps several GB of host RAM while the model is loaded, ev
 the GPU, and holds it until Ollama unloads the model. Counted against available RAM, that
 memory held the pilot until each unload. So the hold and the resume read the RAM other
 programs leave: available RAM plus the private working set of Ollama's processes (the pages
-no other process shares), the same processes the GPU memory above counts as Ollama's. With
+no other process shares), the same processes the GPU memory above counts as Ollama's. Most of
+it is the model runner's, which a loaded model fills; the server and the tray app keep a few
+tens of MB of their own, which an unload does not free. With
 no Ollama process running, nothing is added. Available RAM is read just before and just after
 the process list, and the lower reading kept, so memory Ollama frees in between (an unload)
 is not counted twice.
@@ -144,7 +146,7 @@ window, so a short burst holds nothing.
 | `--interval` | 5 s | time between samples | no outside source; one `nvidia-smi` call and one system call per sample |
 | `--window` | 60 s | the span a mean and a resume are judged over | no outside source |
 | `--cpu-hold`, `--cpu-resume` | 90%, 70% | hold on system CPU over a window | no outside source |
-| `--ram-hold-mb`, `--ram-resume-mb` | 6144, 8192 | hold on the RAM other programs leave: available RAM plus Ollama's processes' working set | no outside source; about a tenth of the machine's RAM |
+| `--ram-hold-mb`, `--ram-resume-mb` | 6144, 8192 | hold on the RAM other programs leave: available RAM plus the private working set of Ollama's processes | no outside source; about a tenth of the machine's RAM |
 | `--ram-stop-mb`, `--stop-samples` | 2048, 2 | stop when available RAM, Ollama's included, is under this for this many samples in a row, at most one window's worth | no outside source |
 | `--gpu-hold-c`, `--gpu-resume-c` | 80 °C, 75 °C | hold on GPU temperature | 4 °C under the target temperature `nvidia-smi -q -d TEMPERATURE` reports for the card the pilot runs on (84 °C) |
 | `--vram-margin-mb` | 1024 | added to the model's files and KV cache to give its need | no outside source; checked once the model loads against the GPU memory of Ollama's processes (`ollama_vram_mb`, which every sample logs and which holds the KV cache and CUDA context `size_vram` leaves out) |

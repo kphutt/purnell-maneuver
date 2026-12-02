@@ -143,8 +143,8 @@ def gpu_unread(s: Sample) -> bool:
 
 def ram_left_mb(s: Sample) -> float | None:
     """The RAM other programs leave, to a tenth of a MB: available RAM plus the private working
-    set of Ollama's own processes (`ollama_mb`, the processes `ollama_pids` names), which a
-    loaded model fills and holds until Ollama unloads it. None when available RAM is
+    set of Ollama's own processes (`ollama_mb`, the processes `ollama_pids` names), most of
+    which a loaded model fills and holds until Ollama unloads it. None when available RAM is
     unreadable. With no Ollama process running, or its memory unread, nothing is added. The
     stop does not read this: it reads available RAM alone."""
     if s.ram_avail_mb is None:
