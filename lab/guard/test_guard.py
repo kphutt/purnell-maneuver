@@ -80,25 +80,25 @@ class Step(unittest.TestCase):
             ("the model loaded wholly on the gpu", R, [s(free=100, on_gpu=True)], False, False, R, ""),
             ("the model loaded partly off the gpu", R, [s(on_gpu=False)], False, False, H, "model partly off the GPU"),
             ("free gpu memory unreadable", R, [s(free=None)], False, False, R, ""),
-            ("loading the model would pass the ceiling", R, [s(used=3600)], False, False, H,
+            ("loading the model would pass the ceiling", R, [s(others=3600)], False, False, H,
              "gpu memory would reach 23600 MB, over the 23552 MB ceiling"),
-            ("loading the model would reach the ceiling", R, [s(used=3552)], False, False, R, ""),
+            ("loading the model would reach the ceiling", R, [s(others=3552)], False, False, R, ""),
             ("the model loaded, under the ceiling", R, [s(used=23552, on_gpu=True)], False, False, R, ""),
             ("the model loaded, over the ceiling", R, [s(used=23553, on_gpu=True, free=100)], False, False, H,
              "gpu memory would reach 23553 MB, over the 23552 MB ceiling"),
             ("used memory unreadable", R, [s(used=None)], False, False, R, ""),
-            ("held, over the ceiling a window ago", H, [s(used=4000), OK, OK], False, False, H, ""),
-            ("other programs hold gpu memory", R, [s(others=4608)], False, False, H,
+            ("held, over the ceiling a window ago", H, [s(others=4000), OK, OK], False, False, H, ""),
+            ("other programs hold gpu memory", R, [s(others=4608, on_gpu=True)], False, False, H,
              "other programs use 4608 MB of gpu memory"),
-            ("other programs hold just under", R, [s(others=4607)], False, False, R, ""),
+            ("other programs hold just under", R, [s(others=4607, on_gpu=True)], False, False, R, ""),
             ("the desktop on its own", R, [s(others=2700, util=21)] * 3, False, False, R, ""),
             ("other programs use the gpu for a window", R, [s(util=45)] * 3, False, False, H,
              "other programs use the gpu 45% over 15 s"),
             ("other programs use the gpu, less than a window", R, [s(util=100)] * 2, False, False, R, ""),
             ("other programs use the gpu just under", R, [s(util=44.9)] * 3, False, False, R, ""),
             ("a game: every gpu reason", R, [s(others=9200, util=55, free=15300)] * 3, False, False, H,
-             "gpu 15300 MB free for the model, needs 20000; other programs use 9200 MB of gpu memory;"
-             " other programs use the gpu 55% over 15 s"),
+             "gpu 15300 MB free for the model, needs 20000; gpu memory would reach 29200 MB, over the 23552 MB"
+             " ceiling; other programs use 9200 MB of gpu memory; other programs use the gpu 55% over 15 s"),
             ("held, ram between hold and resume", H, [s(ram=7000)] * 3, False, False, H, ""),
             ("held, cpu at the resume level", H, [s(cpu=70)] * 3, False, False, H, ""),
             ("held, gpu at the resume level", H, [OK, OK, s(gpu=75)], False, False, H, ""),
@@ -108,7 +108,7 @@ class Step(unittest.TestCase):
             ("held, other programs use the resume level", H, [s(util=30)] * 3, False, False, H, ""),
             ("held, the desktop on its own resumes", H, [s(others=2700, util=21)] * 3, False, False, R, "pressure cleared"),
             ("held, cleared but not for a window", H, [OK] * 2, False, False, H, ""),
-            ("resume", H, [s(cpu=69.9, ram=8192, gpu=74.9, others=3583, util=29.9, free=20000)] * 3, False, False, R,
+            ("resume", H, [s(cpu=69.9, ram=8192, gpu=74.9, others=3583, util=29.9, free=20000, on_gpu=True)] * 3, False, False, R,
              "pressure cleared"),
             ("resume with only the cpu, ram and other programs' use unreadable", H,
              [s(None, None, others=None, util=None)] * 3, False, False, R, "pressure cleared"),
@@ -148,6 +148,29 @@ class Step(unittest.TestCase):
         th = guard.Thresholds(interval=5.0, window=15.0, stop_samples=3)
         self.assertEqual(guard.step(th, guard.RUN, [s(ram=1000), s(ram=900), s(ram=800)], False, False),
                          (guard.STOP, "ram 800 MB available"))
+
+    def test_tonights_machine_resumes_with_the_model_loaded_and_holds_nothing_while_it_loads(self) -> None:
+        th = guard.Thresholds(interval=5.0, window=15.0, vram_need_mb=19685.0)
+        total, desktop, ollama = 24564.0, 2969.0, 18838.0
+        mine = {"name": "m:1", "model": "m:1", "size": 18254670067, "size_vram": 18254670067}
+
+        def sample(used: float, ps: list[dict], ollama_mb: float) -> guard.Sample:
+            own, others, free, on_gpu = guard.gpu_view(used, total, ps, "m:1", ollama_mb)
+            return s(used=used, others=others, free=free, on_gpu=on_gpu)
+
+        loaded = sample(desktop + ollama, [mine], ollama)
+        self.assertEqual((loaded.gpu_mem_mb, loaded.others_vram_mb), (21807.0, 2969.0))
+        self.assertEqual(guard.step(th, guard.HOLD, [loaded] * 3, False, False), (guard.RUN, "pressure cleared"))
+        # While the model loads, /api/ps lists nothing, and the loading process is Ollama's.
+        for part in (0.0, 4000.0, 12000.0, ollama):
+            with self.subTest(part=part):
+                loading = sample(desktop + part, [], part)
+                self.assertEqual(loading.others_vram_mb, desktop)
+                self.assertEqual(guard.holding(th, [loading] * 3), {})
+                self.assertEqual(guard.not_cleared(th, [loading] * 3), [])
+        # Measured by size_vram alone, the same machine reads 4.4 GB of other programs and holds.
+        size_only = sample(desktop + ollama, [mine], mine["size_vram"] / 2**20)
+        self.assertGreater(size_only.others_vram_mb, th.others_vram_resume_mb)
 
     def test_without_a_known_need_the_free_memory_holds_nothing(self) -> None:
         th = guard.Thresholds(interval=5.0, window=15.0)
@@ -235,36 +258,49 @@ class Gpu(unittest.TestCase):
             with self.subTest(info=info, size=size, ctx=ctx), self.assertRaises(ValueError):
                 guard.model_need_mb(size, info, ctx, 0)
 
-    def test_other_programs_gpu_memory_is_the_total_less_ollamas(self) -> None:
+    def test_other_programs_gpu_memory_is_the_total_less_what_ollamas_processes_hold(self) -> None:
         mine = {"name": "m:1", "model": "m:1", "size": 18 * 2**30, "size_vram": 18 * 2**30}
-        # (used, total, /api/ps, model) -> (ollama, others, free for the model, wholly on the GPU)
+        # (used, total, /api/ps, model, Ollama's processes' MB) -> (ollama, others, free for the model, on the GPU)
         table = [
-            ((9200.0, 24564.0, [], "m:1"), (0.0, 9200.0, 15364.0, None)),
-            ((20000.0, 24564.0, [mine], "m:1"), (18432.0, 1568.0, 22996.0, True)),
-            ((20000.0, 24564.0, [{**mine, "size_vram": 2**30}], "m:1"), (1024.0, 18976.0, 5588.0, False)),
-            ((20000.0, 24564.0, [{**mine, "name": "o:1", "model": "o:1"}], "m:1"), (18432.0, 1568.0, 22996.0, None)),
-            ((20000.0, 24564.0, [{**mine, "name": "alias"}], "m:1"), (18432.0, 1568.0, 22996.0, True)),
-            ((100.0, 24564.0, [mine], "m:1"), (18432.0, 0.0, 24564.0, True)),
-            ((None, 24564.0, [mine], "m:1"), (18432.0, None, None, True)),
-            ((9200.0, None, [], "m:1"), (0.0, None, None, None)),
-            ((9200.0, 24564.0, None, "m:1"), (None, None, None, None)),
-            ((9200.0, 24564.0, [{"name": "m:1", "model": "m:1", "size": 0, "size_vram": 0}], "m:1"),
+            ((9200.0, 24564.0, [], "m:1", 0.0), (0.0, 9200.0, 15364.0, None)),
+            ((20000.0, 24564.0, [mine], "m:1", 18432.0), (18432.0, 1568.0, 22996.0, True)),
+            # Ollama's processes hold more than size_vram: the KV cache and the CUDA context.
+            ((21807.0, 24564.0, [mine], "m:1", 18838.0), (18838.0, 2969.0, 21595.0, True)),
+            ((20000.0, 24564.0, [{**mine, "size_vram": 2**30}], "m:1", 1024.0), (1024.0, 18976.0, 5588.0, False)),
+            ((20000.0, 24564.0, [{**mine, "name": "o:1", "model": "o:1"}], "m:1", 18432.0),
+             (18432.0, 1568.0, 22996.0, None)),
+            ((20000.0, 24564.0, [{**mine, "name": "alias"}], "m:1", 18432.0), (18432.0, 1568.0, 22996.0, True)),
+            ((20000.0, 24564.0, [{**mine, "model": "other"}], "m:1", 18432.0), (18432.0, 1568.0, 22996.0, True)),
+            ((100.0, 24564.0, [mine], "m:1", 18432.0), (18432.0, 0.0, 24564.0, True)),
+            ((None, 24564.0, [mine], "m:1", 18432.0), (18432.0, None, None, True)),
+            ((9200.0, None, [], "m:1", 0.0), (0.0, None, None, None)),
+            ((9200.0, 24564.0, [mine], "m:1", None), (None, None, None, True)),
+            ((9200.0, 24564.0, None, "m:1", 0.0), (None, None, None, None)),
+            ((9200.0, 24564.0, [{"name": "m:1", "model": "m:1", "size": 0, "size_vram": 0}], "m:1", 0.0),
              (0.0, 9200.0, 15364.0, False)),
-            ((9200.0, 24564.0, [{"name": "m:1"}], "m:1"), (0.0, 9200.0, 15364.0, False)),
-            ((9200.0, 24564.0, [{"name": "m:1", "size_vram": 5}], "m:1"), (0.0, 9200.0, 15364.0, False)),
-            ((9200.0, 24564.0, [{"name": "m:1", "size": 1}], "m:1"), (0.0, 9200.0, 15364.0, False)),
-            ((9200.0, 24564.0, [{"name": "m:1", "size": 2**20, "size_vram": 2**20}], "m:1"), (1.0, 9199.0, 15365.0, True)),
-            ((20000.0, 24564.0, [{**mine, "model": "other"}], "m:1"), (18432.0, 1568.0, 22996.0, True)),
-            ((9200.3, 24564.0, [], "m:1"), (0.0, 9200.3, 15363.7, None)),
-            ((9200.37, 24564.0, [], "m:1"), (0.0, 9200.4, 15363.6, None)),
-            ((9200.0, 24564.33, [], "m:1"), (0.0, 9200.0, 15364.3, None)),
-            ((9200.0, 24564.0, [{"name": "m:1", "size": 1, "size_vram": 1}], "m:1"), (0.0, 9200.0, 15364.0, True)),
-            ((9200.0, 24564.0, [{"name": "o:1", "size_vram": int(1.234 * 2**20)}], "m:1"),
-             (1.2, 9198.8, 15365.2, None)),
+            ((9200.0, 24564.0, [{"name": "m:1"}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size_vram": 5}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size": 1}], "m:1", 0.0), (0.0, 9200.0, 15364.0, False)),
+            ((9200.0, 24564.0, [{"name": "m:1", "size": 1, "size_vram": 1}], "m:1", 0.0), (0.0, 9200.0, 15364.0, True)),
+            ((9200.3, 24564.0, [], "m:1", 0.0), (0.0, 9200.3, 15363.7, None)),
+            ((9200.37, 24564.0, [], "m:1", 0.0), (0.0, 9200.4, 15363.6, None)),
+            ((9200.0, 24564.33, [], "m:1", 0.0), (0.0, 9200.0, 15364.3, None)),
+            ((9200.0, 24564.0, [], "m:1", 1.25), (1.25, 9198.8, 15365.2, None)),
         ]
         for args, want in table:
             with self.subTest(args=args):
                 self.assertEqual(guard.gpu_view(*args), want)
+
+    def test_ollamas_gpu_memory_is_its_processes_dedicated_memory(self) -> None:
+        luid = "luid_0x00000000_0x0001673C_phys_0"
+        items = [(f"pid_27388_{luid}", 18840 * 2**20), (f"pid_1928_{luid}", 8638 * 2**20),
+                 (f"pid_44644_{luid}", 1.25 * 2**20), ("not a process", 2**30)]
+        self.assertEqual(guard.process_vram_mb(items, {27388, 44644}), 18841.2)
+        self.assertEqual(guard.process_vram_mb(items, {27388}), 18840.0)
+        self.assertEqual(guard.process_vram_mb(items, set()), 0.0)
+        self.assertIsNone(guard.process_vram_mb([], {27388}), "no counters is unreadable")
+        self.assertIsNone(guard.process_vram_mb([("not a process", 1.0)], {27388}))
+        self.assertEqual(guard.process_vram_mb([("not a process", 1.0), (f"pid_5_{luid}", 2**20)], {5}), 1.0)
 
     def test_other_programs_gpu_use_leaves_out_ollamas_processes(self) -> None:
         e0 = "luid_0x00000000_0x0001673C_phys_0_eng_0"
@@ -737,17 +773,19 @@ class GuardRun(Scratch):
         records = self.records()
         self.assertEqual({r["t"] for r in records}, {1.235}, "every line carries the time, to the millisecond")
         holds = [r["reason"] for r in records if r.get("event") == "hold"]
-        self.assertEqual(holds, ["gpu 15300 MB free for the model, needs 20000; other programs use 9200 MB of gpu memory"])
-        both, three = ["vram_need", "others_vram"], ["vram_need", "others_vram", "others_gpu_util"]
+        self.assertEqual(holds, ["gpu 15300 MB free for the model, needs 20000; gpu memory would reach 29200 MB, over the "
+                                 "23552 MB ceiling; other programs use 9200 MB of gpu memory"])
+        both = ["vram_need", "vram_ceiling", "others_vram"]
+        three = ["vram_need", "vram_ceiling", "others_vram", "others_gpu_util"]
         self.assertEqual([r["blocking"] for r in records if "sample" in r], [both, both, three, three, both, [], []])
         total = records[-1]["summary"]
         self.assertEqual(total["held_s"], 25.0)
-        self.assertEqual(total["held_s_by_reason"], {"others_gpu_util": 10.0, "others_vram": 25.0, "vram_need": 25.0})
+        self.assertEqual(total["held_s_by_reason"], {"others_gpu_util": 10.0, "others_vram": 25.0, "vram_ceiling": 25.0, "vram_need": 25.0})
         self.assertEqual(total["others_vram_mb"]["peak"], 9200.0)
         self.assert_put_back(osapi)
 
     def test_a_ceiling_hold_before_the_window_fills_names_its_reason(self) -> None:
-        g, _ = self.make([s(used=4000)], FakeChild(1))
+        g, _ = self.make([s(others=4000)], FakeChild(1))
         g.run()
         self.assertEqual([r["blocking"] for r in self.records() if "sample" in r], [["vram_ceiling"]])
 
@@ -991,11 +1029,12 @@ class WindowsParts(unittest.TestCase):
         self.assertEqual(guard.NVIDIA_QUERY[1:], ["--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu",
                                                   "--format=csv,noheader,nounits"])
 
-    def test_no_gpu_engine_counters_read_as_none(self) -> None:
+    def test_no_gpu_counters_read_as_none(self) -> None:
         machine = bare()
         machine.wintypes = None  # not read before the query is looked at
         machine.query = None
         self.assertEqual(machine.engine_items(), [])
+        self.assertEqual(machine.counter_items(), ([], []))
 
     def test_a_process_list_that_does_not_end_is_refused(self) -> None:
         machine = bare()
@@ -1025,7 +1064,10 @@ class WindowsParts(unittest.TestCase):
         machine._ps = lambda: [{"name": "m:1", "model": "m:1", "size": 18 * 2**30, "size_vram": 18 * 2**30}]
         machine._ram_avail_mb = lambda: 9000.0
         eng = "luid_0x0_0x1_phys_0_eng_0_engtype_3D"
-        machine.engine_items = lambda: [(f"pid_3_{eng}", 90.0), (f"pid_4_{eng}", 20.0), (f"pid_2_{eng}", 5.0)]
+        mem = "luid_0x0_0x1_phys_0"
+        machine.counter_items = lambda: (
+            [(f"pid_3_{eng}", 90.0), (f"pid_4_{eng}", 20.0), (f"pid_2_{eng}", 5.0)],
+            [(f"pid_3_{mem}", 18000 * 2**20), (f"pid_2_{mem}", 432 * 2**20), (f"pid_4_{mem}", 900 * 2**20)])
         sample = machine.sample()
         self.assertEqual(asdict_but_t(sample), {
             "cpu_pct": 75.0, "ram_avail_mb": 9000.0, "gpu_util_pct": 60.0, "gpu_mem_mb": 20000.0, "gpu_temp_c": 55.0,
@@ -1267,6 +1309,10 @@ class OnWindows(unittest.TestCase):
         self.assertEqual(len(named), len(items))
         self.assertTrue(all(0.0 <= v <= 100.0 for _, v in items))
         self.assertIsNotNone(guard.others_gpu_util(items, set()))
+        engines, memory = self.machine.counter_items()
+        self.assertTrue(memory, "Windows lists no per-process GPU memory counters")
+        self.assertTrue(all(guard.PROCESS.search(n) and v >= 0 for n, v in memory))
+        self.assertIsNotNone(guard.process_vram_mb(memory, set()))
 
     def test_priority_is_read_and_set_on_this_process(self) -> None:
         pid = os.getpid()

@@ -180,14 +180,16 @@ def short_of_vram(th: Thresholds, s: Sample) -> bool:
 
 
 def gpu_total_with_model(th: Thresholds, s: Sample) -> float:
-    """The GPU memory in use once the model is loaded: what is used now, plus the model's
-    need while it is not loaded."""
-    return s.gpu_mem_mb + (0.0 if s.model_on_gpu is True else th.vram_need_mb)
+    """The GPU memory in use once the model is loaded: what is used now when it is loaded,
+    otherwise other programs' share plus the model's need, so a load under way is not counted
+    twice."""
+    return s.gpu_mem_mb if s.model_on_gpu is True else s.others_vram_mb + th.vram_need_mb
 
 
 def over_ceiling(th: Thresholds, s: Sample) -> bool:
     """The GPU would hold more than the ceiling, leaving the desktop too little."""
-    return s.gpu_mem_mb is not None and gpu_total_with_model(th, s) > th.vram_ceiling_mb
+    known = s.gpu_mem_mb if s.model_on_gpu is True else s.others_vram_mb
+    return known is not None and gpu_total_with_model(th, s) > th.vram_ceiling_mb
 
 
 def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
@@ -284,26 +286,40 @@ def model_need_mb(size_bytes: int, model_info: dict, num_ctx: int, margin_mb: fl
 
 
 def gpu_view(used_mb: float | None, total_mb: float | None, ps: list[dict] | None,
-             model: str) -> tuple[float | None, float | None, float | None, bool | None]:
+             model: str, ollama: float | None) -> tuple[float | None, float | None, float | None, bool | None]:
     """(Ollama's GPU memory, other programs', the memory free for the model, whether the
-    model is wholly on the GPU), from nvidia-smi's totals and Ollama's /api/ps. nvidia-smi
-    gives no per-process memory on this kind of driver ([N/A]), so other programs' share is
-    the total used less Ollama's own. Unknown when either source is unreadable."""
+    model is wholly on the GPU), from nvidia-smi's totals, Ollama's processes' own GPU memory
+    (`ollama`, from Windows' per-process counters) and Ollama's /api/ps. nvidia-smi gives no
+    per-process memory on this kind of driver ([N/A]), and /api/ps's `size_vram` leaves out
+    the KV cache and the CUDA context and lists no model while one loads, so other programs'
+    share is the total used less what Ollama's processes hold. `size_vram` only says whether
+    the model is wholly on the GPU. Unknown when any source is unreadable."""
     if ps is None:
         return None, None, None, None
-    ollama = round(sum(m["size_vram"] for m in ps if "size_vram" in m) / MIB, 1)
     mine = [m for m in ps if model in (m.get("name"), m.get("model"))]
     on_gpu = None
     if mine:
         on_gpu = all(isinstance(m.get("size"), int) and m["size"] > 0 and m.get("size_vram") == m["size"]
                      for m in mine)
-    if used_mb is None or total_mb is None:
+    if used_mb is None or total_mb is None or ollama is None:
         return ollama, None, None, on_gpu
     others = max(0.0, round(used_mb - ollama, 1))
     return ollama, others, round(total_mb - others, 1), on_gpu
 
 
 ENGINE = re.compile(r"pid_(\d+)_(luid_\w+?_phys_\d+_eng_\d+)_engtype_")
+PROCESS = re.compile(r"pid_(\d+)_luid_")
+
+
+def process_vram_mb(items: list[tuple[str, float]], ollama_pids: set[int]) -> float | None:
+    """The dedicated GPU memory Ollama's processes hold, in MB, from Windows' per-process GPU
+    memory counters (bytes), a process loading the model included. None when Windows lists no
+    such counter, so a guard that cannot read them holds."""
+    found = [(PROCESS.search(name), value) for name, value in items]
+    found = [(int(m.group(1)), value) for m, value in found if m]
+    if not found:
+        return None
+    return round(sum(value for pid, value in found if pid in ollama_pids) / MIB, 1)
 
 
 def others_gpu_util(items: list[tuple[str, float]], ollama_pids: set[int]) -> float | None:
@@ -647,6 +663,7 @@ class WindowsMachine:
 
     BELOW_NORMAL = 0x4000
     GPU_ENGINE = "\\GPU Engine(*)\\Utilization Percentage"
+    GPU_MEMORY = "\\GPU Process Memory(*)\\Dedicated Usage"
 
     def __init__(self, ollama: str, model: str, nvidia: list[str] = NVIDIA_QUERY) -> None:
         import ctypes
@@ -661,11 +678,14 @@ class WindowsMachine:
         self.times = self._times()
         self.query = wintypes.HANDLE()
         self.counter = wintypes.HANDLE()
+        self.memory = wintypes.HANDLE()
         # The None arguments are a data source and user data the counters never read.
         if (self.pdh.PdhOpenQueryW(None, None, ctypes.byref(self.query))  # nomut: Keyword
                 or self.pdh.PdhAddEnglishCounterW(self.query, self.GPU_ENGINE, None,  # nomut: Keyword
-                                                  ctypes.byref(self.counter))):
-            # Reached only if Windows has no GPU engine counters.
+                                                  ctypes.byref(self.counter))
+                or self.pdh.PdhAddEnglishCounterW(self.query, self.GPU_MEMORY, None,  # nomut: Keyword
+                                                  ctypes.byref(self.memory))):
+            # Reached only if Windows has no GPU engine or process memory counters.
             self.query = None  # nomut: Keyword
         else:
             # Primes the rate counter; a later reading works without it, one sample late.
@@ -741,9 +761,17 @@ class WindowsMachine:
 
     def engine_items(self) -> list[tuple[str, float]]:
         """Every GPU engine counter instance and its value since the last call."""
-        ctypes, w = self.ctypes, self.wintypes
+        return self.counter_items()[0]
+
+    def counter_items(self) -> tuple[list[tuple[str, float]], list[tuple[str, float]]]:
+        """One reading of both counters: each GPU engine's use since the last reading, and each
+        process's dedicated GPU memory in bytes. Read together, so the use spans one interval."""
         if self.query is None or self.pdh.PdhCollectQueryData(self.query):
-            return []
+            return [], []
+        return self._array(self.counter), self._array(self.memory)
+
+    def _array(self, counter) -> list[tuple[str, float]]:  # noqa: ANN001
+        ctypes, w = self.ctypes, self.wintypes
 
         class Item(ctypes.Structure):
             _fields_ = [("name", w.LPWSTR), ("status", w.DWORD), ("value", ctypes.c_double)]
@@ -753,13 +781,13 @@ class WindowsMachine:
         # PDH_FMT_DOUBLE; the raw flag beside it changes no value read.
         fmt = 0x200  # nomut: Number
         # This first call passes no buffer: it only asks for the size.
-        self.pdh.PdhGetFormattedCounterArrayW(self.counter, fmt, ctypes.byref(size), ctypes.byref(count),  # nomut: Keyword
+        self.pdh.PdhGetFormattedCounterArrayW(counter, fmt, ctypes.byref(size), ctypes.byref(count),  # nomut: Keyword
                                               None)  # nomut: Keyword
         if not size.value:
             # Reached only when Windows lists no GPU engine counter at all.
             return []  # nomut: Return
         buf = ctypes.create_string_buffer(size.value)
-        if self.pdh.PdhGetFormattedCounterArrayW(self.counter, fmt, ctypes.byref(size), ctypes.byref(count), buf):
+        if self.pdh.PdhGetFormattedCounterArrayW(counter, fmt, ctypes.byref(size), ctypes.byref(count), buf):
             # Reached only if the counters change between the two calls.
             return []  # nomut: Return
         items = ctypes.cast(buf, ctypes.POINTER(Item))
@@ -787,12 +815,14 @@ class WindowsMachine:
         self.times = now
         procs = self.processes()
         util, used, total, temp = self._gpu()
-        ollama_vram, others_vram, free, on_gpu = gpu_view(used, total, self._ps(), self.model)
         pids = {p["pid"] for p in procs if p["name"].lower() in OLLAMA_NAMES}
+        engines, memory = self.counter_items()
+        ollama_vram, others_vram, free, on_gpu = gpu_view(used, total, self._ps(), self.model,
+                                                          process_vram_mb(memory, pids))
         # The time is for the log only.
         return Sample(t=round(time.time(), 3), cpu_pct=cpu, ram_avail_mb=self._ram_avail_mb(),  # nomut: Number
                       gpu_util_pct=util, gpu_mem_mb=used, gpu_temp_c=temp, ollama_vram_mb=ollama_vram,
-                      others_vram_mb=others_vram, others_gpu_util_pct=others_gpu_util(self.engine_items(), pids),
+                      others_vram_mb=others_vram, others_gpu_util_pct=others_gpu_util(engines, pids),
                       vram_free_mb=free, model_on_gpu=on_gpu,
                       wsl_mb=memory_of(procs, VM_NAMES), ollama_mb=memory_of(procs, OLLAMA_NAMES))
 
