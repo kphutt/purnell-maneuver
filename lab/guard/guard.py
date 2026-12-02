@@ -887,14 +887,15 @@ class WindowsMachine:
             # A user-mode address fits in 7 bytes, so one byte fewer reads the same.
             ptr = int.from_bytes(raw[off + 64:off + 72], "little")  # nomut: Number
             name = raw[ptr - base:ptr - base + length].decode("utf-16-le") if ptr else "System Idle Process"
+            # The private working set: pages no other process shares.
+            (private,) = struct.unpack_from("<Q", raw, off + 8)
             out.append({
                 "pid": int.from_bytes(raw[off + 80:off + 88], "little"),  # nomut: Number
                 "ppid": int.from_bytes(raw[off + 88:off + 96], "little"),  # nomut: Number
                 "name": name,
                 "created": int.from_bytes(raw[off + 32:off + 40], "little"),
                 "working_set": int.from_bytes(raw[off + 144:off + 152], "little"),  # nomut: Number
-                # The private working set: pages no other process shares.
-                "private": struct.unpack_from("<Q", raw, off + 8)[0],
+                "private": private,
             })
             if not nxt:
                 return out
