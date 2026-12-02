@@ -41,10 +41,11 @@ QWEN_SIZE = 17420433079
 
 def s(cpu: float | None = 10.0, ram: float | None = 20000.0, gpu: float | None = 50.0, *,
       others: float | None = 1000.0, util: float | None = 2.0, free: float | None = 23000.0,
-      on_gpu: bool | None = None, used: float | None = 2700.0, other_models: float | None = 0.0) -> guard.Sample:
+      on_gpu: bool | None = None, used: float | None = 2700.0, other_models: float | None = 0.0,
+      own: float | None = 0.0) -> guard.Sample:
     return guard.Sample(t=0.0, cpu_pct=cpu, ram_avail_mb=ram, gpu_util_pct=90.0, gpu_mem_mb=used,
                         gpu_temp_c=gpu, ollama_vram_mb=17000.0, other_models_mb=other_models, others_vram_mb=others, others_gpu_util_pct=util,
-                        vram_free_mb=free, model_on_gpu=on_gpu, wsl_mb=3000.0, ollama_mb=4000.0)
+                        vram_free_mb=free, model_on_gpu=on_gpu, wsl_mb=3000.0, ollama_mb=own)
 
 
 OK = s()
@@ -64,11 +65,11 @@ class Step(unittest.TestCase):
             ("cpu high, less than a window", R, [s(cpu=100)] * 2, False, False, R, ""),
             ("cpu mean of a mixed window", R, [s(cpu=100), s(cpu=100), s(cpu=70)], False, False, H, "cpu 90%"),
             ("cpu unreadable", R, [s(cpu=None)] * 3, False, False, R, ""),
-            ("ram low", R, [OK, OK, s(ram=6000)], False, False, H, "ram 6000 MB available"),
+            ("ram low", R, [OK, OK, s(ram=6000)], False, False, H, "other programs leave 6000 MB of ram"),
             ("ram at the hold level", R, [s(ram=6144)], False, False, R, ""),
             ("gpu hot", R, [OK, s(gpu=80)], False, False, H, "gpu 80 C"),
             ("gpu just under", R, [s(gpu=79.9)], False, False, R, ""),
-            ("two reasons", R, [s(ram=5000, gpu=85)], False, False, H, "ram 5000 MB available; gpu 85 C"),
+            ("two reasons", R, [s(ram=5000, gpu=85)], False, False, H, "other programs leave 5000 MB of ram; gpu 85 C"),
             ("unreadable metrics, a window long", R, [NONE] * 3, False, False, H, "gpu not read for 15 s"),
             ("unreadable metrics, less than a window", R, [NONE] * 2, False, False, R, ""),
             ("nvidia-smi failing for a window", R, [s(gpu=None, used=None)] * 3, False, False, H, "gpu not read"),
@@ -123,9 +124,9 @@ class Step(unittest.TestCase):
             ("held, one old sample still hot", H, [s(gpu=76), OK, OK], False, False, H, ""),
             ("stop: ram nearly gone twice", R, [OK, s(ram=2000), s(ram=1000)], False, False, X, "ram 1000 MB available"),
             ("stop from a hold", H, [s(ram=2000)] * 2, False, False, X, "ram 2000 MB available"),
-            ("ram nearly gone once is a hold", R, [OK, s(ram=1000)], False, False, H, "ram 1000"),
-            ("ram at the stop level", R, [s(ram=2048)] * 2, False, False, H, "ram 2048"),
-            ("ram nearly gone, the first sample", R, [s(ram=1000)], False, False, H, "ram 1000"),
+            ("ram nearly gone once is a hold", R, [OK, s(ram=1000)], False, False, H, "other programs leave 1000 MB of ram"),
+            ("ram at the stop level", R, [s(ram=2048)] * 2, False, False, H, "other programs leave 2048 MB of ram"),
+            ("ram nearly gone, the first sample", R, [s(ram=1000)], False, False, H, "other programs leave 1000 MB of ram"),
             ("STOP file", R, [OK], True, False, X, "STOP file"),
             ("STOP file while held", H, [OK], True, True, X, "STOP file"),
             ("HOLD file", R, [OK] * 3, False, True, H, "HOLD file"),
@@ -181,6 +182,36 @@ class Step(unittest.TestCase):
         # Measured by size_vram alone, the same machine reads 4.4 GB of other programs and holds.
         size_only = sample(desktop + ollama, [mine], mine["size_vram"] / 2**20)
         self.assertGreater(size_only.others_vram_mb, th.others_vram_resume_mb)
+
+    def test_ram_holds_on_what_other_programs_leave_and_stops_on_what_is_available(self) -> None:
+        R, H, X = guard.RUN, guard.HOLD, guard.STOP
+        # (case, state, recent samples, next state, reason)
+        table = [
+            ("ollama's own ram does not hold", R, [s(ram=4021, own=7978)], R, ""),
+            ("left just under the hold level", R, [s(ram=2143.9, own=4000)], H, "other programs leave 6144 MB of ram"),
+            ("left at the hold level", R, [s(ram=2144, own=4000)], R, ""),
+            ("ollama's ram unreadable counts as none", R, [s(ram=6000, own=None)], H,
+             "other programs leave 6000 MB of ram"),
+            ("ram unreadable holds nothing", R, [s(ram=None, own=8000)], R, ""),
+            ("held, left at the resume level resumes", H, [s(ram=4192, own=4000)] * 3, R, "pressure cleared"),
+            ("held, left just under the resume level", H, [s(ram=4191.9, own=4000)] * 3, H, ""),
+            ("held, tonight's machine resumes with the model loaded", H, [s(ram=6382, own=7978)] * 3, R,
+             "pressure cleared"),
+            ("held, ram unreadable clears", H, [s(ram=None, own=8000)] * 3, R, "pressure cleared"),
+            ("the stop reads available ram, ollama's included", R, [s(ram=2000, own=9000), s(ram=1000, own=9000)],
+             X, "ram 1000 MB available"),
+            ("available ram at the stop level, ollama's included", R, [s(ram=2048, own=9000)] * 2, R, ""),
+        ]
+        for case, state, recent, want, reason in table:
+            with self.subTest(case):
+                self.assertEqual(guard.step(TH, state, recent, False, False), (want, reason))
+
+    def test_ram_left_is_available_ram_plus_ollamas_working_set(self) -> None:
+        self.assertEqual(guard.ram_left_mb(s(ram=4021.1, own=7977.7)), 11998.8)
+        self.assertEqual(guard.ram_left_mb(s(ram=4021.1, own=None)), 4021.1)
+        self.assertEqual(guard.ram_left_mb(s(ram=4021.1, own=0.0)), 4021.1)
+        self.assertIsNone(guard.ram_left_mb(s(ram=None, own=7977.7)))
+        self.assertEqual(guard.ram_left_mb(s(ram=0.04, own=0.04)), 0.1, "rounded to a tenth")
 
     def test_without_a_known_need_the_free_memory_holds_nothing(self) -> None:
         th = guard.Thresholds(interval=5.0, window=15.0)
@@ -892,7 +923,7 @@ class GuardRun(Scratch):
         records = self.records()
         events = [(r["event"], r.get("reason")) for r in records if r.get("event") in ("hold", "resume", "stop")]
         self.assertEqual(events, [("hold", "gpu 85 C"), ("resume", "pressure cleared"),
-                                  ("hold", "ram 1000 MB available"), ("stop", "ram 1000 MB available")])
+                                  ("hold", "other programs leave 1000 MB of ram"), ("stop", "ram 1000 MB available")])
         self.assertEqual(sum(1 for r in records if "sample" in r), len(samples))
         logged = [(r["state"], r["blocking"]) for r in records if "sample" in r]
         gt, rm = ["gpu_temp"], ["ram"]

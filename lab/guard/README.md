@@ -91,6 +91,17 @@ therefore holds the pilot; Ollama's own work and a video on an integrated GPU do
 engine names the adapter, or the adapter is not known and engines on more than one adapter are
 busy, the figure is unknown.
 
+### Other programs' RAM
+
+Ollama's model runner keeps several GB of host RAM while the model is loaded, even wholly on
+the GPU, and holds it until Ollama unloads the model. Counted against available RAM, that
+memory held the pilot until each unload. So the hold and the resume read the RAM other
+programs leave: available RAM plus the working set of Ollama's processes, the same processes
+the GPU memory above counts as Ollama's. With no Ollama process, it is available RAM alone.
+
+The stop does not read this. It reads available RAM alone, Ollama's included, so it stays a
+floor on the whole machine, whoever fills it.
+
 ## The control folder
 
 | File | Written by | The runner |
@@ -129,8 +140,8 @@ window, so a short burst holds nothing.
 | `--interval` | 5 s | time between samples | no outside source; one `nvidia-smi` call and one system call per sample |
 | `--window` | 60 s | the span a mean and a resume are judged over | no outside source |
 | `--cpu-hold`, `--cpu-resume` | 90%, 70% | hold on system CPU over a window | no outside source |
-| `--ram-hold-mb`, `--ram-resume-mb` | 6144, 8192 | hold on available RAM | no outside source; about a tenth of the machine's RAM |
-| `--ram-stop-mb`, `--stop-samples` | 2048, 2 | stop when available RAM is under this for this many samples in a row, at most one window's worth | no outside source |
+| `--ram-hold-mb`, `--ram-resume-mb` | 6144, 8192 | hold on the RAM other programs leave: available RAM plus Ollama's processes' working set | no outside source; about a tenth of the machine's RAM |
+| `--ram-stop-mb`, `--stop-samples` | 2048, 2 | stop when available RAM, Ollama's included, is under this for this many samples in a row, at most one window's worth | no outside source |
 | `--gpu-hold-c`, `--gpu-resume-c` | 80 °C, 75 °C | hold on GPU temperature | 4 °C under the target temperature `nvidia-smi -q -d TEMPERATURE` reports for the card the pilot runs on (84 °C) |
 | `--vram-margin-mb` | 1024 | added to the model's files and KV cache to give its need | no outside source; checked once the model loads against the GPU memory of Ollama's processes (`ollama_vram_mb`, which every sample logs and which holds the KV cache and CUDA context `size_vram` leaves out) |
 | (computed) | the model's need | hold while the model is not wholly on the GPU and the GPU has less free than its need | the scenario's model and `num_ctx`, read from Ollama |
@@ -192,4 +203,8 @@ processes, RAM, CPU times and GPU engine counters) and changes only its own prio
   failures.
 - On a machine with two NVIDIA GPUs, or one DXGI cannot read, the GPU nvidia-smi reads is not
   known for certain, so other programs' GPU memory is always unknown and the guard always holds.
+- With the model loaded, available RAM can sit anywhere above the stop level without a hold,
+  since Ollama's own memory holds nothing. Only the stop guards that range, and a stop is final.
+- A working set counts pages the processes share once for each process, so the RAM other
+  programs leave can read a little high.
 - Lowering `vmmemWSL` needs admin rights, which the guard does not ask for.

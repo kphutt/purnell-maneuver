@@ -140,6 +140,17 @@ def gpu_unread(s: Sample) -> bool:
     return s.gpu_mem_mb is None or s.gpu_temp_c is None or s.vram_free_mb is None
 
 
+def ram_left_mb(s: Sample) -> float | None:
+    """The RAM other programs leave: available RAM plus the working set of Ollama's own
+    processes (`ollama_mb`, the processes `ollama_pids` names), which a loaded model fills and
+    holds until Ollama unloads it. None when available RAM is unreadable. No Ollama process
+    adds nothing. The stop does not read this: it reads available RAM alone, the machine's
+    own floor."""
+    if s.ram_avail_mb is None:
+        return None
+    return round(s.ram_avail_mb + (s.ollama_mb or 0.0), 1)
+
+
 def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
     """Each condition at its hold level now, with why. CPU and other programs' GPU use count
     only as a mean over a full window, so a short burst holds nothing. A GPU not read for a
@@ -154,8 +165,9 @@ def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
     if full and cpu is not None and cpu >= th.cpu_hold:
         # A CPU hold needs a full window, where not_cleared names it too, so the key is not read alone.
         out["cpu"] = f"cpu {cpu:.0f}% over {th.window:g} s"  # nomut: String
-    if last.ram_avail_mb is not None and last.ram_avail_mb < th.ram_hold_mb:
-        out["ram"] = f"ram {last.ram_avail_mb:.0f} MB available"
+    left = ram_left_mb(last)
+    if left is not None and left < th.ram_hold_mb:
+        out["ram"] = f"other programs leave {left:.0f} MB of ram"
     if last.gpu_temp_c is not None and last.gpu_temp_c >= th.gpu_hold_c:
         out["gpu_temp"] = f"gpu {last.gpu_temp_c:.0f} C"
     if short_of_vram(th, last):
@@ -213,7 +225,7 @@ def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
     cpu = _mean(recent, "cpu_pct")
     if cpu is not None and cpu >= th.cpu_resume:
         out.append("cpu")
-    if any(s.ram_avail_mb is not None and s.ram_avail_mb < th.ram_resume_mb for s in recent):
+    if any(ram_left_mb(s) is not None and ram_left_mb(s) < th.ram_resume_mb for s in recent):
         out.append("ram")
     if any(s.gpu_temp_c is not None and s.gpu_temp_c >= th.gpu_resume_c for s in recent):
         out.append("gpu_temp")
@@ -230,7 +242,8 @@ def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
 
 
 def severe(th: Thresholds, recent: list[Sample]) -> str:
-    """Why the pilot must stop now, or "". RAM nearly gone for `stop_samples` samples in a row."""
+    """Why the pilot must stop now, or "". Available RAM nearly gone for `stop_samples` samples
+    in a row, Ollama's own memory included: the machine's floor, whoever fills it."""
     last = recent[-th.stop_samples:]
     if len(last) == th.stop_samples and all(
             s.ram_avail_mb is not None and s.ram_avail_mb < th.ram_stop_mb for s in last):
