@@ -17,7 +17,7 @@ request, it checks the signature, then answers allowed or denied, and your serve
 - The gate's check: a request is allowed only if a valid token lists it, and every other answer is one of the [named refusals](docs/what-it-does.md#every-refusal-it-can-name).
 - The [signed tokens demo](docs/signed-tokens-demo.md), whose commands a test reruns, failing if the output drifts (`crates/gate/tests/signed_tokens_demo.rs`).
 - Shared test vectors in `testdata/vectors/`, and the Wycheproof Ed25519 vectors in `testdata/wycheproof/`.
-- Supply-chain checks: no build scripts in the core crates' dependency graph, and no proc-macros anywhere. Each is a way for a dependency to run code on your machine while it builds (`deny.toml`, `crates/gate/tests/no_proc_macros.rs`). Also a pinned Rust 1.100, and Cargo's 7-day wait on new crate versions (`.cargo/config.toml`).
+- Supply-chain checks: no build scripts in the core crates' dependency graph, and no proc-macros anywhere (`deny.toml`, `crates/gate/tests/no_proc_macros.rs`). Each is a way for a dependency to run code on your machine while it builds. The toolchain is pinned to Rust 1.100, and Cargo waits 7 days before using a new crate version (`.cargo/config.toml`).
 - A pure core with no files, network, clock or threads ([Design rules](#design-rules)).
 
 **The lab, also on `main`**: the parts for running an agent in a sandbox and recording what the gate decided.
@@ -112,7 +112,7 @@ These apply to all three crates:
 - Clippy denies panic-prone constructs in library code, with tests exempt.
 - No `unsafe` code in these three crates, enforced by a workspace lint.
 - The crates take plain data and return plain data. A call that fails returns one of a fixed list of named cases. For a request check, those are the [named refusals](docs/what-it-does.md#every-refusal-it-can-name).
-- The secret-comparison helper compares equal-length raw bytes, up to 4,096, in constant time: the time it takes does not depend on which byte differs first, so an attacker timing it learns nothing about where a guess went wrong. It does not hide lengths.
+- The secret-comparison helper compares equal-length raw bytes, up to 4,096, in constant time: the time it takes does not depend on which byte differs first. It does not hide lengths.
 - Every core dependency must build for `wasm32v1-none`.
 - No build scripts in the core crates' dependency graph. A build script is code a crate runs while it is being built. A crate outside the core may have one only if `deny.toml` lists it by name and exact version.
 - No proc-macros anywhere. A proc-macro is also code that runs at build time, inside the compiler. A test fails on any in the graph (`crates/gate/tests/no_proc_macros.rs`).
