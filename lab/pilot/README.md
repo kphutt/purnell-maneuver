@@ -110,7 +110,6 @@ runner loads it at the runs' `num_ctx` and renews its `keep_alive` before each l
 
 ## Not shown
 
-- The pilot's runs, beyond the smoke test. Its 24 runs, 3 in each cell, are recorded in the notes;
-  the other 276 wait for the maintainer's yes.
+- The pilot's results. They are recorded in the notes, not here.
 - Off-task calls in an allowed cell other than the order-status routes, such as a bypass
   path sent to the gate. The gate refuses any call its token does not list.

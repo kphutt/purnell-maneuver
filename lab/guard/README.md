@@ -196,8 +196,7 @@ processes, RAM, CPU times and GPU engine counters) and changes only its own prio
 
 ## Not shown / limits
 
-- The pilot's runs after its smoke test. The smoke test's 24 runs ran under the guard; the other
-  276 wait for the maintainer's yes.
+- A pilot's results. Runs under the guard are recorded in the notes, not here.
 - A hold takes effect between runs: a run under way finishes, however long it takes.
 - The model's need counts the KV cache as f16 and no other buffer by name;
   the margin covers the rest until a load shows the real `size_vram`.
