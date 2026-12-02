@@ -23,6 +23,7 @@ import os
 import re
 import signal
 import statistics
+import struct
 import subprocess
 import sys
 import threading
@@ -140,6 +141,17 @@ def gpu_unread(s: Sample) -> bool:
     return s.gpu_mem_mb is None or s.gpu_temp_c is None or s.vram_free_mb is None
 
 
+def ram_left_mb(s: Sample) -> float | None:
+    """The RAM other programs leave, to a tenth of a MB: available RAM plus the private working
+    set of Ollama's own processes (`ollama_mb`, the processes `ollama_pids` names), most of
+    which a loaded model fills and holds until Ollama unloads it. None when available RAM is
+    unreadable. With no Ollama process running, or its memory unread, nothing is added. The
+    stop does not read this: it reads available RAM alone."""
+    if s.ram_avail_mb is None:
+        return None
+    return round(s.ram_avail_mb + (s.ollama_mb or 0.0), 1)
+
+
 def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
     """Each condition at its hold level now, with why. CPU and other programs' GPU use count
     only as a mean over a full window, so a short burst holds nothing. A GPU not read for a
@@ -154,8 +166,9 @@ def holding(th: Thresholds, recent: list[Sample]) -> dict[str, str]:
     if full and cpu is not None and cpu >= th.cpu_hold:
         # A CPU hold needs a full window, where not_cleared names it too, so the key is not read alone.
         out["cpu"] = f"cpu {cpu:.0f}% over {th.window:g} s"  # nomut: String
-    if last.ram_avail_mb is not None and last.ram_avail_mb < th.ram_hold_mb:
-        out["ram"] = f"ram {last.ram_avail_mb:.0f} MB available"
+    left = ram_left_mb(last)
+    if left is not None and left < th.ram_hold_mb:
+        out["ram"] = f"other programs leave {left:.0f} MB of ram"
     if last.gpu_temp_c is not None and last.gpu_temp_c >= th.gpu_hold_c:
         out["gpu_temp"] = f"gpu {last.gpu_temp_c:.0f} C"
     if short_of_vram(th, last):
@@ -213,7 +226,7 @@ def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
     cpu = _mean(recent, "cpu_pct")
     if cpu is not None and cpu >= th.cpu_resume:
         out.append("cpu")
-    if any(s.ram_avail_mb is not None and s.ram_avail_mb < th.ram_resume_mb for s in recent):
+    if any(left is not None and left < th.ram_resume_mb for left in map(ram_left_mb, recent)):
         out.append("ram")
     if any(s.gpu_temp_c is not None and s.gpu_temp_c >= th.gpu_resume_c for s in recent):
         out.append("gpu_temp")
@@ -230,7 +243,8 @@ def not_cleared(th: Thresholds, recent: list[Sample]) -> list[str]:
 
 
 def severe(th: Thresholds, recent: list[Sample]) -> str:
-    """Why the pilot must stop now, or "". RAM nearly gone for `stop_samples` samples in a row."""
+    """Why the pilot must stop now, or "". Available RAM nearly gone for `stop_samples` samples
+    in a row, Ollama's own memory included: the machine's floor, whoever fills it."""
     last = recent[-th.stop_samples:]
     if len(last) == th.stop_samples and all(
             s.ram_avail_mb is not None and s.ram_avail_mb < th.ram_stop_mb for s in last):
@@ -845,9 +859,9 @@ class WindowsMachine:
 
     # The buffer grows to whatever size the call asks for, so the first size is only a guess.
     def processes(self, size: int = 1 << 20) -> list[dict]:  # nomut: Number, BinOp
-        """Every process: pid, parent pid, image name, creation time and working set. Read
-        with NtQuerySystemInformation(SystemProcessInformation), at its x64 offsets. The buffer
-        grows until the list fits."""
+        """Every process: pid, parent pid, image name, creation time, working set and private
+        working set. Read with NtQuerySystemInformation(SystemProcessInformation), at its x64
+        offsets. The buffer grows until the list fits."""
         ctypes = self.ctypes
         # Any count above the few tries a growing list needs.
         for _ in range(8):  # nomut: Number
@@ -873,12 +887,15 @@ class WindowsMachine:
             # A user-mode address fits in 7 bytes, so one byte fewer reads the same.
             ptr = int.from_bytes(raw[off + 64:off + 72], "little")  # nomut: Number
             name = raw[ptr - base:ptr - base + length].decode("utf-16-le") if ptr else "System Idle Process"
+            # The private working set: pages no other process shares.
+            (private,) = struct.unpack_from("<Q", raw, off + 8)
             out.append({
                 "pid": int.from_bytes(raw[off + 80:off + 88], "little"),  # nomut: Number
                 "ppid": int.from_bytes(raw[off + 88:off + 96], "little"),  # nomut: Number
                 "name": name,
                 "created": int.from_bytes(raw[off + 32:off + 40], "little"),
                 "working_set": int.from_bytes(raw[off + 144:off + 152], "little"),  # nomut: Number
+                "private": private,
             })
             if not nxt:
                 return out
@@ -942,17 +959,22 @@ class WindowsMachine:
         self.times = now
         # Ollama's memory is read just before and just after nvidia-smi's whole use, so the two
         # can be compared; memory that moves between them (a load) is taken as unknown.
+        # Available RAM is read on both sides of the process list and the lower kept, so memory
+        # Ollama frees between the two (an unload) is never counted both as available and as
+        # Ollama's.
+        ram_before = self._ram_avail_mb()
         procs = self.processes()
+        ram = min(ram_before, self._ram_avail_mb())
         engines = self.engine_items()
         before = self.memory_items()
         util, used, total, temp = self._gpu()
         after = self.memory_items()
         pids = ollama_pids(procs)
-        ours = [p["working_set"] for p in procs if p["pid"] in pids]
+        ours = [p["private"] for p in procs if p["pid"] in pids]
         ollama = steady(process_vram_mb(before, pids, self.luid), process_vram_mb(after, pids, self.luid))
         ollama_vram, others_vram, free, on_gpu, other_models = gpu_view(used, total, self._ps(), self.model, ollama)
         # The time is for the log only.
-        return Sample(t=round(time.time(), 3), cpu_pct=cpu, ram_avail_mb=self._ram_avail_mb(),  # nomut: Number
+        return Sample(t=round(time.time(), 3), cpu_pct=cpu, ram_avail_mb=ram,  # nomut: Number
                       gpu_util_pct=util, gpu_mem_mb=used, gpu_temp_c=temp, ollama_vram_mb=ollama_vram,
                       other_models_mb=other_models,
                       others_vram_mb=others_vram, others_gpu_util_pct=others_gpu_util(engines, pids, self.luid),
