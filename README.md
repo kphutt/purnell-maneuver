@@ -198,8 +198,8 @@ latest-valid time is denied. Old unsigned `v1` and `v2` tokens are denied by nam
 Each token entry is called a caveat. An HTTP caveat matches the method, scheme, host, port and path. The default port for the scheme is never written out, in a token or a request, so `example.com:443` is denied. Two MCP tools can
 share one HTTP endpoint, so an MCP caveat also matches the `Mcp-Method` and `Mcp-Name` header values.
 
-Learning and checking share one set of rules for reading a request. Those rules accept only one spelling of each part they match on, and deny any other
-instead of tidying it:
+Learning and checking share one set of rules for reading a request. Those rules never tidy one spelling into
+another. A spelling they do not accept is denied, such as:
 
 ```text
 EXAMPLE.com    denied: uppercase host
