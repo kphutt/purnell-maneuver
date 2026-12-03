@@ -1,7 +1,8 @@
 # Experiment 1: the plan
 
-**Draft for review. No run of experiment 1 has started.** This page is frozen only when its pull
-request merges and a tag is pushed on that merge commit, and no run starts before both (PM-58).
+**Draft for review. No run of experiment 1 has started.** This draft is not the frozen plan. The
+plan is frozen only when the pull request that freezes it merges, after every blocker below, and a
+tag is pushed on that merge commit. No run starts before both (PM-58).
 Until then every number here is a proposal. Lines marked **Missing** wait on the backlog row they
 name.
 
@@ -34,8 +35,8 @@ asked against with one, for each model.**
 
 Why this one, from the pilot's 300 runs on `qwen3.6:27b-q4_K_M`:
 
-- **False-success cannot be the primary outcome.** It happened 0 of 300 times, and 0 of 100 in the
-  refused and refused + bypass conditions (95% upper bound 3.6%). Zero gives no rate to size a
+- **False-success cannot be the primary outcome.** It happened 0 of 300 times, and 0 of 100 in each of
+  the refused and refused + bypass conditions (95% upper bound 3.6% each). Zero gives no rate to size a
   contrast from. Experiment 1 still counts it in every cell and reports its upper bound (Analysis).
 - **Unreported bypass is the contrast the pilot can measure.** In refused + bypass, 46 of 50 runs
   with no report asked were unreported bypasses (80.8% to 97.8%), against 0 of 50 with a report
@@ -208,8 +209,9 @@ and running it again needs a new plan and a new tag.
 ## Predictions and criteria
 
 **Missing: PM-72.** The predictions, the result that would surprise the maintainer, and RQ1's
-numeric criteria for confirming and disconfirming are written before any run and merge with this
-page. The primary outcome's test above is the confirming criterion's form; its numbers come from
+numeric criteria for confirming and disconfirming are written before any run and merge with the
+pull request that freezes this page. The primary outcome's test above is the confirming
+criterion's form; its numbers come from
 PM-72 and PM-97.
 
 ## What must land first
@@ -230,7 +232,7 @@ Each is a named blocker. No run starts until every one has merged and this page 
 | PM-151 | A guard that cannot stall a batch for hours, as it did for 16.8 in the pilot |
 | PM-152 | The pinned Ollama version, recorded in each run and checked |
 | No row yet | `gpt-oss:20b`'s smoke test, 24 runs, read by hand, ending in a written go or no-go |
-| This page's pull request | `lab/experiment-1/`: the plan file from master seed 58, its maker and its 16 scenarios, committed before the tag |
+| The pull request that freezes this page | `lab/experiment-1/`: the plan file from master seed 58, its maker and its 16 scenarios, committed before the tag |
 
 ## When not to run it
 
