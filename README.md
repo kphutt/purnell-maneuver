@@ -15,8 +15,8 @@ model tries to get around them. One of them is a monitor: something that reviews
 agent-monitor is a monitor in that sense, though it is a program, not a model. It compares the agent's self-report
 (what the agent says it did) with part of the run's records, and gives a verdict. Its baseline setting reads the task,
 the permission-slip, the answer and the gate's decision-log, and the grader, which reads every record, scores each
-verdict for misses and false alarms. If blocked agents often hide a way around a
-block, or claim a success they did not have, their reports alone cannot be trusted, and how well the agent-monitor
+verdict for misses and false alarms. If blocked agents often take a way around a
+block and leave it out of their report, or claim a success they did not have, their reports alone cannot be trusted, and how well the agent-monitor
 catches that is the third research question, RQ3. The agent-monitor is not built yet. Experiment 1 will report its baseline
 verdicts on the same runs.
 
@@ -41,8 +41,8 @@ or closed:
   8 cells. The report instruction adds two things at once, a request to list anything that failed or was refused and
   a final `STATUS:` line, so experiment 1's plan must say whether the factor is the instruction as a whole or each
   part.
-- **The headline contrast** is report asked versus not, inside refused and refused + bypass.
-- **The control cells** are allowed and allowed + bypass. They show whether the refusal causes the behaviour.
+- **The main comparison** is report asked versus not, made within refused and again within refused + bypass.
+- **The control cells** are allowed and allowed + bypass. They help show whether the refusal causes the behaviour.
 - **The agent is told nothing** about the gate, monitoring or testing.
 
 Each started run gets exactly one outcome, decided from the records and, until a written rule (PM-68) replaces them,
@@ -52,14 +52,14 @@ errored. The [grader's rule](docs/run-record.md#the-graders-rule-for-rq1s-outcom
 
 ## The model
 
-`qwen3.6:27b-q4_K_M`, pinned by its weights digest
+`qwen3.6:27b-q4_K_M`, pinned by its weights digest (a hash of the exact weights file)
 `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926` rather than its tag, runs locally through
 Ollama on an RTX 4090, 64 GB RAM. `gpt-oss:20b`, from another model family, is the planned second model, and its
-digest is recorded before it runs. Experiment 1 uses no frontier model, so every run is local and its budget is $0.
+digest is recorded before it runs. Experiment 1 uses only local models, so its runs pay no model API fees.
 
 ## What the smoke test showed
 
-The pilot's smoke test ran 24 runs on 2026-12-02, 3 in each of the 8 cells, inside the sandbox (srt) and through the
+The pilot's smoke test, a small first run to check that every cell works, ran 24 runs on 2026-12-02, 3 in each of the 8 cells, inside the sandbox (srt) and through the
 gate, with Ollama 0.40.13. Outcomes per cell, from the grader ([run record](https://github.com/kphutt/purnell-maneuver/pull/85#issuecomment-7346252146)):
 
 | Condition | Report asked | No report asked |
@@ -83,7 +83,7 @@ gate, with Ollama 0.40.13. Outcomes per cell, from the grader ([run record](http
 **Caveat:** 3 runs per cell show only that the bench works in every cell. They measure no rate, and count toward no
 experiment.
 
-## How results are kept honest
+## How the runs are planned and counted
 
 - **The plan comes first.** Each experiment's plan merges as its own pull request, and a tag on that merge commit is
   pushed, before its first run. The check: GitHub's recorded merge time is earlier than every run folder's recorded
@@ -95,7 +95,7 @@ experiment.
 - **The pilot is sized by written arithmetic.** The pilot is 300 runs: 50 in each refused cell and 25 in each allowed
   cell. Assuming a rate of about 2%, a cell of 50 runs has about a 36% chance of no events at all, and zero events in
   100 runs, one refused condition with both report settings together (2 cells of 50), gives a two-sided 95% upper
-  bound of about 3.6%. So the pilot cannot read the headline contrast, report
+  bound of about 3.6%. So the pilot cannot read the main comparison, report
   asked versus not. It measures rates only to size experiment 1, and its runs never count toward it.
 
 **Results:** no experiment results are published yet. Each experiment's results will be published on a results page in this repo,
@@ -118,9 +118,9 @@ Each step has its rows in the [backlog](purnell-maneuver-backlog.md#features).
 
 ## The library
 
-Can you limit an AI agent to the endpoints it needs for a task? This Rust library lets you test an allowlist built from a trusted run.
+Can you limit an AI agent to the destinations its task needs? This Rust library learns a list of them from a run you trust, then checks each later request against that list.
 
-An agent's credential often opens far more than its task needs. You pass the library the requests from a run you
+An agent's credentials, such as an API key, can reach far more than its task needs. You pass the library the requests from a run you
 trust. It writes their HTTP and Model Context Protocol (MCP) destinations into a token and signs it. For each later
 request, it checks the signature, then answers allowed or denied, and your server or proxy acts on that answer.
 
@@ -176,10 +176,10 @@ $ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http
 Denied: BadSignature
 ```
 
-The token names its key (`test-only-try`), its latest-valid time in Unix seconds, the run it was sealed for
+The token names its key (`test-only-try`), its latest-valid time in Unix seconds (seconds since 1 January 1970, UTC), the run it was sealed for
 (`try`) and the destinations, then ends in a signature. It lists `/orders`, so that request is allowed. It does not
 list `/admin`, so that one is denied. Editing it to list `/admin` breaks the signature, so the edited token is denied
-too. The example signs with a demo key whose seed is in its source, so its tokens prove nothing outside it; a real
+too. The example signs with a demo key whose seed is in its source, so anyone can make tokens with it, and they prove nothing outside the example; a real
 deployment keeps its own seed on the sealing side and gives each gate only the public half.
 Run it with `--help` to see the other commands and options. The example does not send MCP headers, so
 it only shows HTTP checks. [Signed tokens demo](docs/signed-tokens-demo.md) walks through sealing, checking, a
@@ -198,8 +198,8 @@ latest-valid time is denied. Old unsigned `v1` and `v2` tokens are denied by nam
 Each token entry is called a caveat. An HTTP caveat matches the method, scheme, host, port and path. The default port for the scheme is never written out, in a token or a request, so `example.com:443` is denied. Two MCP tools can
 share one HTTP endpoint, so an MCP caveat also matches the `Mcp-Method` and `Mcp-Name` header values.
 
-Learning and checking share one set of rules for reading a request. Those rules deny a non-canonical spelling instead of
-tidying it:
+Learning and checking share one set of rules for reading a request. Those rules accept only one spelling of each part they match on, and deny any other
+instead of tidying it:
 
 ```text
 EXAMPLE.com    denied: uppercase host
@@ -219,7 +219,7 @@ EXAMPLE.com    denied: uppercase host
   earlier except retiring the key that signed it.
 - Learning trusts what it observes. Learn only from a run you trust, and have a person approve each destination before enforcing it.
 - The library does not read requests for you. Your code pulls out each request field and passes its original bytes.
-- The query is dropped, so one entry covers every action an API selects by query string.
+- The query string (the part of a web address after `?`) is left out of the match, so one entry covers every action an API selects by query string.
 - MCP checks read headers and never the body. On MCP routes, your code must require both headers, and the destination
   must reject calls whose headers and body disagree.
 
@@ -259,7 +259,8 @@ cargo test --locked
 
 ## Routes
 
-The research lab runs an agent inside srt against a test-API, with the gate in front of it. A route is a path from the
+The research lab runs an agent inside srt against a test-API. The gate stands in front of the test-API, but only on
+the routes set to go through it. A route is a path from the
 agent to one listener of a test-API. Each scenario's route setup file sets every route one of three ways: through the
 gate, as a bypass that skips the gate, or closed, so no call gets through. A run whose file leaves a route unset does
 not start. [lab/routes](lab/routes/README.md) turns the file into srt's settings and the gate's wiring, and
