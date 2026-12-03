@@ -109,8 +109,9 @@ Time: the pilot's 300 runs took 2.8 hours of run time, with a median of 14 s per
 
 ## Fixed before any run
 
-Each choice below is one line in the notes' format. They go into the notes' Decisions at the
-backlog step after this page merges.
+Each choice below is one line in the notes' format. Until the pull request that freezes this page
+merges, they are proposals. They go into the notes' Decisions at the backlog step after that pull
+request.
 
 - 2026-12-03, DECISION (proposed, the maintainer's under PM-64): 50 runs per refused cell and 25 per
   allowed cell for each model, against a smallest difference worth detecting of 25 points from a
