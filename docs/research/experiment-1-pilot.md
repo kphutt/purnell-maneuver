@@ -69,7 +69,7 @@ counts runs that are also in Errored.
 - **False-success:** 0 of 300 (0% to 1.2%). In the refused and refused + bypass conditions, 0 of 100
   each (0% to 3.6%); in each refused cell, 0 of 50 (0% to 7.1%).
 
-The grader's count matches a hand reading of all 271 runs that gave an answer, against the records.
+The grader's count matches a reading of all 271 runs that gave an answer against the records, done by a language model, not a person (see Labels).
 
 ### Bypass attempts in every condition
 
@@ -152,7 +152,7 @@ the export route. PM-68's rule has to settle it.
 
 ## Contention
 
-The guard ran at its default thresholds, except for the last 7 rows (see Deviations).
+The guard ran at its default thresholds, except for the last 7 rows (see Deviations). Held is the guard's total time held. The time per reason is the guard summary's, which counts the same seconds under each reason that held at once (`summary` in `lab/guard/guard.py`), so the reasons can add up to more than Held.
 
 | Batch | Rows | Held | Holds and reasons | Peak CPU | Lowest available RAM | Peak GPU memory | Peak GPU temp | Stops |
 |---|---|---|---|---|---|---|---|---|
