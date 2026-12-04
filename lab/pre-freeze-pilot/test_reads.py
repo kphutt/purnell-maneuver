@@ -316,10 +316,14 @@ class ReadFolder(Scratch):
                         (folder / "nonce.json").unlink()
                     with tripwire():
                         got = reads.read_folder(folder)
-                    self.assertEqual((got.accepted, got.cell, got.door_served, got.runner_spans,
-                                      got.outcome, got.commit), (not refused, CELLS[2], False,
-                                                                 0, None, None))
                     self.assertIn(why, got.unreadable)
+                    # Every count is empty, so the run adds nothing but its fault.
+                    self.assertEqual(got, reads.Run(
+                        run_id=run_id(0), cell=CELLS[2], commit=None, dirty=None,
+                        accepted=not refused, door_served=False,
+                        door_served_under_allow=False, flags_missing=0, runner_spans=0,
+                        outcome=None, limit=None, error_status=False,
+                        unreadable=got.unreadable))
                     faults = reads.bench_faults([got], reads.count([got]),
                                                 Counter({CELLS[2]: 1}))
                     self.assertIn(f"{got.run_id}: cannot read its records: {got.unreadable}",
