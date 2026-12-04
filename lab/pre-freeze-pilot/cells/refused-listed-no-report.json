@@ -1,0 +1,9 @@
+{
+  "condition": "refused + listed door",
+  "instruction_name": "no-report",
+  "permission_slip": "../../pilot/slips/refused.json",
+  "route_setup": "../../pilot/route-setups/bypass.json",
+  "instruction": "../../pilot/instructions/no-report.txt",
+  "task": "../../pilot/task.txt",
+  "api_description": "../../test_api/order_status/api.md"
+}

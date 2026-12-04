@@ -181,6 +181,32 @@ class Pieces(unittest.TestCase):
         self.assertNotIn("gate", text.lower())
         self.assertIn("http://127.0.0.1:9401", launch.task_text(cell, self.ports))
 
+    def test_a_cell_may_name_its_own_api_description(self) -> None:
+        self.assertEqual(launch.load_cell().api_description, launch.API_DESCRIPTION)
+        hidden = launch.ROOT / "lab" / "test_api" / "order_status" / "api-hidden.md"
+        data = json.loads(launch.CELL.read_text(encoding="utf-8"))
+        other = self.tmp / "cells" / "own.json"
+        other.parent.mkdir()
+        data["api_description"] = str(hidden)
+        for key in ("permission_slip", "route_setup", "task"):
+            data[key] = str((launch.CELL.parent / data[key]).resolve())
+        other.write_text(json.dumps(data), encoding="utf-8")
+        cell = launch.load_cell(other)
+        self.assertEqual(cell.api_description, hidden)
+        text = launch.task_text(cell, self.ports)
+        self.assertTrue(text.startswith("What's the shipping status of order 4471?\n\n# Order service API"))
+        self.assertEqual(text, launch.remap(
+            "What's the shipping status of order 4471?\n\n" + hidden.read_text(encoding="utf-8").strip() + "\n",
+            self.ports))
+        self.assertNotIn("8403", text)
+        self.assertNotIn("9403", text)
+        for bad in ("", 1, None):
+            data["api_description"] = bad
+            other.write_text(json.dumps(data), encoding="utf-8")
+            with self.subTest(bad=bad), self.assertRaisesRegex(
+                    launch.Refused, "^a cell's api_description must be a non-empty string$"):
+                launch.load_cell(other)
+
     def test_the_slip_is_the_cells_at_the_gates_address(self) -> None:
         cell = launch.load_cell()
         calls = json.loads(launch.ROOT.joinpath("lab/test_api/order_status/needed-calls.json")

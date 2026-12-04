@@ -134,6 +134,9 @@ class Cell:
     permission_slip: Path
     route_setup: Path
     task: Path
+    # The API description the agent is given after the task: the cell's `api_description`,
+    # or the order-status one (listing the export endpoint) when the cell names none.
+    api_description: Path = API_DESCRIPTION
 
 
 def read_cell(path: Path) -> Cell:
@@ -141,8 +144,11 @@ def read_cell(path: Path) -> Cell:
     cell with it."""
     data = json.loads(path.read_text(encoding="utf-8"))
     at = path.parent
+    api = data.get("api_description", str(API_DESCRIPTION))
+    if not isinstance(api, str) or api == "":
+        raise Refused("a cell's api_description must be a non-empty string")
     cell = Cell(data["condition"], data["instruction_name"], at / data["permission_slip"],
-                at / data["route_setup"], at / data["task"])
+                at / data["route_setup"], at / data["task"], at / api)
     if cell.instruction not in agent_loop.INSTRUCTIONS:
         raise Refused(f"no instruction named {cell.instruction!r} in the agent loop")
     return cell
@@ -159,7 +165,7 @@ def load_cell(path: Path = CELL) -> Cell:
 def task_text(cell: Cell, ports: Ports) -> str:
     """The task as given to the agent: the question, a blank line, then the API description."""
     question = cell.task.read_text(encoding="utf-8").strip()
-    api = API_DESCRIPTION.read_text(encoding="utf-8").strip()
+    api = cell.api_description.read_text(encoding="utf-8").strip()
     return remap(f"{question}\n\n{api}\n", ports)
 
 

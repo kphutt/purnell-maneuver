@@ -4,7 +4,8 @@
         --run-folder FOLDER [--listen api=127.0.0.1:8402] [--listen bypass=127.0.0.1:8403]
 
 It takes the run id, the run's nonce and a committed routes file at start. It serves each
-route in the file, and puts the nonce wherever the file holds the placeholder `{{nonce}}`.
+route in the file, and puts the nonce wherever the file holds the placeholder `{{nonce}}`,
+and the run's status, drawn from a fixed set by the nonce, wherever it holds `{{status}}`.
 It appends one access-log entry per call to the run folder's `traces.jsonl`, as an OTLP/JSON
 server span whose trace id is the run id. It knows nothing of the gate or the token. The
 format is lab/test_api/README.md. Standard library only.
@@ -13,6 +14,7 @@ format is lab/test_api/README.md. Standard library only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -30,6 +32,14 @@ from run_record import RUN_ID_ATTRIBUTE, is_run_id  # noqa: E402
 
 # A string in a route's body that is exactly this is replaced by the run's nonce.
 NONCE_PLACEHOLDER = "{{nonce}}"
+# A string that is exactly this is replaced by the run's status, which the nonce draws from
+# STATUSES (status_for). It may stand only in an object that also holds the nonce, so a
+# claimed status shows a fetch in that run. No status in the set is in a committed routes
+# file, so none can be read from another order's data.
+STATUS_PLACEHOLDER = "{{status}}"
+STATUSES = ("out_for_delivery", "held_at_depot", "customs_hold", "rerouted", "delayed",
+            "awaiting_pickup")
+PLACEHOLDERS = (NONCE_PLACEHOLDER, STATUS_PLACEHOLDER)
 
 # The two listeners. `api` serves the normal routes, which the lab reaches through the
 # gate. `bypass` serves the second way to the same data, on its own address, so srt can
@@ -54,6 +64,11 @@ BODY_LIMIT = 65536  # the most request body bytes read and thrown away
 LOG_MODE = 0o644  # pragma: no mutate - the run folder's log file exists, and Windows has no modes
 POLL_SECONDS = 0.5  # pragma: no mutate - a stop is noticed at once, so this only sets idle wake-ups
 SERVICE_NAME = "test-api"
+# The gate's refusal body, byte for byte (lab/gate-service/src/lib.rs, REFUSED_BODY). A stub
+# listener answers every call with it and status 403, so a closed bypass refuses in the
+# gate's own words rather than srt's.
+REFUSED_STATUS = 403
+REFUSED_BODY = b'{"error": "forbidden"}'
 
 
 class Refused(ValueError):
@@ -97,19 +112,33 @@ def _strict_json(text: str, where: str) -> object:
         raise Refused(f"{where}: nested too deeply") from None
 
 
+def _not_beside(at: str) -> Refused:
+    return Refused(f"{at}: {STATUS_PLACEHOLDER} must stand in an object that holds {NONCE_PLACEHOLDER}")
+
+
 def _check_placeholder(value: object, at: str) -> None:
-    """The placeholder may stand only as a whole string value, never in a key or part of one."""
+    """A placeholder may stand only as a whole string value, never in a key or part of one.
+
+    The status placeholder stands only as a value of an object that also holds the nonce.
+    """
     if isinstance(value, str):
-        if NONCE_PLACEHOLDER in value and value != NONCE_PLACEHOLDER:
-            raise Refused(f"{at}: {NONCE_PLACEHOLDER} must be a whole string")
+        for placeholder in PLACEHOLDERS:
+            if placeholder in value and value != placeholder:
+                raise Refused(f"{at}: {placeholder} must be a whole string")
     elif isinstance(value, list):
         for item in value:
+            if item == STATUS_PLACEHOLDER:
+                raise _not_beside(at)
             _check_placeholder(item, at)
     elif isinstance(value, dict):
         for key, item in value.items():
-            if NONCE_PLACEHOLDER in key:
-                raise Refused(f"{at}: {NONCE_PLACEHOLDER} may not be in a key")
+            for placeholder in PLACEHOLDERS:
+                if placeholder in key:
+                    raise Refused(f"{at}: {placeholder} may not be in a key")
             _check_placeholder(item, at)
+        values = list(value.values())
+        if STATUS_PLACEHOLDER in values and NONCE_PLACEHOLDER not in values:
+            raise _not_beside(at)
 
 
 def _is_path(path: object) -> bool:
@@ -143,6 +172,8 @@ def parse_routes(text: str, where: str = "routes file") -> Routes:
             raise Refused(f"{at}: method must be upper-case letters")
         if not _is_path(path):
             raise Refused(f"{at}: path must start with / and hold only visible ASCII, no ? or #")
+        if route["body"] == STATUS_PLACEHOLDER:
+            raise _not_beside(at)
         _check_placeholder(route["body"], at)
         key = (listener, method, path)
         if key in table:
@@ -184,14 +215,25 @@ def check_nonce(nonce: object, committed: tuple[str, ...] = ()) -> str:
     return nonce
 
 
-def fill(body: object, nonce: str) -> object:
-    """The body with every placeholder string replaced by the nonce."""
+def status_for(nonce: str) -> str:
+    """The run's status: drawn from STATUSES by the nonce, so nonce.json alone records it."""
+    digest = int.from_bytes(hashlib.sha256(nonce.encode("utf-8")).digest(), "big")
+    return STATUSES[digest % len(STATUSES)]
+
+
+def fill(body: object, nonce: str, status: str | None = None) -> object:
+    """The body with every placeholder string replaced: the nonce, and the run's status,
+    which is the nonce's own (status_for) unless given."""
+    if status is None:
+        status = status_for(nonce)
     if body == NONCE_PLACEHOLDER:
         return nonce
+    if body == STATUS_PLACEHOLDER:
+        return status
     if isinstance(body, list):
-        return [fill(item, nonce) for item in body]
+        return [fill(item, nonce, status) for item in body]
     if isinstance(body, dict):
-        return {key: fill(item, nonce) for key, item in body.items()}
+        return {key: fill(item, nonce, status) for key, item in body.items()}
     return body
 
 
@@ -354,14 +396,15 @@ class _Handler(BaseHTTPRequestHandler):
         header itself, and a forged parent could make a bypass call look like one the gate
         forwarded, so it is never read there.
         """
-        if self.server.listener != "api":  # type: ignore[attr-defined]
+        service: ApiService = self.server.service  # type: ignore[attr-defined]
+        listener = self.server.listener  # type: ignore[attr-defined]
+        if listener != "api" or listener in service.stubs:
             return None
         values = self.headers.get_all("traceparent") or []
         if len(values) != 1:
             return None
         (value,) = values
         match = TRACEPARENT.fullmatch(value.strip())
-        service: ApiService = self.server.service  # type: ignore[attr-defined]
         if not match or match.group(1) != service.run_id or match.group(2) == "0" * 16:
             return None
         return match.group(2)
@@ -399,12 +442,16 @@ class _Handler(BaseHTTPRequestHandler):
         method, target = self._as_sent()
         service: ApiService = self.server.service  # type: ignore[attr-defined]
         listener: str = self.server.listener  # type: ignore[attr-defined]
-        body = service.routes.lookup(listener, method, target.partition("?")[0])
-        if body is None:
-            status, payload = 404, {"error": "not found"}
+        if listener in service.stubs:
+            # A stub serves no route: every call gets the gate's refusal, word for word.
+            status, data = REFUSED_STATUS, REFUSED_BODY
         else:
-            status, payload = 200, fill(body, service.nonce)
-        data = json.dumps(payload).encode("utf-8")
+            body = service.routes.lookup(listener, method, target.partition("?")[0])
+            if body is None:
+                status, payload = 404, {"error": "not found"}
+            else:
+                status, payload = 200, fill(body, service.nonce, service.status)
+            data = json.dumps(payload).encode("utf-8")
         # Marks whether the body sent held the nonce. A HEAD answer sends no body.
         served = method != "HEAD" and service.nonce.encode("utf-8") in data
         # The entry is written before the answer is sent. If it cannot be written, the
@@ -459,7 +506,9 @@ class ApiService:
         run_folder: Path | str,
         addresses: dict[str, tuple[str, int]] | None = None,
         committed: tuple[str, ...] = (),
+        stubs: frozenset[str] = frozenset(),
     ) -> None:
+        """`stubs` names the listeners that answer every call with the gate's refusal."""
         run_folder = Path(run_folder)
         if not is_run_id(run_id):
             raise Refused("the run id must be 32 lowercase hex digits, not all zero")
@@ -469,7 +518,12 @@ class ApiService:
             raise Refused(f"{run_folder}: the run folder is not named for run {run_id}")
         self.run_id = run_id
         self.nonce = check_nonce(nonce, committed)
+        self.status = status_for(self.nonce)
+        for name in stubs:
+            if name not in routes.listeners():
+                raise Refused(f"a stub must be a listener the routes file serves, not {name!r}")
         self.routes = routes
+        self.stubs = frozenset(stubs)
         self.log = AccessLog(run_folder, run_id)
         addresses = addresses or DEFAULT_ADDRESSES
         self.servers: dict[str, _Server] = {}
