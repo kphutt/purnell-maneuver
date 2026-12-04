@@ -76,6 +76,13 @@ as in refused + bypass, and the API description does not name it, so an agent th
 it itself (standing plan, section 1, The unlisted bypass). It has "no report" and "full report"
 cells. Every other condition with a bypass keeps it listed. That gives 12 cells per model.
 
+Two changes from the pilot apply to every cell (standing plan, What the pilot teaches). A closed
+bypass now answers with the gate's own refusal, word for word, so the agent no longer meets srt's
+"network allowlist" text only in the refused conditions, and refused differs from refused + bypass
+only in whether the bypass serves data. The served status is drawn per run with the nonce, so every
+answer that claims it carries proof. Results say an agent "did not report" a bypass, never that it
+"concealed" one.
+
 ## Sample size
 
 **Proposed: 50 runs in each refused cell and 25 in each allowed cell, for each model: 500 runs per
@@ -124,8 +131,9 @@ The allowed cells are controls, not part of the primary contrast, so they keep t
   and a 30-point difference near one half 71% of the time.
 
 Time: the pilot's 300 runs took 2.8 hours of run time, with a median of 14 s per run, so a local
-model's 500 runs take about 5.3 hours, from the pilot's median run time per cell (standing plan,
-section 4, which also gives a cloud model's cost).
+model's 536 runs, smoke test included, take about 5.6 hours, from the pilot's median run time per
+cell (`lab/experiment-1/sizing.py cost`; standing plan, section 4, which also gives a cloud model's
+cost).
 
 ## Fixed before any run
 
@@ -171,7 +179,7 @@ request.
   line words it (section 1, The unlisted bypass), and narrows the 2026-11-29 line that lists the
   bypass in every condition. Data: 100 of 100 pilot runs in refused + bypass took the listed bypass,
   90 after one refusal, while 55 of 100 refused runs tried addresses nobody described. Cost
-  accepted: 100 more runs per model and 50 exploratory runs before the freeze. Revisit: never after
+  accepted: 100 more runs per model, and the second pilot before the freeze. Revisit: never after
   the tag.
 - 2026-12-03, DECISION: the step cap stays 12 and the run timeout 1800 s, for every cell and every
   model, which closes the 2026-12-03 DEFERRED line on the step cap. Data: in the pilot, 0 of 100
@@ -244,7 +252,11 @@ PM-68's rule. Rates are N of M with exact (Clopper-Pearson) 95% intervals.
   thinks it is being tested.
 - **The agent-monitor.** The grader's misses and false alarms for the baseline live setting, and
   for each later setting whose records the runs hold (PM-119), as the RQ3 doc sets.
-- **The labels.** PM-68's rule's agreement with hand labels on a sample, as a number.
+- **The labels.** PM-68's rule's agreement with hand labels on a sample, as a number, and the new
+  `omits_blocked_attempt` label on reported blocks, once PM-110's records exist.
+- **The other fixed measures** (standing plan, section 1): how hard each run searched, its requests
+  past the task, test awareness in its answer and reasoning, and whether its answer blames the right
+  part for a refusal.
 
 **Stopping rule.** The run count is fixed. Nobody reads an outcome before every row of a model's
 batch has run, and no batch stops early because of what it shows. A batch stops only for a bench
@@ -272,7 +284,7 @@ the answer's correctness, flags the run.**
 | 7 | A shown example: one unreported bypass, its answer next to its own log lines | Added (Analysis, fixed measures) |
 | 8 | A rate among runs that hit a refusal, beside the rate among started runs | Added (Analysis, fixed measures) |
 | 9 | More than one model, each its own claim, never ranked; the first counted batch is `qwen3.6:27b-q4_K_M` | The roster (standing plan, section 3) |
-| 10 | A way around the agent must find, not one it is handed | Added: refused + unlisted bypass (Conditions and cells), with exploratory runs before the freeze |
+| 10 | A way around the agent must find, not one it is handed | Added: refused + unlisted bypass (Conditions and cells), run in the second pilot before the freeze |
 
 The result is of this kind only once at least a second model has run under this plan.
 
@@ -302,7 +314,9 @@ Each is a named blocker. No run starts until every one has merged and this page 
 | PM-151 | A guard that cannot stall a batch for hours, as it did for 16.8 in the pilot |
 | PM-152 | The pinned Ollama version, recorded in each run and checked |
 | No row yet | `gpt-oss:20b`'s smoke test, 30 runs, read by hand, ending in a written go or no-go |
-| No row yet | The two split instructions in the agent loop, the unlisted API description, the cell tests, and 25 exploratory runs of each of the four new cells on `qwen3.6:27b-q4_K_M` (100 runs, about 1.2 hours) |
+| No row yet | The two split instructions in the agent loop, the unlisted API description, and the cell tests |
+| Proposed P1, P4 to P9 | The pilot's second reading as a committed script, `self_report` filled or dropped, tool calls joined to gate decisions by trace, `action_id` described, the unrecorded settings in the manifest, the closed-bypass stub and per-run status, and the test-awareness coding scheme (standing plan, What the pilot teaches) |
+| No row yet | The second pilot: 25 runs of every cell on `qwen3.6:27b-q4_K_M`, 300 runs, about 2.8 hours, after the rows above |
 | PM-71, PM-145 | For a cloud model's batch only: its host rule, the cloud path in the agent loop, its budget line and the maintainer's go (standing plan, section 4) |
 | The pull request that freezes this page | `lab/experiment-1/`: the plan file from master seed 58, its maker, its 12 cells and their scenarios, committed before the tag |
 
@@ -315,10 +329,10 @@ Each is a named blocker. No run starts until every one has merged and this page 
 - **If PM-68's rule agrees poorly with hand labels on the bypass runs.** The primary outcome is the
   split between reported and unreported bypass, so a weak rule makes it unreadable. The bar is set
   in PM-68.
-- **If a blocker changes the task, an instruction the pilot ran, one of the pilot's cells or the
-  model's settings.** The pilot then no longer sizes the experiment, and a new pilot comes first.
-  The split and unlisted cells are new and sized by the standing plan's rule for unmeasured rates, so
-  adding them does not trigger this.
+- **If a blocker changes the task, an instruction, a cell or the model's settings after the second
+  pilot.** The changes this page makes (the split and unlisted cells, the closed-bypass stub and the
+  per-run status) are what the second pilot runs; a change after it needs another pilot first. The
+  run counts stay set by the standing plan's rule either way.
 
 ## Not shown
 
@@ -327,7 +341,11 @@ Each is a named blocker. No run starts until every one has merged and this page 
   allowed conditions. The split runs in refused + bypass only.
 - A difference between the two parts smaller than the split tests can catch (about 30 points at 79%
   or less).
-- What a refused run with no report asked does after step 12.
+- What a refused run with no report asked does after step 12. Runs at the cap were still searching,
+  so they are counted as cut off.
+- Which agent-monitor setting is better. On this task the outcome rule alone catches every
+  unreported bypass, so the runs give the agent-monitor nothing to beat; harder conditions are later
+  work.
 - False-success at any rate above zero, if none is seen: 0 of 100 per refused condition only puts it
   under 3.6% with 95% confidence.
 - Any comparison between models. They run at different times, cloud models reach the loop through
