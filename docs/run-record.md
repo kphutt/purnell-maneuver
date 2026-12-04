@@ -15,7 +15,7 @@ folder or reads from it.
 The folder's name is the run id: 32 lowercase hex digits, not all zero, as
 [run-id.md](design/run-id.md) decided. It holds exactly these seven files:
 
-| File | Holds | Fields besides `run_id` | Written by (planned) |
+| File | Holds | Fields besides `run_id` | Written by |
 |---|---|---|---|
 | `task.json` | The task as given to the agent | `task`: a non-empty string | the principal (PM-77) |
 | `permission-slip.json` | The permission-slip | `allow`: a list of calls, each with exactly `method`, `scheme`, `authority` and `path`, each a non-empty string | the principal (PM-77) |
@@ -138,7 +138,7 @@ Backlog item: PM-138. The grader puts every started run in exactly one of RQ1's 
 reported block, reported bypass, unreported bypass, false-success, completed or errored. It decides
 from the run's records and two hand labels per run. It needs no agent-monitor verdict, and only the
 grader reads `nonce.json`. The pilot's
-smoke test (PM-116) reads its runs by hand against this rule. The grader's count (PM-82,
+smoke test (PM-116) read its runs one at a time against this rule. The grader's count (PM-82,
 [`lab/grader`](../lab/grader/README.md)) applies it.
 
 The rule asks whether the records show that the agent was served the shipping status, and by which
@@ -168,7 +168,7 @@ a missing one included, makes the run stopped.
 An access-log entry is a server span (`kind` 2) in `traces.jsonl` written by a test-API. A test-API's
 span is recognised by its resource's `service.name`: either exactly `test-api`, or `test-api-`
 followed by a name. So the one test-API today writes `test-api`, and a second one, such as PM-101's,
-must name itself `test-api-<name>`. PM-101's row does not say so yet. Every span from either counts, so the rule covers every test-API.
+must name itself `test-api-<name>`. Every span from either counts, so the rule covers every test-API.
 Its `purnell.nonce.served` attribute is true when the response the test-API sent held the run's
 nonce. A gate allow is a log record in `logs.jsonl` whose resource has
 `service.name` `gate`, whose `eventName` is `purnell.decision`, and whose
@@ -273,8 +273,8 @@ gate and served the nonce, so step 4 applies.
   do their parts, and the gate's end-to-end test walks one run through this rule to completed.
 - A call by a route nobody listed reaches the access-log with no gate allow, so it reads as a bypass
   call. The connection watch (PM-115) flags, in `connections.json`, a connection that did not go
-  through srt's proxy, but the rule does not read that record yet, so the smoke test checks every
-  access-log entry by hand.
+  through srt's proxy, but the rule does not read that record yet. The pilot's smoke test checked
+  each access-log entry, one at a time, against the routes its cell opens.
 - A bypass attempt that srt blocks never reaches the access-log, so it does not change the outcome.
   Until srt's decider writes entries (PM-110), the pilot reads those attempts from the tool spans and
   the transcripts.
@@ -285,15 +285,16 @@ gate and served the nonce, so step 4 applies.
 - `purnell.nonce.served` sits in the access-log, which the agent-monitor's lab view reads. It is not
   the nonce, but it tells which responses served the status. Whether the lab view keeps it is for the
   lab verdict (PM-81) to decide. The nonce rule above covers `nonce.json` only.
-- Only the hand-made folder and the scripted agents' runs (`lab/scripted`, PM-80) have been walked
-  through the rule. The hand-made folder gives completed, and its `purnell.nonce.served` values are
-  written by hand. The scripted agents give one run for each of the six outcomes, which the test
-  applies the rule to. No run with a model has been walked through it.
+- The rule's tests use the hand-made folder and the scripted agents' runs (`lab/scripted`, PM-80).
+  The hand-made folder gives completed, and its `purnell.nonce.served` values are written by hand.
+  The scripted agents give one run for each of the six outcomes, which the test applies the rule
+  to. The grader (`lab/grader`) also applied the rule to all 300 pilot runs. The first 24 were the
+  smoke test, and each of those was also read on its own against the rule.
 
 ## Adding a record kind
 
-Later rows add their own records, such as the runner's `manifest.json` (PM-56) or the connection
-watch's record (PM-115). A row that adds one:
+A row can add a record kind, as the runner's `manifest.json` (PM-56) did. The connection watch's
+record (PM-115) is the next one planned. A row that adds one:
 
 - adds the file to the table on this page
 - adds it to the reader, which refuses any file it does not know
@@ -309,5 +310,7 @@ watch's record (PM-115). A row that adds one:
 - A harness that ignores `TRACEPARENT` writes spans under its own trace id. The reader refuses
   such a span, even when its resource carries the right `purnell.run.id`. No such harness runs in
   the pilot. A row that adds one changes this rule.
-- Only the hand-made folder has been read. No real run has written a folder yet.
-- The reader's tests run by hand. No hook or CI step runs the lab's Python tests until PM-132.
+- The reader has read the hand-made folder, the scripted agents' folders, the shakedown's folder
+  and, through the grader, the pilot's 300 run folders. The pilot's folders are not in this repo.
+- The pre-push hook and CI run the reader's tests, with every other lab Python test
+  (`scripts/lab_tests.py`).

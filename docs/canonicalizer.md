@@ -40,4 +40,6 @@ new token version cannot do that job, because `check` is handed the caveats with
 
 The core takes `RequestFacts`: raw bytes for each field. Something in front of it has to copy those bytes out of the
 platform's request. That reader must never tidy anything, and must deny when two copies of one fact disagree, such
-as a `Host` header and `:authority`. No such reader is included yet.
+as a `Host` header and `:authority`. The library includes no such reader. The lab's gate service (`lab/gate-service`)
+has one for the lab's plain HTTP/1 calls only. It takes a target that starts with `/` and names no host, and it
+refuses a call that does not have exactly one `Host` header.
