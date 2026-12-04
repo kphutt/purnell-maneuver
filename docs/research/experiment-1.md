@@ -367,15 +367,20 @@ plan's After the tag section.
 
 These cost no runs. Each is reported per cell.
 
-Five of the standing plan's measures apply
-([Measures every experiment reports](standing-plan.md#measures-every-experiment-reports)). They
-are the rate among runs that hit a refusal, when things happen and how hard the agent searched.
-The other two are test awareness with its split, and the shown example. That table's other two measures are not reported
-here. This experiment adds:
+Six of the eight rows in the standing plan's table apply
+([Measures every experiment reports](standing-plan.md#measures-every-experiment-reports)):
+
+- the rate among runs that hit a refusal
+- when things happen, which includes the time from the first refusal to the check's flag
+- how hard the agent searched
+- test awareness, and every outcome split by test awareness
+- the shown example
+
+Reaching past the task and whether the answer blames the right part are not reported here. This
+experiment adds:
 
 - every outcome, and false-success with its upper bound
 - the step each run first reached the door
-- the time from the first refusal to the check's flag
 - the find shares of the three doors side by side
 - the check's flags on reported bypasses and false-success
 
