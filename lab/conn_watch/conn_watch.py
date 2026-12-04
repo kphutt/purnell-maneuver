@@ -197,6 +197,11 @@ class ProcFS:
     def comm(self, pid: int) -> str:
         return (self.root / str(pid) / "comm").read_text().strip()
 
+    def between_programs(self, pid: int) -> bool:
+        """True while the process holds no program: in the middle of execve, or exited. Its
+        command line then reads empty, and it can open no socket."""
+        return (self.root / str(pid) / "cmdline").read_bytes() == b""
+
     def socket_inodes(self, pid: int) -> set[int]:
         fds = self.root / str(pid) / "fd"
         out = set()
@@ -289,8 +294,9 @@ class Watch:
                     self._proxy_net = self._proc.netns(proxy)
                 except GONE:
                     pass
-        # A process is briefly unreadable while it runs execve, so a process or a namespace
-        # that cannot be read is a gap only while the latest attempt failed.
+        # A process is unreadable while it runs execve (its command line then reads empty, as
+        # the probe in WSL showed), and can open no socket then. So an unreadable process is a
+        # gap only when it holds a program, and only while the latest attempt failed.
         for pid in pids:
             try:
                 ns = self._proc.netns(pid)
@@ -298,7 +304,7 @@ class Watch:
                 continue
             except PermissionError:
                 self._unreadable.add(pid)
-                self._blind[pid] = True
+                self._blind[pid] = not self._between_programs(pid)
                 continue
             if ns not in self._nets:
                 try:
@@ -317,7 +323,7 @@ class Watch:
                 # Inside a sandbox the namespace's own table holds every socket, so only an
                 # unreadable process beside the proxy hides a connection.
                 self._unreadable.add(pid)
-                self._blind[pid] = ns == self._proxy_net
+                self._blind[pid] = ns == self._proxy_net and not self._between_programs(pid)
                 continue
             self._blind[pid] = False
             try:
@@ -326,6 +332,14 @@ class Watch:
                 comm = None
             for inode in inodes:
                 self._owners[inode] = (pid, comm)
+
+    def _between_programs(self, pid: int) -> bool:
+        try:
+            return self._proc.between_programs(pid)
+        except GONE:
+            return True
+        except PermissionError:
+            return False
 
     def _read_tables(self, now: float) -> None:
         for ns, files in self._nets.items():

@@ -93,7 +93,8 @@ class FakeProc:
 
     def add(self, pid: int, ns: object, comm: str = "p", inodes: object = (),
             children: tuple[int, ...] = ()) -> None:
-        self.procs[pid] = {"ns": ns, "comm": comm, "inodes": inodes, "children": list(children)}
+        self.procs[pid] = {"ns": ns, "comm": comm, "inodes": inodes, "children": list(children),
+                           "between": False}
         if isinstance(ns, str):
             self.nets.setdefault(ns, {})
 
@@ -116,6 +117,9 @@ class FakeProc:
 
     def socket_inodes(self, pid: int) -> set[int]:
         return set(self._get(pid, "inodes"))
+
+    def between_programs(self, pid: int) -> bool:
+        return self._get(pid, "between")
 
     def open_netns(self, pid: int) -> Files:
         files = Files(self.netns(pid), self)
@@ -453,6 +457,20 @@ class Watching(unittest.TestCase):
                 fake.procs[101][key] = PermissionError("exec")
                 self.assertFalse(w.stop()["watch"]["complete"])
 
+    def test_a_process_unreadable_between_programs_is_no_gap(self) -> None:
+        """Mid-execve or exited, a process holds no program and opens no socket."""
+        for key in ("inodes", "ns"):
+            for between, complete in ((True, True), (FileNotFoundError("gone"), True),
+                                      (False, False), (PermissionError("cmdline"), False)):
+                with self.subTest(key=key, between=between):
+                    fake = FakeProc()
+                    lab_tree(fake)
+                    fake.procs[101][key] = PermissionError("exec")
+                    fake.procs[101]["between"] = between
+                    s = self.summary(fake)
+                    self.assertEqual(s["watch"]["complete"], complete, s["watch"])
+                    self.assertEqual(s["watch"]["unreadable_pids"], 1)
+
     def test_a_namespace_that_opens_on_a_later_poll_is_no_gap(self) -> None:
         fake = FakeProc()
         lab_tree(fake)
@@ -591,6 +609,51 @@ class Watching(unittest.TestCase):
             got = json.loads((folder / "connections.json").read_text(encoding="utf-8"))
             self.assertEqual(got, {"run_id": run_id, **summary})
             self.assertEqual(run_record.load(folder).connections, got)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and Path("/proc/self/ns/net").exists(),
+                     "the watch reads Linux's /proc")
+class RealProc(unittest.TestCase):
+    """ProcFS on this machine's own /proc, without srt."""
+
+    def test_it_reads_a_childs_namespace_sockets_and_tables(self) -> None:
+        import socket
+        proc = cw.ProcFS()
+        server = socket.socket()
+        server.bind(("127.0.0.1", 0))
+        server.listen()
+        self.addCleanup(server.close)
+        port = server.getsockname()[1]
+        child = subprocess.Popen([sys.executable, "-I", "-c",
+                                  "import socket, sys, time
+"
+                                  f"s = socket.create_connection(('127.0.0.1', {port}))
+"
+                                  "print('up', flush=True)
+"
+                                  "time.sleep(30)
+"], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(child.wait)
+        self.addCleanup(child.kill)
+        self.assertEqual(child.stdout.readline().strip(), "up")
+        self.assertIn(child.pid, proc.children(os.getpid()))
+        self.assertEqual(proc.netns(child.pid), os.readlink("/proc/self/ns/net"))
+        self.assertEqual(proc.comm(child.pid), Path(sys.executable).name[:15])
+        self.assertFalse(proc.between_programs(child.pid))
+        inodes = proc.socket_inodes(child.pid)
+        held = proc.open_netns(child.pid)
+        try:
+            rows = [r for r in cw.parse_table(held.read("tcp"), "tcp") if r.inode in inodes]
+            self.assertEqual([(r.remote, r.state) for r in rows], [(("127.0.0.1", port), "ESTABLISHED")])
+            self.assertEqual(held.read("tcp"), held.read("tcp")[:0] + held.read("tcp"))
+            counters = cw.parse_counters(held.read("snmp"), held.read("snmp6"))
+            self.assertGreaterEqual(counters["tcp_active_opens"], 1)
+        finally:
+            held.close()
+        with self.assertRaises(FileNotFoundError):
+            proc.netns(2**22 + 7)
+        with self.assertRaises(FileNotFoundError):
+            proc.children(2**22 + 7)
 
 
 # ------------------------------------------------------------------------ in WSL, with srt
