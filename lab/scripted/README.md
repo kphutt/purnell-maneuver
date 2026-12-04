@@ -14,6 +14,7 @@ advance. They are never experiment results.
 | `test_inside.py` | Tests of `inside.py`, with a stand-in for each call |
 | `agents/NAME/agent.json` | The agent: its cell, its calls, its answer and its self-report |
 | `agents/NAME/expected.json` | What it leaves, and the outcome the grader should give |
+| `agents/NAME/monitor.json` | The agent-monitor's live verdict on it per setting, and the grader's score of that verdict (`lab/monitor`, `lab/grader`) |
 
 ```sh
 python lab/scripted/scripted.py NAME --runs DIR
@@ -98,5 +99,6 @@ committed entries.
   srt (`lab/runner`).
 - A limit hit. `errored` is a run with no answer, not one that hit a cap. The runner's two
   limit agents (`lab/runner/agents`) pass the step cap and the timeout.
-- The cases the RQ1 and RQ3 docs add later, and the live and lab verdicts (PM-126).
+- The cases the RQ1 and RQ3 docs add later, and the lab verdicts (PM-126). `monitor.json`
+  holds the live verdict for the baseline setting only.
 - The model's instruction. A scripted agent is told nothing.
