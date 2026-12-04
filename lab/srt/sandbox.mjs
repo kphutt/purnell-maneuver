@@ -13,7 +13,9 @@
 //
 // It refuses to run the command, and exits 1, when the settings do not load, when they set
 // network.strictAllowlist (srt would then never ask), when this srt cannot take a denial
-// with a reason, or when the decider does not start. If the decider stops mid-run, every
+// with a reason, when this srt has no canonicalizeHost in dist/sandbox/parent-proxy.js, or
+// when the decider does not start, which it refuses to do on rules it cannot give exactly as
+// srt would (decider.py's load_rules). If the decider stops mid-run, every
 // later request is refused by srt, with no entry.
 
 import { spawn } from 'node:child_process';

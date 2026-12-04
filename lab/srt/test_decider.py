@@ -172,6 +172,12 @@ class Pieces(Scratch):
             "malformed": "srt asked about a request that is not one host and port",
         })
 
+    def test_only_a_port_22_deny_rule_is_refused(self) -> None:
+        rules = decider.load_rules(self.write_settings(settings(
+            allowed=(ALLOWED, "127.0.0.2:22"), denied=(DENIED, "127.0.0.1:122", "127.0.0.1:2222", "127.0.0.1:220"))))
+        self.assertIn("127.0.0.2:22", rules.allowed)
+        self.assertEqual(rules.denied, (DENIED, "127.0.0.1:122", "127.0.0.1:2222", "127.0.0.1:220"))
+
     def test_the_agent_sees_srts_own_refusal_text(self) -> None:
         # srt 0.0.83, dist/sandbox/sandbox-manager.js, filterNetworkRequest: a deniedDomains match
         # refuses with deniedDomainReason's default 'host is on the deny list', and a host on no
@@ -224,6 +230,11 @@ class Pieces(Scratch):
                             "srt's settings set deniedDomainReasons, which the decider does not give"),
                            (settings(deniedDomainReasons={}),
                             "srt's settings set deniedDomainReasons, which the decider does not give"),
+                           # srt reads its own deny list, never the decider, to tell a no-login
+                           # SOCKS client why port 22 is refused, so a port-22 deny rule is refused.
+                           (settings(denied=(DENIED, "127.0.0.2:22")),
+                            "the decider takes no deny rule for port 22, since srt would answer "
+                            "a no-login SOCKS client from its own empty list: '127.0.0.2:22'"),
                            (settings(allowed=("*:1",)), "the decider takes only exact IPv4 address:port rules, not '*:1'")):
             with self.subTest(data=data):
                 with self.assertRaises(decider.Refused) as caught:

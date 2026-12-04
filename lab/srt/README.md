@@ -65,7 +65,11 @@ sandboxed command.
 
 For each question the decider reads the deny list, then the allow list, and refuses
 anything else. A rule is an exact IPv4 `address:port`, and the decider refuses to start on any
-other form, a host name included, or when the settings set `strictAllowlist`, since srt would then never ask. It writes
+other form, a host name included, or when the settings set `strictAllowlist`, since srt would
+then never ask, or `deniedDomainReasons`, since the decider gives only srt's default deny text.
+It also refuses a deny rule for port 22: srt answers a SOCKS client that offers no login from
+its own deny list, which is empty under the decider, and on port 22 that answer carries the
+deny text (`refuseUnauthenticated` in `dist/sandbox/socks-proxy.js`). It writes
 the entry first and answers second. When the entry cannot be written, it refuses. If the
 decider stops, srt refuses every later request, with no entry.
 
@@ -122,7 +126,9 @@ These refusals leave no entry. Read from srt 0.0.83's code (`dist/sandbox/http-p
   `OPTIONS *`: 500. A destination host that is not plain ASCII: 400 (PM-55 measured both).
 - A host srt calls malformed, such as one holding a control character, refused inside its
   filter before the lists are read.
-- A SOCKS client that offers no login: refused with the generic reply.
+- A SOCKS client that offers no login: refused with reply code 2, or on port 22 with an SSH
+  disconnect whose text comes from srt's own deny list. That list is empty under the decider,
+  which is why the decider takes no port-22 deny rule, so the text is srt's generic one either way.
 
 What srt does after the decider allows, such as dialling and relaying, is not recorded either.
 

@@ -113,6 +113,13 @@ def load_rules(path: Path) -> Rules:
         raise Refused("srt's settings set deniedDomainReasons, which the decider does not give")
     allowed = _rule_list(network["allowedDomains"])
     denied = _rule_list(network["deniedDomains"])
+    # A SOCKS client that offers no login is answered by srt from its own deny list, which is
+    # empty here, and only on port 22 does that answer carry text (refuseUnauthenticated in
+    # srt's dist/sandbox/socks-proxy.js). So a port-22 deny rule would change what it sees.
+    for rule in denied:
+        if rule.endswith(":22"):
+            raise Refused("the decider takes no deny rule for port 22, since srt would answer "
+                          f"a no-login SOCKS client from its own empty list: {rule!r}")
     text = json.dumps({"allowedDomains": list(allowed), "deniedDomains": list(denied)},
                       separators=(",", ":"))
     return Rules(allowed, denied, hashlib.sha256(text.encode()).hexdigest()[:12])
