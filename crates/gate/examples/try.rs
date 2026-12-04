@@ -48,7 +48,7 @@ const DEMO_KEY_ID: &[u8] = b"test-only-try";
 const DEFAULT_RUN: &str = "try";
 
 /// The latest-valid time `seal` writes when `--expires` is not given:
-/// 2100-01-01T00:00:00Z, so the README's tokens keep working.
+/// 2100-01-01T00:00:00Z, so the tokens in `docs/gate-library.md` keep working.
 const DEFAULT_EXPIRES: u64 = 4_102_444_800;
 
 const USAGE: &str = "\
