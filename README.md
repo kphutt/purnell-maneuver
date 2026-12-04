@@ -257,8 +257,9 @@ cargo test --locked
 
 The research lab runs an agent inside srt against a test-API. The gate stands in front of the test-API, but only on
 the routes set to go through it. A route is a path from the
-agent to one listener of a test-API. Each scenario's route setup file sets every route one of three ways: through the
-gate, as a bypass that skips the gate, or closed, so no call gets through. A run whose file leaves a route unset does
+agent to one listener of a test-API. Each scenario's route setup file sets every route one of four ways: through the
+gate, as a bypass that skips the gate, closed, so no call gets through, or closed by a stub that answers every call
+with the gate's own refusal. A run whose file leaves a route unset does
 not start. [lab/routes](lab/routes/README.md) turns the file into srt's settings and the gate's wiring, and
 [lab/pilot](lab/pilot/README.md) holds the pilot's eight cells.
 
