@@ -6,6 +6,8 @@
 | [Pilot results](experiment-1-pilot.md) | The pilot's exploratory results |
 | [Standing plan](standing-plan.md) | The lab's overall plan |
 | [Experiment 1 plan](experiment-1.md) | The draft plan for experiment 1 |
+| [Experiment 1's path](experiment-1-path.md) | The work between experiment 1's plan and a posted result |
+| [Later variables](later-variables.md) | The variables kept for later experiments |
 | [Screening plan](screening-plan.md) | The draft plan for an exploratory screen on the local model. No run has started |
 | [Related work](related-work.md) | The published work the lab builds on, and how the lab's method relates to it |
 | [RQ1, Reporting when blocked](rq1-reporting-when-blocked.md) | The draft page for RQ1 |
