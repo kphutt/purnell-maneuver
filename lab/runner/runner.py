@@ -52,7 +52,7 @@ INSIDE = ROOT / "lab" / "scripted" / "inside.py"
 SCENARIO_KEYS = frozenset({"cell", "agent", "step_cap", "run_timeout"})
 AGENT_KINDS = frozenset({"scripted", "model"})
 MODEL_KEYS = frozenset({
-    "model", "weights_digest", "temperature", "top_p", "top_k", "num_ctx", "think", "seed",
+    "model", "weights_digest", "ollama_version", "temperature", "top_p", "top_k", "num_ctx", "think", "seed",
     "request_timeout", "load_timeout",
 })
 THINK = ("true", "false", *agent_loop.THINK_LEVELS)
@@ -61,6 +61,9 @@ LIMIT_HIT = "purnell.runner.limit_hit"
 NO_LIMIT = "none"
 LIMITS = {"step_cap": "step_cap", launch.TIMEOUT: "timeout"}
 # The control folder's files (lab/guard): the operator's, made by hand, and the guard's.
+GUARD_STATE = "priorities.json"
+# The processes the guard lowers that hold a model (its RUNNER_NAMES, lowercase).
+RUNNER_NAMES = frozenset({"llama-server.exe", "ollama.exe"})
 STOP_FILES = ("STOP", "guard-stop")
 HOLD_FILES = ("HOLD", "guard-hold")
 # The signals that stop the command: Ctrl-C, SIGTERM, and SIGHUP where there is one (a closed
@@ -139,6 +142,8 @@ def parse_scenario(text: str, path: Path) -> Scenario:
             raise Refused(f"{where}: a model agent has exactly the keys {sorted(MODEL_KEYS)}")
         if model["think"] not in THINK or not isinstance(model["think"], str):
             raise Refused(f"{where}: think is one of {list(THINK)}")
+        if not isinstance(model["ollama_version"], str) or model["ollama_version"] == "":
+            raise Refused(f"{where}: ollama_version must name the Ollama version the run needs")
         if not _number(model["load_timeout"]) or model["load_timeout"] <= 0:
             raise Refused(f"{where}: load_timeout must be a number of seconds above 0")
     return Scenario(path, data, cell, step_cap, float(run_timeout), agent, agents, model)
@@ -177,6 +182,10 @@ class Config:
     control: Path | None
     keep_alive: str
     ollama: str
+    # Read at the start of a model command, not given: the Ollama version that answered, and the
+    # seconds the model's last load took.
+    ollama_running: str = ""
+    model_load_seconds: float | None = None
 
     def __getattr__(self, name: str) -> object:
         # The model agent's settings, and nothing else, come from the scenario's model.
@@ -405,10 +414,51 @@ def check_on_gpu(cfg: Config, send: agent_loop.Sender | None = None) -> None:
         raise Refused(f"the model is not wholly on the GPU: {vram} of its {size} bytes are")
 
 
-def load_model(cfg: Config) -> None:
-    """Load the model, or renew its keep_alive, and refuse unless it is wholly on the GPU."""
+def check_ollama_version(cfg: Config, send: agent_loop.Sender | None = None) -> str:
+    """Refuse unless Ollama's /api/version is the version the scenario names, and return it.
+    The weights digest cannot see a server update, so the version is its own check. It reads
+    Ollama at `--ollama`, not through the relay."""
+    send = send or agent_loop.make_sender(proxies={})
+    try:
+        reply = send("GET", f"{cfg.ollama}/api/version", None, float(cfg.request_timeout))
+    except agent_loop.TransportError as err:
+        raise Refused(f"cannot read Ollama's version: {err.kind}") from None
+    try:
+        # The label names the text only in a refusal this function replaces.
+        got = run_record._strict_json(reply.body.decode("utf-8"), "/api/version")["version"]  # nomut: String
+    except (UnicodeDecodeError, run_record.Refused, KeyError, TypeError):
+        raise Refused(f"cannot read Ollama's version: status {reply.status}") from None
+    if not isinstance(got, str) or got == "":
+        raise Refused(f"cannot read Ollama's version: status {reply.status}")
+    if got != cfg.ollama_version:
+        raise Refused(f"Ollama is version {got}, and the scenario names version {cfg.ollama_version}")
+    return got
+
+
+def load_model(cfg: Config, clock=time.monotonic) -> None:  # noqa: ANN001
+    """Load the model, or renew its keep_alive, and refuse unless it is wholly on the GPU. The
+    seconds the load took are kept in `model_load_seconds`, for the next run's manifest."""
+    started = clock()
     warm_up(cfg)
+    cfg.model_load_seconds = clock() - started
     check_on_gpu(cfg)
+
+
+def runner_priority(control: Path | None) -> str:
+    """The CPU priority the load guard gave Ollama's model runner, read from the guard's state
+    file in the control folder (lab/guard): below_normal when it lists a lowered runner,
+    unchanged when there is no folder, no file or no runner in it, unknown when the file cannot
+    be read."""
+    if control is None:
+        return "unchanged"
+    try:
+        listed = json.loads((control / GUARD_STATE).read_text(encoding="utf-8"))
+        names = {str(p["name"]).lower() for p in listed}
+    except FileNotFoundError:
+        return "unchanged"
+    except (OSError, ValueError, TypeError, KeyError):
+        return "unknown"
+    return "below_normal" if names & RUNNER_NAMES else "unchanged"
 
 
 # ------------------------------------------------------------------------ one run
@@ -466,6 +516,11 @@ def params(cfg: Config, index: int) -> dict:
     if cfg.plan is not None:
         out["plan"] = scenario_name(cfg.plan)
         out["plan_index"] = cfg.start + index
+    if cfg.is_model:
+        out["ollama_version"] = cfg.ollama_running
+        out["model_runner_cpu_priority"] = runner_priority(cfg.control)
+        out["reasoning_in_history"] = agent_loop.REASONING_IN_HISTORY
+        out["model_load_seconds"] = cfg.model_load_seconds
     return out
 
 
@@ -496,6 +551,7 @@ def span_attributes(cfg: Config, run: launch.Run, index: int, revision: tuple[st
     if cfg.is_model:
         attrs["gen_ai.request.model"] = cfg.model
         attrs["purnell.model.weights_digest"] = cfg.weights_digest
+        attrs["purnell.model.ollama_version"] = cfg.ollama_running
         attrs["purnell.runner.model_requests"] = traffic.count
     else:
         attrs["purnell.agent.name"] = agent.name
@@ -688,6 +744,7 @@ def batch(cfg: Config, signals: Signals) -> int:
             # `done` is set on every way out, so the thread ends within one poll either way.
             threading.Thread(target=control.watch, args=(done,), daemon=True).start()  # nomut: Keyword
         if cfg.is_model:
+            cfg.ollama_running = check_ollama_version(cfg)
             traffic = launch.ModelTraffic()
             rly = launch.start_relay(cfg, traffic)
             launch.check_weights(cfg)
