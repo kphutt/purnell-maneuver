@@ -507,7 +507,7 @@ def span_attributes(cfg: Config, run: launch.Run, index: int, revision: tuple[st
 
 def finish(cfg: Config, run: launch.Run, index: int, span_id: str, started_ns: int,
            revision: tuple[str, bool], traffic: launch.ModelTraffic | None,
-           connections: dict | None = None) -> Path:
+           connections: dict | None) -> Path:
     """Complete the run folder from what the run left, with the connection watch's record
     when there is one, and move it into place."""
     if traffic is not None:
@@ -577,7 +577,8 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
     run = launch.Run(staging=cfg.runs / f".staging-{secrets.token_hex(4)}")  # nomut: Number
     # Watches srt's process tree from the moment srt starts (PM-115). Until then it finds no
     # root and records nothing.
-    watch = conn_watch.Watch(lambda: run.srt.pid if run.srt is not None else None)
+    # Any root that names no process reads the same as None.
+    watch = conn_watch.Watch(lambda: run.srt.pid if run.srt is not None else None)  # nomut: Keyword
     try:
         started_ns = time.time_ns()
         span_id = agent_loop._new_span_id()
@@ -624,6 +625,7 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
         # Every part has stopped, so the watch's last poll and counters see the whole run.
         return finish(cfg, run, index, span_id, started_ns, revision, traffic, watch.stop()), run
     finally:
+        # On a way out that completes no folder, this stops the watch's thread.
         watch.stop()
         # Held already on every path but a refusal while armed; this keeps a Ctrl-C from cutting
         # the clean-up below short, a moment no test can time a signal into.

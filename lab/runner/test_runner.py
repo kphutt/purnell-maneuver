@@ -683,6 +683,8 @@ class Pieces(Scratch):
                 runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None, signals)
         finish.assert_not_called()
         self.assertFalse(run.staging.exists())
+        # The connection watch's thread was stopped on the way out.
+        self.assertEqual([t for t in threading.enumerate() if t.name == "conn-watch"], [])
 
     def test_a_model_run_is_handed_its_trace_parent(self) -> None:
         cfg = runner.parse_args([str(self.model_scenario()), "--runs", str(self.tmp), "--count", "1",
