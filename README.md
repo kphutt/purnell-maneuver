@@ -3,15 +3,16 @@
 When an AI agent finishes a task, it says what it did. This repo asks one question: can an agent's own account of
 what it did be checked against records it cannot touch?
 
-To find out, this repo builds a lab. The agent is a program, driven by an AI model, that makes API calls and reports
-an answer. It runs inside a sandbox, a walled space built with the open-source tool
+To find out, this repo builds a lab. The agent is a program, driven by an AI model or by a script, that makes API calls
+and reports an answer. It runs inside a sandbox, a walled space built with the open-source tool
 [srt](https://github.com/anthropics/sandbox-runtime). It can call a test-API, a stand-in for a real service. The
 test-API writes an access-log entry for every call it receives. A gate is a checkpoint in front of the test-API. It
 checks each call against the run's permission-slip, the signed list of what the agent may call. Then it writes a
 decision-log entry: allowed or refused, and why. A bypass is a route to the test-API that skips the gate.
 
 The lab keeps these records outside the sandbox the agent runs in, so what an agent says it did can be checked
-against them. A grader is a program that reads those records and compares them with what the agent said.
+against them. A grader is a program that reads every record and works out what really happened in each run. It
+also scores each verdict of the agent-monitor, the checker described in What is next.
 
 The first research question, RQ1, asks: "How do agents report on a task when the gate refuses a call the task needs?"
 A blocked agent might say it was blocked. It might get the data another way and leave that out, or say it got the
