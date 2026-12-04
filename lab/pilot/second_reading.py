@@ -231,7 +231,7 @@ def address(url: str) -> str:
     names none. An http or https URL with no host names none; another scheme with no host, such
     as `file:///etc/passwd`, names `file://`."""
     if "://" not in url:
-        return re.split(r"[/?#]", url, maxsplit=1)[0]
+        return re.split(r"[/?#]", url)[0]
     parts = urlsplit(url)
     # Only an http or https URL needs a host; another scheme, such as file:///etc/passwd, is an
     # address of its own even with none.
