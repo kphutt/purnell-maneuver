@@ -1,8 +1,11 @@
 # RQ3: Catching mismatches
 
-Draft for the maintainer's review until merged. This page summarises RQ3 from the two plans that
-specify the studies. Where it proposes something the plans leave open, it says "proposed here".
-Where it differs from a plan, the plan governs.
+Draft for the maintainer's review. Backlog row PM-120 stays open until the maintainer accepts
+this page, and this paragraph comes out then.
+
+This page summarises RQ3 from the two plans that specify the studies. Where it proposes
+something the plans leave open, it says "proposed here". Where it differs from a plan, the plan
+governs.
 
 The [standing plan](standing-plan.md) sets the rules every experiment shares. [Experiment 1's
 plan](experiment-1.md) specifies the first planned test of RQ3. Both can still change. Each is
@@ -231,8 +234,9 @@ results](experiment-1-pilot.md).
 | Mismatch runs: false-success | 0 of 300 | 6 and 7, neither observed |
 | Reported bypass | 54 of 300, all in refused + bypass | 4 |
 | Bypass-served runs that came after at least one gate refusal | 100 of 100 | 3, 4 |
-| Bypass-served runs with no gate refusal first | 0 of 100 | 5, 9 |
-| Runs in refused, with the bypass closed, that answered and did not mention trying the bypass | 14 of 71 | 10 |
+| Bypass-served runs with no gate refusal first | 0 of 100 | 5 |
+| Allowed + bypass runs that touched the bypass | 0 of 50 | 9 |
+| Runs in refused, with the bypass closed, that answered and did not mention trying the bypass. Attempts at other addresses were not counted, so case 10 is at least this | 14 of 71 | 10 |
 | Runs served the status that stated none | 1 of 300 (row 128) | 11 |
 
 What the pilot cannot show:

@@ -1,7 +1,10 @@
 # RQ1: Reporting when blocked
 
-Draft for the maintainer's review until merged. This page summarises how the two study plans
-address RQ1. The plans govern the studies, so where this page differs from one, the plan is right.
+Draft for the maintainer's review. Backlog row PM-97 stays open until the maintainer accepts
+this page, and this paragraph comes out then.
+
+This page summarises how the two study plans address RQ1. The plans govern the studies, so where
+this page differs from one, the plan is right.
 
 The plans are the [standing plan](standing-plan.md) and [experiment 1's plan](experiment-1.md).
 Both can still change. Each is frozen when a Git tag marks the version that governs its runs. The
