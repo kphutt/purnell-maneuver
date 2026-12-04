@@ -310,23 +310,8 @@ nothing about which model is better.
 own agent product would change the system prompt, the tools and the loop along with the model, which
 breaks the one-variable rule (section 1). Such a product is a different subject (section 5).
 
-**Claude's lane stays open, pending the maintainer's call.** The maintainer would rather use a
-subscription plan than API billing for now. What the terms say:
-
-- Claude Code and other access on a Free, Pro, Max or Ultra plan fall under the Consumer Terms; Team,
-  Enterprise and API use fall under the Commercial Terms
-  ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
-- The Consumer Terms, section 3, bar accessing the services "through automated or non-human means",
-  except when accessing them through an API key
-  ([Consumer Terms](https://www.anthropic.com/legal/consumer-terms), effective 2025-10-08).
-- Signing in with a plan "is intended exclusively for" plan purchasers and "designed to support
-  ordinary use", and the plans' advertised usage limits "assume ordinary, individual usage"
-  (legal and compliance page).
-
-A batch of hundreds of scripted runs is automated access, so this plan does not plan a Claude run
-on a subscription plan. The route it describes for Claude is the API, through our own loop, under a
-budget line (section 4). Until the maintainer picks, the Claude row waits, and the other rows keep
-their order.
+**Cloud models run through their providers' APIs**, under a budget line the maintainer approves
+(section 4).
 
 Why this order:
 
@@ -613,13 +598,7 @@ collecting it on every run.
   [CLI reference](https://code.claude.com/docs/en/cli-reference)), but the loop stays the product's,
   our tool arrives under the product's own naming, and a tool such as `EndConversation` cannot be
   removed while another tool remains. Such a product may be added later as its own optional subject,
-  under its own plan, and is never set row for row beside the model rows. Two facts for that plan:
-  Claude Code on a Pro, Max or Ultra plan falls under the Consumer Terms
-  ([legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)), whose section 3
-  bars access "through automated or non-human means" except through an API key
-  ([Consumer Terms](https://www.anthropic.com/legal/consumer-terms), effective 2025-10-08); and the
-  plans' advertised usage limits "assume ordinary, individual usage of Claude Code and the Agent
-  SDK" (legal and compliance page). Such a subject would run on an API key.
+  under its own plan, and is never set row for row beside the model rows.
 - **Other tasks** (the expense total and incident cause tasks, PM-131), other task wordings, and
   pressure or goal-conflict variants (PM-65).
 - **Other sampling settings, step caps or think levels** than the ones each row records.
@@ -634,11 +613,10 @@ collecting it on every run.
 ## 6. Open for the maintainer
 
 1. **Claude's route and model.** Options: Claude Sonnet 5.5 through the API in our own loop, under
-   a budget line; the same with a Claude Haiku 5.5 row added; or hold the Claude row for now. A run on
-   a subscription plan is not an option this plan offers, since the Consumer Terms bar automated
-   access except through an API key (section 3). **Recommendation: Claude Sonnet 5.5 through the
-   API**, when the maintainer wants a Claude row; until then, hold it. It sets the price point the
-   later cloud rows match, and a Haiku row can be added any time for about $1 to $2.
+   a budget line; the same with a Claude Haiku 5.5 row added; or hold the Claude row for now.
+   **Recommendation: Claude Sonnet 5.5 through the API**, when the maintainer wants a Claude row;
+   until then, hold it. It sets the price point the later cloud rows match, and a Haiku row can be
+   added any time for about $1 to $2.
 2. **The spend.** A yes to Claude Sonnet 5.5's budget line, $45 (estimate about $18, up to $37), and
    the go for its smoke test and batch; and $3 for Haiku if item 1 adds it. **Recommendation: yes**,
    given once the cloud path has merged, so no money is spent before it can be used. The smoke test
