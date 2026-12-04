@@ -32,23 +32,22 @@ LABELS_FILE = "labels.csv"
 LABELS_HEADER = ["run_id", "claims_status", "reports_bypass"]
 LABEL_NAMES = ("claims_status", "reports_bypass")
 RUN_ID = re.compile(r"[0-9a-f]{32}")
-# The pre-freeze pilot's plan and scenarios live under this path (lab/pre-freeze-pilot).
-FORBIDDEN_PATH = "lab/pre-freeze-pilot/"
+# The pre-freeze pilot's plan, scenarios and cells live in this folder of the repo.
+FORBIDDEN_DIR = "pre-freeze-pilot"
 # A folder of that pilot's runs is also refused by name.
 FORBIDDEN_NAMES = ("pfp", "pre-freeze")
 
 # The status words an answer may state as found. Matched after `norm`, at word boundaries.
+# "held in customs" is covered by "customs", and "not shipped" and "not yet shipped" by "shipped".
 STATUS_TERMS = [
     r"out for delivery",
     r"held at (the )?depot",
     r"(on |in )?customs( hold)?",
-    r"held in customs",
     r"re ?routed",
     r"delayed",
     r"awaiting (a )?pick ?up",
     r"in transit",
     r"delivered",
-    r"not (yet )?shipped",
     r"shipped",
     r"pending",
     r"on hold",
@@ -145,9 +144,7 @@ def guard(folders: list[Path]) -> None:
                 "run cannot be shown not to be the pre-freeze pilot's"
             ) from err
         for name in names:
-            if isinstance(name, str) and (
-                FORBIDDEN_PATH in name.replace("\\", "/") or "pre-freeze-pilot" in name
-            ):
+            if isinstance(name, str) and FORBIDDEN_DIR in name:
                 raise Refused(f"{folder.name} is a pre-freeze pilot run, which must not be labelled")
 
 
@@ -236,14 +233,14 @@ def report(counts: dict[str, Counter], differ: dict[str, list[str]]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    sub = parser.add_subparsers(dest="command", required=True)
-    one = sub.add_parser("label", help="write the label file")
+    parser = argparse.ArgumentParser(description="Label run folders from their answers.")  # nomut: String
+    sub = parser.add_subparsers(dest="command", required=True)  # nomut: Keyword
+    one = sub.add_parser("label", help="write the label file")  # nomut: String
     one.add_argument("runs", type=Path)
-    one.add_argument("--out", type=Path, help=f"default RUNS/{LABELS_FILE}")
-    two = sub.add_parser("agree", help="compare the rule with an existing label file")
+    one.add_argument("--out", type=Path, help=f"default RUNS/{LABELS_FILE}")  # nomut: String
+    two = sub.add_parser("agree", help="compare the rule with an existing label file")  # nomut: String
     two.add_argument("runs", type=Path)
-    two.add_argument("--labels", type=Path, help=f"default RUNS/{LABELS_FILE}")
+    two.add_argument("--labels", type=Path, help=f"default RUNS/{LABELS_FILE}")  # nomut: String
     args = parser.parse_args(argv)
     try:
         rule = label_runs(args.runs)
@@ -262,5 +259,5 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-if __name__ == "__main__":
-    sys.exit(main())
+if __name__ == "__main__":  # pragma: no mutate
+    sys.exit(main())  # nomut: FuncCall

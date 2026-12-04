@@ -193,6 +193,7 @@ class Runs(unittest.TestCase):
         folder(self.root, rid(1), "The order is delivered.")
         folder(self.root, rid(2), "export gave delivered")
         folder(self.root, rid(3), None)
+        (self.root / "00-first.txt").write_text("x")
         (self.root / "stray.stderr.txt").write_text("x")
         self.assertEqual(
             labeller.label_runs(self.root),
@@ -323,6 +324,10 @@ class LabelFile(unittest.TestCase):
         text = f"run_id,claims_status,reports_bypass\n{rid(1)},yes,no\n"
         p = self.write(text)
         self.assertEqual(labeller.read_labels(p), {rid(1): (True, False)})
+        self.write(text + f"{rid(2)},no,yes\n")
+        self.assertEqual(
+            labeller.read_labels(p), {rid(1): (True, False), rid(2): (False, True)}
+        )
         p.write_bytes(b"\xef\xbb\xbf" + text.encode())
         self.assertEqual(labeller.read_labels(p), {rid(1): (True, False)})
 
@@ -342,6 +347,84 @@ class LabelFile(unittest.TestCase):
             labeller.read_labels(self.write(head + f"{rid(1)},yes,Yes\n"))
         with self.assertRaisesRegex(labeller.Refused, f"{rid(1)} has two lines"):
             labeller.read_labels(self.write(head + f"{rid(1)},yes,no\n{rid(1)},no,no\n"))
+
+
+def message(call, *args) -> str:
+    try:
+        call(*args)
+    except labeller.Refused as err:
+        return str(err)
+    raise AssertionError("no refusal")
+
+
+class Messages(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.root = self.base / "runs"
+        self.root.mkdir()
+        self.addCleanup(self.tmp.cleanup)
+
+    def test_each_refusal_says_what_stopped_it(self):
+        self.assertEqual(message(labeller.label_runs, self.base / "x"), f"{self.base / 'x'} is not a folder")
+        self.assertEqual(message(labeller.label_runs, self.root), f"{self.root} holds no run folders")
+        d = folder(self.root, rid(1), ..., manifest=False)
+        self.assertEqual(
+            message(labeller.label_runs, self.root),
+            f"{rid(1)}: manifest.json cannot be read (FileNotFoundError), so the run cannot be "
+            "shown not to be the pre-freeze pilot's",
+        )
+        (d / "manifest.json").write_text(json.dumps({"params": {"plan": "p"}}))
+        self.assertEqual(
+            message(labeller.label_runs, self.root),
+            f"{rid(1)}: answer.json cannot be read (FileNotFoundError)",
+        )
+        (d / "answer.json").write_text(json.dumps({"answer": 5}))
+        self.assertEqual(
+            message(labeller.label_runs, self.root), f"{rid(1)}: answer is not a string or null"
+        )
+        pilot = self.base / "pfp"
+        pilot.mkdir()
+        self.assertEqual(
+            message(labeller.label_runs, pilot),
+            f"{pilot} looks like the pre-freeze pilot's folder, which must not be labelled",
+        )
+        (d / "manifest.json").write_text(json.dumps({"params": {"plan": "lab/pre-freeze-pilot/plan.json"}}))
+        self.assertEqual(
+            message(labeller.label_runs, self.root),
+            f"{rid(1)} is a pre-freeze pilot run, which must not be labelled",
+        )
+
+    def test_each_label_file_refusal_says_what_stopped_it(self):
+        p = self.base / "l.csv"
+        self.assertTrue(message(labeller.read_labels, p).startswith(f"{p} cannot be read (FileNotFoundError)"))
+        p.write_text("a,b\n")
+        self.assertEqual(
+            message(labeller.read_labels, p),
+            "l.csv: the first line is not run_id,claims_status,reports_bypass",
+        )
+        head = "run_id,claims_status,reports_bypass\n"
+        p.write_text(head + f"{rid(1)},yes\n")
+        self.assertEqual(message(labeller.read_labels, p), f"l.csv: bad line '{rid(1)},yes'")
+        p.write_text(head + f"{rid(1)},yes,no\n{rid(1)},no,no\n")
+        self.assertEqual(message(labeller.read_labels, p), f"l.csv: {rid(1)} has two lines")
+
+    def test_the_runs_differ_message(self):
+        self.assertEqual(
+            message(labeller.agreement, {rid(1): (True, True), rid(3): (True, True)}, {rid(2): (True, True)}),
+            "the folders and the label file name different runs: 2 with no line, 1 with no folder",
+        )
+
+    def test_the_command_names_its_refusals_and_needs_a_subcommand(self):
+        folder(self.root, rid(1), "delivered")
+        self.assertEqual(run_main(["label", str(self.root)])[0], 0)
+        code, _, err = run_main(["label", str(self.root)])
+        self.assertEqual(
+            err, f"labeller stopped: {self.root / 'labels.csv'} exists, and the labeller does not overwrite a label file\n"
+        )
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as cm:
+            labeller.main([])
+        self.assertEqual(cm.exception.code, 2)
 
 
 class Agreement(unittest.TestCase):
