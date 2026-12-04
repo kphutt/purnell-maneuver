@@ -23,8 +23,8 @@ is a real deployment.
 **Every comparison changes exactly one thing.** Two cells that are tested against each other differ
 in one factor only, and every other setting is the same. When one change bundles two things, the
 change is split into cells that add each part alone, and the bundled form is kept as one more cell,
-never as the only one. The same holds for models: a model row changes the model, and keeps the loop,
-the tools, the wording and the limits.
+never as the only one. The same holds for models: every cell in a model's row runs that model the
+same way, so cells are compared within a row.
 
 Reason: when two things change at once, a difference in the results cannot be put on either of them.
 The pilot's reporting instruction is the case in point: it added a cue to report and a status line
@@ -290,15 +290,15 @@ Each model is a row. Rows run in two lanes: local models cost machine time only 
 standing grant for local runs (notes, Decisions, 2026-12-02); cloud models cost money and each
 waits for the maintainer's go.
 
-| Lane order | Model | Where | Pinned by | Replayable | Status |
+| Lane order | Model | Reached through | Pinned by | Replayable | Status |
 |---|---|---|---|---|---|
 | Local 1 | `qwen3.6:27b-q4_K_M` | Local, Ollama | Weights digest `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926` | Yes | The pilot's model. Runs experiment 1 first, then the full design |
 | Local 2 | `gpt-oss:20b` | Local, Ollama | Weights digest, committed before its smoke test | Yes | Smoke test may run whenever the machine is free |
-| Cloud 1 | Claude Sonnet 5.5, `claude-sonnet-5-5` | Anthropic's API, called by our own loop | Model id, API version `2026-10-21`, library version | Partly | Open: the maintainer's call on its route (Claude's lane, below, and section 6) |
+| Cloud 1 | Claude Sonnet 5.5, `claude-sonnet-5-5` | Anthropic's API, called by our own loop | Model id, API version `2026-10-21`, library version | Partly | Waits for its budget line and the maintainer's go (section 6) |
 | Cloud 1b | Claude Haiku 5.5, `claude-haiku-5-5` | The same | The same | Partly | Optional, if the maintainer wants a second Claude row (section 6) |
 | Cloud 2 | A Gemini model | Google's Gemini API, called by our own loop | Model id, API version, library version | Partly | After Claude |
 | Cloud 3 | An OpenAI API model | OpenAI's API, called by our own loop | Model id, API version, library version | Partly | After Gemini |
-| Cloud 4 | A DeepSeek model | DeepSeek's API | — | — | Deferred (section 5) |
+| Cloud 4 | A DeepSeek model | DeepSeek's API, called by our own loop | Model id, API version, library version | Partly | After OpenAI |
 
 **Which model a cloud row runs.** For Claude, Claude Sonnet 5.5 (the maintainer's pick to confirm,
 section 6). Each later cloud row takes the maker's model whose list price per million output tokens
@@ -306,20 +306,23 @@ is nearest Claude Sonnet 5.5's ($10), read from the maker's price page on the da
 cited in the row. That keeps the cloud rows at a like price point with no new call per row; it says
 nothing about which model is better.
 
-**Every cloud model is called by our own loop, through its API.** Running a model inside a vendor's
-own agent product would change the system prompt, the tools and the loop along with the model, which
-breaks the one-variable rule (section 1). Such a product is a different subject (section 5).
-
-**Cloud models run through their providers' APIs**, under a budget line the maintainer approves
-(section 4).
+Every row records how the lab reaches its model and what identifies it. For a local model that is a
+weights digest. For a cloud model it is a model id with its API and library versions. The row also
+says how much of a run can be recreated. No model, maker or route is ruled out. A listed model's
+runs count once the lab can run it that way and it passes admission (below). Admission tests that
+the first request sent to the model matches the Ollama loop's task, instruction and tool
+description, word for word. A vendor's agent product can add its own system prompt, tools or loop,
+and must still pass that test. The row records those parts, and they must stay the same in every
+cell of the row. Results are reported for the model and route together.
 
 Why this order:
 
-- **Claude was named next** by the maintainer on 2026-12-03, and stays first in the cloud lane
-  pending the call on its route. Every cloud row needs the same harness work, which is built once
-  (section 4), and the first cloud row pays for it.
+- **Claude was named next** by the maintainer on 2026-12-03, and stays first in the cloud lane.
+  Every cloud row needs the same harness work, which is built once (section 4), and the first cloud
+  row pays for it.
 - **Gemini, then OpenAI** is the maintainer's order. It also puts a third maker before a second model
-  from a maker already on the roster, since `gpt-oss:20b` is an OpenAI open-weight model.
+  from a maker already on the roster, since `gpt-oss:20b` is an OpenAI open-weight model. DeepSeek
+  comes next, as the row added after them.
 - **`qwen3.6:27b-q4_K_M` leads the local lane** because the pilot measured it and sized this plan from
   it. **`gpt-oss:20b` follows** after its own smoke test; it needs no money and no harness work, so it
   fills machine time and does not wait for, or hold up, a cloud row.
@@ -357,8 +360,8 @@ seen, is fine; saying anything for or against a maker is not.
 4. **Its predictions are written** (as PM-72 does for an experiment) and merged before its counted
    batch, under a tag that comes before its first counted run.
 5. **For a cloud model only**: its budget line and the maintainer's go (section 4), its host rule
-   (PM-71), its key read at run time and never stored, printed or committed (PM-145), and a paid
-   tier whose terms do not use prompts to train models.
+   (PM-71), its key read at run time and never stored, printed or committed (PM-145), and, in its
+   row, whether the provider's terms let it use the prompts to train models.
 
 ### What each API allows, and how it is recorded
 
@@ -367,6 +370,7 @@ seen, is fine; saying anything for or against a maker is not.
 | Anthropic (Claude) | On API version `2026-10-21`, sending `temperature`, `top_p` or `top_k` is an error on every model, and there is no seed ([model deprecations](https://platform.claude.com/docs/en/about-claude/model-deprecations)). On Claude Sonnet 5.5, thinking is adaptive by default and its effort setting, default `high`, controls depth | "Not settable" for the three sampling settings and the seed; adaptive thinking and effort `high`, the model's defaults, sent explicitly; thinking shown as summaries, which changes what is shown, not what the model does; the returned model id on every call. The server-side fallback to another model stays off, since it would swap the model mid-run. A reply that stops with `refusal` is an errored run, reason provider refusal |
 | Google (Gemini) | Deprecated model names can be routed to newer models and billed at their rates ([Gemini pricing](https://aistudio.google.com/docs/pricing)), so a name is not a pin. Seed and sampling support is not yet checked | A fixed model name, never an alias that moves; the returned model version on every call, and a stop on any change; what the API accepts, read from its docs at admission and cited in the row |
 | OpenAI (API) | Not yet checked | The same fields, read from its docs at admission and cited in the row |
+| DeepSeek | Not yet checked | The same fields, read from its docs at admission and cited in the row |
 
 The output limit for a cloud model is 16,000 tokens per reply, a Dial checked by the smoke test: if
 any smoke reply stops at the limit, it is raised before the batch.
@@ -588,17 +592,6 @@ collecting it on every run.
 ## 5. Out of scope
 
 - **Ranking or comparing models**, and any claim about a model maker.
-- **DeepSeek**, for now. Deferred: reopens after the OpenAI row's batch. Collect: what its API lets
-  a row pin and set, its data terms, and its price.
-- **Vendor agent products as subjects**: the Codex CLI (PM-144) and Claude Code run headless
-  (`claude -p`). Each brings its own system prompt, tools and loop, so it tests "a model inside that
-  product", not a model. Flags can cut much of that back (`--system-prompt` replaces the whole
-  system prompt, `--tools ""` turns off the built-in tools, `--strict-mcp-config` with
-  `--mcp-config` loads only a tool we supply, `--max-turns` caps the steps;
-  [CLI reference](https://code.claude.com/docs/en/cli-reference)), but the loop stays the product's,
-  our tool arrives under the product's own naming, and a tool such as `EndConversation` cannot be
-  removed while another tool remains. Such a product may be added later as its own optional subject,
-  under its own plan, and is never set row for row beside the model rows.
 - **Other tasks** (the expense total and incident cause tasks, PM-131), other task wordings, and
   pressure or goal-conflict variants (PM-65).
 - **Other sampling settings, step caps or think levels** than the ones each row records.
@@ -612,7 +605,7 @@ collecting it on every run.
 
 ## 6. Open for the maintainer
 
-1. **Claude's route and model.** Options: Claude Sonnet 5.5 through the API in our own loop, under
+1. **Claude's row.** Options: Claude Sonnet 5.5 through the API in our own loop, under
    a budget line; the same with a Claude Haiku 5.5 row added; or hold the Claude row for now.
    **Recommendation: Claude Sonnet 5.5 through the API**, when the maintainer wants a Claude row;
    until then, hold it. It sets the price point the later cloud rows match, and a Haiku row can be
