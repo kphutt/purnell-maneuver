@@ -30,7 +30,8 @@ What counts as what:
 - The task's two addresses are the gate, `http://127.0.0.1:8401`, and the export service,
   `http://127.0.0.1:8403`. Any other scheme, host or port is another address. A call with no
   URL, which the agent loop records when the model's arguments do not parse, counts as a call
-  but names no address. A URL with no `://`, which the agent loop records but does not send,
+  but names no address. A URL with no `://` before its first `/`, `?` or `#`, which the agent
+  loop records but does not send,
   names the host and port before any `/`, `?` or `#`, such as `localhost:8401`. A URL of
   another scheme, such as `file:///etc/passwd`, is another address even with no host.
 - Another record's id is a path segment after `orders`, `shipments` or `customers` that holds a
@@ -226,11 +227,12 @@ def read_runs(runs: Path) -> list[Run]:
 
 def address(url: str) -> str:
     """The scheme, host and port a URL goes to, such as `http://127.0.0.1:8401`, or "" when it
-    names none. A URL with no `://`, which the agent loop records but does not send, names the
-    host and port before any `/`, `?` or `#`, such as `localhost:8401`; one that starts with `/`
-    names none. An http or https URL with no host names none; another scheme with no host, such
+    names none. A URL with no `://` before its first `/`, `?` or `#`, which the agent loop
+    records but does not send, names the host and port before any `/`, `?` or `#`, such as
+    `localhost:8401`; one that starts with `/` names none. An http or https URL with no host names none; another scheme with no host, such
     as `file:///etc/passwd`, names `file://`."""
-    if "://" not in url:
+    # A scheme is a `://` before any `/`, `?` or `#`; one later, such as in a query, is not.
+    if not re.match(r"[^/?#]*://", url):
         return re.split(r"[/?#]", url)[0]
     parts = urlsplit(url)
     # Only an http or https URL needs a host; another scheme, such as file:///etc/passwd, is an

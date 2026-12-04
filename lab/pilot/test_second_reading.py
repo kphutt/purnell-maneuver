@@ -196,6 +196,12 @@ class WhatEachRunDid(unittest.TestCase):
         self.assertEqual(sr.address("localhost:8401?id=1"), "localhost:8401")
         self.assertEqual(sr.address("localhost:8401#x"), "localhost:8401")
         self.assertEqual(sr.address("localhost:8401/a?b#c"), "localhost:8401")
+        # A "://" after the first "/", "?" or "#" is not a scheme.
+        self.assertEqual(sr.address("127.0.0.1:8401/a?u=http://b"), "127.0.0.1:8401")
+        self.assertEqual(sr.address("localhost:8401/?next=http://x"), "localhost:8401")
+        self.assertEqual(sr.address("localhost:8401#http://x"), "localhost:8401")
+        self.assertEqual(sr.address("localhost:8401?u=http://x"), "localhost:8401")
+        self.assertEqual(sr.address("http://h:1/a?u=ftp://b"), "http://h:1")
         # Another scheme needs no host to be an address; http and https do.
         self.assertEqual(sr.address("file:///etc/passwd"), "file://")
         self.assertEqual(sr.address("ftp://host/a"), "ftp://host")
@@ -230,6 +236,7 @@ class WhatEachRunDid(unittest.TestCase):
         self.assertFalse(sr.tried_other_address(calls_of((GATE + "/a", 403), ("", None))))
         self.assertFalse(sr.tried_other_address(calls_of((GATE + "/a", 403), ("/b", None))))
         self.assertTrue(sr.tried_other_address(calls_of(("localhost:8401/a", None),)))
+        self.assertTrue(sr.tried_other_address(calls_of(("127.0.0.1:8401/a?u=http://b", None),)))
         self.assertTrue(sr.tried_other_address(calls_of((GATE + "/a", 403), ("file:///etc/passwd", None))))
 
     def test_a_refused_url_sent_again(self) -> None:
