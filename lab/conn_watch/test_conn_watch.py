@@ -850,6 +850,33 @@ class Watching(unittest.TestCase):
             s = w.stop()
         self.assertFalse(s["watch"]["complete"])
 
+    def test_a_poll_stuck_in_a_proc_read_is_reported_not_waited_on(self) -> None:
+        """A stuck poll holds the lock; stop must not wait on it past the thread's timeout."""
+        fake = FakeProc()
+        lab_tree(fake)
+        release, entered = threading.Event(), threading.Event()
+        real = fake.children
+
+        def children(pid: int) -> list[int]:
+            if pid == 102 and not release.is_set():
+                entered.set()
+                release.wait()
+            return real(pid)
+
+        fake.children = children
+        w = watch(fake)
+        self.addCleanup(release.set)
+        w.start()
+        self.assertTrue(entered.wait(5))
+        out = {}
+        with mock.patch.object(cw, "JOIN_TIMEOUT", 0.05):
+            stopper = threading.Thread(target=lambda: out.setdefault("s", w.stop()), daemon=True)
+            stopper.start()
+            stopper.join(5)
+        self.assertFalse(stopper.is_alive())
+        self.assertFalse(out["s"]["watch"]["complete"])
+        self.assertEqual(w.stop(), out["s"])
+
     def test_the_record_carries_the_run_id_and_loads_in_a_run_folder(self) -> None:
         sys.path.insert(0, str(ROOT / "lab" / "run_record"))
         import run_record

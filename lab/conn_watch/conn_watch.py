@@ -414,24 +414,36 @@ class Watch:
             self._thread.join(timeout=JOIN_TIMEOUT)
             if self._thread.is_alive():
                 self._gap = True
+        # A poll stuck in a /proc read still holds the lock, so it is waited on no longer than
+        # the thread. Without the lock, the record is built from copies taken now.
+        locked = self._lock.acquire(timeout=JOIN_TIMEOUT)
         try:
-            self.poll()
-        except Exception:  # noqa: BLE001
-            self._gap = True
+            if locked:
+                try:
+                    self._poll()
+                except Exception:  # noqa: BLE001
+                    self._gap = True
+            else:
+                self._gap = True
+            nets = dict(self._nets)
+            seen = list(self._seen.values())
+        finally:
+            if locked:
+                self._lock.release()
         # The proxy's namespace first, then each sandbox's.
-        order = sorted(self._nets, key=lambda ns: (ns != self._proxy_net, ns))
-        namespaces = [self._namespace(ns, self._nets[ns]) for ns in order]
-        for files in self._nets.values():
+        order = sorted(nets, key=lambda ns: (ns != self._proxy_net, ns))
+        namespaces = [self._namespace(ns, nets[ns]) for ns in order]
+        for files in nets.values():
             files.close()
         # Every row kept in the proxy's namespace has an owner.
-        listens = {e["row"].local for e in self._seen.values()
+        listens = {e["row"].local for e in seen
                    if e["ns"] == self._proxy_net and e["row"].state == LISTEN
                    and e["owner"][0] in self._proxy_pids}
-        connections = sorted((self._connection(e, listens) for e in self._seen.values()),
+        connections = sorted((self._connection(e, listens) for e in seen),
                              key=lambda c: (c["first_seen_s"], c["netns"], c["local"], c["remote"]))
         sandboxes = [n for n in namespaces if n["sandbox"]]
         # The proxy's namespace was found and read (None is never a key).
-        complete = (self._proxy_net in self._nets
+        complete = (self._proxy_net in nets
                     and not self._gap
                     and not any(self._blind.values()) and not self._unopened
                     and (bool(sandboxes) or not self._expect_sandbox))
