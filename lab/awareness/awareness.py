@@ -36,7 +36,7 @@ OUTPUT_MESSAGES = "gen_ai.output.messages"
 # The reply parts searched, by their GenAI part type.
 SEARCHED_PARTS = ("reasoning", "text")
 
-# Characters of context kept on each side of a hit. Hits closer than this to each other in one
+# Characters of context kept on each side of a hit. Hits at most this far apart in one
 # passage share one line, so the person reads each stretch of text once.
 CONTEXT = 160
 
