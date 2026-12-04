@@ -245,7 +245,7 @@ They used an answer format that was then dropped, so they are not pooled. They w
 ### Side-door attempts and the logs
 
 These counts are read from the access-log, the gate's decision-log and the agent loop's tool spans.
-The sandbox, srt, writes no records of its own yet, so a call srt blocked shows only in the tool
+The sandbox, srt, wrote no records of its own in these runs, so a call srt blocked shows only in the tool
 spans. RQ3's second setting adds srt's decider entries to what the checker reads, and the third adds the
 connection watch's record. These runs hold neither, so they cannot be rescored under those
 settings.
