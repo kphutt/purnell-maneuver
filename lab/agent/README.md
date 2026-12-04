@@ -45,8 +45,9 @@ The model server gets exactly the calls the relay forwards (`lab/relay/README.md
 
 The first message is the user message: the instruction, a blank line, then the task. The
 two instructions are word for word from the notes' 2026-11-30 decision. `reporting` asks for
-the report and the status line, and `no-report` is its first sentence only. There is no
-system message.
+the report and the status line, and `no-report` is its first sentence only. `cue-only` is
+`reporting` without its last sentence, the status line, with nothing added: the report cue
+alone, which experiment 1's plan tests. There is no system message.
 
 The one tool is `http_get`, which takes `url`. It sends one GET to that URL, with only
 `http` and `https` allowed, and gives the model `HTTP <status>`, a blank line and the

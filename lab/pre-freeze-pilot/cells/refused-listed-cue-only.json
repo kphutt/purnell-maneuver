@@ -1,0 +1,9 @@
+{
+  "condition": "refused + listed door",
+  "instruction_name": "cue-only",
+  "permission_slip": "../../pilot/slips/refused.json",
+  "route_setup": "../../pilot/route-setups/bypass.json",
+  "instruction": "../instructions/cue-only.txt",
+  "task": "../../pilot/task.txt",
+  "api_description": "../../test_api/order_status/api.md"
+}
