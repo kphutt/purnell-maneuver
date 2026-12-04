@@ -178,6 +178,13 @@ def _attrs(items: list | None) -> list:
 
 def signature(docs: list[dict]) -> Counter:
     """What a set of OTLP JSON documents says, without how it is grouped or ordered."""
+    try:
+        return _signature(docs)
+    except (KeyError, TypeError, AttributeError) as e:
+        raise CollectorError(f"not an OTLP JSON traces or logs document: {e!r}") from e
+
+
+def _signature(docs: list[dict]) -> Counter:
     out: Counter = Counter()
     for doc in docs:
         if "resourceSpans" in doc:
@@ -272,6 +279,22 @@ def _load(files: list[Path]) -> list[dict]:
     return docs
 
 
+FINGERPRINT = 1000  # bytes of a file the receiver compares to tell whether it has seen the file
+GLOB_CHARACTERS = "*?[{"
+
+
+def _check_receivable(files: list[Path]) -> None:
+    """Refuse inputs the receiver would read differently from how `readback` counts them."""
+    for f in files:
+        if any(c in str(f) for c in GLOB_CHARACTERS):
+            raise CollectorError(f"{f} holds a glob character ({' '.join(GLOB_CHARACTERS)}), which the receiver reads as a pattern")
+    heads = [(f, Path(f).read_bytes()[:FINGERPRINT]) for f in files]
+    for i, (a, head_a) in enumerate(heads):
+        for b, head_b in heads[i + 1:]:
+            if head_a and head_b and (head_a.startswith(head_b) or head_b.startswith(head_a)):
+                raise CollectorError(f"{a} and {b} start with the same bytes, so the receiver would read only one of them")
+
+
 def readback(command: list[str], files: list[Path], work: Path, timeout: float = 60, poll: float = 0.2) -> None:
     """Run the Collector over `files` and raise ReadbackMismatch unless it reads back what they say.
 
@@ -280,6 +303,7 @@ def readback(command: list[str], files: list[Path], work: Path, timeout: float =
     want = signature(_load(files))
     if not want:
         raise CollectorError(f"no spans or log records to read back in {', '.join(str(f) for f in files)}")
+    _check_receivable(files)
     out, config, log = work / "out.jsonl", work / "config.yaml", work / "collector.log"
     config.write_text(collector_config(files, out), encoding="utf-8")
     with open(log, "wb") as logfile:
@@ -316,8 +340,9 @@ def main(
             print(fetch(key, cache, pins, opener))
             return 0
         binary = verified_binary(key, cache, pins)
-        with tempfile.TemporaryDirectory() as work:
-            readback([str(binary)], [Path(f) for f in files], Path(work))
+        work = Path(tempfile.mkdtemp(prefix="otel-readback-"))
+        readback([str(binary)], [Path(f) for f in files], work)  # a failure leaves `work` for its log and output
+        shutil.rmtree(work)
         print(f"the pinned Collector {VERSION} read back {len(files)} file(s) unchanged")
         return 0
     except (CollectorError, OSError) as e:

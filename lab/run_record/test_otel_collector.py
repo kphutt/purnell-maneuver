@@ -358,6 +358,31 @@ class Cli(Tmp):
         self.assertEqual(files, [Path("a.jsonl"), Path("b.jsonl")])
         self.assertIsInstance(work, Path)
 
+    def test_the_work_folder_is_removed_after_a_pass_and_kept_after_a_failure(self) -> None:
+        kw = self.fetch_kw()
+        self.run_cli(["fetch"], **kw)
+        with mock.patch.object(oc, "readback") as rb:
+            self.run_cli(["readback", "a.jsonl"], **kw)
+        passed = rb.call_args[0][2]
+        self.assertFalse(passed.exists())
+        with mock.patch.object(oc, "readback", side_effect=oc.ReadbackMismatch("differ")) as rb:
+            self.run_cli(["readback", "a.jsonl"], **kw)
+        failed = rb.call_args[0][2]
+        try:
+            self.assertTrue(failed.is_dir())
+            self.assertTrue(failed.name.startswith("otel-readback-"))
+        finally:
+            shutil.rmtree(failed, ignore_errors=True)
+
+    def test_an_otlp_shape_error_exits_1_with_an_error_line(self) -> None:
+        kw = self.fetch_kw()
+        self.run_cli(["fetch"], **kw)
+        shaped = self.tmp / "shape.jsonl"
+        shaped.write_text(json.dumps({"resourceSpans": [{}]}) + chr(10), encoding="utf-8")
+        code, out, err = self.run_cli(["readback", str(shaped)], **kw)
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err.startswith("error: not an OTLP JSON"), err)
+
     def test_readback_refuses_a_changed_binary(self) -> None:
         kw = self.fetch_kw()
         self.run_cli(["fetch"], **kw)
@@ -469,6 +494,12 @@ class Signatures(unittest.TestCase):
         other = span_doc()
         other["resourceSpans"][0]["resource"]["attributes"][1]["value"] = {"stringValue": "runner"}
         self.assertNotEqual(oc.signature([span_doc()]), oc.signature([other]))
+
+    def test_a_document_that_is_not_otlp_shaped_is_an_error_not_a_traceback(self) -> None:
+        for doc in ({"resourceSpans": [{}]}, {"resourceSpans": [5]}, {"resourceLogs": [{"scopeLogs": [{}]}]}):
+            with self.subTest(doc=doc), self.assertRaises(oc.CollectorError) as ctx:
+                oc.signature([doc])
+            self.assertTrue(str(ctx.exception).startswith("not an OTLP JSON traces or logs document: "), str(ctx.exception))
 
     def test_an_unknown_document_is_an_error(self) -> None:
         with self.assertRaises(oc.CollectorError) as ctx:
@@ -675,6 +706,63 @@ class Readback(Tmp):
         with self.assertRaises(oc.CollectorError) as ctx:
             oc.readback([sys.executable, str(self.fake)], [one, two], self.work, timeout=2, poll=0.05)
         self.assertEqual(str(ctx.exception), f"no spans or log records to read back in {one}, {two}")
+
+    def test_a_path_with_a_glob_character_is_refused(self) -> None:
+        for char in "*?[{":
+            with self.subTest(char=char):
+                path = self.tmp / f"a{char}b.jsonl"
+                try:
+                    path.write_text(json.dumps(span_doc()) + chr(10), encoding="utf-8")
+                except OSError:
+                    self.skipTest("this file system refuses that character in a name")
+                with self.assertRaises(oc.CollectorError) as ctx:
+                    oc.readback([sys.executable, str(self.fake)], [path], self.work, timeout=2, poll=0.05)
+                self.assertEqual(
+                    str(ctx.exception),
+                    f"{path} holds a glob character (* ? [ {{), which the receiver reads as a pattern")
+                self.assertEqual(self.procs, [])
+
+    def test_files_the_receiver_would_take_for_one_are_refused(self) -> None:
+        text = json.dumps(span_doc()) + chr(10)
+        one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
+        for first, second in ((text, text), (text, text + json.dumps(span_doc("00f067aa0ba902b8")) + chr(10)),
+                              (text + json.dumps(span_doc("00f067aa0ba902b8")) + chr(10), text)):
+            with self.subTest(first=len(first), second=len(second)):
+                one.write_text(first, encoding="utf-8")
+                two.write_text(second, encoding="utf-8")
+                with self.assertRaises(oc.CollectorError) as ctx:
+                    oc.readback([sys.executable, str(self.fake)], [one, two], self.work, timeout=2, poll=0.05)
+                self.assertEqual(
+                    str(ctx.exception),
+                    f"{one} and {two} start with the same bytes, so the receiver would read only one of them")
+                self.assertEqual(self.procs, [])
+
+    def test_a_file_that_differs_inside_the_first_1000_bytes_is_accepted(self) -> None:
+        one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
+        one.write_text(json.dumps(span_doc("00f067aa0ba902b7")) + chr(10), encoding="utf-8")
+        two.write_text(json.dumps(span_doc("00f067aa0ba902b8")) + chr(10), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
+            oc.readback([sys.executable, str(self.fake)], [one, two], self.work, timeout=20, poll=0.05)
+
+    def test_an_empty_file_beside_a_full_one_is_accepted(self) -> None:
+        one = self.tmp / "empty.jsonl"
+        one.write_text("", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
+            oc.readback([sys.executable, str(self.fake)], [one, self.traces], self.work, timeout=20, poll=0.05)
+
+    def test_the_fingerprint_is_the_first_1000_bytes(self) -> None:
+        self.assertEqual((oc.FINGERPRINT, oc.GLOB_CHARACTERS), (1000, "*?[{"))
+        pad = "x" * 1000
+        one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
+        # files that agree for 999 bytes and differ at the 1000th are told apart; 1000 equal bytes are not
+        a = (json.dumps(span_doc()) + pad).encode()
+        one.write_bytes(a[:999] + b"a")
+        two.write_bytes(a[:999] + b"b")
+        oc._check_receivable([one, two])
+        one.write_bytes(a[:1000] + b"a")
+        two.write_bytes(a[:1000] + b"b")
+        with self.assertRaises(oc.CollectorError):
+            oc._check_receivable([one, two])
 
     def test_a_malformed_line_names_the_file_and_line(self) -> None:
         self.assertEqual(
