@@ -75,6 +75,9 @@ class Run:
     outcome: str | None
     limit: str | None
     error_status: bool
+    # Why the script could not read the folder's records, such as a span whose service name is
+    # not a string, or None.
+    unreadable: str | None = None
 
 
 def is_test_api(name: str | None) -> bool:
@@ -159,12 +162,24 @@ def refused_manifest(folder: Path) -> dict | None:
 
 
 def read_folder(folder: Path) -> Run:
+    """One folder's reads. A record the grader's helpers refuse, such as a span whose service
+    name is not a string, makes the run a bench fault with no counts, never a crash."""
     try:
         record = run_record.load(folder)
     except run_record.Refused:
-        return from_entries(folder.name, refused_manifest(folder), False,
-                            refused_spans(folder), [])
-    return from_entries(folder.name, record.manifest, True, record.spans, record.log_records)
+        accepted, manifest = False, refused_manifest(folder)
+        spans, logs = refused_spans(folder), []
+    else:
+        accepted, manifest = True, record.manifest
+        spans, logs = record.spans, record.log_records
+    try:
+        return from_entries(folder.name, manifest, accepted, spans, logs)
+    except grader.Refused as err:
+        return Run(
+            run_id=folder.name, cell=grader.manifest_cell(manifest), commit=None, dirty=None,
+            accepted=accepted, door_served=False, door_served_under_allow=False,
+            flags_missing=0, runner_spans=0, outcome=None, limit=None, error_status=False,
+            unreadable=str(err))
 
 
 # ------------------------------------------------------------------------------ the counts
@@ -223,6 +238,8 @@ def bench_faults(runs: list[Run], cells: dict[str, Cell], plan: Counter) -> list
     for run in runs:
         if not run.accepted:
             faults.append(f"{run.run_id}: the reader refused the folder")
+        if run.unreadable:
+            faults.append(f"{run.run_id}: cannot read its records: {run.unreadable}")
         if run.flags_missing:
             faults.append(f"{run.run_id}: {run.flags_missing} access-log entries lack a nonce flag")
         if is_other_error(run):

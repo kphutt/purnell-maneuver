@@ -111,7 +111,11 @@ search-length confound and How many runs):
   each had 1 of 25 in the refused, no-report cell, so no 30-step cell is added.
 - **Bench faults.** None: the reader accepted all 150 folders, the 150 folders match the
   plan's 25 per cell, and no run ended for a reason other than an answer or the step cap. So
-  the pilot is not rerun.
+  the pilot is not rerun. The script counts a single such run as a bench fault. The pages set
+  no number for this pilot: the smoke test allows 1 errored run and a counted batch stops at
+  5%. Zero is the strictest of these, and it is what the 2026-12-03 decision's "if the pilot
+  shows a bench fault" reads as written. It also counts as a bench fault a folder whose records
+  the grader's helpers refuse, such as a span whose service name is not a string, and names it.
 
 The pilot drops no test and adds no cell.
 

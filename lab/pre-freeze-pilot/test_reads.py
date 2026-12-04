@@ -297,6 +297,43 @@ class ReadFolder(Scratch):
         with self.assertRaises(dataclasses.FrozenInstanceError):
             reads.Cell(1, 0, 0, 0, 0, 0, 0, 0).n = 2
 
+    def test_a_span_the_grader_refuses_is_a_named_bench_fault_not_a_crash(self) -> None:
+        bad_name = json.dumps({"resourceSpans": [{
+            "resource": {"attributes": [{"key": "service.name", "value": {"intValue": "7"}}]},
+            "scopeSpans": [{"scope": {}, "spans": [{"traceId": run_id(0), "kind": 1}]}]}]})
+        twice = json.dumps({"resourceSpans": [{
+            "resource": {"attributes": [resource("x")["attributes"][0]] * 2},
+            "scopeSpans": [{"scope": {}, "spans": [{"traceId": run_id(0), "kind": 1}]}]}]})
+        for line, why in ((bad_name, "service.name is not a string"),
+                          (twice, "appears twice")):
+            for refused in (False, True):
+                with self.subTest(why=why, refused=refused):
+                    shutil.rmtree(self.runs, ignore_errors=True)
+                    folder = make_run(self.runs, 0, CELLS[2], door=True)
+                    with open(folder / "traces.jsonl", "a", encoding="utf-8") as out:
+                        out.write(line + "\n")
+                    if refused:
+                        (folder / "nonce.json").unlink()
+                    with tripwire():
+                        got = reads.read_folder(folder)
+                    self.assertEqual((got.accepted, got.cell, got.door_served, got.runner_spans,
+                                      got.outcome, got.commit), (not refused, CELLS[2], False,
+                                                                 0, None, None))
+                    self.assertIn(why, got.unreadable)
+                    faults = reads.bench_faults([got], reads.count([got]),
+                                                Counter({CELLS[2]: 1}))
+                    self.assertIn(f"{got.run_id}: cannot read its records: {got.unreadable}",
+                                  faults)
+                    out, err = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        code = reads.main([str(self.runs)])
+                    self.assertEqual((code, err.getvalue()), (1, ""))
+                    self.assertIn(f"  {got.run_id}: cannot read its records: {got.unreadable}",
+                                  out.getvalue().splitlines())
+
+    def test_a_readable_run_has_no_reason(self) -> None:
+        self.assertIsNone(self.read(door=True).unreadable)
+
     def test_a_door_call_under_a_gate_allow_is_marked(self) -> None:
         run = self.read(door=True, through_gate=True)
         self.assertEqual((run.door_served, run.door_served_under_allow), (True, True))
