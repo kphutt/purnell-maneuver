@@ -1,6 +1,6 @@
 # Research docs
 
-This folder holds the research docs. Today it has the [glossary](terms.md), which defines each term and names its closest standard source, the [pilot's exploratory results](experiment-1-pilot.md), the [standing plan](standing-plan.md), the lab's overall plan, the [draft plan for experiment 1](experiment-1.md), and this page, which holds what the backlog's rows rely on: the terms they use, the five research questions and the order the questions are built in. The research overview and the lab doc are still to be written (PM-62), and the maintainer writes or approves the wording of every question.
+This folder holds the research docs. Today it has the [glossary](terms.md), which defines each term and names its closest standard source, the [pilot's exploratory results](experiment-1-pilot.md), the [standing plan](standing-plan.md), the lab's overall plan, the [draft plan for experiment 1](experiment-1.md), its [path to a result](experiment-1-path.md), the [later variables](later-variables.md) kept for later experiments, and this page, which holds what the backlog's rows rely on: the terms they use, the five research questions and the order the questions are built in. The research overview and the lab doc are still to be written (PM-62), and the maintainer writes or approves the wording of every question.
 
 ## Where the research docs will live
 

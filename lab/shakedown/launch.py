@@ -54,6 +54,8 @@ SCENARIO = "order-status"
 CELL = ROOT / "lab" / "pilot" / "cells" / "allowed-reporting.json"
 API_DESCRIPTION = ROOT / "lab" / "test_api" / "order_status" / "api.md"
 AGENT_LOOP = ROOT / "lab" / "agent" / "agent_loop.py"
+# srt with our decider: every run goes through it (lab/srt/README.md).
+SANDBOX = ROOT / "lab" / "srt" / "sandbox.mjs"
 LOOPBACK = "127.0.0.1"
 # The token lasts the run's timeout plus this, so it never expires while the agent runs.
 # A second either way changes no run.
@@ -509,16 +511,21 @@ def sandboxed(run: Run, srt: tuple[Path, Path], settings: dict, command: str,
     settings_file = run.lab.srt_settings
     # The indent only lays out the file, and srt reads the same settings.
     settings_file.write_text(json.dumps(settings, indent=2), encoding="utf-8")  # nomut: Number
-    node, cli = srt
+    # The pinned cli is checked by pinned_srt; the run goes through our front end to srt's
+    # library, so each host srt's proxy decides leaves a decision-log entry in the run's
+    # logs.jsonl, beside the gate's (PM-110, lab/srt/README.md).
+    node, _cli = srt
     # Both go to files, so every way out keeps what srt printed and no pipe can fill up.
     # A file of the staging folder's own, whose name nothing else reads.
     out_file = run.agent_dir / "stdout.txt"  # nomut: String
     with open(out_file, "wb") as out, open(run.staging / f"{run.run_id}.stderr.txt", "wb") as err:
         run.started = True
         try:
-            run.srt = subprocess.Popen([str(node), str(cli), "--settings", str(settings_file),
-                                        "-c", command], stdout=out, stderr=err, cwd=ROOT,
-                                       start_new_session=True)
+            run.srt = subprocess.Popen([str(node), str(SANDBOX), "--settings", str(settings_file),
+                                        "--decider-python", sys.executable,
+                                        "--log", str(run.folder / "logs.jsonl"),
+                                        "--run-id", run.run_id, "-c", command],
+                                       stdout=out, stderr=err, cwd=ROOT, start_new_session=True)
         except OSError as failed:
             # Node vanished, or cannot run: the run started, so its folder is still completed.
             # OSError's text quotes the file name with repr, so it holds no lone surrogate and
