@@ -189,7 +189,7 @@ fn the_page_says_the_demo_key_is_public() {
     let page = fs::read_to_string(workspace_root().join(PAGE))
         .unwrap_or_else(|why| panic!("cannot read {PAGE}: {why}"));
     assert!(
-        page.contains("The demo key is public, so these tokens prove nothing."),
-        "{PAGE} must say the demo key is public and its tokens prove nothing"
+        page.contains("The demo's signing seed is public, so these tokens prove nothing."),
+        "{PAGE} must say the demo's signing seed is public and its tokens prove nothing"
     );
 }
