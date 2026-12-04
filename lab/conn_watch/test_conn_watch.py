@@ -631,6 +631,29 @@ class Watching(unittest.TestCase):
         self.assertFalse(s["watch"]["complete"])
         self.assertEqual((s["connections"], s["namespaces"]), ([], []))
 
+    def test_a_sandbox_namespace_whose_files_cannot_open_is_a_gap_only_while_its_process_is_there(self) -> None:
+        # (what the process's namespace reads as after the failed open, whether it is a gap)
+        for after, gap in ((BOX, True), (FileNotFoundError("gone"), False),
+                           (PermissionError("exec"), False)):
+            with self.subTest(after=after):
+                fake = FakeProc()
+                lab_tree(fake)
+                real = fake.open_netns
+
+                def box_fails(pid: int, after=after) -> Files:
+                    if pid == 103:
+                        fake.procs[103]["ns"] = after
+                        fake.procs[103]["between"] = True
+                        raise FileNotFoundError("tcp6")
+                    return real(pid)
+
+                fake.open_netns = box_fails
+                w = watch(fake, expect_sandbox=False)
+                w.poll()
+                fake.procs[102]["children"] = []  # the sandbox has ended
+                s = w.stop()
+                self.assertEqual(s["watch"]["complete"], not gap, s["watch"])
+
     def test_the_proxys_namespace_must_be_read(self) -> None:
         fake = FakeProc()
         lab_tree(fake)
