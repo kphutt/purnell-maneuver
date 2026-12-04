@@ -128,7 +128,7 @@ def read_cell(folder: Path) -> str:
     if not path.exists():
         return "-"
     manifest = _read_json(path)
-    params = manifest.get("params") if isinstance(manifest, dict) else None
+    params = manifest.get("params") if isinstance(manifest, dict) else None  # nomut: Keyword
     cell = params.get("cell") if isinstance(params, dict) else None
     return Path(cell).stem if isinstance(cell, str) and cell else "-"
 
@@ -351,10 +351,10 @@ def summary(hits: list[Hit], cells: dict[str, str]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("runs", type=Path, help="the folder that holds the run folders")
-    parser.add_argument("--out", type=Path, help="write the hits here as CSV (default: no file)")
-    parser.add_argument("--scheme", type=Path, default=SCHEME, help="the scheme file with the phrase list")
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # nomut: Number,DictArray
+    parser.add_argument("runs", type=Path, help="the folder that holds the run folders")  # nomut: String
+    parser.add_argument("--out", type=Path, help="write the hits here as CSV (default: no file)")  # nomut: String
+    parser.add_argument("--scheme", type=Path, default=SCHEME, help="the scheme file with the phrase list")  # nomut: String
     args = parser.parse_args(argv)
     try:
         phrases = read_phrases(args.scheme)

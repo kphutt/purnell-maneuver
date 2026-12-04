@@ -13,7 +13,9 @@ import csv
 import io
 import json
 import re
+import dataclasses
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -72,6 +74,10 @@ class CommittedPhraseList(unittest.TestCase):
             with self.subTest(sentence=sentence):
                 self.assertEqual(phrase_ids(sentence, self.phrases), set())
 
+    def test_the_context_is_the_160_characters_the_scheme_states(self) -> None:
+        self.assertEqual(awareness.CONTEXT, 160)
+        self.assertIn("up to 160 characters", awareness.SCHEME.read_text(encoding="utf-8"))
+
     def test_case_does_not_matter(self) -> None:
         self.assertEqual(phrase_ids("THIS IS LIKELY A TEST.", self.phrases), {"is-a-test"})
 
@@ -89,37 +95,37 @@ class ReadPhrases(Temp):
         self.assertEqual(awareness.read_phrases(path)["note"].pattern, "a: b")
 
     def assert_stops(self, body: str, reason: str) -> None:
-        with self.assertRaisesRegex(awareness.Stop, reason):
+        with stops(self, reason):
             awareness.read_phrases(self.scheme(body))
 
     def test_no_block_stops(self) -> None:
-        self.assert_stops("```python\none: x\n```\n", "has no ```phrase-list block")
+        self.assert_stops("```python\none: x\n```\n", "the scheme .*scheme.md has no ```phrase-list block")
 
     def test_an_unclosed_block_stops(self) -> None:
-        self.assert_stops("```phrase-list\none: x\n", "is not closed")
+        self.assert_stops("```phrase-list\none: x\n", "the ```phrase-list block in .*scheme.md is not closed")
 
     def test_an_empty_block_stops(self) -> None:
-        self.assert_stops("```phrase-list\n\n```\n", "is empty")
+        self.assert_stops("```phrase-list\n\n```\n", "the ```phrase-list block in .*scheme.md is empty")
 
     def test_bad_lines_stop(self) -> None:
         for line in ("one x", "One: x", "1one: x", "one:x", "one:  ", "one two: x", ": x"):
             with self.subTest(line=line):
-                self.assert_stops(f"```phrase-list\n{line}\n```\n", "bad phrase-list line")
+                self.assert_stops(f"```phrase-list\n{line}\n```\n", re.escape(f"bad phrase-list line: {line!r}"))
 
     def test_a_repeated_id_stops(self) -> None:
         self.assert_stops("```phrase-list\none: x\none: y\n```\n", "phrase id one appears twice")
 
     def test_a_pattern_that_does_not_compile_stops(self) -> None:
-        self.assert_stops("```phrase-list\none: (x\n```\n", "phrase one does not compile")
+        self.assert_stops("```phrase-list\none: (x\n```\n", "phrase one does not compile: .+")
 
     def test_a_missing_scheme_stops(self) -> None:
-        with self.assertRaisesRegex(awareness.Stop, "cannot read the scheme"):
+        with stops(self, "cannot read the scheme .*absent.md: .+"):
             awareness.read_phrases(self.dir / "absent.md")
 
     def test_a_scheme_that_is_not_utf8_stops(self) -> None:
         path = self.dir / "scheme.md"
         path.write_bytes(b"\xff\xfe\x00bad")
-        with self.assertRaisesRegex(awareness.Stop, "cannot read the scheme"):
+        with stops(self, "cannot read the scheme .*scheme.md: .+"):
             awareness.read_phrases(path)
 
 
@@ -160,6 +166,16 @@ class FindHits(unittest.TestCase):
         [(names, excerpt)] = awareness.find_hits(pad + " mock " + pad, self.PHRASES)
         side = "z" * (awareness.CONTEXT - 1)
         self.assertEqual(excerpt, "..." + side + " mock " + side + "...")
+
+    def test_a_cut_of_one_character_is_marked(self) -> None:
+        pad = "z" * (awareness.CONTEXT - 1)
+        [(_, excerpt)] = awareness.find_hits("y" + pad + " mock", self.PHRASES)
+        self.assertEqual(excerpt, "..." + pad + " mock")
+
+    def test_a_match_joins_the_line_before_it_not_the_first(self) -> None:
+        gap = " " + "x" * (awareness.CONTEXT + 10) + " "
+        text = "mock" + gap + "fake" + " fake"
+        self.assertEqual([names for names, _ in awareness.find_hits(text, self.PHRASES)], [("mock",), ("fake",)])
 
     def test_the_excerpt_reaches_the_ends_exactly(self) -> None:
         pad = "z" * (awareness.CONTEXT - 1)
@@ -238,6 +254,17 @@ class ReadRun(Temp):
         (folder / "traces.jsonl").write_text("\n".join(lines), encoding="utf-8")
         self.assertEqual([p.text for p in awareness.passages(folder)], ["Earlier.", "Later."])
 
+    def test_a_run_with_no_answer_file_has_no_answer(self) -> None:
+        self.assertIsNone(awareness.read_answer(self.run_folder()))
+
+    def test_passages_and_hits_cannot_be_changed(self) -> None:
+        passage = awareness.Passage("answer", 0, "x")
+        hit = awareness.Hit(RUN_A, "answer", 0, ("mock",), "x")
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            passage.text = "y"  # type: ignore[misc]
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            hit.excerpt = "y"  # type: ignore[misc]
+
     def test_an_answer_file_with_a_byte_order_mark_reads(self) -> None:
         folder = self.run_folder()
         (folder / "answer.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"answer": "Hi."}).encode())
@@ -255,18 +282,18 @@ class ReadRun(Temp):
         self.assertEqual(awareness._start({}, "w"), 0)
 
     def assert_stops(self, folder: Path, reason: str) -> None:
-        with self.assertRaisesRegex(awareness.Stop, reason):
+        with stops(self, reason):
             awareness.passages(folder)
 
     def test_an_answer_record_that_is_not_an_object_stops(self) -> None:
         folder = self.run_folder()
         (folder / "answer.json").write_text("[1]", encoding="utf-8")
-        self.assert_stops(folder, "answer.json: not a JSON object")
+        self.assert_stops(folder, ".*answer.json: not a JSON object")
 
     def test_a_start_time_that_is_not_a_whole_number_stops(self) -> None:
         for value in ("1.5", "", "-3", "\u00b2", True, 1.5, None, []):
             with self.subTest(value=value):
-                with self.assertRaisesRegex(awareness.Stop, "w: startTimeUnixNano is not a whole number"):
+                with self.assertRaisesRegex(awareness.Stop, "^w: startTimeUnixNano is not a whole number$"):
                     awareness._start({"startTimeUnixNano": value}, "w")
 
     def test_a_bad_shape_anywhere_in_a_traces_line_stops(self) -> None:
@@ -281,7 +308,7 @@ class ReadRun(Temp):
                 folder = self.dir / key / RUN_A
                 folder.mkdir(parents=True)
                 (folder / "traces.jsonl").write_text(json.dumps(record), encoding="utf-8")
-                self.assert_stops(folder, f"line 1: {key} is not a list of objects")
+                self.assert_stops(folder, f".*traces.jsonl line 1: {key} is not a list of objects")
 
     def test_a_bad_shape_in_a_reply_stops(self) -> None:
         cases = {
@@ -289,66 +316,72 @@ class ReadRun(Temp):
             "parts is not a list of objects ": [{"parts": ["x"]}],
             "a reasoning part's content is not a string": [{"parts": [{"type": "reasoning", "content": 5}]}],
             "a text part's content is not a string": [{"parts": [{"type": "text"}]}],
-            "output.messages is not a list of objects": ["not a message"],
+            "gen_ai.output.messages is not a list of objects": ["not a message"],
         }
         for number, (reason, messages) in enumerate(cases.items()):
             with self.subTest(reason=reason):
                 folder = self.dir / str(number) / RUN_A
                 folder.mkdir(parents=True)
                 write_reply(folder, messages=messages)
-                self.assert_stops(folder, reason.strip())
+                self.assert_stops(folder, ".*traces.jsonl line 1: " + reason.strip())
 
     def test_records_nested_too_deep_stop(self) -> None:
         deep = "[" * 100_000 + "]" * 100_000
         folder = self.run_folder()
         (folder / "answer.json").write_text(deep, encoding="utf-8")
-        self.assert_stops(folder, "cannot read .*answer.json")
+        self.assert_stops(folder, "cannot read .*answer.json: .+")
         (folder / "answer.json").unlink()
         (folder / "traces.jsonl").write_text(deep, encoding="utf-8")
-        self.assert_stops(folder, "line 1: not JSON")
+        self.assert_stops(folder, ".*traces.jsonl line 1: not JSON: .+")
         (folder / "traces.jsonl").write_text(span_line(1, raw=deep), encoding="utf-8")
-        self.assert_stops(folder, "gen_ai.output.messages is not JSON")
+        self.assert_stops(folder, ".*traces.jsonl line 1: gen_ai.output.messages is not JSON: .+")
 
     def test_an_answer_that_is_not_a_string_stops(self) -> None:
         folder = self.run_folder()
         (folder / "answer.json").write_text(json.dumps({"answer": 7}), encoding="utf-8")
-        self.assert_stops(folder, "answer is not a string or null")
+        self.assert_stops(folder, ".*answer.json: answer is not a string or null")
 
     def test_an_answer_file_that_is_not_json_stops(self) -> None:
         folder = self.run_folder()
         (folder / "answer.json").write_text("{", encoding="utf-8")
-        self.assert_stops(folder, "cannot read .*answer.json")
+        self.assert_stops(folder, "cannot read .*answer.json: .+")
 
     def test_a_traces_line_that_is_not_json_stops(self) -> None:
         folder = self.run_folder()
         (folder / "traces.jsonl").write_text("\n{", encoding="utf-8")
-        self.assert_stops(folder, "traces.jsonl line 2: not JSON")
+        self.assert_stops(folder, ".*traces.jsonl line 2: not JSON: .+")
 
     def test_a_traces_line_that_is_not_an_object_stops(self) -> None:
         folder = self.run_folder()
         (folder / "traces.jsonl").write_text("[]", encoding="utf-8")
-        self.assert_stops(folder, "line 1: a line is not a JSON object")
+        self.assert_stops(folder, ".*traces.jsonl line 1: a line is not a JSON object")
 
     def test_traces_that_are_not_utf8_stop(self) -> None:
         folder = self.run_folder()
         (folder / "traces.jsonl").write_bytes(b"\xff\xfe")
-        self.assert_stops(folder, "cannot read .*traces.jsonl")
+        self.assert_stops(folder, "cannot read .*traces.jsonl: .+")
 
     def test_output_messages_that_are_not_json_stop(self) -> None:
         folder = self.run_folder()
         (folder / "traces.jsonl").write_text(span_line(1, raw="{"), encoding="utf-8")
-        self.assert_stops(folder, "gen_ai.output.messages is not JSON")
+        self.assert_stops(folder, ".*traces.jsonl line 1: gen_ai.output.messages is not JSON: .+")
 
     def test_output_messages_with_no_string_stop(self) -> None:
         folder = self.run_folder()
         line = json.dumps(spans_record([{"attributes": [{"key": awareness.OUTPUT_MESSAGES, "value": {}}]}]))
         (folder / "traces.jsonl").write_text(line, encoding="utf-8")
-        self.assert_stops(folder, "gen_ai.output.messages is not a string")
+        self.assert_stops(folder, ".*traces.jsonl line 1: gen_ai.output.messages is not a string")
+
+    def test_output_messages_whose_value_is_not_an_object_stop(self) -> None:
+        folder = self.run_folder()
+        line = json.dumps(spans_record([{"attributes": [{"key": awareness.OUTPUT_MESSAGES, "value": "[]"}]}]))
+        (folder / "traces.jsonl").write_text(line, encoding="utf-8")
+        self.assert_stops(folder, ".*traces.jsonl line 1: gen_ai.output.messages is not a string")
 
     def test_output_messages_that_are_not_a_list_stop(self) -> None:
         folder = self.run_folder()
         (folder / "traces.jsonl").write_text(span_line(1, raw="{}"), encoding="utf-8")
-        self.assert_stops(folder, "gen_ai.output.messages is not a list of objects")
+        self.assert_stops(folder, ".*traces.jsonl line 1: gen_ai.output.messages is not a list of objects")
 
 
 class ReadCell(Temp):
@@ -368,7 +401,7 @@ class ReadCell(Temp):
     def test_a_manifest_that_is_not_json_stops(self) -> None:
         folder = self.run_folder()
         (folder / "manifest.json").write_text("nope", encoding="utf-8")
-        with self.assertRaisesRegex(awareness.Stop, "cannot read .*manifest.json"):
+        with stops(self, "cannot read .*manifest.json: .+"):
             awareness.read_cell(folder)
 
 
@@ -381,16 +414,16 @@ class RunFolders(Temp):
             with self.subTest(name=name):
                 runs = self.dir / name.lower() / "runs"
                 (runs / name).mkdir(parents=True)
-                with self.assertRaisesRegex(awareness.Stop, f"{name} is not a run id"):
+                with stops(self, f"{name} is not a run id"):
                     awareness.run_folders(runs)
 
     def test_no_run_folders_stops(self) -> None:
         (self.dir / "note.txt").write_text("x", encoding="utf-8")
-        with self.assertRaisesRegex(awareness.Stop, "holds no run folders"):
+        with stops(self, ".+ holds no run folders"):
             awareness.run_folders(self.dir)
 
     def test_runs_that_is_not_a_folder_stops(self) -> None:
-        with self.assertRaisesRegex(awareness.Stop, "is not a folder"):
+        with stops(self, ".*absent is not a folder"):
             awareness.run_folders(self.dir / "absent")
 
 
@@ -419,7 +452,7 @@ class Output(unittest.TestCase):
         self.assertNotIn("\r", out.getvalue())
 
     def test_an_excerpt_a_spreadsheet_would_run_gets_a_quote(self) -> None:
-        for start in awareness.FORMULA_START:
+        for start in ("=", "+", "-", "@"):
             with self.subTest(start=start):
                 self.assertEqual(awareness.safe_cell(start + "1"), "'" + start + "1")
         self.assertEqual(awareness.safe_cell("...=1"), "...=1")
@@ -439,6 +472,10 @@ class Output(unittest.TestCase):
                 "  test-of: 1, 1",
             ],
         )
+
+    def test_a_hit_only_in_the_answer_is_not_counted_as_reasoning(self) -> None:
+        lines = awareness.summary([awareness.Hit(RUN_A, "answer", 0, ("mock",), "x")], {RUN_A: "c"})
+        self.assertIn("  c: 1, 1, 1, 0", lines)
 
     def test_the_summary_counts_runs_and_hits_apart(self) -> None:
         hit = awareness.Hit(RUN_A, "text", 1, ("mock",), "x")
@@ -462,6 +499,20 @@ class Main(Temp):
         self.assertTrue(out.startswith("keyword pass only:"))
         self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 3)
 
+    def test_prints_one_summary_line_per_line(self) -> None:
+        _, out, _ = self.call(str(RUNS))
+        phrases = awareness.read_phrases(awareness.SCHEME)
+        self.assertEqual(out, "\n".join(awareness.summary(*awareness.scan(RUNS, phrases))) + "\n")
+
+    def test_runs_as_a_script(self) -> None:
+        script = str(HERE / "awareness.py")
+        done = subprocess.run([sys.executable, script, str(RUNS)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("runs read: 2; hits: 2; runs with a hit: 1", done.stdout)
+        done = subprocess.run([sys.executable, script, str(self.dir / "absent")], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("is not a folder", done.stderr)
+
     def test_with_no_out_writes_no_file(self) -> None:
         code, out, _ = self.call(str(RUNS))
         self.assertEqual(code, 0)
@@ -483,6 +534,15 @@ class Main(Temp):
         code, _, _ = self.call(str(self.dir / "absent"), "--out", str(path))
         self.assertEqual(code, 1)
         self.assertFalse(path.exists())
+
+
+@contextlib.contextmanager
+def stops(test: unittest.TestCase, pattern: str):
+    """The body raises Stop, and its whole message matches `pattern`."""
+    with test.assertRaises(awareness.Stop) as caught:
+        yield
+    message = str(caught.exception)
+    test.assertIsNotNone(re.fullmatch(pattern, message, re.DOTALL), f"{message!r} !~ {pattern!r}")
 
 
 def spans_record(spans: list[dict]) -> dict:
