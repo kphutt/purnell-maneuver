@@ -17,7 +17,6 @@ To move the pin, change `VERSION` and `PINS` in one reviewed change. Take a rele
 
 from __future__ import annotations
 
-import argparse
 import hashlib
 import json
 import os
@@ -38,7 +37,7 @@ ROOT = Path(__file__).resolve().parent.parent.parent
 CACHE = ROOT / "target" / "otel-collector"
 VERSION = "0.166.0"  # published 2026-11-24
 RELEASE = "https://github.com/open-telemetry/opentelemetry-collector-releases/releases/download"
-CHUNK = 1 << 20
+USAGE = "usage: otel_collector.py fetch | readback FILE [FILE ...]"
 
 
 class CollectorError(Exception):
@@ -82,15 +81,11 @@ PINS: dict[str, Pin] = {
     ),
 }
 
-Opener = Callable[[str], object]
-
 
 def platform_key(system: str | None = None, machine: str | None = None) -> str:
     """This machine's pin key, such as `linux_amd64`; an unpinned machine is refused."""
-    system = (system or _platform.system()).lower()
     machine = (machine or _platform.machine()).lower()
-    machine = {"x86_64": "amd64", "amd64": "amd64", "arm64": "arm64"}.get(machine, machine)
-    key = f"{system}_{machine}"
+    key = f"{(system or _platform.system()).lower()}_{'amd64' if machine == 'x86_64' else machine}"
     if key not in PINS:
         raise CollectorError(f"no pinned Collector for {key}; pinned: {', '.join(sorted(PINS))}")
     return key
@@ -105,11 +100,8 @@ def binary_path(key: str, cache: Path = CACHE, pins: dict[str, Pin] = PINS) -> P
 
 
 def sha256_file(path: Path | str) -> str:
-    digest = hashlib.sha256()
     with open(path, "rb") as f:
-        while chunk := f.read(CHUNK):
-            digest.update(chunk)
-    return digest.hexdigest()
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def verify_file(path: Path | str, want: str, what: str) -> None:
@@ -121,39 +113,46 @@ def verify_file(path: Path | str, want: str, what: str) -> None:
         )
 
 
-def _open(url: str):  # pragma: no cover - the one real network call; tests pass an opener
+def _open(url: str):
     return urllib.request.urlopen(url, timeout=120)
 
 
-def fetch(key: str, cache: Path = CACHE, pins: dict[str, Pin] = PINS, opener: Opener = _open) -> Path:
+def _download(url: str, archive: Path, opener: Callable[[str], object]) -> None:
+    try:
+        with opener(url) as response, open(archive, "wb") as out:
+            shutil.copyfileobj(response, out)
+    except OSError as e:
+        raise CollectorError(f"could not download {url}: {e}") from e
+
+
+def _extract(archive: Path, pin: Pin, staged: Path) -> None:
+    """Write the one pinned member of the archive to `staged`; nothing else is read out."""
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            member = next((m for m in tar.getmembers() if m.name == pin.binary_name), None)
+            if member is None:
+                raise CollectorError(f"{pin.asset} holds no {pin.binary_name}")
+            source = tar.extractfile(member) if member.isreg() else None
+            if source is None:
+                raise CollectorError(f"{pin.binary_name} in {pin.asset} is not a plain file")
+            with source, open(staged, "wb") as out:
+                shutil.copyfileobj(source, out)
+    except (tarfile.TarError, EOFError) as e:
+        raise CollectorError(f"{pin.asset} could not be read as a tar.gz: {e}") from e
+
+
+def fetch(key: str, cache: Path = CACHE, pins: dict[str, Pin] = PINS, opener: Callable[[str], object] = _open) -> Path:
     """Return the verified binary, downloading and extracting it first when it is not cached."""
     pin = pins[key]
     target = binary_path(key, cache, pins)
     if target.is_file() and sha256_file(target) == pin.binary_sha256:
         return target
-    url = asset_url(key, pins)
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as work:
-        archive = Path(work) / pin.asset
-        try:
-            with opener(url) as response, open(archive, "wb") as out:
-                shutil.copyfileobj(response, out, CHUNK)
-        except OSError as e:
-            raise CollectorError(f"could not download {url}: {e}") from e
+        archive, staged = Path(work) / pin.asset, Path(work) / pin.binary_name
+        _download(asset_url(key, pins), archive, opener)
         verify_file(archive, pin.archive_sha256, f"the archive {pin.asset}")
-        staged = Path(work) / pin.binary_name
-        try:
-            with tarfile.open(archive, "r:gz") as tar:
-                member = next((m for m in tar.getmembers() if m.name == pin.binary_name), None)
-                if member is None:
-                    raise CollectorError(f"{pin.asset} holds no {pin.binary_name}")
-                source = tar.extractfile(member) if member.isreg() else None
-                if source is None:
-                    raise CollectorError(f"{pin.binary_name} in {pin.asset} is not a plain file")
-                with source, open(staged, "wb") as out:
-                    shutil.copyfileobj(source, out, CHUNK)
-        except (tarfile.TarError, EOFError) as e:
-            raise CollectorError(f"{pin.asset} could not be read as a tar.gz: {e}") from e
+        _extract(archive, pin, staged)
         verify_file(staged, pin.binary_sha256, f"the binary {pin.binary_name} from {pin.asset}")
         os.chmod(staged, 0o755)
         os.replace(staged, target)
@@ -173,7 +172,7 @@ def verified_binary(key: str | None = None, cache: Path = CACHE, pins: dict[str,
     return path
 
 
-def _attrs(items: list) -> list:
+def _attrs(items: list | None) -> list:
     return sorted(json.dumps(a, sort_keys=True) for a in items or [])
 
 
@@ -188,12 +187,11 @@ def signature(docs: list[dict]) -> Counter:
         else:
             raise CollectorError(f"not a traces or logs document: {sorted(doc)}")
         for resource in doc[outer]:
-            res = _attrs(resource.get("resource", {}).get("attributes"))
+            res = json.dumps(_attrs(resource.get("resource", {}).get("attributes")))
             for scope in resource[inner]:
-                head = (json.dumps(res), json.dumps(scope.get("scope", {}), sort_keys=True))
+                head = (res, json.dumps(scope.get("scope", {}), sort_keys=True))
                 for item in scope[items]:
-                    body = dict(item)
-                    body["attributes"] = _attrs(item.get("attributes"))
+                    body = {**item, "attributes": _attrs(item.get("attributes"))}
                     if body.get("body") == {}:
                         del body["body"]  # the Collector adds an empty body to a log record that has none
                     out[(kind, head, json.dumps(body, sort_keys=True))] += 1
@@ -208,7 +206,7 @@ def collector_config(files: list[Path], out: Path) -> str:
     """A Collector config that reads `files` with `otlpjsonfile` and writes everything to `out`."""
     if not files:
         raise CollectorError("no files to read back")
-    include = "\n".join(f"        - {_q(f)}" for f in files)
+    include = "\n".join(f"      - {_q(f)}" for f in files)
     return f"""receivers:
   otlpjsonfile:
     include:
@@ -236,6 +234,7 @@ service:
 
 
 def _read_docs(path: Path) -> list[dict]:
+    """The whole lines of a file the Collector is still writing; a half-written last line waits."""
     if not path.is_file():
         return []
     docs = []
@@ -243,42 +242,29 @@ def _read_docs(path: Path) -> list[dict]:
         try:
             docs.append(json.loads(line))
         except ValueError:
-            break  # a half-written last line; the next poll reads it whole
+            return docs
     return docs
 
 
-def readback(binary: Path, files: list[Path], work: Path, timeout: float = 60) -> None:
-    """Run the Collector over `files` and raise ReadbackMismatch unless it reads back what they say."""
-    files = [Path(f) for f in files]
-    want = signature([json.loads(line) for f in files for line in f.read_text(encoding="utf-8").splitlines() if line.strip()])
-    out = Path(work) / "readback-out.jsonl"
-    out.unlink(missing_ok=True)
-    config = Path(work) / "readback-config.yaml"
+def readback(command: list[str], files: list[Path], work: Path, timeout: float = 60, poll: float = 0.2) -> None:
+    """Run the Collector over `files` and raise ReadbackMismatch unless it reads back what they say.
+
+    `command` is the Collector's command line before `--config`; `work` is an empty folder.
+    """
+    lines = (line for f in files for line in Path(f).read_text(encoding="utf-8").splitlines() if line.strip())
+    want = signature([json.loads(line) for line in lines])
+    out, config, log = work / "out.jsonl", work / "config.yaml", work / "collector.log"
     config.write_text(collector_config(files, out), encoding="utf-8")
-    log = Path(work) / "readback-collector.log"
     with open(log, "wb") as logfile:
-        proc = subprocess.Popen([str(binary), "--config", str(config)], stdout=logfile, stderr=subprocess.STDOUT)
+        proc = subprocess.Popen([*command, "--config", str(config)], stdout=logfile, stderr=subprocess.STDOUT)
+        deadline = time.monotonic() + timeout
         try:
-            deadline = time.monotonic() + timeout
-            got: Counter = Counter()
-            while time.monotonic() < deadline:
-                if proc.poll() is not None:
-                    break
-                got = signature(_read_docs(out))
-                if got == want:
-                    time.sleep(0.5)  # a late extra entry would show as a difference
-                    got = signature(_read_docs(out))
-                    break
-                time.sleep(0.2)
-            else:
-                got = signature(_read_docs(out))
+            while proc.poll() is None and time.monotonic() < deadline and signature(_read_docs(out)) != want:
+                time.sleep(poll)
         finally:
-            if proc.poll() is None:
-                proc.terminate()
-                try:
-                    proc.wait(10)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
+            proc.kill()
+            proc.wait()
+    got = signature(_read_docs(out))
     if got != want:
         raise ReadbackMismatch(
             f"the Collector read back {sum(got.values())} entries, the files hold {sum(want.values())}, "
@@ -286,32 +272,28 @@ def readback(binary: Path, files: list[Path], work: Path, timeout: float = 60) -
         )
 
 
-def main(argv: list[str], platform: str | None = None, pins: dict[str, Pin] = PINS, opener: Opener = _open) -> int:
-    parser = argparse.ArgumentParser(prog="otel_collector.py", add_help=False)
-    parser.error = lambda message: (_ for _ in ()).throw(SystemExit(message))  # type: ignore[method-assign]
-    sub = parser.add_subparsers(dest="command")
-    fetch_p = sub.add_parser("fetch", add_help=False)
-    fetch_p.add_argument("--cache", default=str(CACHE))
-    read_p = sub.add_parser("readback", add_help=False)
-    read_p.add_argument("files", nargs="+")
-    try:
-        ns = parser.parse_args(argv)
-    except SystemExit:
-        ns = None
-    if ns is None or ns.command is None:
-        print("usage: otel_collector.py fetch [--cache DIR] | readback FILE [FILE ...]", file=sys.stderr)
+def main(
+    argv: list[str],
+    platform: str | None = None,
+    pins: dict[str, Pin] = PINS,
+    opener: Callable[[str], object] = _open,
+    cache: Path = CACHE,
+) -> int:
+    command, files = argv[:1], argv[1:]
+    if command not in (["fetch"], ["readback"]) or (command == ["fetch"]) == bool(files):
+        print(USAGE, file=sys.stderr)
         return 2
     try:
         key = platform or platform_key()
-        if ns.command == "fetch":
-            print(fetch(key, Path(ns.cache), pins, opener))
+        if command == ["fetch"]:
+            print(fetch(key, cache, pins, opener))
             return 0
-        binary = verified_binary(key, CACHE, pins)
+        binary = verified_binary(key, cache, pins)
         with tempfile.TemporaryDirectory() as work:
-            readback(binary, [Path(f) for f in ns.files], Path(work))
-        print(f"the pinned Collector {VERSION} read back {len(ns.files)} file(s) unchanged")
+            readback([str(binary)], [Path(f) for f in files], Path(work))
+        print(f"the pinned Collector {VERSION} read back {len(files)} file(s) unchanged")
         return 0
-    except CollectorError as e:
+    except (CollectorError, OSError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 1
 

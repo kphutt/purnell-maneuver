@@ -10,16 +10,22 @@ has not been fetched (`python lab/run_record/otel_collector.py fetch`).
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import hashlib
+import inspect
 import io
 import json
+import os
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -108,8 +114,10 @@ class PinTable(unittest.TestCase):
     def test_an_unpinned_platform_is_refused_by_name(self) -> None:
         with self.assertRaises(oc.CollectorError) as ctx:
             oc.platform_key("Linux", "aarch64")
-        self.assertIn("linux_aarch64", str(ctx.exception))
-        self.assertIn("darwin_arm64", str(ctx.exception))
+        self.assertEqual(
+            str(ctx.exception),
+            "no pinned Collector for linux_aarch64; pinned: darwin_arm64, linux_amd64, windows_amd64",
+        )
 
 
 class Hashing(Tmp):
@@ -128,12 +136,11 @@ class Hashing(Tmp):
         path.write_bytes(b"x")
         with self.assertRaises(oc.ChecksumMismatch) as ctx:
             oc.verify_file(path, sha(b"y"), "the archive")
-        text = str(ctx.exception)
-        self.assertIn("the archive", text)
-        self.assertIn(sha(b"x"), text)
-        self.assertIn(sha(b"y"), text)
-        self.assertIn("SHA-256", text)
-        self.assertIn(str(path), text)
+        self.assertEqual(
+            str(ctx.exception),
+            f"the archive SHA-256 is {sha(b'x')}, pinned {sha(b'y')}: {path}. Refusing to use it. "
+            "If you trust the new file, change the pin in lab/run_record/otel_collector.py in a reviewed change.",
+        )
 
 
 class Fetch(Tmp):
@@ -152,11 +159,12 @@ class Fetch(Tmp):
         self.assertEqual(path, oc.binary_path("linux_amd64", self.tmp / "cache", {"linux_amd64": pin_for(archive)}))
         self.assertEqual(opener.urls, [oc.asset_url("linux_amd64", {"linux_amd64": pin_for(archive)})])
 
-    @unittest.skipIf(sys.platform == "win32", "Windows has no execute bit")
-    def test_the_extracted_binary_is_executable(self) -> None:
+    def test_the_extracted_binary_is_made_executable(self) -> None:
         archive = self.archive()
-        path = self.fetch(archive, pin_for(archive))
-        self.assertTrue(path.stat().st_mode & 0o100)
+        with mock.patch("os.chmod") as chmod:
+            self.fetch(archive, pin_for(archive))
+        (path, mode), _ = chmod.call_args
+        self.assertEqual((Path(path).name, mode), ("otelcol-contrib", 0o755))
 
     def test_a_wrong_archive_checksum_fails_and_leaves_nothing(self) -> None:
         archive = self.archive()
@@ -165,9 +173,7 @@ class Fetch(Tmp):
         with self.assertRaises(oc.ChecksumMismatch) as ctx:
             self.fetch(archive, bad)
         text = str(ctx.exception)
-        self.assertIn("archive", text)
-        self.assertIn(sha(archive), text)
-        self.assertIn("0" * 64, text)
+        self.assertTrue(text.startswith(f"the archive fake.tar.gz SHA-256 is {sha(archive)}, pinned {'0' * 64}: "), text)
         cache = self.tmp / "cache"
         self.assertEqual([p for p in cache.rglob("*") if p.is_file()] if cache.exists() else [], [])
 
@@ -176,7 +182,8 @@ class Fetch(Tmp):
         pin = oc.Pin("fake.tar.gz", sha(archive), "otelcol-contrib", sha(BINARY))
         with self.assertRaises(oc.ChecksumMismatch) as ctx:
             self.fetch(archive, pin)
-        self.assertIn("binary", str(ctx.exception))
+        self.assertTrue(str(ctx.exception).startswith(
+            f"the binary otelcol-contrib from fake.tar.gz SHA-256 is {sha(b'tampered')}, pinned {sha(BINARY)}: "))
         cache = self.tmp / "cache"
         self.assertEqual([p for p in cache.rglob("*") if p.is_file()] if cache.exists() else [], [])
 
@@ -184,7 +191,7 @@ class Fetch(Tmp):
         archive = make_archive([("LICENSE", b"x", None)])
         with self.assertRaises(oc.CollectorError) as ctx:
             self.fetch(archive, pin_for(archive))
-        self.assertIn("otelcol-contrib", str(ctx.exception))
+        self.assertEqual(str(ctx.exception), "fake.tar.gz holds no otelcol-contrib")
 
     def test_only_the_named_member_is_extracted(self) -> None:
         archive = make_archive([
@@ -200,7 +207,13 @@ class Fetch(Tmp):
         archive = make_archive([("otelcol-contrib", b"", tarfile.SYMTYPE)])
         with self.assertRaises(oc.CollectorError) as ctx:
             self.fetch(archive, pin_for(archive))
-        self.assertIn("not a plain file", str(ctx.exception))
+        self.assertEqual(str(ctx.exception), "otelcol-contrib in fake.tar.gz is not a plain file")
+
+    def test_bytes_that_are_not_a_tar_gz_are_refused(self) -> None:
+        junk = b"not a tar"
+        with self.assertRaises(oc.CollectorError) as ctx:
+            self.fetch(junk, pin_for(junk))
+        self.assertTrue(str(ctx.exception).startswith("fake.tar.gz could not be read as a tar.gz: "), str(ctx.exception))
 
     def test_a_download_failure_is_a_clear_error(self) -> None:
         def broken(url: str):
@@ -208,8 +221,7 @@ class Fetch(Tmp):
 
         with self.assertRaises(oc.CollectorError) as ctx:
             oc.fetch("linux_amd64", self.tmp / "cache", opener=broken)
-        self.assertIn(oc.asset_url("linux_amd64"), str(ctx.exception))
-        self.assertIn("no route", str(ctx.exception))
+        self.assertEqual(str(ctx.exception), f"could not download {oc.asset_url('linux_amd64')}: no route")
 
     def test_a_second_fetch_downloads_nothing(self) -> None:
         archive = self.archive()
@@ -248,13 +260,45 @@ class Use(Tmp):
         oc.binary_path("linux_amd64", cache, pins).write_bytes(b"swapped")
         with self.assertRaises(oc.ChecksumMismatch) as ctx:
             oc.verified_binary("linux_amd64", cache, pins)
-        self.assertIn("binary", str(ctx.exception))
-        self.assertIn("fetch", str(ctx.exception))
+        want = sha(BINARY)
+        self.assertEqual(
+            str(ctx.exception),
+            f"the binary otelcol-contrib SHA-256 is {sha(b'swapped')}, pinned {want}: {oc.binary_path('linux_amd64', cache, pins)}. "
+            "Refusing to use it. If you trust the new file, change the pin in lab/run_record/otel_collector.py in a reviewed change."
+            " Delete it and run: python lab/run_record/otel_collector.py fetch",
+        )
+
+    def test_the_platform_defaults_to_this_machines(self) -> None:
+        cache, pins = self.cached()
+        with mock.patch.object(oc, "platform_key", return_value="linux_amd64"):
+            self.assertEqual(oc.verified_binary(cache=cache, pins=pins), oc.binary_path("linux_amd64", cache, pins))
 
     def test_a_missing_binary_says_to_fetch_it(self) -> None:
         with self.assertRaises(oc.CollectorError) as ctx:
             oc.verified_binary("linux_amd64", self.tmp / "cache", {"linux_amd64": pin_for(b"x")})
-        self.assertIn("otel_collector.py fetch", str(ctx.exception))
+        want = oc.binary_path("linux_amd64", self.tmp / "cache", {"linux_amd64": pin_for(b"x")})
+        self.assertEqual(
+            str(ctx.exception),
+            f"the pinned Collector is not fetched: python lab/run_record/otel_collector.py fetch ({want})",
+        )
+
+
+class Script(unittest.TestCase):
+    """The file run as a program, the way the lab and the notes name it."""
+
+    def run_script(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(HERE / "otel_collector.py"), *args],
+                              capture_output=True, text=True, timeout=60)
+
+    def test_no_arguments_print_the_usage_and_exit_2(self) -> None:
+        done = self.run_script()
+        self.assertEqual((done.returncode, done.stdout, done.stderr), (2, "", oc.USAGE + chr(10)))
+
+    def test_a_readback_of_a_missing_file_exits_1_with_an_error_line(self) -> None:
+        done = self.run_script("readback", str(HERE / "no-such-file.jsonl"))
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout, "")
+        self.assertTrue(done.stderr.startswith("error: "), done.stderr)
 
 
 class Cli(Tmp):
@@ -264,40 +308,79 @@ class Cli(Tmp):
             code = oc.main(argv, **kw)
         return code, out.getvalue(), err.getvalue()
 
-    def test_fetch_prints_the_path_and_exits_0(self) -> None:
-        archive = make_archive([("otelcol-contrib", BINARY, None)])
-        pins = {"linux_amd64": pin_for(archive)}
-        code, out, err = self.run_cli(
-            ["fetch", "--cache", str(self.tmp / "c")], platform="linux_amd64", pins=pins, opener=Opener(archive)
-        )
-        self.assertEqual((code, err), (0, ""))
-        self.assertEqual(out.strip(), str(self.tmp / "c" / oc.VERSION / "linux_amd64" / "otelcol-contrib"))
-
-    def test_fetch_exits_1_and_says_why_on_a_wrong_checksum(self) -> None:
+    def fetch_kw(self, pin_changes: dict | None = None) -> dict:
         archive = make_archive([("otelcol-contrib", BINARY, None)])
         pin = pin_for(archive)
-        bad = oc.Pin(pin.asset, "f" * 64, pin.binary_name, pin.binary_sha256)
-        code, out, err = self.run_cli(
-            ["fetch", "--cache", str(self.tmp / "c")], platform="linux_amd64", pins={"linux_amd64": bad}, opener=Opener(archive)
-        )
-        self.assertEqual(code, 1)
-        self.assertEqual(out, "")
-        self.assertIn("SHA-256", err)
-        self.assertIn("f" * 64, err)
+        if pin_changes:
+            pin = oc.Pin(**{**pin.__dict__, **pin_changes})
+        return dict(platform="linux_amd64", pins={"linux_amd64": pin}, opener=Opener(archive), cache=self.tmp / "c")
 
-    def test_a_usage_error_exits_2(self) -> None:
-        code, _, err = self.run_cli([])
-        self.assertEqual(code, 2)
-        self.assertIn("usage", err)
-        code, _, _ = self.run_cli(["nonsense"])
-        self.assertEqual(code, 2)
+    def test_fetch_prints_the_path_and_exits_0(self) -> None:
+        code, out, err = self.run_cli(["fetch"], **self.fetch_kw())
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"{self.tmp / 'c' / oc.VERSION / 'linux_amd64' / 'otelcol-contrib'}\n")
+
+    def test_fetch_exits_1_and_says_why_on_a_wrong_checksum(self) -> None:
+        kw = self.fetch_kw({"archive_sha256": "f" * 64})
+        code, out, err = self.run_cli(["fetch"], **kw)
+        self.assertEqual((code, out), (1, ""))
+        self.assertTrue(err.startswith("error: the archive fake.tar.gz SHA-256 is "), err)
+        self.assertIn(", pinned " + "f" * 64 + ": ", err)
+
+    def test_the_platform_defaults_to_this_machines(self) -> None:
+        kw = self.fetch_kw()
+        kw["pins"] = {oc.platform_key(): kw["pins"]["linux_amd64"]}
+        del kw["platform"]
+        code, out, _ = self.run_cli(["fetch"], **kw)
+        self.assertEqual(code, 0)
+        self.assertIn(oc.platform_key(), out)
+
+    def test_an_unpinned_machine_exits_1(self) -> None:
+        with mock.patch.object(oc, "platform_key", side_effect=oc.CollectorError("nope")):
+            code, out, err = self.run_cli(["fetch"])
+        self.assertEqual((code, out, err), (1, "", "error: nope\n"))
+
+    def test_usage_errors_exit_2_with_the_usage_line(self) -> None:
+        for argv in ([], ["nonsense"], ["fetch", "x"], ["readback"], ["--cache", "x"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.run_cli(argv), (2, "", oc.USAGE + "\n"))
+        self.assertEqual(oc.USAGE, "usage: otel_collector.py fetch | readback FILE [FILE ...]")
+
+    def test_readback_checks_the_binary_then_runs_it_on_every_file(self) -> None:
+        kw = self.fetch_kw()
+        self.run_cli(["fetch"], **kw)
+        with mock.patch.object(oc, "readback") as rb:
+            code, out, err = self.run_cli(["readback", "a.jsonl", "b.jsonl"], **kw)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, f"the pinned Collector {oc.VERSION} read back 2 file(s) unchanged\n")
+        (command, files, work), _ = rb.call_args
+        self.assertEqual(command, [str(self.tmp / "c" / oc.VERSION / "linux_amd64" / "otelcol-contrib")])
+        self.assertEqual(files, [Path("a.jsonl"), Path("b.jsonl")])
+        self.assertIsInstance(work, Path)
+
+    def test_readback_refuses_a_changed_binary(self) -> None:
+        kw = self.fetch_kw()
+        self.run_cli(["fetch"], **kw)
+        oc.binary_path("linux_amd64", kw["cache"], kw["pins"]).write_bytes(b"swapped")
+        with mock.patch.object(oc, "readback") as rb:
+            code, _, err = self.run_cli(["readback", "a.jsonl"], **kw)
+        self.assertEqual(code, 1)
+        self.assertIn("SHA-256", err)
+        rb.assert_not_called()
+
+    def test_a_readback_mismatch_exits_1(self) -> None:
+        kw = self.fetch_kw()
+        self.run_cli(["fetch"], **kw)
+        with mock.patch.object(oc, "readback", side_effect=oc.ReadbackMismatch("differ")):
+            code, out, err = self.run_cli(["readback", "a.jsonl"], **kw)
+        self.assertEqual((code, out, err), (1, "", "error: differ\n"))
 
 
 def span_doc(span_id: str = "00f067aa0ba902b7", name: str = "GET", value: object = "403") -> dict:
     return {"resourceSpans": [{
         "resource": {"attributes": [{"key": "purnell.run.id", "value": {"stringValue": RUN_ID}},
                                     {"key": "service.name", "value": {"stringValue": "gate"}}]},
-        "scopeSpans": [{"scope": {"name": "gate"}, "spans": [{
+        "scopeSpans": [{"scope": {"name": "gate", "version": "1"}, "spans": [{
             "traceId": RUN_ID, "spanId": span_id, "name": name, "kind": 2,
             "startTimeUnixNano": "1", "endTimeUnixNano": "2",
             "attributes": [{"key": "a", "value": {"intValue": value}}, {"key": "b", "value": {"stringValue": "x"}}],
@@ -308,7 +391,7 @@ def span_doc(span_id: str = "00f067aa0ba902b7", name: str = "GET", value: object
 def log_doc(event: str = "purnell.decision") -> dict:
     return {"resourceLogs": [{
         "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "gate"}}]},
-        "scopeLogs": [{"scope": {"name": "gate"}, "logRecords": [{
+        "scopeLogs": [{"scope": {"name": "gate", "version": "1"}, "logRecords": [{
             "timeUnixNano": "5", "eventName": event, "severityNumber": 9, "traceId": RUN_ID,
             "spanId": "00f067aa0ba902b7",
             "attributes": [{"key": "k", "value": {"stringValue": "v"}}],
@@ -329,6 +412,22 @@ class Signatures(unittest.TestCase):
         b["resourceSpans"][0]["resource"]["attributes"].reverse()
         b["resourceSpans"][0]["scopeSpans"][0]["spans"][0]["attributes"].reverse()
         self.assertEqual(oc.signature([a, log_doc()]), oc.signature([log_doc(), b]))
+
+    def test_key_order_inside_every_object_does_not_matter(self) -> None:
+        def reversed_keys(value):
+            if isinstance(value, dict):
+                return {k: reversed_keys(v) for k, v in reversed(list(value.items()))}
+            if isinstance(value, list):
+                return [reversed_keys(v) for v in value]
+            return value
+
+        for doc in (span_doc(), log_doc()):
+            self.assertEqual(oc.signature([doc]), oc.signature([reversed_keys(doc)]))
+
+    def test_a_missing_resource_or_attributes_is_the_same_as_an_empty_one(self) -> None:
+        bare = {"resourceSpans": [{"scopeSpans": [{"spans": [{"name": "x"}]}]}]}
+        empty = {"resourceSpans": [{"resource": {}, "scopeSpans": [{"scope": {}, "spans": [{"name": "x", "attributes": []}]}]}]}
+        self.assertEqual(oc.signature([bare]), oc.signature([empty]))
 
     def test_one_document_with_two_spans_equals_two_documents(self) -> None:
         one, two = span_doc("00f067aa0ba902b7"), span_doc("00f067aa0ba902b8")
@@ -364,30 +463,52 @@ class Signatures(unittest.TestCase):
         self.assertNotEqual(oc.signature([span_doc()]), oc.signature([other]))
 
     def test_an_unknown_document_is_an_error(self) -> None:
-        with self.assertRaises(oc.CollectorError):
+        with self.assertRaises(oc.CollectorError) as ctx:
             oc.signature([{"resourceMetrics": []}])
+        self.assertEqual(str(ctx.exception), "not a traces or logs document: ['resourceMetrics']")
+
+
+CONFIG = """receivers:
+  otlpjsonfile:
+    include:
+      - "/a/traces.jsonl"
+      - "/b/logs.jsonl"
+    start_at: beginning
+    include_file_name: false
+exporters:
+  file:
+    path: "/o/out.jsonl"
+    flush_interval: 100ms
+service:
+  telemetry:
+    metrics:
+      level: none
+    logs:
+      level: error
+  pipelines:
+    traces:
+      receivers: [otlpjsonfile]
+      exporters: [file]
+    logs:
+      receivers: [otlpjsonfile]
+      exporters: [file]
+"""
 
 
 class Config(unittest.TestCase):
     def test_the_config_reads_the_files_from_the_start_and_writes_one_output(self) -> None:
         text = oc.collector_config([Path("/a/traces.jsonl"), Path("/b/logs.jsonl")], Path("/o/out.jsonl"))
-        self.assertIn("otlpjsonfile:", text)
-        self.assertIn("start_at: beginning", text)
-        self.assertIn('"/a/traces.jsonl"', text)
-        self.assertIn('"/b/logs.jsonl"', text)
-        self.assertIn('path: "/o/out.jsonl"', text)
-        self.assertIn("include_file_name: false", text)  # the receiver would add an attribute to every entry
-        self.assertIn("traces:", text)
-        self.assertIn("logs:", text)
-        self.assertIn("level: none", text)  # no port opened for the Collector's own metrics
+        self.assertEqual(text, CONFIG)
 
     def test_windows_paths_use_forward_slashes(self) -> None:
         text = oc.collector_config([Path("C:/x/traces.jsonl")], Path("C:/o/out.jsonl"))
         self.assertNotIn("\\", text)
+        self.assertIn('- "C:/x/traces.jsonl"', text)
 
     def test_no_files_is_an_error(self) -> None:
-        with self.assertRaises(oc.CollectorError):
+        with self.assertRaises(oc.CollectorError) as ctx:
             oc.collector_config([], Path("/o/out.jsonl"))
+        self.assertEqual(str(ctx.exception), "no files to read back")
 
 
 def doc_examples() -> list[dict]:
@@ -402,52 +523,204 @@ class Examples(unittest.TestCase):
         self.assertEqual(kinds, ["resourceLogs", "resourceSpans"])
 
 
+FAKE = r"""
+import os, re, sys, time
+config = open(sys.argv[sys.argv.index("--config") + 1], encoding="utf-8").read()
+inputs = re.findall(r'^\s+- "(.*)"$', config, re.M)
+out = re.search(r'path: "(.*)"', config).group(1)
+mode = os.environ["FAKE_MODE"]
+lines = [l for f in inputs for l in open(f, encoding="utf-8").read().splitlines() if l.strip()]
+if mode == "exit":
+    sys.exit(3)
+if mode == "drop":
+    lines = lines[:-1]
+if mode == "extra":
+    lines = lines + lines[:1]
+if mode == "half":
+    lines = lines[:-1] + [lines[-1][:10]]
+if mode != "silent":
+    with open(out, "w", encoding="utf-8") as f:
+        f.write("".join(l + "\n" for l in lines))
+time.sleep(8)
+"""
+
+
+class Readback(Tmp):
+    """`readback` against a stand-in Collector that copies its input files, or fails in one way."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.fake = self.tmp / "fake.py"
+        self.fake.write_text(FAKE, encoding="utf-8")
+        self.work = self.tmp / "work"
+        self.work.mkdir()
+        self.traces = self.tmp / "traces.jsonl"
+        self.traces.write_text(
+            json.dumps(span_doc("00f067aa0ba902b7")) + "\n\n" + json.dumps(span_doc("00f067aa0ba902b8")) + "\n",
+            encoding="utf-8",
+        )
+
+        self.procs: list[subprocess.Popen] = []
+        real = subprocess.Popen
+
+        def spy(*args, **kwargs):
+            proc = real(*args, **kwargs)
+            self.procs.append(proc)
+            return proc
+
+        real_sleep, looks = time.sleep, []
+
+        def guarded_sleep(seconds: float) -> None:
+            looks.append(seconds)
+            if len(looks) > 200:
+                raise AssertionError("the wait never ended")
+            real_sleep(seconds)
+
+        self.sleep = mock.Mock(side_effect=guarded_sleep)
+        for target, new in (("subprocess.Popen", spy), ("time.sleep", self.sleep)):
+            patcher = mock.patch(target, new)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.addCleanup(self.stop_all)
+
+    def stop_all(self) -> None:
+        """Whatever the code under test left running must not outlive the test."""
+        for proc in self.procs:
+            proc.kill()
+            proc.wait()
+
+    def assert_stopped(self) -> None:
+        self.assertEqual(len(self.procs), 1)
+        self.assertIsNotNone(self.procs[0].poll())
+
+    def run_readback(self, mode: str, timeout: float = 20) -> None:
+        with mock.patch.dict(os.environ, {"FAKE_MODE": mode}):
+            oc.readback([sys.executable, str(self.fake)], [self.traces], self.work, timeout=timeout, poll=0.05)
+        self.assert_stopped()
+
+    def mismatch(self, mode: str) -> str:
+        with self.assertRaises(oc.ReadbackMismatch) as ctx:
+            self.run_readback(mode, timeout=1.5)
+        self.assert_stopped()
+        return str(ctx.exception)
+
+    def test_a_faithful_collector_passes_and_is_stopped(self) -> None:
+        self.run_readback("copy")
+        self.assertEqual(sorted(p.name for p in self.work.iterdir()), ["collector.log", "config.yaml", "out.jsonl"])
+        self.assertEqual((self.work / "config.yaml").read_text(encoding="utf-8"),
+                         oc.collector_config([self.traces], self.work / "out.jsonl"))
+
+    def test_it_returns_as_soon_as_the_output_matches(self) -> None:
+        started = time.monotonic()
+        self.run_readback("copy", timeout=6)
+        self.assertLess(time.monotonic() - started, 4)  # the stand-in would run 8 seconds if left alone
+
+    def test_a_dropped_entry_is_a_mismatch_with_both_counts_and_the_files(self) -> None:
+        text = self.mismatch("drop")
+        self.assertEqual(
+            text,
+            "the Collector read back 1 entries, the files hold 2, or their contents differ; "
+            f"see {self.work / 'collector.log'} and {self.work / 'out.jsonl'}",
+        )
+
+    def test_an_extra_entry_is_a_mismatch(self) -> None:
+        self.assertIn("read back 3 entries, the files hold 2", self.mismatch("extra"))
+
+    def test_a_half_written_last_line_is_not_counted(self) -> None:
+        self.assertIn("read back 1 entries, the files hold 2", self.mismatch("half"))
+
+    def test_a_silent_collector_is_a_mismatch_after_the_timeout(self) -> None:
+        started = time.monotonic()
+        self.assertIn("read back 0 entries", self.mismatch("silent"))
+        self.assertGreaterEqual(time.monotonic() - started, 1.4)
+        self.assertLess(time.monotonic() - started, 6)
+
+    def test_a_collector_that_exits_ends_the_wait_at_once(self) -> None:
+        started = time.monotonic()
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "exit"}), self.assertRaises(oc.ReadbackMismatch):
+            oc.readback([sys.executable, str(self.fake)], [self.traces], self.work, timeout=5, poll=0.05)
+        self.assert_stopped()
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_it_sleeps_the_poll_interval_between_looks(self) -> None:
+        self.mismatch("silent")
+        self.assertIn(mock.call(0.05), self.sleep.call_args_list)
+
+    def test_the_defaults(self) -> None:
+        params = inspect.signature(oc.readback).parameters
+        self.assertEqual((params["timeout"].default, params["poll"].default), (60, 0.2))
+
+    def test_two_files_are_read_together(self) -> None:
+        logs = self.tmp / "logs.jsonl"
+        logs.write_text(json.dumps(log_doc()) + "\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
+            oc.readback([sys.executable, str(self.fake)], [self.traces, logs], self.work, timeout=20, poll=0.05)
+
+
+class ReadDocs(Tmp):
+    def test_a_missing_file_has_no_documents(self) -> None:
+        self.assertEqual(oc._read_docs(self.tmp / "none.jsonl"), [])
+
+    def test_whole_lines_are_read_and_a_broken_one_stops_the_read(self) -> None:
+        path = self.tmp / "f.jsonl"
+        path.write_text('{"a":1}\n{"b":2}\n{"c"\n{"d":4}\n', encoding="utf-8")
+        self.assertEqual(oc._read_docs(path), [{"a": 1}, {"b": 2}])
+
+
+class Plumbing(unittest.TestCase):
+    def test_the_cache_is_under_the_repos_target_folder(self) -> None:
+        self.assertEqual(oc.CACHE, ROOT / "target" / "otel-collector")
+        self.assertTrue((oc.ROOT / "Cargo.toml").is_file())
+
+    def test_a_pin_cannot_change(self) -> None:
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            oc.PINS["linux_amd64"].asset = "x"  # type: ignore[misc]
+
+    def test_the_download_asks_for_the_url_with_a_timeout(self) -> None:
+        with mock.patch("urllib.request.urlopen", return_value="response") as urlopen:
+            self.assertEqual(oc._open("https://example.test/x"), "response")
+        urlopen.assert_called_once_with("https://example.test/x", timeout=120)
+
+    def test_the_default_platform_is_this_machines(self) -> None:
+        with mock.patch.object(oc._platform, "system", return_value="Linux"), \
+                mock.patch.object(oc._platform, "machine", return_value="x86_64"):
+            self.assertEqual(oc.platform_key(), "linux_amd64")
+            self.assertEqual(oc.platform_key("Darwin", "arm64"), "darwin_arm64")
+            self.assertEqual(oc.platform_key(machine="arm64", system="Darwin"), "darwin_arm64")
+
+
 def pinned_binary() -> Path | None:
     try:
-        return oc.verified_binary(oc.platform_key())
+        return oc.verified_binary(oc.platform_key(), CACHE_FOR_TESTS)
     except oc.CollectorError:
         return None
+
+
+CACHE_FOR_TESTS = oc.CACHE
 
 
 @unittest.skipIf(pinned_binary() is None, "the pinned Collector is not fetched: python lab/run_record/otel_collector.py fetch")
 class RealCollector(Tmp):
     """The pinned Collector's `otlpjsonfile` receiver reads our files back unchanged."""
 
-    def readback(self, docs: list[dict], name: str = "in.jsonl") -> None:
-        path = self.tmp / name
-        path.write_text("".join(json.dumps(d, separators=(",", ":")) + "\n" for d in docs), encoding="utf-8")
-        oc.readback(pinned_binary(), [path], self.tmp, timeout=60)
+    def readback(self, path: Path, work: Path | None = None) -> None:
+        work = work or self.tmp / "work"
+        work.mkdir(exist_ok=True)
+        oc.readback([str(pinned_binary())], [path], work, timeout=60)
 
     def test_the_design_docs_examples_read_back(self) -> None:
-        self.readback(doc_examples())
+        path = self.tmp / "in.jsonl"
+        path.write_text("".join(json.dumps(d, separators=(",", ":")) + "\n" for d in doc_examples()), encoding="utf-8")
+        self.readback(path)
 
     def test_every_file_of_the_hand_made_run_folder_reads_back(self) -> None:
         for name in ("traces.jsonl", "logs.jsonl"):
-            docs = [json.loads(line) for line in (EXAMPLE / name).read_text(encoding="utf-8").splitlines()]
-            self.assertTrue(docs)
+            self.assertTrue((EXAMPLE / name).read_text(encoding="utf-8").strip())
             work = self.tmp / name.split(".")[0]
             work.mkdir()
             path = work / name
             shutil.copy(EXAMPLE / name, path)
-            oc.readback(pinned_binary(), [path], work, timeout=60)
-
-    def test_a_changed_file_is_caught(self) -> None:
-        path = self.tmp / "in.jsonl"
-        doc = span_doc()
-        path.write_text(json.dumps(doc) + "\n", encoding="utf-8")
-        real = oc.signature
-        calls = []
-
-        def wrong(docs):
-            calls.append(1)
-            return real(docs) if len(calls) == 1 else real([span_doc(value="999")])
-
-        oc.signature = wrong
-        try:
-            with self.assertRaises(oc.ReadbackMismatch):
-                oc.readback(pinned_binary(), [path], self.tmp, timeout=8)
-        finally:
-            oc.signature = real
+            self.readback(path, work)
 
     def test_the_agent_loops_spans_read_back(self) -> None:
         import test_agent_loop as tal  # noqa: PLC0415
@@ -465,7 +738,7 @@ class RealCollector(Tmp):
         try:
             run.runTest()
             self.assertGreaterEqual(len(run.spans()), 3)
-            oc.readback(pinned_binary(), [run.traces], self.tmp, timeout=60)
+            self.readback(run.traces)
         finally:
             run.doCleanups()
 
