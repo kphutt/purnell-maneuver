@@ -82,10 +82,33 @@ the policy name is `srt`. The rule is `allow_list`, `deny_list`, `not_listed` or
 `purnell.input.sha256` hashes `host:port` as srt passed them, as UTF-8, or the whole request
 line when it was not one host and port. An entry has no `spanId`, since srt writes no span.
 
-The decider matches the host as srt passes it. For a plain-HTTP request srt has already
-parsed the URL with Node's `URL`, which lower-cases the host and rewrites some IPv4 spellings, such as
-`127.1`, to `127.0.0.1`. How a CONNECT or SOCKS host arrives was not measured, so another
-spelling of a listed address there is refused rather than matched.
+### What the agent sees
+
+The agent must see what srt said before the decider existed, when srt decided with its own
+lists, so the decider changes the records and nothing else. Two things keep that true:
+
+- **The refusal text is srt's own.** The decider answers a refusal with srt 0.0.83's text
+  for the same case, from `filterNetworkRequest` in `dist/sandbox/sandbox-manager.js`:
+  "host is on the deny list" for a deny-list match, and "host is not on the allow list" for
+  anything else. The detailed reasons above go in the decision-log entry only. A plain-HTTP
+  refusal is `403 Forbidden` with the `X-Proxy-Error: blocked-by-allowlist` header and the
+  body "Connection blocked by network allowlist" (`dist/sandbox/http-proxy.js`), whatever the
+  reason. A CONNECT refusal has the same header and body, and carries the reason as its status
+  phrase, such as `403 host is on the deny list`. A SOCKS refusal is reply code 2, with no text.
+- **The host is matched as srt matched it.** `sandbox.mjs` passes the decider srt's own
+  canonical spelling of the host, from srt's `canonicalizeHost` (`dist/sandbox/parent-proxy.js`,
+  read from the pinned file, since the package does not export it), and the decider matches its
+  rules on that. So `127.1`, `2130706433` or a trailing dot get the answer srt gave them.
+
+How each host reaches the decider was measured under the pinned srt: a CONNECT or SOCKS host
+arrives as the client wrote it, such as `127.1`, and a plain-HTTP host arrives as Node's URL
+parser spelled it, such as `127.0.0.1` for `127.1` or `127.0.0.1.`. The entry hashes the host
+as it arrived.
+
+`test_the_agent_gets_the_answers_srt_gave_before_the_decider` in `test_decider.py` sends the
+same requests under srt's own command line and under `sandbox.mjs`, over plain HTTP, CONNECT
+and SOCKS, to a denied, an unlisted and an allowed address, some in odd spellings, and checks
+that every answer is byte for byte the same, apart from the `Date` header.
 
 ### What srt refuses before it asks
 

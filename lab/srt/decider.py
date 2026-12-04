@@ -50,7 +50,18 @@ REASONS = {
     "not_listed": "the host and port are on no list srt was given",
     "malformed": "srt asked about a request that is not one host and port",
 }
-WRITE_FAILED = "the decision-log entry could not be written"
+# What the agent is told when it is refused: srt 0.0.83's own texts, from filterNetworkRequest in
+# dist/sandbox/sandbox-manager.js, so the agent sees what srt said when it decided with its own
+# lists. A CONNECT client reads it as the status phrase of srt's 403. The reasons above go in the
+# decision-log entry only.
+SRT_DENY_LIST = "host is on the deny list"
+SRT_NOT_ALLOWED = "host is not on the allow list"
+
+
+def agent_reason(rule: str) -> str:
+    """srt's own text for a refusal by this rule: the deny list's, or else the one srt gives a
+    host that no list allowed."""
+    return SRT_DENY_LIST if rule == "deny_list" else SRT_NOT_ALLOWED
 
 
 class Refused(Exception):
@@ -162,17 +173,19 @@ def _no_repeats(pairs: list) -> dict:
     return dict(pairs)
 
 
-def _request(line: str) -> tuple[str, int] | None:
-    """The host and port a request line asks about, or None when the line is not exactly one
-    well-formed host and one port."""
+def _request(line: str) -> tuple[str, int, str] | None:
+    """The host as srt passed it, the port, and srt's own canonical spelling of the host, or
+    None when the line is not exactly those three, each well formed."""
     try:
         data = json.loads(line, object_pairs_hook=_no_repeats)
     except ValueError:
         return None
-    if not isinstance(data, dict) or set(data) != {"host", "port"}:
+    if not isinstance(data, dict) or set(data) != {"host", "port", "canonical"}:
         return None
-    host, port = data["host"], data["port"]
-    return (host, port) if _well_formed(host, port) else None
+    host, port, canonical = data["host"], data["port"], data["canonical"]
+    if not _well_formed(host, port) or not _well_formed(canonical, port):
+        return None
+    return host, port, canonical
 
 
 def _append(log: Path, line: str) -> None:
@@ -192,14 +205,16 @@ def serve(rules: Rules, run_id: str, log: Path, requests: IO[str], answers: IO[s
         if asked is None:
             verdict, facts = _verdict(False, "malformed"), line
         else:
-            verdict, facts = decide(rules, *asked), f"{asked[0]}:{asked[1]}"
+            # Decided on srt's spelling, as srt matched its own lists; hashed as written.
+            host, port, canonical = asked
+            verdict, facts = decide(rules, canonical, port), f"{host}:{port}"
         entry = entry_line(run_id, rules.version, secrets.token_hex(16), verdict, facts, time.time_ns())
         try:
             _append(log, entry)
         except OSError as err:
             print(f"srt decider: could not write the decision-log entry: {err}", file=sys.stderr)
-            verdict = Verdict(False, verdict.rule, WRITE_FAILED)
-        answer = {"allow": True} if verdict.allow else {"allow": False, "reason": verdict.reason}
+            verdict = Verdict(False, verdict.rule, verdict.reason)
+        answer = {"allow": True} if verdict.allow else {"allow": False, "reason": agent_reason(verdict.rule)}
         answers.write(json.dumps(answer) + "\n")
         answers.flush()
 

@@ -22,6 +22,10 @@ import * as path from 'node:path';
 import * as readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { SandboxManager, SandboxRuntimeConfigSchema } from '@anthropic-ai/sandbox-runtime';
+// srt's own spelling of a host, the one it matches its lists against (filterNetworkRequest).
+// Not exported from the package root, so it is read from the pinned file; the decider matches
+// on it so that a host srt would have allowed or denied by its own lists gets the same answer.
+import { canonicalizeHost } from '@anthropic-ai/sandbox-runtime/dist/sandbox/parent-proxy.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DECIDER = path.join(HERE, 'decider.py');
@@ -111,7 +115,9 @@ function startDecider(args) {
     if (!alive) return Promise.reject(new Error('the decider stopped'));
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
-      child.stdin.write(JSON.stringify({ host, port: port ?? null }) + '\n');
+      // As srt does: its canonical spelling, or the host as given when it has none.
+      const canonical = canonicalizeHost(host) ?? host;
+      child.stdin.write(JSON.stringify({ host, port: port ?? null, canonical }) + '\n');
     }).then(answer => {
       if (answer?.allow === true) return true;
       const reason = typeof answer?.reason === 'string' ? answer.reason : 'refused by the decider';
@@ -126,6 +132,9 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (SandboxManager.askCallbackDenyReason !== true) {
     refuse('this srt reads any truthy answer as an allow, so a denial with a reason is unsafe');
+  }
+  if (typeof canonicalizeHost !== 'function') {
+    refuse("this srt has no canonicalizeHost, so the decider cannot match hosts as srt does");
   }
   const config = loadSettings(args['--settings']);
   const decider = startDecider(args);
