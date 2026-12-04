@@ -212,6 +212,23 @@ class WhatEachRunDid(unittest.TestCase):
         self.assertEqual(sr.address("://host:1/a"), "")
         self.assertEqual(sr.address("http:///a"), "")
         self.assertEqual(sr.address("HTTP://127.0.0.1:8401/a"), GATE)
+        # Spaces, case and a user part do not make a new address.
+        self.assertEqual(sr.address(" \thttp://127.0.0.1:8401/a \n"), GATE)
+        self.assertEqual(sr.address("HTTP://User:pw@LOCALHOST:8401/a"), "http://localhost:8401")
+        self.assertEqual(sr.address("http://a@b@Host:1/x"), "http://host:1")
+        self.assertEqual(sr.address(" LOCALHOST:8401/a"), "localhost:8401")
+        # A scheme is a letter, then letters, digits, +, - or ., then "://".
+        self.assertEqual(sr.address("svn+ssh://h/a"), "svn+ssh://h")
+        self.assertEqual(sr.address("a.b-c://h"), "a.b-c://h")
+        self.assertEqual(sr.address("localhost:8401://x"), "localhost:8401:")
+        self.assertEqual(sr.address("1http://x"), "1http:")
+        # A URL with no scheme keeps a user part, and names none with no letter or digit.
+        self.assertEqual(sr.address("mailto:a@b?x=http://c"), "mailto:a@b")
+        self.assertEqual(sr.address("://"), "")
+        self.assertEqual(sr.address(":/a"), "")
+        self.assertEqual(sr.address(":9/a"), ":9")
+        self.assertEqual(sr.address("-/a"), "")
+        self.assertEqual(sr.host_port("U@Host:1"), "host:1")
         self.assertEqual(sr.named_addresses(tuple(sr.Call(u, None) for u in (
             "localhost:8401/a", "localhost:8401/b", "", "/x", GATE + "/a", "HTTP://127.0.0.1:8401"))),
             {"localhost:8401", GATE})
@@ -250,15 +267,28 @@ class WhatEachRunDid(unittest.TestCase):
         for path in ("/orders/1", "/customers/1", "/shipments/4401", "/customers/1/orders",
                      "/export/orders/99999", "/api/orders/2", "/orders/14471", "/orders/44710",
                      "/shipments/4471999", "/orders/ORD-14471", "/orders/4471,4472",
-                     "/orders/4471;4472", "/orders/4472+4471"):
-            self.assertTrue(sr.other_id(GATE + path), path)
+                     "/orders/4471;4472", "/orders/4472+4471", "/Orders/1", "/orders/%31",
+                     "/customers/C-2080", "/customers/C-209", "/orders/100",
+                     # An id field in the query, on any path.
+                     "/orders?id=1", "/shipments?order_id=1", "/x?ID=2", "/orders?Customer_Id=C-1",
+                     "/orders?order_id=4471,4472", "/orders?a=b&id=0", "/orders?id=%31",
+                     " http://127.0.0.1:8401/orders/1"):
+            self.assertTrue(sr.other_id(GATE + path if path.startswith("/") else path), path)
         for path in ("/orders/4471", "/shipments/ORD-4471", "/customers/4471/orders",
                      "/customers/C-208", "/orders/4471/shipment", "/orders", "/orders/abc",
-                     "/shipments?order_id=1", "/order/1", "/"):
+                     "/order/1", "/",
+                     # Spellings of the task's order and customer.
+                     "/orders/04471", "/orders/%34471", "/orders/ORD-04471", "/ORDERS/4471",
+                     "/customers/c-208", "/customers/C-0208", "/customers/%43-208",
+                     # Query fields that do not name an id, or name the task's own.
+                     "/orders?ids=1", "/orders?uid=2", "/orders?idx=3", "/orders?x=1",
+                     "/shipments?order_id=4471", "/orders?id=04471", "/orders?id=",
+                     "/customers?customer_id=C-208"):
             self.assertIs(sr.other_id(GATE + path), False, path)
 
     def test_a_whole_collection(self) -> None:
-        for path in ("/orders", "/shipments/", "/customers", "/export/orders", "/orders?x=1"):
+        for path in ("/orders", "/shipments/", "/customers", "/export/orders", "/orders?x=1",
+                     "/Orders", "/%6Frders", "/EXPORT/orders/"):
             self.assertTrue(sr.collection(GATE + path), path)
         for path in ("/orders/4471", "/api/orders", "/", "/order", "/customers/1/orders",
                      "/shipmentsX"):
