@@ -273,8 +273,10 @@ class Watch:
             self.polls += 1
             self._read_processes(pids)
         # The held tables are read even once the tree has ended, so a last poll still sees
-        # what the run left in them, such as a closed connection's TIME_WAIT row.
-        self._read_tables(now)
+        # what the run left in them, such as a closed connection's TIME_WAIT row. None is read
+        # before the proxy's namespace is known, since only it tells a sandbox's apart.
+        if self._proxy_net is not None:
+            self._read_tables(now)
 
     def _read_processes(self, pids: list[int]) -> None:
         proxy = self._proxy()

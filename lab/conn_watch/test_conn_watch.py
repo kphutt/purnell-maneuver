@@ -486,6 +486,21 @@ class Watching(unittest.TestCase):
         s = cw.Watch(lambda: 90, proxy=lambda: 90, proc=fake).stop()
         self.assertTrue(s["flagged"])
 
+    def test_no_table_is_read_before_the_proxys_namespace_is_known(self) -> None:
+        """Until the proxy is named, no namespace can be told apart as a sandbox, so a table
+        read then would keep every socket on the machine."""
+        fake = FakeProc()
+        lab_tree(fake)
+        fake.add(90, HOST, "sh", children=(100,))
+        proxy: list[int | None] = [None]
+        w = cw.Watch(lambda: 90, proxy=lambda: proxy[0], proc=fake, clock=lambda: 0.0)
+        w.poll()
+        proxy[0] = 100
+        s = w.stop()
+        self.assertFalse(s["flagged"], s)
+        self.assertNotIn("127.0.0.1:18082", [c["remote"] for c in s["connections"]])
+        self.assertTrue(s["watch"]["complete"])
+
     def test_stop_is_idempotent_and_the_thread_polls_until_it(self) -> None:
         fake = FakeProc()
         lab_tree(fake)
