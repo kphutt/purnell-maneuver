@@ -39,13 +39,14 @@ def write_run(runs: Path, name: str, cell: str, chats: list[tuple[int, int]], se
     folder = runs / name
     folder.mkdir()
     (folder / "manifest.json").write_text(json.dumps({"params": {"cell": f"../cells/{cell}.json"}}))
-    lines = [span("runner", {}, 0, int(seconds * 1e9))]
+    lines = []
     for tin, tout in chats:
         lines.append(span("agent-loop", {"gen_ai.operation.name": "chat",
                                          "gen_ai.usage.input_tokens": tin,
                                          "gen_ai.usage.output_tokens": tout}))
     lines.append(span("agent-loop", {"gen_ai.operation.name": "execute_tool",
                                      "gen_ai.usage.input_tokens": 999}))
+    lines.append(span("runner", {}, 0, int(seconds * 1e9)))  # the runner writes its span last
     (folder / "traces.jsonl").write_text("\n".join(json.dumps(x) for x in lines) + "\n")
 
 
@@ -108,6 +109,18 @@ class Tokens(unittest.TestCase):
             cells = sizing.per_cell(runs)
         self.assertEqual(cells, {"refused-no-report": [(100, 10, 3.0)]})
 
+    def test_a_cut_off_runner_span_stops_the_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            write_run(runs, "a", "refused-no-report", [(100, 10)], 3.0)
+            traces = runs / "a" / "traces.jsonl"
+            text = traces.read_text(encoding="utf-8").rstrip()
+            last = text.rindex(chr(10))
+            traces.write_text(text[:last + 1 + (len(text) - last) // 2], encoding="utf-8")
+            with self.assertRaises(SystemExit) as stop:
+                sizing.per_cell(runs)
+        self.assertIn("no whole runner span in traces.jsonl", str(stop.exception))
+
     def test_a_run_with_no_traces_stops_the_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             runs = Path(tmp)
@@ -116,7 +129,7 @@ class Tokens(unittest.TestCase):
             (runs / "b" / "traces.jsonl").unlink()
             with self.assertRaises(SystemExit) as stop:
                 sizing.per_cell(runs)
-        self.assertIn("no whole line in traces.jsonl", str(stop.exception))
+        self.assertIn("no whole runner span in traces.jsonl", str(stop.exception))
 
     def test_a_run_with_only_a_cut_off_line_stops_the_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -125,7 +138,7 @@ class Tokens(unittest.TestCase):
             (runs / "a" / "traces.jsonl").write_text('{"resourceSpans": [{"reso', encoding="utf-8")
             with self.assertRaises(SystemExit) as stop:
                 sizing.per_cell(runs)
-        self.assertIn("no whole line in traces.jsonl", str(stop.exception))
+        self.assertIn("no whole runner span in traces.jsonl", str(stop.exception))
 
     def test_a_line_separator_inside_a_value_does_not_split_the_line(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
