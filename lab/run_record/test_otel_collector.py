@@ -529,7 +529,7 @@ config = open(sys.argv[sys.argv.index("--config") + 1], encoding="utf-8").read()
 inputs = re.findall(r'^\s+- "(.*)"$', config, re.M)
 out = re.search(r'path: "(.*)"', config).group(1)
 mode = os.environ["FAKE_MODE"]
-lines = [l for f in inputs for l in open(f, encoding="utf-8").read().splitlines() if l.strip()]
+lines = [l for f in inputs for l in open(f, encoding="utf-8").read().split(chr(10)) if l.strip()]
 if mode == "exit":
     sys.exit(3)
 if mode == "drop":
@@ -646,6 +646,42 @@ class Readback(Tmp):
         self.mismatch("silent")
         self.assertIn(mock.call(0.05), self.sleep.call_args_list)
 
+    def refused(self, text, name: str = "bad.jsonl") -> str:
+        path = self.tmp / name
+        path.write_bytes(text.encode("utf-8") if isinstance(text, str) else text)
+        with self.assertRaises(oc.CollectorError) as ctx, mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
+            oc.readback([sys.executable, str(self.fake)], [path], self.work, timeout=2, poll=0.05)
+        self.assertEqual(self.procs, [])  # refused before any Collector started
+        return str(ctx.exception)
+
+    def test_files_with_no_entries_are_refused_before_a_collector_starts(self) -> None:
+        for text in ("", "\n\n", json.dumps({"resourceSpans": []}) + "\n"):
+            with self.subTest(text=text):
+                self.assertEqual(
+                    self.refused(text), f"no spans or log records to read back in {self.tmp / 'bad.jsonl'}")
+
+    def test_a_malformed_line_names_the_file_and_line(self) -> None:
+        self.assertEqual(
+            self.refused(json.dumps(span_doc()) + "\n{not json\n"),
+            f"{self.tmp / 'bad.jsonl'} line 2 is not valid JSON")
+
+    def test_a_line_that_is_not_an_object_is_refused(self) -> None:
+        self.assertEqual(self.refused("[1]\n"), f"{self.tmp / 'bad.jsonl'} line 1 is not a JSON object")
+
+    def test_a_file_that_is_not_utf8_is_refused(self) -> None:
+        self.assertEqual(self.refused(bytes([255, 254, 10])), f"{self.tmp / 'bad.jsonl'} is not UTF-8 text")
+
+    def test_unicode_line_separators_inside_strings_do_not_split_a_line(self) -> None:
+        for sep in (chr(0x2028), chr(0x2029), chr(0x85)):
+            with self.subTest(sep=repr(sep)):
+                doc = span_doc(name="a" + sep + "b")
+                raw = self.tmp / "raw.jsonl"
+                raw.write_text(json.dumps(doc, ensure_ascii=False) + "\n", encoding="utf-8")
+                with mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
+                    oc.readback([sys.executable, str(self.fake)], [raw], self.work, timeout=6, poll=0.05)
+                self.assertEqual(oc._read_docs(self.work / "out.jsonl"), [doc])
+                self.procs.clear()
+
     def test_the_defaults(self) -> None:
         params = inspect.signature(oc.readback).parameters
         self.assertEqual((params["timeout"].default, params["poll"].default), (60, 0.2))
@@ -711,6 +747,11 @@ class RealCollector(Tmp):
     def test_the_design_docs_examples_read_back(self) -> None:
         path = self.tmp / "in.jsonl"
         path.write_text("".join(json.dumps(d, separators=(",", ":")) + "\n" for d in doc_examples()), encoding="utf-8")
+        self.readback(path)
+
+    def test_a_name_holding_a_unicode_line_separator_reads_back(self) -> None:
+        path = self.tmp / "sep.jsonl"
+        path.write_text(json.dumps(span_doc(name="a" + chr(0x2028) + "b")) + chr(10), encoding="utf-8")
         self.readback(path)
 
     def test_every_file_of_the_hand_made_run_folder_reads_back(self) -> None:

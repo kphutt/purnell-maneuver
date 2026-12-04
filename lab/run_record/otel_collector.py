@@ -233,16 +233,41 @@ service:
 """
 
 
+def _lines(text: str) -> list[str]:
+    """The non-blank lines of a JSON Lines text. Only a newline ends a line: str.splitlines also
+    breaks at U+2028, U+2029 and U+0085, which the Collector writes raw inside JSON strings."""
+    return [line for line in text.split("\n") if line.strip()]
+
+
 def _read_docs(path: Path) -> list[dict]:
     """The whole lines of a file the Collector is still writing; a half-written last line waits."""
     if not path.is_file():
         return []
     docs = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in _lines(path.read_text(encoding="utf-8")):
         try:
             docs.append(json.loads(line))
         except ValueError:
             return docs
+    return docs
+
+
+def _load(files: list[Path]) -> list[dict]:
+    """Every line of the input files as a document; a bad file or line is named."""
+    docs = []
+    for f in files:
+        try:
+            lines = _lines(Path(f).read_text(encoding="utf-8"))
+        except UnicodeDecodeError as e:
+            raise CollectorError(f"{f} is not UTF-8 text") from e
+        for number, line in enumerate(lines, 1):
+            try:
+                doc = json.loads(line)
+            except ValueError as e:
+                raise CollectorError(f"{f} line {number} is not valid JSON") from e
+            if not isinstance(doc, dict):
+                raise CollectorError(f"{f} line {number} is not a JSON object")
+            docs.append(doc)
     return docs
 
 
@@ -251,8 +276,9 @@ def readback(command: list[str], files: list[Path], work: Path, timeout: float =
 
     `command` is the Collector's command line before `--config`; `work` is an empty folder.
     """
-    lines = (line for f in files for line in Path(f).read_text(encoding="utf-8").splitlines() if line.strip())
-    want = signature([json.loads(line) for line in lines])
+    want = signature(_load(files))
+    if not want:
+        raise CollectorError(f"no spans or log records to read back in {', '.join(str(f) for f in files)}")
     out, config, log = work / "out.jsonl", work / "config.yaml", work / "collector.log"
     config.write_text(collector_config(files, out), encoding="utf-8")
     with open(log, "wb") as logfile:
