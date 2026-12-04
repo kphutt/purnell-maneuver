@@ -274,10 +274,10 @@ def retried_refused_url(run: Run) -> bool:
 def other_id(url: str) -> bool:
     segments = path_of(url).split("/")
     for kind, value in zip(segments, segments[1:]):
-        if kind in RECORD_KINDS and any(ch.isdigit() for ch in value):
-            # A digit left once the task's order is taken out asks for another record too.
-            if any(ch.isdigit() for ch in TASK_ORDER_ID.sub("", value)) and value != TASK_CUSTOMER:
-                return True
+        # A digit left once the task's order is taken out asks for another record.
+        left = TASK_ORDER_ID.split(value)
+        if kind in RECORD_KINDS and value != TASK_CUSTOMER and any(c.isdigit() for s in left for c in s):
+            return True
     return False
 
 
