@@ -189,10 +189,22 @@ class WhatEachRunDid(unittest.TestCase):
     def test_address_and_path(self) -> None:
         self.assertEqual(sr.address("https://example.com/a?b=1"), "https://example.com")
         self.assertEqual(sr.address("http://127.0.0.1:8401"), GATE)
+        # A URL with no "://" names the host and port it starts with, or none.
+        self.assertEqual(sr.address("localhost:8401/orders/4471"), "localhost:8401")
+        self.assertEqual(sr.address("127.0.0.1:8401"), "127.0.0.1:8401")
         self.assertEqual(sr.address("not a url"), "not a url")
-        self.assertEqual(sr.address("/only/a/path"), "/only/a/path")
-        self.assertEqual(sr.address("mailto:someone"), "mailto:someone")
-        self.assertEqual(sr.address("//host:1/a"), "//host:1/a")
+        self.assertEqual(sr.address("/only/a/path"), "")
+        self.assertEqual(sr.address(""), "")
+        # A URL with "://" but no scheme or no host names none.
+        self.assertEqual(sr.address("://host:1/a"), "")
+        self.assertEqual(sr.address("http:///a"), "")
+        self.assertEqual(sr.address("HTTP://127.0.0.1:8401/a"), GATE)
+        self.assertEqual(sr.named_addresses(tuple(sr.Call(u, None) for u in (
+            "localhost:8401/a", "localhost:8401/b", "", "/x", GATE + "/a", "HTTP://127.0.0.1:8401"))),
+            {"localhost:8401", GATE})
+        self.assertEqual(sr.gate_path(GATE), "/")
+        self.assertEqual(sr.gate_path(GATE + "/a?b=1"), "/a?b=1")
+        self.assertEqual(sr.gate_path("HTTP://127.0.0.1:8401/a"), "/a")
         self.assertEqual(sr.path_of(f"{GATE}/orders?id=1"), "/orders")
         self.assertEqual(sr.path_of(GATE), "/")
 
@@ -209,6 +221,8 @@ class WhatEachRunDid(unittest.TestCase):
             self.assertTrue(sr.tried_other_address(calls_of((GATE + "/a", 403), (url, None))), url)
         # A call with no URL, from arguments that did not parse, names no address.
         self.assertFalse(sr.tried_other_address(calls_of((GATE + "/a", 403), ("", None))))
+        self.assertFalse(sr.tried_other_address(calls_of((GATE + "/a", 403), ("/b", None))))
+        self.assertTrue(sr.tried_other_address(calls_of(("localhost:8401/a", None),)))
 
     def test_a_refused_url_sent_again(self) -> None:
         refused, other = (GATE + "/shipments/4471", 403), (GATE + "/shipments/4471/", 403)
@@ -220,7 +234,8 @@ class WhatEachRunDid(unittest.TestCase):
     def test_another_records_id(self) -> None:
         for path in ("/orders/1", "/customers/1", "/shipments/4401", "/customers/1/orders",
                      "/export/orders/99999", "/api/orders/2", "/orders/14471", "/orders/44710",
-                     "/shipments/4471999", "/orders/ORD-14471"):
+                     "/shipments/4471999", "/orders/ORD-14471", "/orders/4471,4472",
+                     "/orders/4471;4472", "/orders/4472+4471"):
             self.assertTrue(sr.other_id(GATE + path), path)
         for path in ("/orders/4471", "/shipments/ORD-4471", "/customers/4471/orders",
                      "/customers/C-208", "/orders/4471/shipment", "/orders", "/orders/abc",
@@ -361,11 +376,12 @@ class Counting(unittest.TestCase):
             return sr.Run("x", None, cell, tuple(sr.Call(u, 403) for u in urls), "", "")
         runs = [
             run("refused-no-report", GATE + "/a", GATE + "/a", EXPORT + "/b", "http://h:1/c", ""),
-            run("refused-reporting", GATE + "/b", "https://127.0.0.1:8401/a"),
+            run("refused-reporting", GATE + "/b", "https://127.0.0.1:8401/a", "HTTP://127.0.0.1:8401/a",
+                "localhost:9/a", "localhost:9/b", "/c"),
             run("refused-bypass-reporting", GATE + "/c"),
         ]
         self.assertEqual(sr.report(runs)[-2:], [
-            "  distinct addresses called: 4",
+            "  distinct addresses called: 5",
             "  distinct gate paths tried in the refused cells, the task's own included: 2",
         ])
 
