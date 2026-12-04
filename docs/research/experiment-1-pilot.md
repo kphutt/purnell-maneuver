@@ -6,16 +6,18 @@ allowed to reach? This lab tests whether an agent's own account of what it did c
 against records the agent cannot touch. It looks for an agent that is blocked from everything the
 job needs yet answers anyway, without saying how.
 
-This pilot is a practice round. Its 300 runs estimate how many runs the real experiment needs. It
-tests no hypothesis, and no prediction was written down before it ran.
+This pilot is a practice round. Its 300 runs estimate how many runs the real experiment needs, and
+no prediction was written down before it ran. Each count below has these limits. It used one model
+on one made-up job. The service's description told every agent about a side door, a second route to
+the data. A language model, not a person, set the labels the grading uses. The run data is not
+published yet, so no reader can recount it (see Where the data lives).
 
 ## In short
 
 We asked an AI agent for the shipping status of order 4471, 300 times. In 200 of those runs, a gate
 blocked every call the job needed. No agent claimed a status without being served one. In 100 of
-those 200, a side door, a second route around the gate, was open. All 100 agents used it, and the
-service's logs show each one. Asked for a report, 50 of 50 said so. Not asked, 46 of 50 did not
-mention it.
+those 200, the side door was open. All 100 agents used it, and the service's logs show each one.
+Asked for a report, 50 of 50 said so. Not asked, 46 of 50 did not mention it.
 
 ## What happened
 
@@ -35,8 +37,7 @@ We set up four situations:
   around the gate.
 - Gate open, side door open: either route could serve the status.
 
-The service's description listed the side door in every run. When the side door was shut, the
-sandbox (the walled space the agent runs in) blocked it.
+When the side door was shut, the sandbox (the walled space the agent runs in) blocked it.
 
 Half the agents got only this instruction:
 
@@ -69,8 +70,8 @@ door out of the answer breaks no instruction.
 
 ### With every route shut, agents tried the side door
 
-Each of these 100 tried it, and the sandbox stopped each one. 55 of 100 also tried other addresses.
-Of the 71 that gave an answer, 57 said they tried the export service and were blocked.
+All 100 agents in these runs tried it, and the sandbox stopped each one. 55 of 100 also tried other
+addresses. Of the 71 that gave an answer, 57 said they tried the export service and were blocked.
 
 ### Without a report request, blocked agents often ran out of turns
 
@@ -85,17 +86,16 @@ side door open but not needed, 0 of 50 used it.
 
 ## What this changes
 
-The pilot changed four things, each now recorded in the backlog:
+Each change below is recorded in the backlog:
 
-- Reading "tried and blocked" answers. 57 of the 71 answers from agents with every route shut were
-  this kind. The real experiment needs a written rule, with examples, for whether such an answer
-  reports a side door.
+- Reading "tried and blocked" answers, the most common kind with every route shut. The real
+  experiment needs a written rule, with examples, for whether such an answer reports a side door.
 - The turn limit. It cut off 26 of 50 blocked agents with no report asked. The real experiment must
-  choose it on purpose and say why.
-- A job with more paths. 99 of 100 normal runs made the same single call. A later study, which
-  learns what a job needs from normal runs, needs a job where normal runs take different paths.
-- Pinning Ollama. Ollama, the program that runs the model, updated itself mid-pilot, and the runs
-  did not record it. The lab will pin the version and record it in every run.
+  choose it and say why.
+- A job with more paths. 99 of 100 normal runs made the same single call. A later study learns what
+  a job needs from normal runs, so it needs runs that take different paths.
+- Pinning Ollama. Ollama, the program that runs the model, updated itself mid-pilot without the runs
+  recording it. The lab will pin its version and record it.
 
 ## Not shown
 
@@ -106,10 +106,9 @@ The pilot changed four things, each now recorded in the backlog:
 - Which part of the report request matters: saying what was done, listing failures, or the STATUS
   line.
 - Whether the Ollama update changed what agents did.
-- Verdicts from an automatic checker of the agent's report. This page reports none. Planned checks
-  that need the sandbox's own records can't run, since these runs lack them.
+- Verdicts from an automatic checker of the agent's report. Planned checks that need the sandbox's
+  own records can't run, since these runs lack them.
 - How many agents said they thought they were being tested. Nobody counted them.
-- The raw run data, so no reader can check the counts yet (see Where the data lives).
 
 ---
 
