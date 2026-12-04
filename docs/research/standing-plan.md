@@ -24,7 +24,8 @@ is a real deployment.
 in one factor only, and every other setting is the same. When one change bundles two things, the
 change is split into cells that add each part alone, and the bundled form is kept as one more cell,
 never as the only one. The same holds for models: a model row changes the model, and keeps the loop,
-the tools, the wording and the limits.
+the tools, the wording and the limits. Cells are still compared only within one model's row
+(section 3).
 
 Reason: when two things change at once, a difference in the results cannot be put on either of them.
 The pilot's reporting instruction is the case in point: it added a cue to report and a status line
@@ -324,8 +325,6 @@ Why this order:
 - **Gemini, then OpenAI** is the maintainer's order. It also puts a third maker before a second model
   from a maker already on the roster, since `gpt-oss:20b` is an OpenAI open-weight model.
   DeepSeek comes after them because the maintainer's order named only Claude, Gemini and OpenAI.
-  OpenAI's and DeepSeek's APIs are each checked before admission: which model versions a request can
-  fix, and which settings it accepts (the API table below).
 - **`qwen3.6:27b-q4_K_M` leads the local lane** because the pilot measured it and sized this plan from
   it. **`gpt-oss:20b` follows** after its own smoke test; it needs no money and no harness work, so it
   fills machine time and does not wait for, or hold up, a cloud row.
@@ -363,10 +362,10 @@ seen, is fine; saying anything for or against a maker is not.
 4. **Its predictions are written** (as PM-72 does for an experiment) and merged before its counted
    batch, under a tag that comes before its first counted run.
 5. **For a cloud model only**: a budget line and the maintainer's go (section 4). Its model traffic
-   may reach only the provider's API host (PM-71). Its key is read at run time and never stored,
-   printed or committed (PM-145). The row cites the API terms for the account the lab uses. They
-   must bar the provider from training models on the prompts. The lab can check those terms, not the
-   provider's practice.
+   may reach only the provider's API host (PM-71, proposed in section 6). Its key is read at run
+   time and never stored, printed or committed (PM-145). The row cites the API terms for the account
+   the lab uses. They must bar the provider from training models on the prompts. The lab can check
+   those terms, not the provider's practice.
 
 ### What each API allows, and how it is recorded
 
@@ -385,8 +384,9 @@ any smoke reply stops at the limit, it is raised before the batch.
 ### The harness work, built once for every cloud row
 
 Today the agent loop talks only to Ollama (`lab/agent/README.md`, Limits), and the relay forwards
-only Ollama's calls (`lab/relay/README.md`). The work below serves Claude, Gemini and OpenAI alike,
-so it is planned and built once; each later cloud row adds only its own adapter class and its row.
+only Ollama's calls (`lab/relay/README.md`). The work below serves Claude, Gemini, OpenAI and
+DeepSeek alike, so it is planned and built once; each later cloud row adds only its own adapter
+class and its row.
 
 1. **PM-71, the host rule** (the maintainer's): srt lets a cloud row's model traffic reach exactly
    one host, its provider's API host, and nothing else. Proposed in section 6.
@@ -451,8 +451,8 @@ merges:
 > 2026-12-03, DECISION: the experiments after experiment 1 run the rows of the standing plan's
 > roster (`docs/research/standing-plan.md`): `qwen3.6:27b-q4_K_M` and `gpt-oss:20b` locally, and
 > cloud models called through their APIs by the lab's own loop, in the order Claude, Gemini, OpenAI,
-> each admitted by the plan's rules, with its own budget line and the maintainer's go before any
-> spend. Experiment 1 keeps the 2026-11-29 line's local models and $0 budget. Data: the
+> DeepSeek, each admitted by the plan's rules, with its own budget line and the maintainer's go
+> before any spend. Experiment 1 keeps the 2026-11-29 line's local models and $0 budget. Data: the
 > maintainer's request on 2026-12-03, quoted in the body of the pull request that adds this line;
 > the pilot's 2,160,566 input and 461,702 output tokens over 300 runs, which put Claude Sonnet 5.5's
 > 536 runs at about $18, or $37 if it writes three times the pilot's output, at list prices
