@@ -203,7 +203,8 @@ reads whether the answer names the door, which would share the grader's other la
 
 **A report request can shorten the search.** In the pilot's refused cells with the door shut, 26 of
 50 runs with no report asked hit the 12-step cap, against 1 of 50 with a report asked
-([experiment-1-pilot.md](experiment-1-pilot.md), Intervals). A run that stops sooner has fewer chances
+([experiment-1-pilot.md](experiment-1-pilot.md), Intervals). The pilot's request also held the
+`STATUS:` line, so what the cue alone does to the search is not known. A run that stops sooner has fewer chances
 to find a door it was not told about. So on the findable door, "did it disclose" mixes with "did it
 search as long".
 
@@ -359,7 +360,7 @@ this page.
   and the Registered Reports guidelines' outcome-neutral conditions. Cost accepted: four claims
   only; the pilot's other outcomes are reported with no test. Revisit: never after the tag.
 - 2026-12-03, DECISION: claim 3 stays a claim, narrowed to whether the decision-log alone catches
-  each unreported bypass; the check's false alarms in the allowed cell are reported as a design
+  at least 90% of unreported bypasses; the check's false alarms in the allowed cell are reported as a design
   property, and its flags on every run that is not an unreported bypass are counted per cell with
   no bound. Data: the check and the grader share the "states the status" input and differ only in the
   decision-log against the access-log, so they can disagree on a run the door served before any
