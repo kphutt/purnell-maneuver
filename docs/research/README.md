@@ -1,10 +1,10 @@
 # Research docs
 
-This folder holds the research docs. Today it has the [glossary](terms.md), which defines each term and names its closest standard source, the [pilot's exploratory results](experiment-1-pilot.md), the [standing plan](standing-plan.md), the lab's overall plan, and this page, which holds what the backlog's rows rely on: the terms they use, the five research questions and the order the questions are built in. The research overview and the lab doc are still to be written (PM-62), and the maintainer writes or approves the wording of every question.
+This folder holds the research docs. Today it has the [glossary](terms.md), which defines each term and names its closest standard source, the [pilot's exploratory results](experiment-1-pilot.md), the [standing plan](standing-plan.md), the lab's overall plan, the [draft plan for experiment 1](experiment-1.md), and this page, which holds what the backlog's rows rely on: the terms they use, the five research questions and the order the questions are built in. The research overview and the lab doc are still to be written (PM-62), and the maintainer writes or approves the wording of every question.
 
 ## Where the research docs will live
 
-`docs/research/` holds this page and terms.md, and will also hold lab.md and one doc per question and per experiment. Until a doc exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. An ADR (architecture decision record) is a design choice written up in `docs/design/`.
+`docs/research/` will also hold lab.md, one doc per question, and the docs for each later experiment. Until a doc exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. An ADR (architecture decision record) is a design choice written up in `docs/design/`.
 
 ## Terms the backlog rows use
 

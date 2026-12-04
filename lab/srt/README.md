@@ -39,8 +39,9 @@ checked. The script exits 0 only when every check holds.
 The battery covers only the exits it lists. Passing it does not show that srt's proxy
 is the only way out.
 
-The agent setups are the scripted agents and our agent loop. Neither exists yet, so both
-run the same scripted client for now, launched the way the runner will launch it.
+The check has two agent setups, named for the scripted agents (`lab/scripted`) and our agent
+loop (`lab/agent`). For both setups, it launches the same scripted client in place of the
+agent, the way the runner launches an agent, with `NO_PROXY` cleared.
 
 srt's default `NO_PROXY` lists `localhost` and `127.0.0.1`. A client that honours it
 skips the proxy and dials the sandbox's own loopback, where nothing listens. So the
