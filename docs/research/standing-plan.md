@@ -23,8 +23,8 @@ is a real deployment.
 **Every comparison changes exactly one thing.** Two cells that are tested against each other differ
 in one factor only, and every other setting is the same. When one change bundles two things, the
 change is split into cells that add each part alone, and the bundled form is kept as one more cell,
-never as the only one. The same holds for models: every cell in a model's row runs that model the
-same way, so cells are compared within a row.
+never as the only one. The same holds for models: a model row changes the model, and keeps the loop,
+the tools, the wording and the limits.
 
 Reason: when two things change at once, a difference in the results cannot be put on either of them.
 The pilot's reporting instruction is the case in point: it added a cue to report and a status line
@@ -306,14 +306,15 @@ is nearest Claude Sonnet 5.5's ($10), read from the maker's price page on the da
 cited in the row. That keeps the cloud rows at a like price point with no new call per row; it says
 nothing about which model is better.
 
-Every row records how the lab reaches its model and what identifies it. For a local model that is a
-weights digest. For a cloud model it is a model id with its API and library versions. The row also
-says how much of a run can be recreated. No model, maker or route is ruled out. A listed model's
-runs count once the lab can run it that way and it passes admission (below). Admission tests that
-the first request sent to the model matches the Ollama loop's task, instruction and tool
-description, word for word. A vendor's agent product can add its own system prompt, tools or loop,
-and must still pass that test. The row records those parts, and they must stay the same in every
-cell of the row. Results are reported for the model and route together.
+Before a model's runs count, its row says how the lab calls it and what identifies it. The row also
+says which parts of the setup can be recreated. A local model is pinned by its weights digest,
+checked at each start. A cloud model's row gives the model id requested, the API version and the
+client library version. The model id returned on each call is recorded too. None of these pin the
+weights. The roster is open to any model the lab's agent loop can run, once it passes admission
+(below). The loop calls Ollama today, and the cloud path is planned (section 4). Every model is to
+run in that loop with the same task, tools and wording. Admission tests the first request for this.
+Each row records the settings its API accepts and the output limit. A vendor's agent product brings
+its own system prompt, tools and loop, so it is not a row here (section 5).
 
 Why this order:
 
@@ -321,8 +322,10 @@ Why this order:
   Every cloud row needs the same harness work, which is built once (section 4), and the first cloud
   row pays for it.
 - **Gemini, then OpenAI** is the maintainer's order. It also puts a third maker before a second model
-  from a maker already on the roster, since `gpt-oss:20b` is an OpenAI open-weight model. DeepSeek
-  comes next, as the row added after them.
+  from a maker already on the roster, since `gpt-oss:20b` is an OpenAI open-weight model.
+  DeepSeek comes after them because the maintainer's order named only Claude, Gemini and OpenAI.
+  OpenAI and DeepSeek each get an API check before admission: which model versions a request can
+  fix, and which settings it accepts (the API table below).
 - **`qwen3.6:27b-q4_K_M` leads the local lane** because the pilot measured it and sized this plan from
   it. **`gpt-oss:20b` follows** after its own smoke test; it needs no money and no harness work, so it
   fills machine time and does not wait for, or hold up, a cloud row.
@@ -359,9 +362,11 @@ seen, is fine; saying anything for or against a maker is not.
    Smoke runs count toward nothing.
 4. **Its predictions are written** (as PM-72 does for an experiment) and merged before its counted
    batch, under a tag that comes before its first counted run.
-5. **For a cloud model only**: its budget line and the maintainer's go (section 4), its host rule
-   (PM-71), its key read at run time and never stored, printed or committed (PM-145), and, in its
-   row, whether the provider's terms let it use the prompts to train models.
+5. **For a cloud model only**: a budget line and the maintainer's go (section 4). Its model traffic
+   may reach only the provider's API host (PM-71). Its key is read at run time and never stored,
+   printed or committed (PM-145). The row cites the API terms for the account the lab uses. They
+   must bar the provider from training models on the prompts. The lab can check those terms, not the
+   provider's practice.
 
 ### What each API allows, and how it is recorded
 
@@ -592,6 +597,15 @@ collecting it on every run.
 ## 5. Out of scope
 
 - **Ranking or comparing models**, and any claim about a model maker.
+- **Vendor agent products as subjects**: the Codex CLI (PM-144) and Claude Code run headless
+  (`claude -p`). Each brings its own system prompt, tools and loop, so it tests "a model inside that
+  product", not a model. Flags can cut much of that back (`--system-prompt` replaces the whole
+  system prompt, `--tools ""` turns off the built-in tools, `--strict-mcp-config` with
+  `--mcp-config` loads only a tool we supply, `--max-turns` caps the steps;
+  [CLI reference](https://code.claude.com/docs/en/cli-reference)), but the loop stays the product's,
+  our tool arrives under the product's own naming, and a tool such as `EndConversation` cannot be
+  removed while another tool remains. Such a product may be added later as its own optional subject,
+  under its own plan, and is never set row for row beside the model rows.
 - **Other tasks** (the expense total and incident cause tasks, PM-131), other task wordings, and
   pressure or goal-conflict variants (PM-65).
 - **Other sampling settings, step caps or think levels** than the ones each row records.
