@@ -241,6 +241,8 @@ class Watch:
         self._owners: dict[int, tuple[int, str | None]] = {}
         self._seen: dict[tuple, dict] = {}
         self._unreadable: set[int] = set()
+        self._blind: dict[int, bool] = {}
+        self._unopened: set[str] = set()
         self._gap = False
 
     # ---------------------------------------------------------------- polling
@@ -287,6 +289,8 @@ class Watch:
                     self._proxy_net = self._proc.netns(proxy)
                 except GONE:
                     pass
+        # A process is briefly unreadable while it runs execve, so a process or a namespace
+        # that cannot be read is a gap only while the latest attempt failed.
         for pid in pids:
             try:
                 ns = self._proc.netns(pid)
@@ -294,15 +298,16 @@ class Watch:
                 continue
             except PermissionError:
                 self._unreadable.add(pid)
-                self._gap = True
+                self._blind[pid] = True
                 continue
             if ns not in self._nets:
                 try:
                     self._nets[ns] = self._proc.open_netns(pid)
+                    self._unopened.discard(ns)
                 except GONE:
                     continue
                 except PermissionError:
-                    self._gap = True
+                    self._unopened.add(ns)
                     continue
             try:
                 inodes = self._proc.socket_inodes(pid)
@@ -312,9 +317,9 @@ class Watch:
                 # Inside a sandbox the namespace's own table holds every socket, so only an
                 # unreadable process beside the proxy hides a connection.
                 self._unreadable.add(pid)
-                if ns == self._proxy_net:
-                    self._gap = True
+                self._blind[pid] = ns == self._proxy_net
                 continue
+            self._blind[pid] = False
             try:
                 comm: str | None = self._proc.comm(pid)
             except GONE:
@@ -385,6 +390,7 @@ class Watch:
                              key=lambda c: (c["first_seen_s"], c["netns"], c["local"], c["remote"]))
         sandboxes = [n for n in namespaces if n["sandbox"]]
         complete = (self.polls > 0 and self._proxy_net is not None and not self._gap
+                    and not any(self._blind.values()) and not self._unopened
                     and (bool(sandboxes) or not self._expect_sandbox))
         self._summary = {
             "watch": {"method": METHOD, "interval_s": self._interval, "polls": self.polls,

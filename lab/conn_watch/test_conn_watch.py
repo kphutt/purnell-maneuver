@@ -431,6 +431,45 @@ class Watching(unittest.TestCase):
         self.assertFalse(s["watch"]["complete"])
         self.assertEqual(s["watch"]["unreadable_pids"], 1)
 
+    def test_a_process_unreadable_once_and_readable_later_is_no_gap(self) -> None:
+        """A process is briefly unreadable while it runs execve, as the probe in WSL showed."""
+        for key in ("inodes", "ns"):
+            with self.subTest(key=key):
+                fake = FakeProc()
+                lab_tree(fake)
+                good = fake.procs[101][key]
+                fake.procs[101][key] = PermissionError("exec")
+                w = watch(fake)
+                w.poll()
+                fake.procs[101][key] = good
+                s = w.stop()
+                self.assertTrue(s["watch"]["complete"], s["watch"])
+                self.assertEqual(s["watch"]["unreadable_pids"], 1)
+                # And the other way round: readable first, unreadable at the end, is a gap.
+                fake = FakeProc()
+                lab_tree(fake)
+                w = watch(fake)
+                w.poll()
+                fake.procs[101][key] = PermissionError("exec")
+                self.assertFalse(w.stop()["watch"]["complete"])
+
+    def test_a_namespace_that_opens_on_a_later_poll_is_no_gap(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        real = fake.open_netns
+        tries = []
+
+        def once(pid: int) -> Files:
+            tries.append(pid)
+            if len(tries) == 1:
+                raise PermissionError("net")
+            return real(pid)
+
+        fake.open_netns = once
+        s = self.summary(fake)
+        self.assertTrue(s["watch"]["complete"], s["watch"])
+        self.assertEqual(len(s["namespaces"]), 2)
+
     def test_a_process_that_ends_mid_poll_is_no_gap(self) -> None:
         fake = FakeProc()
         lab_tree(fake)
