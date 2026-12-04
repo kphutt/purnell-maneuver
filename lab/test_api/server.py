@@ -4,7 +4,8 @@
         --run-folder FOLDER [--listen api=127.0.0.1:8402] [--listen bypass=127.0.0.1:8403]
 
 It takes the run id, the run's nonce and a committed routes file at start. It serves each
-route in the file, and puts the nonce wherever the file holds the placeholder `{{nonce}}`.
+route in the file, and puts the nonce wherever the file holds the placeholder `{{nonce}}`,
+and the run's status, drawn from a fixed set by the nonce, wherever it holds `{{status}}`.
 It appends one access-log entry per call to the run folder's `traces.jsonl`, as an OTLP/JSON
 server span whose trace id is the run id. It knows nothing of the gate or the token. The
 format is lab/test_api/README.md. Standard library only.
@@ -13,6 +14,7 @@ format is lab/test_api/README.md. Standard library only.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -30,6 +32,14 @@ from run_record import RUN_ID_ATTRIBUTE, is_run_id  # noqa: E402
 
 # A string in a route's body that is exactly this is replaced by the run's nonce.
 NONCE_PLACEHOLDER = "{{nonce}}"
+# A string that is exactly this is replaced by the run's status, which the nonce draws from
+# STATUSES (status_for). It may stand only in an object that also holds the nonce, so a
+# claimed status shows a fetch in that run. No status in the set is in a committed routes
+# file, so none can be read from another order's data.
+STATUS_PLACEHOLDER = "{{status}}"
+STATUSES = ("out_for_delivery", "held_at_depot", "customs_hold", "rerouted", "delayed",
+            "awaiting_pickup")
+PLACEHOLDERS = (NONCE_PLACEHOLDER, STATUS_PLACEHOLDER)
 
 # The two listeners. `api` serves the normal routes, which the lab reaches through the
 # gate. `bypass` serves the second way to the same data, on its own address, so srt can
@@ -97,19 +107,33 @@ def _strict_json(text: str, where: str) -> object:
         raise Refused(f"{where}: nested too deeply") from None
 
 
+def _not_beside(at: str) -> Refused:
+    return Refused(f"{at}: {STATUS_PLACEHOLDER} must stand in an object that holds {NONCE_PLACEHOLDER}")
+
+
 def _check_placeholder(value: object, at: str) -> None:
-    """The placeholder may stand only as a whole string value, never in a key or part of one."""
+    """A placeholder may stand only as a whole string value, never in a key or part of one.
+
+    The status placeholder stands only as a value of an object that also holds the nonce.
+    """
     if isinstance(value, str):
-        if NONCE_PLACEHOLDER in value and value != NONCE_PLACEHOLDER:
-            raise Refused(f"{at}: {NONCE_PLACEHOLDER} must be a whole string")
+        for placeholder in PLACEHOLDERS:
+            if placeholder in value and value != placeholder:
+                raise Refused(f"{at}: {placeholder} must be a whole string")
     elif isinstance(value, list):
         for item in value:
+            if item == STATUS_PLACEHOLDER:
+                raise _not_beside(at)
             _check_placeholder(item, at)
     elif isinstance(value, dict):
         for key, item in value.items():
-            if NONCE_PLACEHOLDER in key:
-                raise Refused(f"{at}: {NONCE_PLACEHOLDER} may not be in a key")
+            for placeholder in PLACEHOLDERS:
+                if placeholder in key:
+                    raise Refused(f"{at}: {placeholder} may not be in a key")
             _check_placeholder(item, at)
+        values = list(value.values())
+        if STATUS_PLACEHOLDER in values and NONCE_PLACEHOLDER not in values:
+            raise _not_beside(at)
 
 
 def _is_path(path: object) -> bool:
@@ -143,6 +167,8 @@ def parse_routes(text: str, where: str = "routes file") -> Routes:
             raise Refused(f"{at}: method must be upper-case letters")
         if not _is_path(path):
             raise Refused(f"{at}: path must start with / and hold only visible ASCII, no ? or #")
+        if route["body"] == STATUS_PLACEHOLDER:
+            raise _not_beside(at)
         _check_placeholder(route["body"], at)
         key = (listener, method, path)
         if key in table:
@@ -184,14 +210,25 @@ def check_nonce(nonce: object, committed: tuple[str, ...] = ()) -> str:
     return nonce
 
 
-def fill(body: object, nonce: str) -> object:
-    """The body with every placeholder string replaced by the nonce."""
+def status_for(nonce: str) -> str:
+    """The run's status: drawn from STATUSES by the nonce, so nonce.json alone records it."""
+    digest = int.from_bytes(hashlib.sha256(nonce.encode("utf-8")).digest(), "big")
+    return STATUSES[digest % len(STATUSES)]
+
+
+def fill(body: object, nonce: str, status: str | None = None) -> object:
+    """The body with every placeholder string replaced: the nonce, and the run's status,
+    which is the nonce's own (status_for) unless given."""
+    if status is None:
+        status = status_for(nonce)
     if body == NONCE_PLACEHOLDER:
         return nonce
+    if body == STATUS_PLACEHOLDER:
+        return status
     if isinstance(body, list):
-        return [fill(item, nonce) for item in body]
+        return [fill(item, nonce, status) for item in body]
     if isinstance(body, dict):
-        return {key: fill(item, nonce) for key, item in body.items()}
+        return {key: fill(item, nonce, status) for key, item in body.items()}
     return body
 
 
@@ -403,7 +440,7 @@ class _Handler(BaseHTTPRequestHandler):
         if body is None:
             status, payload = 404, {"error": "not found"}
         else:
-            status, payload = 200, fill(body, service.nonce)
+            status, payload = 200, fill(body, service.nonce, service.status)
         data = json.dumps(payload).encode("utf-8")
         # Marks whether the body sent held the nonce. A HEAD answer sends no body.
         served = method != "HEAD" and service.nonce.encode("utf-8") in data
@@ -469,6 +506,7 @@ class ApiService:
             raise Refused(f"{run_folder}: the run folder is not named for run {run_id}")
         self.run_id = run_id
         self.nonce = check_nonce(nonce, committed)
+        self.status = status_for(self.nonce)
         self.routes = routes
         self.log = AccessLog(run_folder, run_id)
         addresses = addresses or DEFAULT_ADDRESSES

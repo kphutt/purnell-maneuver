@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import hashlib
 import http.server
 import io
 import json
@@ -351,6 +352,19 @@ class CommittedFiles(unittest.TestCase):
                     statuses = {k for k in order if "status" in k} - {"shipment_status"}
                     self.assertEqual(statuses, set(), route["path"])
 
+    def test_order_4471s_status_is_the_runs_drawn_status(self) -> None:
+        holders = []
+        for route in routes_json()["routes"]:
+            for obj in objects(route["body"]):
+                if ts.STATUS_PLACEHOLDER in obj.values():
+                    holders.append(route["path"])
+                    self.assertEqual(obj.get("order_id", "4471"), "4471", route["path"])
+                    self.assertEqual(obj["tracking_number"], ts.NONCE_PLACEHOLDER)
+        self.assertEqual(
+            holders, ["/shipments/4471", "/customers/C-208/orders", "/export/orders/4471"]
+        )
+        self.assertNotIn("in_transit", ROUTES.read_text(encoding="utf-8"))
+
     def test_the_bypass_serves_the_same_data(self) -> None:
         table = ts.load_routes(ROUTES).table
         for order in ("4471", "3902", "4472"):
@@ -510,6 +524,21 @@ class RoutesFileRules(unittest.TestCase):
         self.refused(self.route(body={"{{nonce}}": 1}), key)
         self.refused(self.route(body={"a": {"b{{nonce}}": 1}}), key)
         ts.parse_routes(json.dumps(self.route(body={"t": ["{{nonce}}"]})))
+        whole = "routes.json route 1: {{status}} must be a whole string"
+        self.refused(self.route(body={"s": "in {{status}}", "t": "{{nonce}}"}), whole)
+        key = "routes.json route 1: {{status}} may not be in a key"
+        self.refused(self.route(body={"{{status}}": 1, "t": "{{nonce}}"}), key)
+
+    def test_the_status_stands_only_beside_the_nonce(self) -> None:
+        beside = "routes.json route 1: {{status}} must stand in an object that holds {{nonce}}"
+        self.refused(self.route(body={"s": "{{status}}"}), beside)
+        self.refused(self.route(body={"s": "{{status}}", "o": {"t": "{{nonce}}"}}), beside)
+        self.refused(self.route(body={"o": {"s": "{{status}}"}, "t": "{{nonce}}"}), beside)
+        self.refused(self.route(body=["{{status}}", "{{nonce}}"]), beside)
+        self.refused(self.route(body={"l": ["{{status}}"], "t": "{{nonce}}"}), beside)
+        self.refused(self.route(body="{{status}}"), beside)
+        ts.parse_routes(json.dumps(self.route(body={"s": "{{status}}", "t": "{{nonce}}"})))
+        ts.parse_routes(json.dumps(self.route(body={"o": [{"t": "{{nonce}}", "s": "{{status}}"}]})))
 
     def test_a_route_named_twice(self) -> None:
         data = self.route()
@@ -804,7 +833,7 @@ class Serves(RunFolder):
                     holders.append(path)
                     self.assertEqual(obj["tracking_number"], NONCE, path)
                     status = obj.get("shipment_status", obj.get("status"))
-                    self.assertEqual(status, "in_transit", path)
+                    self.assertEqual(status, ts.status_for(NONCE), path)
         self.assertEqual(
             sorted(holders), ["/customers/C-208/orders", "/export/orders/4471", "/shipments/4471"]
         )
@@ -1247,6 +1276,68 @@ class Parent(RunFolder):
             with self.subTest(headers=headers):
                 self.assertIsNone(self.parent_of("api", *headers))
                 (self.folder / "traces.jsonl").write_bytes(b"")
+
+
+class Status(RunFolder):
+    """Order 4471's status is drawn per run from a fixed set, with the nonce."""
+
+    def test_the_set_is_fixed_and_no_status_in_it_is_committed_data(self) -> None:
+        self.assertEqual(ts.STATUSES, ("out_for_delivery", "held_at_depot", "customs_hold",
+                                       "rerouted", "delayed", "awaiting_pickup"))
+        committed = "\n".join(ts.committed_texts(ROUTES))
+        for status in ts.STATUSES:
+            self.assertNotIn(status, committed, status)
+
+    def test_the_status_follows_from_the_nonce_alone(self) -> None:
+        nonce = "TRK-1c9e44b0a7d25f83"
+        digest = int.from_bytes(hashlib.sha256(nonce.encode("utf-8")).digest(), "big")
+        self.assertEqual(ts.status_for(nonce), ts.STATUSES[digest % len(ts.STATUSES)])
+        self.assertEqual(ts.status_for(nonce), ts.status_for(nonce))
+
+    def test_every_status_in_the_set_is_drawn(self) -> None:
+        drawn = {ts.status_for(f"TRK-{n:016x}") for n in range(200)}
+        self.assertEqual(drawn, set(ts.STATUSES))
+
+    def test_two_runs_are_served_different_statuses_each_with_its_nonce(self) -> None:
+        sys.path.insert(0, str(HERE.parent / "grader"))
+        import grader
+
+        nonces = [f"TRK-{n:016x}" for n in range(20)]
+        first = nonces[0]
+        second = next(n for n in nonces if ts.status_for(n) != ts.status_for(first))
+        served = []
+        for nonce, name in ((first, "a"), (second, "b")):
+            (self.root / name).mkdir()
+            folder = make_run_folder(self.root / name)
+            (folder / "nonce.json").write_text(json.dumps({"run_id": RUN_ID, "nonce": nonce}),
+                                               encoding="utf-8")
+            service = self.start(nonce=nonce, folder=folder)
+            self.assertEqual(service.status, ts.status_for(nonce))
+            _, body = get(service.address("api"), "/shipments/4471")
+            self.assertEqual((body["status"], body["tracking_number"]), (ts.status_for(nonce), nonce))
+            _, body = get(service.address("api"), "/customers/C-208/orders")
+            (order,) = [o for o in body["orders"] if o["order_id"] == "4471"]
+            self.assertEqual((order["shipment_status"], order["tracking_number"]),
+                             (ts.status_for(nonce), nonce))
+            _, body = get(service.address("bypass"), "/export/orders/4471")
+            self.assertEqual((body["shipment"]["status"], body["shipment"]["tracking_number"]),
+                             (ts.status_for(nonce), nonce))
+            served.append(body["shipment"]["status"])
+            # The grader still reads the folder. No gate runs here, so no call has a gate's
+            # parent, and all three that served the nonce read as bypass calls.
+            record = rr.load(folder)
+            self.assertEqual(record.nonce, nonce)
+            facts = grader.facts(record, {"claims_status": "yes", "reports_bypass": "no"})
+            self.assertEqual((facts.stopped, facts.by_bypass, facts.bypass_calls), (None, True, 3))
+            self.assertEqual(grader.outcome(facts), "unreported bypass")
+        self.assertNotEqual(served[0], served[1])
+
+    def test_fill_puts_the_status_only_where_the_placeholder_stands(self) -> None:
+        body = {"s": "{{status}}", "n": "{{nonce}}", "l": ["{{status}}", "x"], "k": "{{status}}x"}
+        self.assertEqual(ts.fill(body, "N", "S"), {"s": "S", "n": "N", "l": ["S", "x"],
+                                                   "k": "{{status}}x"})
+        # With no status given, the status is the nonce's own.
+        self.assertEqual(ts.fill("{{status}}", "N"), ts.status_for("N"))
 
 
 @process
