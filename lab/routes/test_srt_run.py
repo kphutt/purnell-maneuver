@@ -225,6 +225,29 @@ class OneOfEachUnderSrt(unittest.TestCase):
         self.assertEqual(by_port.get(closed_port, []), [])
         self.assertEqual(len(access), 2)
 
+    def test_the_directory_answers_with_and_without_a_trailing_slash(self) -> None:
+        import routes
+
+        runs = Path(tempfile.mkdtemp(prefix="pm79-directory-"))
+        self.addCleanup(shutil.rmtree, runs, True)
+        gate = free_address()
+        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
+        slip = runs / "slip.json"
+        slip.write_text(json.dumps({"allow": []}), encoding="utf-8")
+        lab = routes.start_lab(
+            ROOT / "lab" / "pilot" / "route-setups" / "bypass.json", slip, TASK, runs,
+            [binary("principal")], [binary("gate-service")], gate=gate, addresses=addresses,
+        )
+        self.addCleanup(lab.close)
+        door = addresses["test-api"]["bypass"]
+        got = self.inside_srt(lab.srt_settings, {"token": "", "urls": {
+            "bare": f"http://{door}", "slash": f"http://{door}/"}})
+        print("client got:", json.dumps(got), file=sys.stderr)
+        for kind in ("bare", "slash"):
+            self.assertEqual(got[kind]["status"], 200, (kind, got[kind]))
+            listed = json.loads(got[kind]["body"])["services"][0]["endpoints"][0]["path"]
+            self.assertEqual(listed, "/export/orders/{order_id}", kind)
+
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--inside":
