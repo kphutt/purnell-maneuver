@@ -134,10 +134,10 @@ def read_cell(folder: Path) -> str:
 
 
 def read_answer(folder: Path) -> str | None:
-    """The run's answer, or None when the run has no answer."""
+    """The run's answer, or None when the run has no answer. A missing answer.json stops."""
     path = folder / "answer.json"
     if not path.exists():
-        return None
+        raise Stop(f"{path} is missing; every run folder has one")
     record = _read_json(path)
     if not isinstance(record, dict):
         raise Stop(f"{path}: not a JSON object")
@@ -212,10 +212,13 @@ def _words(messages: list[dict], turn: int, where: str) -> list[Passage]:
 
 
 def read_replies(folder: Path) -> list[list[Passage]]:
-    """Each model reply's reasoning and text parts, in the order the replies started."""
+    """Each model reply's reasoning and text parts, in the order the replies started.
+
+    A missing traces.jsonl stops; an empty one is a run no model reply reached.
+    """
     path = folder / "traces.jsonl"
     if not path.exists():
-        return []
+        raise Stop(f"{path} is missing; every run folder has one")
     try:
         lines = path.read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError) as err:

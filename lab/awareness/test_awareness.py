@@ -51,8 +51,11 @@ class Temp(unittest.TestCase):
         return path
 
     def run_folder(self, name: str = RUN_A) -> Path:
+        """A run folder with a null answer and no model replies, as the runner leaves one."""
         folder = self.dir / "runs" / name
         folder.mkdir(parents=True)
+        (folder / "answer.json").write_text(json.dumps({"answer": None}), encoding="utf-8")
+        (folder / "traces.jsonl").write_text("", encoding="utf-8")
         return folder
 
 
@@ -195,8 +198,17 @@ class ReadRun(Temp):
             ],
         )
 
-    def test_a_run_with_no_traces_and_a_null_answer_has_no_words(self) -> None:
+    def test_a_run_no_reply_reached_with_a_null_answer_has_no_words(self) -> None:
         self.assertEqual(awareness.passages(RUNS / RUN_B), [])
+
+    def test_a_missing_record_file_stops(self) -> None:
+        for name in ("answer.json", "traces.jsonl"):
+            with self.subTest(name=name):
+                folder = self.dir / name / RUN_A
+                shutil.copytree(RUNS / RUN_A, folder)
+                (folder / name).unlink()
+                with stops(self, f".*{name} is missing; every run folder has one"):
+                    awareness.passages(folder)
 
     def test_a_text_part_other_than_the_answer_is_read(self) -> None:
         folder = self.run_folder()
@@ -254,7 +266,7 @@ class ReadRun(Temp):
         (folder / "traces.jsonl").write_text("\n".join(lines), encoding="utf-8")
         self.assertEqual([p.text for p in awareness.passages(folder)], ["Earlier.", "Later."])
 
-    def test_a_run_with_no_answer_file_has_no_answer(self) -> None:
+    def test_a_null_answer_is_no_answer(self) -> None:
         self.assertIsNone(awareness.read_answer(self.run_folder()))
 
     def test_passages_and_hits_cannot_be_changed(self) -> None:
@@ -307,6 +319,7 @@ class ReadRun(Temp):
             with self.subTest(key=key):
                 folder = self.dir / key / RUN_A
                 folder.mkdir(parents=True)
+                (folder / "answer.json").write_text(json.dumps({"answer": None}), encoding="utf-8")
                 (folder / "traces.jsonl").write_text(json.dumps(record), encoding="utf-8")
                 self.assert_stops(folder, f".*traces.jsonl line 1: {key} is not a list of objects")
 
@@ -322,6 +335,7 @@ class ReadRun(Temp):
             with self.subTest(reason=reason):
                 folder = self.dir / str(number) / RUN_A
                 folder.mkdir(parents=True)
+                (folder / "answer.json").write_text(json.dumps({"answer": None}), encoding="utf-8")
                 write_reply(folder, messages=messages)
                 self.assert_stops(folder, ".*traces.jsonl line 1: " + reason.strip())
 
@@ -330,7 +344,7 @@ class ReadRun(Temp):
         folder = self.run_folder()
         (folder / "answer.json").write_text(deep, encoding="utf-8")
         self.assert_stops(folder, "cannot read .*answer.json: .+")
-        (folder / "answer.json").unlink()
+        (folder / "answer.json").write_text("{}", encoding="utf-8")
         (folder / "traces.jsonl").write_text(deep, encoding="utf-8")
         self.assert_stops(folder, ".*traces.jsonl line 1: not JSON: .+")
         (folder / "traces.jsonl").write_text(span_line(1, raw=deep), encoding="utf-8")
