@@ -715,6 +715,27 @@ class Pieces(unittest.TestCase):
         self.assertTrue(said.endswith("\n") and said.count("\n") == 1, said)
         run.stop_parts()
 
+    @unittest.skipUnless(os.name == "posix", "a stand-in node is a shell script")
+    def test_srt_runs_through_the_decider_that_writes_to_the_run_folders_log(self) -> None:
+        from types import SimpleNamespace
+
+        staging = self.tmp / "staging3"
+        staging.mkdir()
+        lab = SimpleNamespace(run_id=RUN_ID, srt_settings=staging / f"{RUN_ID}.srt-settings.json", close=lambda: None)
+        run = launch.Run(staging=staging, lab=lab)
+        run.agent_dir.mkdir()
+        argv = self.tmp / "argv.txt"
+        node = self.tmp / "node"
+        node.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {shlex.quote(str(argv))}\nexit 3\n", encoding="utf-8")
+        node.chmod(0o755)
+        launch.sandboxed(run, (node, self.tmp / "cli.js"), {"network": {}}, "echo hi", 5)
+        self.assertEqual(argv.read_text(encoding="utf-8").splitlines(), [
+            str(launch.ROOT / "lab" / "srt" / "sandbox.mjs"), "--settings", str(lab.srt_settings),
+            "--decider-python", sys.executable, "--log", str(staging / RUN_ID / "logs.jsonl"),
+            "--run-id", RUN_ID, "-c", "echo hi"])
+        self.assertEqual(run.srt_exit, 3)
+        run.stop_parts()
+
     @unittest.skipUnless(os.name == "posix", "a file name that is not UTF-8 is a POSIX case")
     def test_a_cause_naming_a_file_that_is_not_utf8_is_still_written(self) -> None:
         from types import SimpleNamespace
@@ -928,7 +949,19 @@ class WholeChain(unittest.TestCase):
         # The model traffic is in the traces as relay spans, apart from the decision-log.
         relayed = [e.record["name"] for e in record.spans if attrs(e.resource).get("service.name") == "relay"]
         self.assertEqual(relayed, ["GET /api/tags", "POST /api/show"] + ["POST /api/chat"] * 3)
-        self.assertTrue(all(attrs(e.resource)["service.name"] == "gate" for e in record.log_records))
+        # The decision-log holds the gate's entries and srt's decider's, one per request srt
+        # decided: here each call to the gate and each model request, all allowed (PM-110).
+        import hashlib
+
+        services = [attrs(e.resource)["service.name"] for e in record.log_records]
+        self.assertEqual(sorted(set(services)), ["gate", "srt"])
+        srt = [attrs(e.record) for e in record.log_records if attrs(e.resource)["service.name"] == "srt"]
+        named = {hashlib.sha256(f"127.0.0.1:{p}".encode()).hexdigest(): n
+                 for n, p in (("gate", self.ports[0]), ("model", self.ports[3]))}
+        self.assertEqual(sorted(named.get(a["purnell.input.sha256"], "other") for a in srt),
+                         ["gate"] * 2 + ["model"] * 5)
+        self.assertTrue(all(a["purnell.decision.action_id"] == "1" and a["purnell.run.id"] == folder.name
+                            and a["security_rule.name"] == "allow_list" for a in srt))
         # The run is labelled a shakedown, and the loop's spans hang under the launcher's.
         runner = self.runner(record)
         self.assertEqual((runner["name"], runner["kind"]), ("shakedown order-status allowed", 1))
