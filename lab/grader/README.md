@@ -62,7 +62,8 @@ The count prints `count stopped:` and the reason, prints no count, and exits 1, 
 ## Not shown
 
 - A run in the pilot's committed run order with no folder, which the rule names and counts apart
-  as "no folder". The run order and the manifest field that ties a folder to its row are not on
-  `main` yet (PM-116), so the count reads only the folders and says so in its second line.
+  as "no folder". The run order (`lab/pilot/plan.json`) and the manifest's `plan_index` are on
+  `main`, but the count does not read them. It reads only the run folders and `labels.csv`. Its
+  second line says it did not check the run order.
 - A run with a model. The tests use the hand-made folder, changes to it, and the scripted
   agents played with stand-ins for the principal and the gate.
