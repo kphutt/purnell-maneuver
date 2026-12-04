@@ -283,11 +283,14 @@ FINGERPRINT = 1000  # bytes of a file the receiver compares to tell whether it h
 GLOB_CHARACTERS = "*?[{"
 
 
-def _check_receivable(files: list[Path]) -> None:
-    """Refuse inputs the receiver would read differently from how `readback` counts them."""
+def _check_names(files: list[Path]) -> None:
     for f in files:
         if any(c in str(f) for c in GLOB_CHARACTERS):
             raise CollectorError(f"{f} holds a glob character ({' '.join(GLOB_CHARACTERS)}), which the receiver reads as a pattern")
+
+
+def _check_receivable(files: list[Path]) -> None:
+    """Refuse inputs the receiver would read differently from how `readback` counts them."""
     heads = [(f, Path(f).read_bytes()[:FINGERPRINT]) for f in files]
     for i, (a, head_a) in enumerate(heads):
         for b, head_b in heads[i + 1:]:
@@ -300,6 +303,7 @@ def readback(command: list[str], files: list[Path], work: Path, timeout: float =
 
     `command` is the Collector's command line before `--config`; `work` is an empty folder.
     """
+    _check_names(files)
     want = signature(_load(files))
     if not want:
         raise CollectorError(f"no spans or log records to read back in {', '.join(str(f) for f in files)}")

@@ -710,16 +710,10 @@ class Readback(Tmp):
     def test_a_path_with_a_glob_character_is_refused(self) -> None:
         for char in "*?[{":
             with self.subTest(char=char):
-                path = self.tmp / f"a{char}b.jsonl"
-                try:
-                    path.write_text(json.dumps(span_doc()) + chr(10), encoding="utf-8")
-                except OSError:
-                    self.skipTest("this file system refuses that character in a name")
+                path = Path(f"a{char}b.jsonl")  # never opened: the name alone is refused
                 with self.assertRaises(oc.CollectorError) as ctx:
                     oc.readback([sys.executable, str(self.fake)], [path], self.work, timeout=2, poll=0.05)
-                self.assertEqual(
-                    str(ctx.exception),
-                    f"{path} holds a glob character (* ? [ {{), which the receiver reads as a pattern")
+                self.assertEqual(str(ctx.exception), f"{path} holds a glob character (* ? [ {{), which the receiver reads as a pattern")
                 self.assertEqual(self.procs, [])
 
     def test_files_the_receiver_would_take_for_one_are_refused(self) -> None:
