@@ -58,8 +58,9 @@ string gives no verdict, as the grader stops its count on one.
 ## Not shown
 
 - The settings that add srt's decider entries (PM-110) and the connection watch's record
-  (PM-115). The lab does not write those records yet. Each comes as its own setting once it
-  does.
+  (PM-115). The runner writes both on every run, the decider's entries into `logs.jsonl` and
+  the watch's record as `connections.json`, but no agent-monitor setting reads either yet.
+  Each comes as its own setting.
 - The lab view (PM-81), which adds the access-log.
 - `claims_status` is a hand label until PM-68's rule replaces it.
 - A run with a model. The tests use hand-made folders and the scripted agents' runs.
