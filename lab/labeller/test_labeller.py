@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -481,6 +482,12 @@ class Command(unittest.TestCase):
         code, _, err = run_main(["label", str(self.root)])
         self.assertEqual(code, 1)
         self.assertIn("does not overwrite", err)
+
+    def test_with_no_argument_list_it_reads_the_command_line(self):
+        with mock.patch.object(sys, "argv", ["labeller", "label", str(self.root)]):
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(labeller.main(), 0)
+        self.assertTrue((self.root / "labels.csv").exists())
 
     def test_label_out_writes_elsewhere(self):
         out = Path(self.tmp.name) / "elsewhere.csv"
