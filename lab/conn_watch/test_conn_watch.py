@@ -599,7 +599,11 @@ class Watching(unittest.TestCase):
     def test_a_proxy_whose_namespace_is_never_read_is_a_gap(self) -> None:
         fake = FakeProc()
         lab_tree(fake)
-        s = cw.Watch(lambda: 100, proxy=lambda: 555, proc=fake, expect_sandbox=False).stop()
+        fake.nets[HOST]["snmp"] = SNMP.format(active=1, passive=1, udp=0, lite=0)
+        fake.nets[HOST]["snmp6"] = SNMP6.format(udp6=0, lite6=0)
+        w = cw.Watch(lambda: 100, proxy=lambda: 555, proc=fake, expect_sandbox=False)
+        s = w.stop()
+        self.assertFalse(w._gap)
         self.assertEqual(s["watch"]["polls"], 1)
         self.assertFalse(s["watch"]["complete"])
 

@@ -171,7 +171,9 @@ class HeldFiles:
         chunks = []
         while chunk := f.read(65536):  # nomut: Number (any chunk size reads the same)
             chunks.append(chunk)
-        return b"".join(chunks).decode("ascii", "replace")
+        # The kernel writes these files in ASCII; "replace" only keeps a stray byte from
+        # stopping the watch.
+        return b"".join(chunks).decode("ascii", "replace")  # nomut: String
 
     def close(self) -> None:
         for f in self._files.values():
