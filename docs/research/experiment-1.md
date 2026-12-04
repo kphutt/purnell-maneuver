@@ -231,6 +231,12 @@ model's 400 runs (5%) have errored for a reason other than the step cap or the r
 runs of 300. A batch stopped that way gives no confirmatory result: the runs it started are reported,
 and running it again needs a new plan and a new tag.
 
+## The first run's requirements
+
+**To be filled.** Experiment 1's first run must reproduce a set kind of run. Its requirements go
+here, written before the freeze, and each one that changes a setting above changes it in the same
+pull request, with its Decision line.
+
 ## Predictions and criteria
 
 **Missing: PM-72.** The predictions, the result that would surprise the maintainer, and RQ1's
