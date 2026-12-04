@@ -11,7 +11,7 @@ A caveat is one entry in the list, such as `GET https example.com /orders`. The 
 is the code that takes a token and a request and answers `Allowed`, or `Denied` with a name.
 
 
-The demo key is public, so these tokens prove nothing. The `try` example signs with a seed written
+The demo's signing seed is public, so these tokens prove nothing. The `try` example signs with a seed written
 in its source, so anyone who reads that file can make the same tokens. The key id, `test-only-try`,
 says so in every token. A real deployment makes its own seed, keeps it on the sealing side, and
 gives each gate only the public half.
@@ -139,7 +139,7 @@ A token is valid while the time is at or before its latest-valid time, and refus
 
 ## What this does not show
 
-- A copied token works until it expires. The signature stops edits and hand-written tokens, not copying.
+- A copied token works until it expires. The signature stops edits, and tokens made without the private key. It does not stop copying.
 - The example sends no MCP headers, so it shows HTTP checks only.
 - [What it does](what-it-does.md) lists everything the library does, does not do yet and never does.
 

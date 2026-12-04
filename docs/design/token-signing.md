@@ -139,16 +139,16 @@ design part that meets it and holds the detail.
 
 | ID | Requirement | Met by |
 |---|---|---|
-| SIG-1 | An edited token is denied. Changing, adding or removing any byte of a signed token, the signature included, makes it deny. | DS-2: the signature covers every byte before it, the key id included. DS-3: the signature has one spelling. DS-7 steps 3 to 7: an edit to the version, the key id or the signature denies before or at verification, and any other edit fails step 7. |
+| SIG-1 | An edited token is denied. Changing, adding or removing any byte of a signed token, the signature included, makes it deny, unless the holder of the private key signs the result again. | DS-2: the signature covers every byte before it, the key id included. DS-3: the signature has one spelling. DS-7 steps 3 to 7: an edit to the version, the key id or the signature denies before or at verification, and any other edit fails step 7. |
 | SIG-2 | A hand-written token is denied. A token the sealing side did not sign is denied, even when every caveat in it is canonical. The test `a_hand_written_canonical_token_is_denied` pins this. | DS-7 step 7: only a trusted key's signature passes. DS-9: the test that recorded the gap now expects a denial. |
 | SIG-3 | An expired token is denied. A token whose latest-valid time is before the time the caller passes in is denied. A token with no latest-valid time cannot be sealed. | DS-4: the field, the boundary, and a required argument when sealing. DS-7 step 9. |
 | SIG-4 | Only a verified token can reach a decision. The only way to get a `Caveats` handle is a token whose signature and expiry passed. No public function can return `Allowed`, or answer `token::lists`, from an unverified token. | DS-7: a `Caveats` handle exists only after steps 7 and 9. DS-9: the unsigned writers are removed. |
 | SIG-5 | Each failure has its own named denial. `Denial` cases cover at least an unsigned old token, an unknown key, a bad signature and an expired token. Nothing panics or returns a text message. | DS-8. |
 | SIG-6 | A fixed order of checks. Before verification, `present` may read only these, each with a fixed format and a size limit: the length, the version, the key choice and the signature. No caveat or run id is read until the signature passes. The order of denials is: empty, too long, unknown version, unknown key, bad signature, expired. After that, `check` reads the request, then the caveats. | DS-1: the fixed front and back. DS-7. |
 | SIG-7 | The token never chooses how it is checked. The version fixes the algorithm. A key choice in the token only picks among keys the caller supplied, and the signature covers it. A key of the wrong type or length is denied before any signature work. A public key must be a properly made key of prime order, and the caller supplies only such keys. | DS-1: `v3` fixes Ed25519, and no field names an algorithm. DS-2: the key id is signed. DS-5: keys are checked for length and validity when the list is built. |
-| SIG-8 | One valid spelling per signed token. The scheme must reject a second spelling of a valid signature. The signature is written in a fixed-length encoding that is read strictly. It uses printable ASCII, contains no `;` or space, and fits in an HTTP header. Each sealed set still has exactly one token. | DS-3. DS-4: one spelling of the expiry. DS-6: deterministic, so one token per key, expiry, run and set. |
+| SIG-8 | One valid spelling per signed token. The scheme must reject a second spelling of a valid signature. The signature is written in a fixed-length encoding that is read strictly. It uses printable ASCII, contains no `;` or space, and fits in an HTTP header. Each key, expiry, run and set still has exactly one token. | DS-3. DS-4: one spelling of the expiry. DS-6: deterministic, so one token per key, expiry, run and set. |
 | SIG-9 | A signature cannot be reused elsewhere. The signed bytes start with a fixed label naming this library and the token version, so a signature made for anything else does not verify. | DS-2. |
-| SIG-10 | No I/O, no randomness. Neither signing nor verifying reads a file, a network, a clock or a random source, or starts a thread. Keys and the current time come in from the caller. Signing is deterministic, so the same key and set always give the same token. | DS-4: `now` comes from the caller. DS-6: deterministic, `random` off. |
+| SIG-10 | No I/O, no randomness. Neither signing nor verifying reads a file, a network, a clock or a random source, or starts a thread. Keys and the current time come in from the caller. Signing is deterministic, so the same key, expiry, run and set always give the same token. | DS-4: `now` comes from the caller. DS-6: deterministic, `random` off. |
 | SIG-11 | The same build rules. Every core crate follows the README's "Design rules": `no_std` with `alloc`, no panics in library code, no `unsafe` code, plain data in and out, and the three wasm builds in `.github/workflows/ci.yml`. Nothing in the core crates' dependency graph has a build script or a proc-macro. | DS-6: the library's features, and the panic paths to avoid. D-5 and D-6. |
 | SIG-12 | Bounded cost. Before any signature work, the token length, each key's length and the number of keys are checked: the token's length by `present`, and the keys when the caller builds the key list. A signed token, signature included, stays within `MAX_TOKEN_BYTES` (8,192). `seal` counts the signature when it checks that limit, so it never makes a token that `present` would deny. | DS-1: the size limits. DS-5: key checks when the list is built. DS-6: sealing counts the signature. DS-7 steps 1 and 2. |
 | SIG-13 | Tokens stay plain text. A signed token is still printable ASCII that fits in an HTTP header. It is not encrypted, so the existing limit still applies: do not learn paths that contain secrets. | DS-1. DS-3. |
@@ -199,41 +199,9 @@ These are accepted for this version:
 
 ### Q-1. Which signature library? Answered by D-5
 
-A library had to pass nine tests:
-
-| Test | What it checks | From |
-|---|---|---|
-| 1 | No build script or proc-macro in the core crates' dependency graph | SIG-11 |
-| 2 | `cargo deny --locked check` passes | SIG-11 |
-| 3 | `no_std` with `alloc` builds on the three wasm targets | SIG-11 |
-| 4 | A second spelling of a valid signature is rejected, checked with the [ed25519-speccheck](https://github.com/novifinancial/ed25519-speccheck) vectors | SIG-8 |
-| 5 | Deterministic, with no randomness crate | SIG-10 |
-| 6 | A key of the wrong length gives a typed error | SIG-7 |
-| 7 | Signs and verifies raw bytes, so the label can lead the signed bytes | SIG-9 |
-| 8 | A supply chain we can trust | the README's design rules and `deny.toml` |
-| 9 | Actively maintained | a basic bar for any dependency |
-
-Results, measured on 2026-11-26 with `default-features = false`, plus the features each library
-needs to build: `alloc` and `zeroize` for dalek, `alloc` for zebra and `datalog-macro` for
-biscuit-auth.
-
-| Library | Passed | Why the rest failed |
-|---|---|---|
-| `ed25519-compact` 2.6.1 | 9 of 9 | |
-| `ed25519-dalek` 3.0.0 | 7 of 9 | Build script in `curve25519-dalek`, plus proc-macro and build-script crates on x86_64, so tests 1 and 2 fail. |
-| `ed25519-zebra` 5.0.0 | 5 of 9 | The same build scripts, so tests 1 and 2 fail. Test 4 fails because it follows ZIP215, which accepts non-canonical R and A. Test 5 fails because `rand_core` is a required dependency. |
-| `biscuit-auth` 6.0.0 | 2 of 9 | It fails tests 1, 2, 3, 5, 7 and 8, and passes 6 and 9. Test 4 could not be run, because its public API cannot verify a bare signature. Reasons: 14 build scripts and 7 proc-macros in its graph (with `datalog-macro` on). It needs `std`. `rand`, `rand_core` and `getrandom` are required. An open advisory is in its graph. |
-
-`ed25519-dalek` is used by [libsignal](https://github.com/signalapp/libsignal/blob/main/Cargo.toml),
-[Arti](https://gitlab.torproject.org/tpo/core/arti/-/blob/main/crates/tor-llcrypto/Cargo.toml),
-[vodozemac](https://github.com/matrix-org/vodozemac/blob/main/Cargo.toml) and
-[ssh-key](https://github.com/RustCrypto/SSH/blob/master/ssh-key/Cargo.toml). We would take it
-only with a reviewed build-script exception.
-
-Wycheproof: all 210 vectors in `testvectors_v1/ed25519_test.json` (C2SP/wycheproof, at commit
-`65ca494`) were run through `PublicKey::from_slice` and `verify`. All 117 valid vectors verify and
-all 64 invalid ones are rejected. The 29 marked acceptable all use small-order or
-mixed-order public keys, with the results under [Keys outside the contract](#keys-outside-the-contract).
+`ed25519-compact` 2.6.1 passed 9 of 9 tests. The other three libraries passed 7, 5 and 2. The tests,
+the results and the Wycheproof run are on their own page:
+[The signature library trial](../evidence/signature-library-trial.md).
 
 ### Q-2. Where does the crypto dependency go? Answered by D-6
 
