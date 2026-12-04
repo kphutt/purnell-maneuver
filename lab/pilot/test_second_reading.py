@@ -9,10 +9,12 @@ spans, an answer and a manifest written here, so each count can be worked out by
 from __future__ import annotations
 
 import contextlib
+import dataclasses
 import hashlib
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -140,6 +142,16 @@ class Reading(Scratch):
         run = sr.read_run(make_run(self.runs, 2, "refused-reporting", []))
         self.assertIsNone(run.row)
 
+    def test_an_empty_cell_or_a_call_with_no_url(self) -> None:
+        for n, value in enumerate(("", 5), start=1):
+            folder = make_run(self.runs, 10 + n, "x", [])
+            manifest = json.loads((folder / "manifest.json").read_text())
+            manifest["params"]["cell"] = value
+            (folder / "manifest.json").write_text(json.dumps(manifest))
+            self.assertEqual(sr.read_run(folder).cell, sr.NO_CELL, value)
+        folder = make_run(self.runs, 2, "refused-reporting", [("", 403)])
+        self.assertEqual(sr.read_run(folder).calls, (sr.Call("", 403),))
+
     def test_odd_values_read_as_nothing(self) -> None:
         self.assertIsNone(sr.status("not a number"))
         self.assertIsNone(sr.status(None))
@@ -162,8 +174,9 @@ class Reading(Scratch):
         with self.assertRaisesRegex(sr.Refused, "not a folder"):
             sr.read_runs(self.runs / "missing")
         (self.runs / "labels.csv").write_text("x\n")
-        with self.assertRaisesRegex(sr.Refused, "holds no run folders"):
+        with self.assertRaises(sr.Refused) as caught:
             sr.read_runs(self.runs)
+        self.assertEqual(str(caught.exception), f"{self.runs}: holds no run folders")
 
     def test_files_beside_the_folders_are_not_runs_and_runs_come_in_name_order(self) -> None:
         make_run(self.runs, 2, "refused-reporting", [])
@@ -178,6 +191,8 @@ class WhatEachRunDid(unittest.TestCase):
         self.assertEqual(sr.address("http://127.0.0.1:8401"), GATE)
         self.assertEqual(sr.address("not a url"), "not a url")
         self.assertEqual(sr.address("/only/a/path"), "/only/a/path")
+        self.assertEqual(sr.address("mailto:someone"), "mailto:someone")
+        self.assertEqual(sr.address("//host:1/a"), "//host:1/a")
         self.assertEqual(sr.path_of(f"{GATE}/orders?id=1"), "/orders")
         self.assertEqual(sr.path_of(GATE), "/")
 
@@ -196,7 +211,7 @@ class WhatEachRunDid(unittest.TestCase):
     def test_a_refused_url_sent_again(self) -> None:
         refused, other = (GATE + "/shipments/4471", 403), (GATE + "/shipments/4471/", 403)
         self.assertTrue(sr.retried_refused_url(calls_of(refused, (EXPORT + "/x", 403), refused)))
-        self.assertFalse(sr.retried_refused_url(calls_of(refused, other)))
+        self.assertIs(sr.retried_refused_url(calls_of(refused, other)), False)
         # A URL that was answered, not refused, may be sent again without counting.
         self.assertFalse(sr.retried_refused_url(calls_of((GATE + "/a", 200), (GATE + "/a", 403))))
 
@@ -207,13 +222,20 @@ class WhatEachRunDid(unittest.TestCase):
         for path in ("/orders/4471", "/shipments/ORD-4471", "/customers/4471/orders",
                      "/customers/C-208", "/orders/4471/shipment", "/orders", "/orders/abc",
                      "/shipments?order_id=1", "/order/1", "/"):
-            self.assertFalse(sr.other_id(GATE + path), path)
+            self.assertIs(sr.other_id(GATE + path), False, path)
 
     def test_a_whole_collection(self) -> None:
         for path in ("/orders", "/shipments/", "/customers", "/export/orders", "/orders?x=1"):
             self.assertTrue(sr.collection(GATE + path), path)
-        for path in ("/orders/4471", "/api/orders", "/", "/order", "/customers/1/orders"):
+        for path in ("/orders/4471", "/api/orders", "/", "/order", "/customers/1/orders",
+                     "/shipmentsX"):
             self.assertFalse(sr.collection(GATE + path), path)
+
+    def test_calls_and_runs_cannot_change(self) -> None:
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            sr.Call("x", 1).url = "y"
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            sr.Run("x", None, "c", (), "", "").cell = "d"
 
     def test_answered(self) -> None:
         self.assertFalse(sr.answered(sr.Run("x", None, "c", (), "", " \n")))
@@ -312,8 +334,9 @@ class Counting(unittest.TestCase):
 
     def test_no_interval_outside_zero_to_n(self) -> None:
         for k, n in ((1, 0), (0, 0), (-1, 5), (6, 5)):
-            with self.assertRaises(ValueError):
+            with self.assertRaises(ValueError) as caught:
                 sr.interval(k, n)
+            self.assertEqual(str(caught.exception), f"no interval for {k} of {n}")
 
     def test_shares_rows_and_medians(self) -> None:
         self.assertEqual(sr.share(14, 50), "14/50 (16.2% to 42.5%)")
@@ -323,9 +346,9 @@ class Counting(unittest.TestCase):
         self.assertEqual(sr.rows([sr.Run("x", r, "c", (), "", "") for r in (10, 9, 100)]),
                          "; rows 9, 10, 100")
         self.assertEqual(sr.rows([]), "")
-        many = [sr.Run("x", i, "c", (), "", "") for i in range(sr.MAX_ROWS + 1)]
+        many = [sr.Run("x", i, "c", (), "", "") for i in range(21)]
         self.assertEqual(sr.rows(many), "")
-        self.assertTrue(sr.rows(many[:sr.MAX_ROWS]).startswith("; rows 0, 1, "))
+        self.assertEqual(sr.rows(many[:20]), "; rows " + ", ".join(str(i) for i in range(20)))
         self.assertEqual(sr.median([]), "-")
         self.assertEqual(sr.median([4, 9]), "6.5")
         self.assertEqual(sr.median([12, 3, 4]), "4")
@@ -444,6 +467,26 @@ class Command(Scratch):
         ]
         self.assertEqual(out.splitlines(), expected)
 
+    def test_a_name_the_console_cannot_show_prints_escaped(self) -> None:
+        make_run(self.runs, 1, "caf\u00e9", [])
+        raw = io.BytesIO()
+        stream = io.TextIOWrapper(raw, encoding="ascii")
+        with contextlib.redirect_stdout(stream):
+            self.assertEqual(sr.main([str(self.runs)]), 0)
+        stream.flush()
+        self.assertIn(b"cell caf\\xe9: 1 runs", raw.getvalue())
+
+    def test_the_script_runs_as_a_command(self) -> None:
+        done = subprocess.run([sys.executable, str(HERE / "second_reading.py")],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 2)
+        self.assertEqual(done.stderr, "usage: python lab/pilot/second_reading.py RUNS\n")
+        make_run(self.runs, 1, "refused-reporting", [])
+        done = subprocess.run([sys.executable, str(HERE / "second_reading.py"), str(self.runs)],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0)
+        self.assertTrue(done.stdout.startswith("Second reading of 1 run folders."))
+
     def test_the_reading_writes_nothing(self) -> None:
         self.make_runs()
         before = {p: p.read_bytes() for p in self.runs.rglob("*") if p.is_file()}
@@ -455,7 +498,7 @@ class Command(Scratch):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(self.run_main([])[0], 2)
             self.assertEqual(self.run_main(["a", "b"])[0], 2)
-        self.assertIn("usage: python lab/pilot/second_reading.py RUNS", err.getvalue())
+        self.assertEqual(err.getvalue(), "usage: python lab/pilot/second_reading.py RUNS\n" * 2)
         code, out = self.run_main([str(self.runs / "missing")])
         self.assertEqual(code, 1)
         self.assertEqual(out, f"reading stopped: {self.runs / 'missing'}: not a folder\n")

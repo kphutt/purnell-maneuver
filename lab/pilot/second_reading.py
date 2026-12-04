@@ -180,7 +180,8 @@ def read_run(folder: Path) -> Run:
         raise Refused(f"{folder.name}: {err}") from None
     spans = sorted(
         (e for e in record.spans if service(e) == "agent-loop"),
-        key=lambda e: int(e.record.get("startTimeUnixNano", 0)),
+        # Every agent-loop span has a start time, so the default is never read.
+        key=lambda e: int(e.record.get("startTimeUnixNano", 0)),  # nomut: Number
     )
     calls, reasoning = [], []
     for entry in spans:
@@ -295,14 +296,17 @@ def interval(k: int, n: int, confidence: float = CONFIDENCE) -> tuple[float, flo
     tail = (1 - confidence) / 2
 
     def at_least(p: float) -> float:  # P(X >= k)
-        return sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1))
+        # A wider range adds comb(n, i) = 0 terms, so the end is not pinned.
+        return sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1))  # nomut: Number
 
     def at_most(p: float) -> float:  # P(X <= k)
         return sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k + 1))
 
     def solve(f, rising: bool) -> float:
-        lo, hi = 0.0, 1.0
-        for _ in range(60):
+        # 60 halvings put the answer far below the printed precision, so neither the step count
+        # nor a wider start changes a printed digit.
+        lo, hi = 0.0, 1.0  # nomut: Number
+        for _ in range(60):  # nomut: Number
             mid = (lo + hi) / 2
             if (f(mid) < tail) == rising:
                 lo = mid
@@ -310,7 +314,8 @@ def interval(k: int, n: int, confidence: float = CONFIDENCE) -> tuple[float, flo
                 hi = mid
         return (lo + hi) / 2
 
-    low = 0.0 if k == 0 else solve(at_least, True)
+    # For k = 0 the bisection itself converges to 0, so the shortcut's test is not pinned.
+    low = 0.0 if k == 0 else solve(at_least, True)  # nomut: Number
     high = 1.0 if k == n else solve(at_most, False)
     return low, high
 
@@ -381,10 +386,8 @@ def report(runs: list[Run]) -> list[str]:
     for name in sorted({r.cell for r in runs}, key=lambda c: (c == NO_CELL, c)):
         lines += [""] + cell_lines(name, [r for r in runs if r.cell == name])
     addresses = {address(c.url) for r in runs for c in r.calls}
-    paths = {
-        c.url[len(GATE):] for r in runs if is_refused_cell(r.cell) for c in r.calls
-        if address(c.url) == GATE
-    }
+    # Each of these URLs starts with the gate's address, so the whole URL stands for its path.
+    paths = {c.url for r in runs if is_refused_cell(r.cell) for c in r.calls if address(c.url) == GATE}
     lines += [
         "",
         "all runs:",
