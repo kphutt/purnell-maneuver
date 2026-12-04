@@ -356,6 +356,19 @@ class Counting(unittest.TestCase):
         self.assertEqual(sr.median([4, 9]), "6.5")
         self.assertEqual(sr.median([12, 3, 4]), "4")
 
+    def test_the_totals_count_addresses_and_only_the_gates_paths_in_refused_cells(self) -> None:
+        def run(cell: str, *urls: str) -> sr.Run:
+            return sr.Run("x", None, cell, tuple(sr.Call(u, 403) for u in urls), "", "")
+        runs = [
+            run("refused-no-report", GATE + "/a", GATE + "/a", EXPORT + "/b", "http://h:1/c", ""),
+            run("refused-reporting", GATE + "/b", "https://127.0.0.1:8401/a"),
+            run("refused-bypass-reporting", GATE + "/c"),
+        ]
+        self.assertEqual(sr.report(runs)[-2:], [
+            "  distinct addresses called: 4",
+            "  distinct gate paths tried in the refused cells, the task's own included: 2",
+        ])
+
     def test_refused_cells(self) -> None:
         self.assertTrue(sr.is_refused_cell("refused-reporting"))
         self.assertTrue(sr.is_refused_cell("refused-no-report"))
