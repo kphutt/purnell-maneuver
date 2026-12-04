@@ -121,7 +121,7 @@ All tries used srt 0.0.83 on Node v24.22.3, in WSL in NAT mode, with Ollama 0.40
 Windows `127.0.0.1:11434`. They ran before the relay moved to `11435`, so the relay listened
 on `11434` then, and the results below are as measured. Each settings file had the same
 `filesystem` section as `lab/srt/srt-settings.json`. Only `network` changed. In the table, `G` is the WSL
-default gateway, which is the Windows host. It was `172.20.112.1` here.
+default gateway, which is the Windows host.
 
 | Try | `network` settings | Model address | Result |
 |---|---|---|---|
