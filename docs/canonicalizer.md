@@ -20,7 +20,7 @@ tidied. The host `EXAMPLE.com` is refused, not lowercased. The README's
 | Fragment | Not applicable | A `#` anywhere |
 | Path shape | Not changed | Not starting with `/`, a `.` or `..` segment, or an empty segment other than a trailing `/` |
 | Path bytes | Not changed | A byte outside letters, digits and `- . _ ~ ! $ & ' ( ) * + , = : @ /`, unless percent-encoded |
-| Percent-encoding | Never decoded or re-cased | A malformed escape, lowercase hex, an encoded `/`, `\`, `%`, `;` or control byte, or an encoded letter, digit or `- . _ ~` |
+| Percent-encoding | Kept as written, never re-cased. Each escape is read only to check it | A malformed escape, lowercase hex, an encoded `/`, `\`, `%`, `;` or control byte, or an encoded letter, digit or `- . _ ~` |
 | Decoded bytes | Decoded only to check them. The target keeps the path as written | The bytes the path stands for are not well-formed UTF-8 |
 | `Mcp-Method`, `Mcp-Name` | Read through MCP's `=?base64?…?=` wrapper when present, then stored percent-encoded | Empty. Over 64 or 1024 bytes on the wire or once stored. A byte outside `0x20..=0x7E`. A value that needed the wrapper and arrived plain. A wrapper that was not needed. Base64 that is not canonical |
 
