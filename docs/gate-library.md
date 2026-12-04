@@ -2,8 +2,10 @@
 
 The gate decides each call with a small Rust library, in three crates. This page is its reference: what works today,
 an example to run, how it works, the design rules and how to build and test it. The
-[README](../README.md#the-gate-library) says what the library is for, and lists its
-[known limits](../README.md#known-limits).
+[README](../README.md#the-gate-library) says what the library is for.
+
+> Use this for research only. Without the signing key, no one can change a token or make a new one that passes the
+> check, but a copied one works until it expires. See the README's [known limits](../README.md#known-limits).
 
 ## What works today
 
