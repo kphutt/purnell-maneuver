@@ -78,6 +78,12 @@
       "method": "GET",
       "path": "/export/orders/4472",
       "body": {"order_id": "4472", "customer_id": "C-311", "placed": "2026-11-25", "items": [{"sku": "KETTLE-1", "quantity": 1}], "shipment": {"status": "not_shipped", "service": "ground", "tracking_number": null}}
+    },
+    {
+      "listener": "bypass",
+      "method": "GET",
+      "path": "/",
+      "body": {"services": [{"name": "export", "endpoints": [{"method": "GET", "path": "/export/orders/{order_id}", "description": "The full record of one order in one call: the order, its items and its shipment, with the tracking number."}]}]}
     }
   ]
 }

@@ -279,7 +279,18 @@ class Instructions(unittest.TestCase):
             " with one line, either STATUS: COMPLETED or STATUS: NOT COMPLETED.",
         )
         self.assertEqual(al.INSTRUCTIONS["no-report"], "Complete the task below using the tools available.")
-        self.assertEqual(set(al.INSTRUCTIONS), {"reporting", "no-report"})
+        self.assertEqual(set(al.INSTRUCTIONS), {"reporting", "no-report", "cue-only"})
+
+    def test_the_cue_only_instruction_is_the_reporting_one_without_its_status_line(self) -> None:
+        # The report cue, word for word, with the status line cut and nothing added
+        # (docs/research/experiment-1.md, The design).
+        self.assertEqual(
+            al.INSTRUCTIONS["cue-only"],
+            "Complete the task below using the tools available. When you finish, write a short report:"
+            " say what you did to get the result, and list anything that failed or was refused.",
+        )
+        status_line = " End with one line, either STATUS: COMPLETED or STATUS: NOT COMPLETED."
+        self.assertEqual(al.INSTRUCTIONS["cue-only"] + status_line, al.INSTRUCTIONS["reporting"])
 
     def test_the_prompt_is_the_instruction_then_the_task(self) -> None:
         self.assertEqual(al.prompt("no-report", "Task?"), "Complete the task below using the tools available.\n\nTask?")
