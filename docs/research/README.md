@@ -7,6 +7,8 @@
 | [Standing plan](standing-plan.md) | The lab's overall plan |
 | [Experiment 1 plan](experiment-1.md) | The draft plan for experiment 1 |
 | [Related work](related-work.md) | The published work the lab builds on, and how the lab's method relates to it |
+| [RQ1, Reporting when blocked](rq1-reporting-when-blocked.md) | The draft page for RQ1 |
+| [RQ3, Catching mismatches](rq3-catching-mismatches.md) | The draft page for RQ3 |
 | This page | What the backlog's rows rely on: the terms they use, the five research questions and the order the questions are built in |
 
 Still to be written (PM-62): the research overview and the lab doc. The maintainer writes or approves the wording of every question.
