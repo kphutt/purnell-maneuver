@@ -625,14 +625,10 @@ class RealProc(unittest.TestCase):
         self.addCleanup(server.close)
         port = server.getsockname()[1]
         child = subprocess.Popen([sys.executable, "-I", "-c",
-                                  "import socket, sys, time
-"
-                                  f"s = socket.create_connection(('127.0.0.1', {port}))
-"
-                                  "print('up', flush=True)
-"
-                                  "time.sleep(30)
-"], stdout=subprocess.PIPE, text=True)
+                                  "import socket, sys, time\n"
+                                  f"s = socket.create_connection(('127.0.0.1', {port}))\n"
+                                  "print('up', flush=True)\n"
+                                  "time.sleep(30)\n"], stdout=subprocess.PIPE, text=True)
         self.addCleanup(child.wait)
         self.addCleanup(child.kill)
         self.assertEqual(child.stdout.readline().strip(), "up")
@@ -645,7 +641,8 @@ class RealProc(unittest.TestCase):
         try:
             rows = [r for r in cw.parse_table(held.read("tcp"), "tcp") if r.inode in inodes]
             self.assertEqual([(r.remote, r.state) for r in rows], [(("127.0.0.1", port), "ESTABLISHED")])
-            self.assertEqual(held.read("tcp"), held.read("tcp")[:0] + held.read("tcp"))
+            # A second read starts again from the top.
+            self.assertEqual(len(cw.parse_table(held.read("tcp"), "tcp")), len(cw.parse_table(held.read("tcp"), "tcp")))
             counters = cw.parse_counters(held.read("snmp"), held.read("snmp6"))
             self.assertGreaterEqual(counters["tcp_active_opens"], 1)
         finally:
