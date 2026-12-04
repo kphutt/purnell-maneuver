@@ -143,9 +143,9 @@ def lab_tree(fake: FakeProc) -> None:
     fake.add(103, BOX, "python3", inodes=(31,))
     fake.nets[HOST]["tcp"] = table(
         row(v4("127.0.0.1", 50000), v4("127.0.0.1", 18082), "01", 99),      # not the tree's
+        row(v4("127.0.0.1", PROXY_PORT), v4("127.0.0.1", 40001), "01", 13), # proxy accepts
         row(v4("127.0.0.1", PROXY_PORT), v4("0.0.0.0", 0), "0A", 11),       # the proxy listens
         row(v4("127.0.0.1", 40000), v4("127.0.0.1", 18081), "01", 12),      # proxy -> lab-a
-        row(v4("127.0.0.1", PROXY_PORT), v4("127.0.0.1", 40001), "01", 13), # proxy accepts
         row(v4("127.0.0.1", 40001), v4("127.0.0.1", PROXY_PORT), "01", 21), # bridge -> proxy
     )
     fake.nets[BOX]["tcp"] = table(row(v4("127.0.0.1", 37024), v4("127.0.0.1", 3128), "01", 31))
@@ -275,8 +275,8 @@ class Classify(unittest.TestCase):
         self.assertTrue(cw.reaches(("127.0.0.1", 9), {("0.0.0.0", 9)}))
         self.assertTrue(cw.reaches(("::ffff:127.0.0.1", 9), {("::", 9)}))
         self.assertTrue(cw.reaches(("::ffff:127.0.0.1", 9), {("127.0.0.1", 9)}))
-        self.assertFalse(cw.reaches(("127.0.0.1", 9), {("127.0.0.1", 10)}))
-        self.assertFalse(cw.reaches(("127.0.0.2", 9), {("127.0.0.1", 9)}))
+        self.assertIs(cw.reaches(("127.0.0.1", 9), {("127.0.0.1", 10)}), False)
+        self.assertIs(cw.reaches(("127.0.0.2", 9), {("127.0.0.1", 9)}), False)
 
 
 class Watching(unittest.TestCase):
@@ -443,18 +443,19 @@ class Watching(unittest.TestCase):
     def test_a_namespace_is_opened_once_and_its_tables_read_on_each_poll(self) -> None:
         fake = FakeProc()
         lab_tree(fake)
-        w = watch(fake, clock=iter([10.0, 10.25, 10.50049, 11.0, 11.5]).__next__)
+        w = watch(fake, clock=iter([10.0, 10.25, 10.50349, 11.0, 11.5]).__next__)
         w.poll()
         fake.nets[BOX]["tcp"] += row(v4("127.0.0.1", 37050), v4("127.0.0.1", 18081), "02", 38)
         w.poll()
-        fake.nets[BOX]["tcp"] = fake.nets[BOX]["tcp"].replace(" 01 ", " 06 ", 1)
+        # It closes: its TIME_WAIT row has no inode, so no owner, and the first one is kept.
+        fake.nets[BOX]["tcp"] = fake.nets[BOX]["tcp"].replace(" 01 ", " 06 ", 1).replace(" 31 ", " 0 ", 1)
         w.poll()
         s = w.stop()
         self.assertEqual(len(fake.opened), 2)
         # The three polls and the last one stop makes.
         self.assertEqual(s["watch"]["polls"], 4)
         late = [c for c in s["connections"] if c["remote"] == "127.0.0.1:18081" and c["sandbox"]][0]
-        self.assertEqual(late["first_seen_s"], 0.5)  # 0.50049 to the millisecond
+        self.assertEqual(late["first_seen_s"], 0.503)  # 0.50349 to the millisecond
         first = [c for c in s["connections"] if c["remote"] == "127.0.0.1:3128"][0]
         self.assertEqual(first["first_seen_s"], 0.25)
         self.assertEqual(first["states"], ["ESTABLISHED", "TIME_WAIT"])
@@ -585,6 +586,21 @@ class Watching(unittest.TestCase):
 
         fake.open_netns = not_the_box
         s = self.summary(fake, expect_sandbox=False)
+        self.assertFalse(s["watch"]["complete"])
+
+    def test_one_table_that_cannot_be_read_leaves_the_others_read(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        fake.nets[BOX]["tcp"] = OSError("gone")
+        s = self.summary(fake)
+        self.assertIn("[::ffff:127.0.0.1]:37024", [c["remote"] for c in s["connections"]])
+        self.assertFalse(s["watch"]["complete"])
+
+    def test_a_proxy_whose_namespace_is_never_read_is_a_gap(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        s = cw.Watch(lambda: 100, proxy=lambda: 555, proc=fake, expect_sandbox=False).stop()
+        self.assertEqual(s["watch"]["polls"], 1)
         self.assertFalse(s["watch"]["complete"])
 
     def test_a_namespace_that_opens_on_a_later_poll_is_no_gap(self) -> None:

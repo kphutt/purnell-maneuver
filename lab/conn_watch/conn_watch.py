@@ -42,7 +42,7 @@ INTERVAL = 0.1
 BRIDGE_PORTS = frozenset({3128, 1080})
 TABLES = ("tcp", "tcp6", "udp", "udp6")
 PROXY = "proxy"
-JOIN_TIMEOUT = 10
+JOIN_TIMEOUT = 10  # nomut: Number (any wait far longer than a poll)
 RECORD = "connections.json"
 
 # The kernel's socket states (include/net/tcp_states.h). UDP uses 1 for a connected socket and
@@ -375,7 +375,7 @@ class Watch:
                 self.poll()
             except Exception:  # noqa: BLE001 - any failure is a gap, never a stopped watch
                 self._gap = True
-            self._done.wait(self._interval)
+            self._done.wait(self._interval)  # nomut: FuncCall (without it, the same polls, more often)
 
     def start(self) -> None:
         # The name and daemon flag only keep a stuck watch from holding the runner open.
