@@ -436,8 +436,11 @@ def check_ollama_version(cfg: Config, send: agent_loop.Sender | None = None) -> 
 
 
 def load_model(cfg: Config, clock=time.monotonic) -> None:  # noqa: ANN001
-    """Load the model, or renew its keep_alive, and refuse unless it is wholly on the GPU. The
-    seconds the load took are kept in `model_load_seconds`, for the next run's manifest."""
+    """Load the model, or renew its keep_alive, and refuse unless it is wholly on the GPU. It
+    first reads Ollama's version again, so each run is recorded with the version that is
+    serving it, and an update that lands mid-command stops the next run. The seconds the load
+    took are kept in `model_load_seconds`, for the next run's manifest."""
+    cfg.ollama_running = check_ollama_version(cfg)
     started = clock()
     warm_up(cfg)
     cfg.model_load_seconds = clock() - started

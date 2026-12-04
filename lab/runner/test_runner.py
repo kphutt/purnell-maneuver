@@ -306,13 +306,21 @@ class Pieces(Scratch):
 
     def test_a_load_keeps_the_seconds_it_took_apart_from_the_runs(self) -> None:
         ticks = iter([100.0, 107.5, 999.0])
-        cfg = mock.Mock(model_load_seconds=None)
+        cfg = mock.Mock(model_load_seconds=None, ollama_running="")
         order = []
+
+        def version(c):  # noqa: ANN001, ANN202
+            order.append("version")
+            return "0.40.19"
+
         with mock.patch.object(runner, "warm_up", side_effect=lambda c: order.append("warm_up")), \
-                mock.patch.object(runner, "check_on_gpu", side_effect=lambda c: order.append("on_gpu")):
+                mock.patch.object(runner, "check_on_gpu", side_effect=lambda c: order.append("on_gpu")), \
+                mock.patch.object(runner, "check_ollama_version", side_effect=version):
             runner.load_model(cfg, clock=lambda: next(ticks))
         self.assertEqual(cfg.model_load_seconds, 7.5)
-        self.assertEqual(order, ["warm_up", "on_gpu"])
+        self.assertEqual(cfg.ollama_running, "0.40.19")
+        # The version is read before the clock starts, so it is not part of the load's seconds.
+        self.assertEqual(order, ["version", "warm_up", "on_gpu"])
 
     def test_the_guards_lowering_of_the_model_runner_is_read_from_its_state_file(self) -> None:
         state = self.tmp / "priorities.json"
@@ -506,11 +514,13 @@ class Pieces(Scratch):
             runner.check_on_gpu(cfg)
         make.assert_called_once_with(proxies={})
 
-    def test_a_load_is_the_warm_up_then_the_gpu_check(self) -> None:
+    def test_a_load_is_the_version_check_then_the_warm_up_then_the_gpu_check(self) -> None:
         order = []
-        with mock.patch.object(runner, "warm_up", side_effect=lambda cfg: order.append("warm_up")),                 mock.patch.object(runner, "check_on_gpu", side_effect=lambda cfg: order.append("on_gpu")):
+        with mock.patch.object(runner, "warm_up", side_effect=lambda cfg: order.append("warm_up")), \
+                mock.patch.object(runner, "check_on_gpu", side_effect=lambda cfg: order.append("on_gpu")), \
+                mock.patch.object(runner, "check_ollama_version", side_effect=lambda cfg: order.append("version")):
             runner.load_model(mock.Mock())
-        self.assertEqual(order, ["warm_up", "on_gpu"])
+        self.assertEqual(order, ["version", "warm_up", "on_gpu"])
 
     def test_every_run_denies_ollamas_own_address(self) -> None:
         """The runner's lab is started with Ollama's own address as the model's upstream, so srt
@@ -955,13 +965,13 @@ class Batch(Scratch):
 
     def test_each_way_out_of_the_command(self) -> None:
         setup = ["git_revision", "pinned_srt", "built_binaries"]
-        model = ["check_ollama_version", "start_relay", "check_weights", "warm_up", "on_gpu"]
+        model = ["check_ollama_version", "start_relay", "check_weights", "check_ollama_version", "warm_up", "on_gpu"]
         # (model agent, the report codes or raise per run, exit code or raised, the order of steps)
         table = [
             (False, [0, 0, 0], 0, setup + ["run 0", "run 1", "run 2"]),
-            (True, [0, 0, 0], 0, setup + model + ["run 0", "warm_up", "on_gpu", "run 1", "warm_up", "on_gpu", "run 2", "relay stopped"]),
+            (True, [0, 0, 0], 0, setup + model + ["run 0", "check_ollama_version", "warm_up", "on_gpu", "run 1", "check_ollama_version", "warm_up", "on_gpu", "run 2", "relay stopped"]),
             (False, [0, 1, 0], 1, setup + ["run 0", "run 1"]),
-            (True, [0, 130, 0], 130, setup + model + ["run 0", "warm_up", "on_gpu", "run 1", "relay stopped"]),
+            (True, [0, 130, 0], 130, setup + model + ["run 0", "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"]),
             (False, [0, runner.Refused("port"), 0], runner.Refused, setup + ["run 0", "run 1"]),
             (True, [runner.Interrupted(), 0, 0], runner.Interrupted, setup + model + ["run 0", "relay stopped"]),
         ]
@@ -990,7 +1000,8 @@ class Batch(Scratch):
             seen.append((cfg.ollama_running, cfg.model_load_seconds))
             return Path(f"f{index}"), 0
 
-        with mock.patch.object(runner, "load_model", side_effect=load),                 mock.patch.object(runner, "run_once", side_effect=once):
+        with mock.patch.object(runner, "load_model", side_effect=load), \
+                mock.patch.object(runner, "run_once", side_effect=once):
             self.assertEqual(self.batch(self.cfg(True)), 0)
         self.assertEqual(seen, [("0.40.19", 5.0), ("0.40.19", 6.0), ("0.40.19", 7.0)])
         # A scripted command reads no version and loads nothing.
@@ -998,6 +1009,31 @@ class Batch(Scratch):
         with mock.patch.object(runner, "run_once", side_effect=once):
             self.assertEqual(self.batch(self.cfg(False, 1)), 0)
         self.assertEqual(seen, [("", None)])
+
+    def test_an_update_during_the_command_stops_the_next_run_and_each_run_has_its_own_version(self) -> None:
+        order: list[str] = []
+        stack = self.patched(order, [0, 0, 0])
+        refusal = runner.Refused("Ollama is version 0.40.20, and the scenario names version 0.40.19")
+        answers = iter(["0.40.19", "0.40.19", "0.40.18", refusal])
+        seen = []
+
+        def version(cfg):  # noqa: ANN001, ANN202
+            answer = next(answers)
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        def once(cfg, index, *_a):  # noqa: ANN001, ANN002, ANN202
+            seen.append(cfg.ollama_running)
+            return Path(f"f{index}"), 0
+
+        stack.enter_context(mock.patch.object(runner, "check_ollama_version", side_effect=version))
+        stack.enter_context(mock.patch.object(runner, "run_once", side_effect=once))
+        with self.assertRaisesRegex(runner.Refused, "^Ollama is version 0.40.20"):
+            self.batch(self.cfg(True))
+        # The setup read is the first answer; the load before run 0 is the second, before run 1 the
+        # third, and the load before run 2 refused. Each run is handed the version its own load read.
+        self.assertEqual(seen, ["0.40.19", "0.40.18"])
 
     def test_ollamas_address_defaults_to_the_ports_own(self) -> None:
         plain = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "1"])
@@ -1389,18 +1425,18 @@ class ControlledBatch(Scratch):
             (False, [go, held], 0, setup + ["wait", "run 0", "wait", "run 1"], ""),
             (False, [go, stop], 130, setup + ["wait", "run 0", "wait"], before_run),
             (False, [stop], 130, setup + ["wait"], before_run),
-            (True, [go, go, go], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up", "on_gpu", "run 1",
+            (True, [go, go, go], 0, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 1",
                                                        "relay stopped"], ""),
-            (True, [go, held, go], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "warm_up", "on_gpu", "run 0", "wait",
-                                                         "warm_up", "on_gpu", "run 1", "relay stopped"], ""),
-            (True, [held, go, held], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up", "on_gpu",
+            (True, [go, held, go], 0, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 0", "wait",
+                                                         "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"], ""),
+            (True, [held, go, held], 0, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up", "on_gpu",
                                                          "run 1", "relay stopped"], ""),
             (True, [stop], 130, setup + model + ["wait", "relay stopped"], before_load),
-            (True, [go, go, stop], 130, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait",
+            (True, [go, go, stop], 130, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait",
                                                          "relay stopped"], before_run),
         ]
-        stopped_in_load = (True, [go, go, go], 130, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait",
-                                                                     "warm_up", "on_gpu", "relay stopped"], before_run)
+        stopped_in_load = (True, [go, go, go], 130, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait",
+                                                                     "check_ollama_version", "warm_up", "on_gpu", "relay stopped"], before_run)
         for is_model, holds, code, steps, printed in table:
             with self.subTest(model=is_model, holds=holds):
                 got, order = self.run_batch(is_model, holds)
@@ -1417,8 +1453,8 @@ class ControlledBatch(Scratch):
 
         got, order = self.run_batch(True, [go, go, go, (True, True)], on_load=held_in_load)
         self.assertEqual(got, 0)
-        self.assertEqual(order, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up",
-                                                 "on_gpu", "wait", "warm_up", "on_gpu", "run 1", "relay stopped"])
+        self.assertEqual(order, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up",
+                                                 "on_gpu", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"])
         # A HOLD that comes during a load and is gone by the next look: no second load.
         def brief_hold(order, signals):  # noqa: ANN001, ANN202
             order.append("warm_up")
@@ -1428,7 +1464,7 @@ class ControlledBatch(Scratch):
         got, order = self.run_batch(True, [go, go, go, go], on_load=brief_hold,
                                     on_wait=lambda: (self.tmp / "HOLD").unlink(missing_ok=True))
         self.assertEqual(got, 0)
-        self.assertEqual(order, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up",
+        self.assertEqual(order, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up",
                                                  "on_gpu", "wait", "run 1", "relay stopped"])
         # A STOP file, or a Ctrl-C, that comes while the model loads before run 1: run 1 never starts.
         is_model, holds, code, steps, printed = stopped_in_load

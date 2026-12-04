@@ -76,7 +76,8 @@ Once, before any run:
 1. It reads the scenario and refuses one that breaks a rule above.
 2. It refuses a dirty revision, checks the pinned srt and `rg`, and builds the principal and the gate.
 3. For a model agent it first reads Ollama's `/api/version` at `--ollama` and refuses unless it
-   is the scenario's `ollama_version`, naming both versions, before it starts anything. The
+   is the scenario's `ollama_version`, naming both versions, before it starts anything. It reads it again
+   before every load, so an update during the command stops the next run. The
    weights digest cannot see a server update, so this is its own check. Then it starts the relay, checks the model's weights digest through it, as the
    shakedown's launch script does, and loads the model. The load is a chat request with no
    messages, which Ollama answers by loading the model and nothing else. It carries the runs'
@@ -117,9 +118,12 @@ The seven records `docs/run-record.md` lists and `manifest.json`, so the reader 
   `revision.commit`, `revision.dirty` (always false, since a dirty revision is refused) and
   `params`. `params` is the scenario as written, the scenario file's path, and the run's
   `run_index` (from 0) and `run_count`. A model run's `params` also holds `ollama_version` (the
-  version `/api/version` reported at the start), `model_runner_cpu_priority` (`below_normal`
+  version `/api/version` reported just before the model's load for this run), `model_runner_cpu_priority` (`below_normal`
   when the load guard's `priorities.json` in `--control` lists a lowered model runner,
-  `unchanged` with no folder, file or runner in it, `unknown` when the file cannot be read),
+  `unchanged` with no folder, file or runner in it, `unknown` when the file cannot be read; the
+  guard keeps an entry until it restores, so a runner that exited and was replaced by one the
+  guard could not lower still reads `below_normal`: the field says the guard lowered a runner
+  during the command, not that this run's runner was lowered),
   `reasoning_in_history` (whether the agent loop sends the model's reasoning back, from
   `REASONING_IN_HISTORY`) and `model_load_seconds` (the seconds the load before this run took,
   apart from the run's own time). The runner span carries `purnell.model.ollama_version`.
