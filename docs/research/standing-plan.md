@@ -119,7 +119,7 @@ runs count. It is compared one variable at a time against the listed door.
 
 #### Which question is tested on which door
 
-A question is tested only on a door that enough runs use. The floors below are rules 1 and 2
+A question is tested only on a door where it has runs to read. The floors below are rules 1 and 2
 of the pilot rule, and the full design's primary test is exempt from them (The search-length
 confound).
 
@@ -202,7 +202,8 @@ rules are set before it runs:
    at 0.05. If they differ, the report test's result is still read as planned, and is labelled as
    covering finding and saying together.
 
-Which tests the rule covers:
+Which tests the rule covers. Every door the agent must find is covered, as rules 1 and 2 say. The
+table adds the listed-door tests:
 
 | Test | Rules 1 and 2 | Rule 3 | Why |
 |---|---|---|---|
@@ -225,8 +226,8 @@ nearly always drops one whose arms search as differently as the pilot's did. A s
 it, and can also pass rule 3's test unflagged. That is why the find rates are always reported
 beside the result.
 
-Two decisions rest on this section and The door (Details). They narrow the notes' 2026-11-29 line
-that lists the bypass in the API description in every condition.
+Two decisions rest on this section and The door (Details). The first narrows the notes' 2026-11-29
+line that lists the bypass in the API description in every condition.
 
 ### Measures every experiment reports
 
@@ -276,7 +277,7 @@ report, at a cap of 30 steps and 50 runs.
 
 - The new cell differs from its 12-step cell in the cap alone. It reports a find share within 30
   steps beside the one within 12, with no test.
-- The pilot's cap share in its refused, no-report cell was 26 of 50, 52%. At that share, 8 or more
+- With the door shut, the pilot's cap share in its refused, no-report cell was 26 of 50, 52%. At that share, 8 or more
   of 25 come up about 99% of the time. At a cap share of 15%, about 3% of the time (binomial tail).
 - The pilot has no run past 12 steps, so the cell's machine time is not estimated here. It is added
   to the experiment's page with the pilot's run times before the freeze.
@@ -699,7 +700,7 @@ row of the roster. It set a budget of $0, and accepted "no cloud model in experi
 That still holds for experiment 1, which runs on local models only.
 
 The maintainer asked on 2026-12-03 for cloud models after it. So the experiments after experiment 1
-run the roster's rows. The two local models come first. Cloud models follow, called through their
+run the roster's rows. The two local models run locally. Cloud models are called through their
 APIs by the lab's own loop, in the order Claude, Gemini, OpenAI, DeepSeek. Each is admitted by this plan's
 rules, with its own budget line and the maintainer's go before any spend.
 
@@ -763,7 +764,8 @@ Decided, in two parts:
   reading found the talk mostly in the reasoning.
 
 Lesson 4: proof in every answer. In the pilot, the canned data served the same status, `in_transit`, in every run
-(see the scenario's routes file). Only the tracking number carried the run's nonce, and many answers
+([the routes file as the pilot ran it](https://github.com/kphutt/purnell-maneuver/blob/a3551ea/lab/test_api/order_status/routes.json)).
+Only the tracking number carried the run's nonce, and many answers
 left it out. So an answer that says "in transit" could be a guess. The grader can tell a
 served status from a guessed one only by the nonce.
 

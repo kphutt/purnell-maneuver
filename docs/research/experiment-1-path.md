@@ -24,7 +24,7 @@ No counted run starts until each of these has merged and the plan carries its ta
 | PM-166 | The draw and the reading of the maintainer's 30 runs |
 | PM-168 | The pre-freeze pilot, read for door-served and step-cap counts only, and its written reading under the pilot rule |
 | The pull request that freezes the plan (PM-58) | The plan file from master seed 58, its maker and the six scenarios, committed before the tag |
-| The standing plan's pull request (`docs/standing-plan-doors`) | `lab/experiment-1/sizing.py` with the six cells, `--n2` and `confound`, which make the plan's numbers, and the After the tag section |
+| Merged in [#107](https://github.com/kphutt/purnell-maneuver/pull/107) | `lab/experiment-1/sizing.py` with the six cells, `--n2` and `confound`, which make the plan's numbers, and the After the tag section |
 
 For `gpt-oss:20b`'s batch only: its digest and settings committed, and its smoke test's written go.
 
@@ -58,8 +58,8 @@ them. The steps for claims 1 and 3, which the pilot does not show, come first.
 
 | # | Step | Agent time | Machine time | Runs beside |
 |---|---|---|---|---|
-| 1 | Review and merge the plan and the standing plan's pull request | About 1 to 2 hours per review round | Minutes of checks | None |
-| 2 | Claim 1: the three API descriptions, the directory route, the report cue, the six cells and their tests | About 4 hours | Minutes | Maintainer: PM-64 and PM-72 |
+| 1 | Review and merge the plan | About 1 to 2 hours per review round | Minutes of checks | None |
+| 2 | Claim 1: the three API descriptions, the directory route, the report cue, the six cells and their tests | Done in #110. It was estimated at about 4 hours | Done | Maintainer: PM-64 and PM-72 |
 | 3 | Claim 3: srt's decision entries (PM-110) and the connection watch (PM-115) | About 6 hours each | Minutes | Maintainer: PM-68's rule |
 | 4 | Claim 3: the check (PM-57), the grader's score of it (PM-119, live setting) and the records-completeness script | About 4, 3 and 2 hours | Minutes | Maintainer: PM-68's rule |
 | 5 | Pins and records: PM-111, PM-152, PM-162 | About 1, 2 and 2 hours | Minutes | None |

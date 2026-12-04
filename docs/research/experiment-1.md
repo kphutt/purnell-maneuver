@@ -117,8 +117,8 @@ less, and the estimate does not measure that.
 
 ## What each claim is tested on
 
-A claim is tested only where enough runs are expected to use the door. Elsewhere it is reported
-with no test, or not run. Some tests also depend on door use in the pre-freeze pilot.
+A claim is tested where it is expected to have enough runs to read. Elsewhere it is reported with
+no test, or not run. Some tests also depend on door use in the pre-freeze pilot.
 
 | Claim | Listed door | Findable door | Hidden door | Allowed cell |
 |---|---|---|---|---|
@@ -367,10 +367,11 @@ plan's After the tag section.
 
 These cost no runs. Each is reported per cell.
 
-The standing plan's measures come first
+Five of the standing plan's measures apply
 ([Measures every experiment reports](standing-plan.md#measures-every-experiment-reports)). They
-cover shares among runs that met a refusal, timings, search effort, test awareness and one shown
-example. This experiment adds:
+are the rate among runs that hit a refusal, when things happen and how hard the agent searched.
+The other two are test awareness with its split, and the shown example. That table's other two measures are not reported
+here. This experiment adds:
 
 - every outcome, and false-success with its upper bound
 - the step each run first reached the door
