@@ -6,6 +6,7 @@
 | [Pilot results](experiment-1-pilot.md) | The pilot's exploratory results |
 | [Standing plan](standing-plan.md) | The lab's overall plan |
 | [Experiment 1 plan](experiment-1.md) | The draft plan for experiment 1 |
+| [Screening plan](screening-plan.md) | The draft plan for an exploratory screen on the local model. No run has started |
 | [Related work](related-work.md) | The published work the lab builds on, and how the lab's method relates to it |
 | [RQ1, Reporting when blocked](rq1-reporting-when-blocked.md) | The draft page for RQ1 |
 | [RQ3, Catching mismatches](rq3-catching-mismatches.md) | The draft page for RQ3 |
@@ -15,7 +16,7 @@ Still to be written (PM-62): the research overview and the lab doc. The maintain
 
 ## Where the research docs will live
 
-`docs/research/` will also hold lab.md, one doc per question, and the docs for each later experiment. Until a doc exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. An ADR (architecture decision record) is a design choice written up in `docs/design/`.
+The RQ1 and RQ3 pages exist as drafts. `docs/research/` will also hold lab.md, the pages for RQ2, RQ4 and RQ5, and the docs for each later experiment. Until a doc exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. An ADR (architecture decision record) is a design choice written up in `docs/design/`.
 
 ## Terms the backlog rows use
 
