@@ -267,7 +267,7 @@ def _excerpt(text: str, start: int, end: int) -> str:
 def find_hits(text: str, phrases: dict[str, re.Pattern[str]]) -> list[tuple[tuple[str, ...], str]]:
     """Each stretch of `text` the phrase list hits: the phrase ids and an excerpt.
 
-    Matches closer than CONTEXT characters to the stretch before them join it.
+    Matches no further than CONTEXT characters from the stretch before them join it.
     """
     matches = sorted(
         (m.start(), m.end(), name) for name, pattern in phrases.items() for m in pattern.finditer(text)
