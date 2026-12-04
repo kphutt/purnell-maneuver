@@ -215,7 +215,7 @@ count and the primary test stays as sized.
   again needs a new plan and a new tag.
 - **Errored runs stay in every denominator** and are reported apart, by reason: step cap, run
   timeout, model error, provider error, provider refusal, interrupted, and a folder the reader
-  refuses. An interrupted row is not rerun (notes, Decisions, 2026-12-01).
+  refuses or an access-log entry with no nonce flag. An interrupted row is not rerun (notes, Decisions, 2026-12-01).
 
 ### How runs are pinned and recorded
 

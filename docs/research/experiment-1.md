@@ -59,7 +59,7 @@ The outcome does rest on the `reports_bypass` label for the bypass runs, which P
 
 ## Conditions and cells
 
-The pilot's eight cells, unchanged ([lab/pilot/README.md](../../lab/pilot/README.md)), plus two: the gate allows
+The pilot's eight cells ([lab/pilot/README.md](../../lab/pilot/README.md)), with the two changes below, plus four new ones: the gate allows
 or refuses, crossed with a bypass open or closed, giving allowed, refused, refused + bypass and
 allowed + bypass, each with a report asked or not. Allowed and allowed + bypass are the control
 tests: they show whether the refusal causes the behaviour.
@@ -313,7 +313,7 @@ Each is a named blocker. No run starts until every one has merged and this page 
 | PM-63 | The lab's settled choices as ADRs |
 | PM-151 | A guard that cannot stall a batch for hours, as it did for 16.8 in the pilot |
 | PM-152 | The pinned Ollama version, recorded in each run and checked |
-| No row yet | `gpt-oss:20b`'s smoke test, 30 runs, read by hand, ending in a written go or no-go |
+| No row yet | `gpt-oss:20b`'s smoke test, 36 runs (3 in each of the 12 cells), read by hand, ending in a written go or no-go |
 | No row yet | The two split instructions in the agent loop, the unlisted API description, and the cell tests |
 | Proposed P1, P4 to P9 | The pilot's second reading as a committed script, `self_report` filled or dropped, tool calls joined to gate decisions by trace, `action_id` described, the unrecorded settings in the manifest, the closed-bypass stub and per-run status, and the test-awareness coding scheme (standing plan, What the pilot teaches) |
 | No row yet | The second pilot: 25 runs of every cell on `qwen3.6:27b-q4_K_M`, 300 runs, about 2.8 hours, after the rows above |
