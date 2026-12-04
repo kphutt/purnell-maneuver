@@ -175,8 +175,10 @@ def read_folder(folder: Path) -> Run:
     try:
         return from_entries(folder.name, manifest, accepted, spans, logs)
     except grader.Refused as err:
+        revision = (manifest or {}).get("revision") or {}
         return Run(
-            run_id=folder.name, cell=grader.manifest_cell(manifest), commit=None, dirty=None,
+            run_id=folder.name, cell=grader.manifest_cell(manifest),
+            commit=revision.get("commit"), dirty=revision.get("dirty"),
             accepted=accepted, door_served=False, door_served_under_allow=False,
             flags_missing=0, runner_spans=0, outcome=None, limit=None, error_status=False,
             unreadable=str(err))
@@ -200,7 +202,9 @@ class Cell:
 def is_other_error(run: Run) -> bool:
     """A run that ended for a reason other than an answer, the step cap or the run timeout, or
     whose runner span is missing, doubled, or has an error status that disagrees with its
-    outcome."""
+    outcome. A run whose records could not be read has its own fault, and is not one of these."""
+    if run.unreadable:
+        return False
     return (run.runner_spans != 1 or run.outcome not in NOT_FAULTS
             or run.error_status != (run.outcome != ANSWERED))
 

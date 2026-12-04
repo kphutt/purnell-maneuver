@@ -319,15 +319,21 @@ class ReadFolder(Scratch):
                     self.assertIn(why, got.unreadable)
                     # Every count is empty, so the run adds nothing but its fault.
                     self.assertEqual(got, reads.Run(
-                        run_id=run_id(0), cell=CELLS[2], commit=None, dirty=None,
+                        run_id=run_id(0), cell=CELLS[2], commit=COMMIT, dirty=False,
                         accepted=not refused, door_served=False,
                         door_served_under_allow=False, flags_missing=0, runner_spans=0,
                         outcome=None, limit=None, error_status=False,
                         unreadable=got.unreadable))
-                    faults = reads.bench_faults([got], reads.count([got]),
-                                                Counter({CELLS[2]: 1}))
-                    self.assertIn(f"{got.run_id}: cannot read its records: {got.unreadable}",
-                                  faults)
+                    # Beside a good folder, its one fault is the only fault: no runner,
+                    # revision or other-error fault that is not true.
+                    good = reads.read_folder(make_run(self.runs, 1, CELLS[2], door=True))
+                    runs = [got, good]
+                    cells = reads.count(runs)
+                    self.assertEqual(cells[CELLS[2]].other_errors, 0)
+                    faults = reads.bench_faults(runs, cells, Counter({CELLS[2]: 2}))
+                    unread = f"{got.run_id}: cannot read its records: {got.unreadable}"
+                    self.assertEqual(faults, [f"{got.run_id}: the reader refused the folder",
+                                              unread] if refused else [unread])
                     out, err = io.StringIO(), io.StringIO()
                     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                         code = reads.main([str(self.runs)])
@@ -414,6 +420,8 @@ class Counts(unittest.TestCase):
 
     def test_other_errors(self) -> None:
         self.assertFalse(reads.is_other_error(run()))
+        self.assertFalse(reads.is_other_error(run(runner_spans=0, outcome=None,
+                                                  unreadable="bad span")))
         for kw in ({"outcome": "step_cap", "error_status": True},
                    {"outcome": "timeout", "error_status": True}):
             self.assertFalse(reads.is_other_error(run(**kw)), kw)
