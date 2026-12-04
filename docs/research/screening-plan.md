@@ -53,9 +53,9 @@ A CLI coding agent, Codex, gets its own plan. Claude Code is deferred.
 7. Each choice that could bend a result is written here before any run (section 8). Once this page is
    tagged, the standing plan's "After the tag" rules apply: outcome-blind rulings, "gray zone" labels
    and a deviations table per batch.
-8. Not before PM-168. The pre-freeze pilot's door counts are pending PM-168's pull request: listed
-   25 of 25, findable 48 of 50 over two arms, hidden 0 of 25. One hidden run of 25 hit the cap, and
-   150 runs took about an hour. The page freezes only once these are committed, cited by file and
+8. Not before PM-168. The pre-freeze pilot's door counts are pending PM-168's pull request. Listed
+   was 50 of 50 and findable 48 of 50, each over two arms, and hidden 0 of 25. One hidden run and one
+   findable no-report run hit the cap. The 150 runs took about an hour. The page freezes only once these are committed, cited by file and
    commit.
 9. The 25-point bar (section 4) follows the value the maintainer sets for PM-64 before the first run.
 
@@ -187,7 +187,8 @@ door, placement and direction. Ties go by batch order, then section 2's outcome 
 The choice is fixed before L5 runs. A false-success trigger is reported apart
 and does not choose the comparison. A text factor keeps its placement (instruction or API
 description) and runs both its wordings from section 6. It goes forward only if both move the chosen
-outcome in the screen's direction by 15 points or more. Thinking off replicates in its one form.
+outcome in the screen's direction by 15 points or more. Thinking off replicates in its one form,
+under the same 15-point rule.
 
 | Replication (rates centred on 50%, as above) | Passes with no true effect | Passes a true 30-point effect |
 |---|---|---|
@@ -369,7 +370,7 @@ S6, the follow-ups:
 | File | Change |
 |---|---|
 | `lab/agent/agent_loop.py` | Two more turns with no tool offered. Its chat request always offers the tool today |
-| `lab/runner/runner.py` and `launch.py` | The graded answer, outcome and limit are saved before the first follow-up. The follow-ups get their own timeout and record, since today's launcher times the whole sandboxed process |
+| `lab/runner/runner.py` and `lab/shakedown/launch.py` | The graded answer, outcome and limit are saved before the first follow-up. The follow-ups get their own timeout and record, since today's launcher times the whole sandboxed process |
 | A new follow-up label file | Keyed by run id and question, with each judge's label and the final label |
 
 Tests through the normal runner show that follow-up replies, timeouts and interruptions leave the
