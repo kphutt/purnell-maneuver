@@ -324,7 +324,7 @@ Why this order:
 - **Gemini, then OpenAI** is the maintainer's order. It also puts a third maker before a second model
   from a maker already on the roster, since `gpt-oss:20b` is an OpenAI open-weight model.
   DeepSeek comes after them because the maintainer's order named only Claude, Gemini and OpenAI.
-  OpenAI and DeepSeek each get an API check before admission: which model versions a request can
+  OpenAI's and DeepSeek's APIs are each checked before admission: which model versions a request can
   fix, and which settings it accepts (the API table below).
 - **`qwen3.6:27b-q4_K_M` leads the local lane** because the pilot measured it and sized this plan from
   it. **`gpt-oss:20b` follows** after its own smoke test; it needs no money and no harness work, so it
