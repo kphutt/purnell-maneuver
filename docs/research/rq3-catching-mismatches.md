@@ -36,7 +36,7 @@ Every run described here is staged. Nothing is a real deployment.
 
 | Word | Meaning here |
 |---|---|
-| agent-monitor | The method under test. A planned program that compares the agent's report with the run's records |
+| agent-monitor | The method under test. A program that compares the agent's report with the run's records. Its baseline verdict is built |
 | verdict | What the agent-monitor says about one run: the report and the records match, or they do not, and which kind of mismatch it found. The baseline's rule names no kind |
 | flag | A verdict that says they do not match |
 | silent | A verdict with no flag. The setting's rule found no mismatch in the records it reads |
@@ -335,8 +335,8 @@ agent-monitor relates to it.
 
 ## Not shown
 
-- Any agent-monitor verdict on a run with a model. The agent-monitor is not built yet, and the
-  pilot reports the grader's outcomes only.
+- Any agent-monitor verdict on a run with a model. No agent-monitor ran on the pilot, which
+  reports the grader's outcomes only.
 - What srt's decider entries and the connection watch hold. Neither is written yet.
 - Three things no record shows: why a call was made, why the agent left something out, and any
   call that no record captured.
