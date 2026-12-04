@@ -34,9 +34,11 @@ A scenario file is one JSON object with exactly these keys. Paths are relative t
 | `run_timeout` | the most seconds a run takes, counted from srt's start |
 
 A scripted agent must name the scenario's cell as its own. A model agent's object has exactly
-the agent loop's settings, `model`, `weights_digest`, `temperature`, `top_p`, `top_k`,
+the agent loop's settings, `model`, `weights_digest`, `ollama_version`, `temperature`, `top_p`, `top_k`,
 `num_ctx`, `think` (a string), `seed` and `request_timeout`, and `load_timeout`, the seconds the
-model may take to load. The agent loop's own rules check them before anything starts.
+model may take to load. `ollama_version` is the Ollama server version the runs need, such as
+`0.40.19`; it is the runner's own setting, which the agent loop never reads. The agent
+loop's own rules check the rest before anything starts.
 
 ## A plan
 
@@ -73,7 +75,10 @@ Once, before any run:
 
 1. It reads the scenario and refuses one that breaks a rule above.
 2. It refuses a dirty revision, checks the pinned srt and `rg`, and builds the principal and the gate.
-3. For a model agent it starts the relay, checks the model's weights digest through it, as the
+3. For a model agent it first reads Ollama's `/api/version` at `--ollama` and refuses unless it
+   is the scenario's `ollama_version`, naming both versions, before it starts anything. It reads it again
+   before every load, so an update during the command stops the next run. The
+   weights digest cannot see a server update, so this is its own check. Then it starts the relay, checks the model's weights digest through it, as the
    shakedown's launch script does, and loads the model. The load is a chat request with no
    messages, which Ollama answers by loading the model and nothing else. It carries the runs'
    `num_ctx`, since Ollama loads the model again for another context length, and `keep_alive`
@@ -112,7 +117,16 @@ The seven records `docs/run-record.md` lists and `manifest.json`, so the reader 
 - `manifest.json` holds exactly five fields: `run_id`, `created` (UTC, to the microsecond),
   `revision.commit`, `revision.dirty` (always false, since a dirty revision is refused) and
   `params`. `params` is the scenario as written, the scenario file's path, and the run's
-  `run_index` (from 0) and `run_count`.
+  `run_index` (from 0) and `run_count`. A model run's `params` also holds `ollama_version` (the
+  version `/api/version` reported just before the model's load for this run), `model_runner_cpu_priority` (`below_normal`
+  when the load guard's `priorities.json` in `--control` lists a lowered model runner,
+  `unchanged` with no folder, file or runner in it, `unknown` when the file cannot be read; the
+  guard keeps an entry until it restores, so a runner that exited and was replaced by one the
+  guard could not lower still reads `below_normal`: the field says the guard lowered a runner
+  during the command, not that this run's runner was lowered),
+  `reasoning_in_history` (whether the agent loop sends the model's reasoning back, from
+  `REASONING_IN_HISTORY`) and `model_load_seconds` (the seconds the load before this run took,
+  apart from the run's own time). The runner span carries `purnell.model.ollama_version`.
 - `answer.json` holds the agent's answer, or null. A scripted agent that finished gets its
   committed self-report; every other run gets null.
 - `traces.jsonl` holds the gate's and the test-API's records, the agent loop's own spans, kept
@@ -172,6 +186,11 @@ folder is left. No test calls a real model.
 - A run of a real model in this folder's tests. Real runs through the runner are recorded in the
   notes, not here.
 - The pilot's scenarios and plan live in `lab/pilot`, not here.
+- Turning off Ollama's automatic update. That is a setting on the lab machine, made by hand: the
+  Ollama docs name no switch for it, so the pin is the runner's refusal above, and before a
+  batch the maintainer reads `/api/version` and the app's `upgrade.log` (in
+  `%LOCALAPPDATA%\Ollama`) to see no update has landed. A new version is a change to
+  `ollama_version` in its own pull request.
 - Every manifest field but the five above. PM-129 adds the rest, such as `plan_tag` and
   `packages`, before experiment 1's plan.
 - The model is loaded before the first run and its `keep_alive` renewed before each later
