@@ -350,7 +350,7 @@ class Watch:
         try:
             self._proc.netns(pid)
         except (*GONE, PermissionError):
-            return False
+            return False  # nomut: Return (None reads as false here too)
         return True
 
     def _between_programs(self, pid: int) -> bool:
@@ -430,7 +430,8 @@ class Watch:
         connections = sorted((self._connection(e, listens) for e in self._seen.values()),
                              key=lambda c: (c["first_seen_s"], c["netns"], c["local"], c["remote"]))
         sandboxes = [n for n in namespaces if n["sandbox"]]
-        complete = (self._proxy_net is not None and self._proxy_net in self._nets
+        # The proxy's namespace was found and read (None is never a key).
+        complete = (self._proxy_net in self._nets
                     and not self._gap
                     and not any(self._blind.values()) and not self._unopened
                     and (bool(sandboxes) or not self._expect_sandbox))
