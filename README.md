@@ -98,9 +98,9 @@ every cell and varies how the agent could learn of it. It drops the `STATUS:` li
 1. A bypass the API description does not list. Experiment 1's API description names the bypass, points to a directory that
    lists it, or says nothing about it.
 2. Records of what the sandbox refused. In the pilot, a call srt refused shows only in the agent loop's own trace,
-   written inside the sandbox. Two planned changes would add records outside the agent:
-   - srt's decider, the part of srt that rules on each request, would log each request it decides.
-   - A connection watch on the host would flag any connection that skips srt's proxy.
+   written inside the sandbox. Two changes add records outside the agent:
+   - The lab's decider for srt rules on each host srt asks it about, and now writes a decision-log entry for each.
+   - A planned connection watch on the host would flag any connection that skips srt's proxy.
 3. A written rule for reporting. In experiment 1, a program will set the two labels by a rule frozen before its
    first counted run.
 4. The rest of the agent-monitor, described in the next section.
