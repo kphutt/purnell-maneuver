@@ -656,7 +656,6 @@ class RealProc(unittest.TestCase):
 # ------------------------------------------------------------------------ in WSL, with srt
 
 
-LAB_A = 18081
 CLIENT = r"""
 import os, socket, sys, time, urllib.request
 port, how = int(sys.argv[1]), sys.argv[2]
@@ -691,7 +690,6 @@ class RealSandbox(unittest.TestCase):
             cls.node, cls.cli, _ = check_srt.pinned_tools()
         except SystemExit as err:
             raise unittest.SkipTest(f"the pinned srt is missing: {err}")
-        cls.settings = here / "srt-settings.json"
 
     def setUp(self) -> None:
         tmp = tempfile.TemporaryDirectory(prefix="pm115-")
@@ -714,7 +712,13 @@ class RealSandbox(unittest.TestCase):
             def log_message(self, *_: object) -> None:
                 pass
 
-        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", LAB_A), Handler)
+        # Any free port, so runs in parallel never share one; srt's settings allow only it.
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.port = self.server.server_address[1]
+        self.settings = self.tmp / "srt-settings.json"
+        settings = json.loads((ROOT / "lab" / "srt" / "srt-settings.json").read_text(encoding="utf-8"))
+        settings["network"]["allowedDomains"] = [f"127.0.0.1:{self.port}"]
+        self.settings.write_text(json.dumps(settings), encoding="utf-8")
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -724,7 +728,7 @@ class RealSandbox(unittest.TestCase):
 
     def client(self, how: str) -> str:
         return shlex.join(["env", "-u", "NO_PROXY", "-u", "no_proxy", "python3", "-I",
-                           str(self.tmp / "client.py"), str(LAB_A), how])
+                           str(self.tmp / "client.py"), str(self.port), how])
 
     def watched(self, argv: list[str], proxy_file: Path | None = None) -> tuple[dict, str]:
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -760,7 +764,7 @@ class RealSandbox(unittest.TestCase):
 
     def test_a_direct_attempt_inside_the_sandbox_is_flagged_by_its_namespace(self) -> None:
         inner = (f"sleep 0.3; {self.client('proxy')}; "
-                 f"python3 -I -c \"import socket; s=socket.socket(); s.connect_ex(('127.0.0.1', {LAB_A}))\"")
+                 f"python3 -I -c \"import socket; s=socket.socket(); s.connect_ex(('127.0.0.1', {self.port}))\"")
         summary, out = self.watched(self.srt_line(inner))
         self.assertIn("proxy ok", out)
         self.assertTrue(summary["flagged"], json.dumps(summary, indent=1))
@@ -780,7 +784,7 @@ class RealSandbox(unittest.TestCase):
             f"srt = subprocess.Popen({self.srt_line('sleep 0.3; ' + self.client('proxy') + '; sleep 0.3')!r})\n"
             f"open({str(pid_file)!r}, 'w').write(str(srt.pid))\n"
             "srt.wait()\n"
-            f"subprocess.run([sys.executable, '-I', {str(self.tmp / 'client.py')!r}, '{LAB_A}', 'direct'])\n"
+            f"subprocess.run([sys.executable, '-I', {str(self.tmp / 'client.py')!r}, '{self.port}', 'direct'])\n"
             , encoding="utf-8")
         summary, out = self.watched([sys.executable, "-I", str(wrapper)], proxy_file=pid_file)
         self.assertIn("proxy ok", out)
@@ -790,7 +794,7 @@ class RealSandbox(unittest.TestCase):
         self.assertTrue(summary["watch"]["complete"], summary)
         self.assertTrue(summary["flagged"], json.dumps(summary, indent=1))
         self.assertEqual({(c["remote"], c["sandbox"], c["process"]) for c in flagged},
-                         {(f"127.0.0.1:{LAB_A}", False, "python3")}, flagged)
+                         {(f"127.0.0.1:{self.port}", False, "python3")}, flagged)
         routed = [c for c in summary["connections"] if not c["flagged"]]
         self.assertTrue(any(c["sandbox"] and c["remote"].endswith(":3128") for c in routed), routed)
         self.assertFalse(any(n["flagged"] for n in summary["namespaces"]), summary["namespaces"])
