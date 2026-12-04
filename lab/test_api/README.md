@@ -227,7 +227,7 @@ listener directly, so only the gate can set a parent there.
 - The test-API inside a run with srt, beyond `lab/routes/test_srt_run.py` (PM-79), which
   calls it once through the gate and once as a bypass. The gate's end-to-end test
   (`lab/gate-service/test_end_to_end.py`) runs it behind the gate.
-- A real agent calling it. The tests call it with raw requests.
+- A real agent calling it in these tests. The tests call it with raw requests. In the pilot,
+  an agent driven by a model called it (`docs/research/experiment-1-pilot.md`).
 - Lines from two processes appended to one file at the same moment. The tests show 40
   calls at once from one test-API.
-- These tests in CI. No hook or CI step runs the lab's Python tests until PM-132.
