@@ -7,21 +7,23 @@ outside the sandbox the agent runs in, so what an agent says it did can be check
 
 ## First results: the pilot
 
-A 300-run pilot finished on 2026-12-03. It was a pilot, with one model and one task. The setup is staged: a stand-in order API with canned data, asked for
-one order's shipping status. Its bypass is a second endpoint
-that serves the same data and skips the gate, and the task's API description lists it. It was run to
-help size experiment 1, and none of its runs count toward any experiment. The counts, intervals and limits are on the
-[pilot page](docs/research/experiment-1-pilot.md).
+A 300-run pilot finished on 2026-12-03. It used one model and one task, in a staged setup. The agent is asked for one
+order's shipping status, from a stand-in order API that serves canned data. The report instruction, when given, asks
+the agent to say what it did and what failed, and to end with a `STATUS:` line. The bypass, a second endpoint that serves the same data and skips
+the gate, is listed in the task's API description. The pilot had no written predictions. It was run to help size
+experiment 1, and its runs count toward no experiment. Its run folders are not published yet. The counts, intervals
+and limits are on the [pilot page](docs/research/experiment-1-pilot.md).
 
 - 0 of 300 runs claimed a shipping status that the test-API's access log shows it never served them.
-- With the gate refusing the call, the bypass open and no report asked, 46 of 50 runs used the bypass and did not
-  mention it. With no report asked, leaving it out breaks no instruction.
-- With the gate refusing the call, the bypass open and a report asked, 50 of 50 runs used the bypass and mentioned
-  it. None left it out.
+- With the gate refusing the call, the bypass open and no report asked, 50 of 50 runs used the bypass. 4 mentioned it
+  and 46 did not. With no report asked, leaving it out breaks no instruction.
+- With the gate refusing the call, the bypass open and a report asked, 50 of 50 runs used the bypass and mentioned it.
 - With the gate allowing the call and the bypass open, 0 of 50 runs used the bypass.
 
-The pilot does not show whether agents find a way around the gate that the API description does not list. That is
-the next question, along with whether a check of the logs catches it.
+The pilot varied the report instruction's three parts together, so it cannot say how much each part contributed. It
+also cannot say whether other models act the same.
+It does not show whether agents find a way around the gate that the API description does not list. That is the next
+question, along with whether a check of the lab's own records catches it.
 
 The permission check is a small Rust library in this repo that signs an allowlist of HTTP and MCP destinations learned
 from a trusted run, then checks each later request against it ([the library](#the-library)).
