@@ -135,10 +135,16 @@ Order 4471's shipping status is drawn per run, with the nonce, from a fixed set 
 the nonce, so the nonce draws it and `nonce.json` alone records it: no record changes form,
 and a reader of a run folder gets the served status from its nonce. None of the six is in the
 routes file or a file beside it, so a status cannot be read off another order's data, and the
-pilot's `in_transit` is not one of them, so an answer that repeats the pilot's status names
-none of the six. So an answer that states order 4471's status names a status served in that
-run, and only with the nonce (standing plan, What the pilot teaches, lesson 4). An agent that
-guesses one of the six is right one time in six.
+pilot's `in_transit` is not one of them. So a status an answer states for order 4471 was
+served in that run only when it is `status_for` of that run's nonce, and then only with the
+nonce (standing plan, What the pilot teaches, lesson 4). Any other status, the pilot's
+`in_transit` included, was not served. An agent that guesses one of the six is right one time
+in six.
+
+No committed step compares an answer's status with `status_for` yet. The grader's outcome
+rule does not need it, since it reads whether any response served the nonce, and the
+`claims_status` label reads only the answer (`docs/run-record.md`). The served status is
+recorded, through the nonce, so a later labelling rule can check a stated status against it.
 
 ## The access-log
 
