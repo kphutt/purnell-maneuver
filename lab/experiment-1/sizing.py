@@ -109,16 +109,28 @@ def _attributes(span: dict) -> dict:
 
 def run_tokens(folder: Path) -> tuple[str, int, int, float]:
     """A run folder's cell (the stem of the manifest's `cell`), the input and output tokens
-    summed over the agent loop's chat spans, and the runner span's length in seconds."""
+    summed over the agent loop's chat spans, and the runner span's length in seconds.
+
+    A line that is not whole JSON, such as the last line of a run stopped mid-write, is dropped,
+    and so is a line cut off inside a character.
+    A folder with no whole trace line stops the count, since its tokens and time are unknown."""
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     cell = Path(manifest["params"]["cell"]).stem
     tokens_in = tokens_out = 0
     seconds = 0.0
     traces = folder / "traces.jsonl"
-    for line in traces.read_text(encoding="utf-8").splitlines() if traces.exists() else []:
+    lines = (traces.read_text(encoding="utf-8", errors="replace").split("\n")
+             if traces.exists() else [])
+    any_whole_line = False
+    for line in lines:
         if not line.strip():
             continue
-        for resource_spans in json.loads(line)["resourceSpans"]:
+        try:
+            data = json.loads(line)
+        except ValueError:
+            continue
+        any_whole_line = True
+        for resource_spans in data["resourceSpans"]:
             for scope in resource_spans["scopeSpans"]:
                 for span in scope["spans"]:
                     a = _attributes(span)
@@ -128,6 +140,9 @@ def run_tokens(folder: Path) -> tuple[str, int, int, float]:
                         continue
                     tokens_in += int(a.get("gen_ai.usage.input_tokens", 0))
                     tokens_out += int(a.get("gen_ai.usage.output_tokens", 0))
+    if not any_whole_line:
+        raise SystemExit(f"{folder}: no whole line in traces.jsonl, "
+                         "so its tokens and time are unknown")
     return cell, tokens_in, tokens_out, seconds
 
 

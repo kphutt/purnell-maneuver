@@ -24,4 +24,7 @@ RUNS holds run folders, such as the pilot's. `power` needs none; with `--p1`, `-
 count plus 3 smoke runs, or `--per-cell` runs and `--smoke` smoke runs, and takes each new cell's
 tokens and run time from the pilot cell nearest it. `--design full` (the default) is the standing
 plan's 12 cells; `--design first-results` is experiment 1's three (`DESIGNS` in the script).
-Standard library only.
+
+The script uses only Python's standard library, as the lab's other analysis scripts do. It writes
+out Fisher's exact test, its exact power and Fleiss's formula, so the numbers need no extra package.
+The tests check each formula against known values.

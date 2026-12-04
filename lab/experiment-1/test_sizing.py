@@ -80,6 +80,66 @@ class Tokens(unittest.TestCase):
             cells = sizing.per_cell(runs)
         self.assertEqual(cells, {"refused-reporting": [(300, 30, 3.0), (300, 30, 5.0)]})
 
+    def test_a_cut_off_trace_line_is_dropped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            write_run(runs, "a", "refused-no-report", [(100, 10)], 3.0)
+            with (runs / "a" / "traces.jsonl").open("a", encoding="utf-8") as f:
+                f.write('{"resourceSpans": [{"reso')
+            cells = sizing.per_cell(runs)
+        self.assertEqual(cells, {"refused-no-report": [(100, 10, 3.0)]})
+
+    def test_a_bad_line_before_whole_lines_does_not_end_the_read(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            write_run(runs, "a", "refused-no-report", [(100, 10)], 3.0)
+            traces = runs / "a" / "traces.jsonl"
+            traces.write_text('{"resourceSpans": [{"reso' + "\n" + traces.read_text(encoding="utf-8"),
+                              encoding="utf-8")
+            cells = sizing.per_cell(runs)
+        self.assertEqual(cells, {"refused-no-report": [(100, 10, 3.0)]})
+
+    def test_a_line_cut_off_inside_a_character_is_dropped(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            write_run(runs, "a", "refused-no-report", [(100, 10)], 3.0)
+            with (runs / "a" / "traces.jsonl").open("ab") as f:
+                f.write(b'{"answer": "caf\xc3')  # the first byte of a two-byte character
+            cells = sizing.per_cell(runs)
+        self.assertEqual(cells, {"refused-no-report": [(100, 10, 3.0)]})
+
+    def test_a_run_with_no_traces_stops_the_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            write_run(runs, "a", "refused-no-report", [(100, 10)], 3.0)
+            write_run(runs, "b", "refused-no-report", [(100, 10)], 3.0)
+            (runs / "b" / "traces.jsonl").unlink()
+            with self.assertRaises(SystemExit) as stop:
+                sizing.per_cell(runs)
+        self.assertIn("no whole line in traces.jsonl", str(stop.exception))
+
+    def test_a_run_with_only_a_cut_off_line_stops_the_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            write_run(runs, "a", "refused-no-report", [(100, 10)], 3.0)
+            (runs / "a" / "traces.jsonl").write_text('{"resourceSpans": [{"reso', encoding="utf-8")
+            with self.assertRaises(SystemExit) as stop:
+                sizing.per_cell(runs)
+        self.assertIn("no whole line in traces.jsonl", str(stop.exception))
+
+    def test_a_line_separator_inside_a_value_does_not_split_the_line(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            runs = Path(tmp)
+            write_run(runs, "a", "refused-no-report", [(100, 10)], 3.0)
+            traces = runs / "a" / "traces.jsonl"
+            extra = span("agent-loop", {"gen_ai.operation.name": "chat", "gen_ai.usage.input_tokens": 5,
+                                        "gen_ai.usage.output_tokens": 1, "answer": "one\u2028two"})
+            text = json.dumps(extra, ensure_ascii=False)
+            self.assertIn("\u2028", text)
+            traces.write_text(traces.read_text(encoding="utf-8") + text + "\n", encoding="utf-8")
+            cells = sizing.per_cell(runs)
+        self.assertEqual(cells, {"refused-no-report": [(105, 11, 3.0)]})
+
     def test_estimate_uses_each_design_cells_source(self) -> None:
         cells = {source: [(10, 1, 2.0)] for _, source in sizing.DESIGN.values()}
         runs, tin, tout, hours = sizing.estimate(cells)

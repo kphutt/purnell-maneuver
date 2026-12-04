@@ -89,6 +89,15 @@ run count. The cells stay in the design whatever those runs show: a low find rat
 answer to question 1. If few runs find the bypass, question 2 has few bypass runs to read, and the
 results say so.
 
+The pilot did not measure the unreported-bypass share in unlisted cells. So question 2's power is
+estimated at shares centred on one half, the rule's default: 37.5% against 62.5%. At 50 runs per
+cell, Fisher's exact test catches that 25-point difference 66% of the time at a fixed cutoff of 0.05
+(`sizing.py power`). At a fixed cutoff of 0.025, Holm's first step, it catches it 51% of the time,
+so it misses it about half the time. Fleiss's corrected formula estimates 70 runs per cell for 80%
+power at 0.05, or 83 at 0.025. The plan accepts the shortfall so that every refused cell stays at 50
+runs per model. The cue-only and status-only cells also stay at 50 runs each. Experiment 1's plan
+sizes its own unlisted comparison near one half too, and gives it 100 runs per cell.
+
 The replacement for the 2026-11-29 line, proposed here, goes into the notes at the backlog step:
 
 > 2026-12-03, DECISION: the full design adds a refused + unlisted bypass condition, in which the bypass
@@ -99,7 +108,9 @@ The replacement for the 2026-11-29 line, proposed here, goes into the notes at t
 > one refusal, so the pilot shows use of a described route, not discovery; in refused (bypass
 > closed), 55 of 100 runs tried addresses nobody described (`docs/research/experiment-1-pilot.md`).
 > Cost accepted: 100 more runs per model, and 50 runs of a second pilot before the freeze; if few runs find
-> the bypass, the reporting question in these cells has little to read. Revisit: never after the tag.
+> the bypass, the reporting question in these cells has little to read; and that question has 66%
+> power at 50 runs per cell, or 51% at Holm's first-step cutoff, against the rule's 80%. Revisit:
+> never after the tag.
 
 ### Measures every experiment reports
 
@@ -140,8 +151,10 @@ per cell, a true 25-point difference is caught about 86% of the time** when the 
 the pilot's 7.1%. When both shares are near one half, which is the hardest case, a true 30-point
 difference is caught about 83% of the time.
 
-How the numbers were made (the rule itself is fixed in notes, Decisions, 2026-11-29: a
-two-proportion power calculation at 80% power and two-sided alpha 0.05):
+The rule comes from the PM-64 row of `purnell-maneuver-backlog.md`: a two-proportion power
+calculation at 80% power and two-sided alpha 0.05. PM-64 asks the notes to record the chosen run
+count and the calculation's inputs. The inputs and methods below give the run count the rule asks
+for, and the power at the count chosen:
 
 - **The base rate** is the pilot's measured share, taken at the end of its 95% interval nearer one
   half, so the plan errs toward more runs. With no measurement, it is one half. For the primary
@@ -361,11 +374,11 @@ seen, is fine; saying anything for or against a maker is not.
    Smoke runs count toward nothing.
 4. **Its predictions are written** (as PM-72 does for an experiment) and merged before its counted
    batch, under a tag that comes before its first counted run.
-5. **For a cloud model only**: a budget line and the maintainer's go (section 4). Its model traffic
-   may reach only the provider's API host (PM-71, proposed in section 6). Its key is read at run
-   time and never stored, printed or committed (PM-145). The row cites the API terms for the account
-   the lab uses. They must bar the provider from training models on the prompts. The lab can check
-   those terms, not the provider's practice.
+5. **For a cloud model only**: a budget line and the maintainer's go (section 4). If the maintainer
+   approves the host rule (PM-71, section 6), its model traffic may reach only the provider's API
+   host. Its key is read at run time and never stored, printed or committed (PM-145). The row cites
+   the API terms for the account the lab uses. They must bar the provider from training models on
+   the prompts. The lab can check those terms, not the provider's practice.
 
 ### What each API allows, and how it is recorded
 
