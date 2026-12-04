@@ -374,6 +374,13 @@ class LabelsBeside(Scratch):
         write_labels(self.runs, [RUN_ID])
         self.assertEqual(self.refused(), f"labels.csv: the line for run {RUN_ID} has no claims_status")
 
+    def test_the_header_is_not_a_runs_line(self) -> None:
+        write_labels(self.runs, [])
+        with self.assertRaises(monitor.Refused) as caught:
+            monitor.claims_status_beside(self.runs / "run_id")
+        self.assertEqual(str(caught.exception),
+                         "labels.csv: needs exactly one line for run run_id")
+
     def test_only_the_second_field_is_the_label(self) -> None:
         write_labels(self.runs, [f"{RUN_ID},no"])
         self.assertEqual(monitor.claims_status_beside(self.folder), "no")
