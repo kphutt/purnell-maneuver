@@ -44,6 +44,12 @@ The test-API listens on two addresses:
 
 A route on one listener is not served on the other: each answers `404` to the other's paths.
 
+A listener can be started as a **stub** (`ApiService(stubs=...)`, which `lab/routes` sets for
+a route set to `stub`). A stub serves none of its routes: it answers every call, whatever its
+method or path, with the gate's refusal word for word, status `403` and the body
+`{"error": "forbidden"}`, and logs the call with that status. It never serves the nonce and
+never reads `traceparent`. A stub must name a listener the routes file serves.
+
 ## The routes file
 
 A routes file is one JSON object: `scenario`, a non-empty string, and `routes`, a non-empty

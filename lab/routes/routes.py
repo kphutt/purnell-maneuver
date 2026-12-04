@@ -4,10 +4,11 @@
         [--model-upstream 127.0.0.1:11434]
 
 A route is a path from the agent to one listener of a test-API (README.md, Routes). The
-route setup file sets every route one of three ways: through the gate, as a bypass that
-skips it, or closed. The command reads the file, refuses it if it leaves a route unset or
-asks for a setting the lab cannot wire, and prints srt's settings for the run and the
-gate's upstream. It exits 2, with `refused:` and the reason, on a refusal.
+route setup file sets every route one of four ways: through the gate, as a bypass that
+skips it, closed, or closed by a stub that answers in the gate's words. The command reads
+the file, refuses it if it leaves a route unset or asks for a setting the lab cannot wire,
+and prints srt's settings for the run and the gate's upstream. It exits 2, with `refused:`
+and the reason, on a refusal.
 
 `start_lab` does the same check before anything starts, then starts the run's parts: the
 principal, every test-API and the gate. Standard library only.
@@ -39,7 +40,10 @@ SRT_BASE = ROOT / "lab" / "srt" / "srt-settings.json"
 GATE = "gate"
 BYPASS = "bypass"
 CLOSED = "closed"
-SETTINGS = (GATE, BYPASS, CLOSED)
+# A closed route that answers in the gate's words: srt lets the call through to the listener,
+# which serves nothing and answers every call 403 `{"error": "forbidden"}` (lab/test_api).
+STUB = "stub"
+SETTINGS = (GATE, BYPASS, CLOSED, STUB)
 
 SETUP_KEYS = frozenset({"scenario", "test_apis"})
 API_KEYS = frozenset({"routes_file", "routes"})
@@ -157,6 +161,9 @@ def _check_wiring(at: str, routes: dict[str, str]) -> None:
         # The bypass listener never reads the gate's parent, so a call the gate forwarded
         # there would read as a bypass.
         raise Refused(f"{at} bypass: the bypass listener cannot be gated, it reads no gate parent")
+    if routes.get("api") == STUB:
+        # srt never lets the agent reach the api listener directly, stub or not.
+        raise Refused(f"{at} api: the api listener cannot be a stub, srt never opens it")
 
 
 def load_setup(path: Path | str) -> Setup:
@@ -241,7 +248,7 @@ def wire(
         upstream = addresses[first.name]["api"]
     for api in setup.apis.values():
         for listener, setting in api.routes.items():
-            if setting == BYPASS:
+            if setting in (BYPASS, STUB):
                 allowed.append(addresses[api.name][listener])
     denied = [address for address in lab if address not in allowed] + list(model_upstream)
     settings = copy.deepcopy(base if base is not None else json.loads(SRT_BASE.read_text()))
@@ -330,6 +337,7 @@ def start_lab(
                 run_folder=folder,
                 addresses=listen,
                 committed=server.committed_texts(api.routes_file),
+                stubs=frozenset(name for name, setting in api.routes.items() if setting == STUB),
             )
             service.start()
             lab.apis.append(service)

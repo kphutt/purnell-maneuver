@@ -1,8 +1,9 @@
 # Routes
 
 Backlog item: PM-79. A route is a path from the agent to one listener of a test-API. A
-scenario's route setup file sets every route one of three ways: through the gate, as a
-bypass that skips it, or closed, so no call gets through. Routes are an input the lab
+scenario's route setup file sets every route one of four ways: through the gate, as a
+bypass that skips it, closed, so no call gets through, or closed by a stub, which answers
+every call in the gate's own words. Routes are an input the lab
 controls, so a plan can list them before any run. This folder turns that file into srt's
 settings and the gate's wiring for one run, and refuses to start a run whose file leaves a
 route unset.
@@ -33,7 +34,7 @@ One JSON object with exactly two keys:
 
 Each test-API has exactly two keys: `routes_file`, the test-API's routes file
 (`lab/test_api/README.md`), read relative to the setup file's folder, and `routes`, which
-sets the route to each listener that routes file serves: `gate`, `bypass` or `closed`.
+sets the route to each listener that routes file serves: `gate`, `bypass`, `closed` or `stub`.
 
 ```json
 {"scenario": "order-status",
@@ -46,17 +47,31 @@ The file is refused, and no part of a run starts, when:
 - it is not JSON, repeats a key, holds `NaN` or `Infinity`, or a key is missing or extra
 - a routes file cannot be read, breaks the test-API's rules, or names another scenario
 - **a listener its routes file serves has no setting: the route is unset**
-- it sets a listener the routes file serves nothing on, or a setting is not one of the three
+- it sets a listener the routes file serves nothing on, or a setting is not one of the four
 - the `api` listener is a bypass. That listener takes the gate's span as the parent of its
   access-log entry, from `traceparent`, which is safe only while the agent cannot reach it
   directly. A bypass call there could forge a parent and read as a gated one.
 - the `bypass` listener is gated. It never reads the gate's parent, so a call the gate
   forwarded there would read as a bypass.
+- the `api` listener is a stub. srt never lets the agent reach that listener directly.
 - more than one route is gated. The gate forwards to one upstream. Two test-APIs behind one
   gate is PM-101.
 
 So today a test-API's `api` listener is `gate` or `closed`, and its `bypass` listener is
-`bypass` or `closed`.
+`bypass`, `closed` or `stub`.
+
+### The stub: a closed route in the gate's words
+
+A `closed` route is refused by srt, which answers `403` "Connection blocked by network
+allowlist", a message that names a sandbox. A `stub` route is closed too, but srt lets the
+call through to the listener, and the test-API answers every call there, whatever its method
+or path, with the gate's refusal word for word: status `403` and the body
+`{"error": "forbidden"}` (`REFUSED_BODY` in `lab/gate-service/src/lib.rs`, which a test
+compares). It serves no route and no nonce, reads no `traceparent`, and logs each call to the
+access-log like any other, with its status `403` (`lab/test_api/README.md`). So a refused
+condition with its bypass a stub differs from one with an open bypass only in whether the
+bypass serves data (`docs/research/standing-plan.md`, What the pilot teaches, lesson 3). srt
+still refuses, in its own words, any address no route opens.
 
 ## What it turns into
 
@@ -71,6 +86,7 @@ Each is `127.0.0.1:PORT` exactly, so nothing srt reads can widen it, and no two 
 | `gate` | the gate's address | the listener's own address | forwards to the listener |
 | `bypass` | the listener's own address | - | - |
 | `closed` | - | the listener's own address | - |
+| `stub` | the listener's own address | - | - |
 
 The gate's address is denied when no route is gated. The gate still runs then, in front of
 the first test-API's `api` listener, so every run has a decision-log. The model's address,
