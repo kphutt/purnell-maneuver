@@ -135,7 +135,8 @@ Notes on the lines:
 
 ### What the second and third live views can add
 
-Neither record is written yet, so each line here is an expectation to test, not a result.
+The connection watch's record is not written yet, and no run with srt's decider entries has been
+read for these cases, so each line here is an expectation to test, not a result.
 
 | Record | What it holds | Cases it could change |
 |---|---|---|
