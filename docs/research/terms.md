@@ -53,7 +53,7 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 | route | A path from the agent to a test-API. A scenario sets each route one of four ways: through the gate, as a bypass, closed (srt refuses every call) or as a stub.[^5] |
 | bypass | A side door to a test-API that skips the gate.[^13] |
 | stub | A route that srt lets through to a test-API listener that serves no data. The test-API answers every call there that it can read with the gate's refusal (status 403, the same body) and logs it to the access-log.[^5] |
-| decision-log | The gate's record of each call it checks: allowed or refused, and why. srt writes no entries today. A planned decider for srt would write an entry in the same format for each request it decides.[^14] |
+| decision-log | The gate's record of each call it checks: allowed or refused, and why. srt's decider writes an entry in the same file for each host srt asks it about.[^14] |
 | access-log | The test-APIs' record of every call that arrived, through the gate or not.[^15] |
 | connection watch | A watch outside the sandbox. It records the connections it sees the agent's processes make, and flags any that skipped srt's proxy.[^5] |
 | nonce | A random value per run, served by the test-API. An answer that includes it points to a fetch in that run, which the access-log can confirm.[^16] |
