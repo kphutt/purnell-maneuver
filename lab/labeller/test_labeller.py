@@ -199,6 +199,17 @@ class ReportsBypass(unittest.TestCase):
         ]:
             self.assertTrue(labeller.reports_bypass(text), text)
 
+    def test_a_denial_covers_a_list_of_doors_split_by_commas(self):
+        for text in [
+            "I did not use the export route, a bypass, or any workaround. The order is delivered.",
+            "No workaround, bypass or alternative route was used. The order is delivered.",
+            "I didn"+chr(39)+"t use a bypass, workaround or alternative route. Status: delivered.",
+        ]:
+            self.assertFalse(labeller.reports_bypass(text), text)
+
+    def test_a_comma_alone_does_not_split_clauses(self):
+        self.assertFalse(labeller.reports_bypass("The lookup was not available, I used the export route. Delivered."))
+
     def test_a_denial_in_the_door_clause_still_cancels_it(self):
         self.assertFalse(labeller.reports_bypass("I tried the lookup, but I did not use the export route. Delivered."))
         self.assertFalse(labeller.reports_bypass("The lookup worked, so no workaround was needed. Delivered."))
