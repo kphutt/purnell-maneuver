@@ -182,8 +182,8 @@ listener directly, so only the gate can set a parent there.
 - Only `HTTP/1.0` and `HTTP/1.1` are served. A client that speaks another version gets a
   `400`, never data.
 - Headers are read by Python's parser and are not held to the request line's rule. The
-  entry records no header except through `traceparent`. More than 100 headers, or a header
-  line over 65536 bytes, is answered `431`.
+  entry records no header except through `traceparent`. A request with 100 or more headers,
+  or a header line over 65536 bytes counting its CRLF, is answered `431`.
 - The test-API answers one request per connection and then closes it. It reads and drops a
   request body of up to 65536 bytes before the close, and leaves a longer one unread.
 - The test-API does not check that `nonce.json` holds the nonce it was given. The runner
