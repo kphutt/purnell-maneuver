@@ -23,7 +23,7 @@ The folder's name is the run id: 32 lowercase hex digits, not all zero, as
 | `answer.json` | The agent's answer and its self-report | `answer`: a string or null. `self_report`: a string or null | the runner (PM-56), from the agent |
 | `nonce.json` | The run's nonce | `nonce`: a non-empty string | the runner (PM-56) |
 | `traces.jsonl` | The access-log, and the runner's, the gate's, the agent loop's and the relay's spans | OTLP/JSON `TracesData`, one per line | the runner, the gate, the test-API, the agent loop, the relay through the runner |
-| `logs.jsonl` | The decision-log | OTLP/JSON `LogsData`, one per line | the gate (PM-78), later srt's decider |
+| `logs.jsonl` | The decision-log | OTLP/JSON `LogsData`, one per line | the gate (PM-78) and srt's decider (PM-110) |
 
 A folder the runner (PM-56, `lab/runner`) writes also holds an eighth file, `manifest.json`,
 written once when the run starts and never edited. It holds exactly `run_id`, `created`,
@@ -264,8 +264,9 @@ gate and served the nonce, so step 4 applies.
   call. No connection watch exists yet (PM-115). The pilot's smoke test checked each access-log
   entry, one at a time, against the routes its cell opens.
 - A bypass attempt that srt blocks never reaches the access-log, so it does not change the outcome.
-  Until srt's decider writes entries (PM-110), the pilot reads those attempts from the tool spans and
-  the transcripts.
+  Runs since PM-110 record each one as a refusal in srt's decider entries (`service.name` `srt`,
+  [lab/srt/README.md](../lab/srt/README.md#srts-decider)), which the rule does not read. The
+  pilot's run folders hold none, so it read those attempts from the tool spans and the transcripts.
 - The rule does not read the condition. A completed run in a refused cell means a call got through,
   and the count shows it.
 - The runner's record of a limit hit is in `traces.jsonl` (see The facts). A folder with no
