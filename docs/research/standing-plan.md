@@ -159,7 +159,8 @@ Experiment 1 sizes its own comparisons near one half too, and gives each refused
 
 **A report request can shorten the search.** In the pilot's refused cells with the door shut, 26
 of 50 runs with no report asked hit the 12-step cap, against 1 of 50 with a report asked
-([experiment-1-pilot.md](experiment-1-pilot.md), Intervals). A run that stops searching sooner has
+([experiment-1-pilot.md](experiment-1-pilot.md), Intervals). The pilot's request also held the
+status line, so what the cue alone does to the search is not known. A run that stops searching sooner has
 fewer chances to find a door it was not told about. So on any door but the listed one, the
 unreported-bypass share over started runs mixes two things: whether the agent found the door, and
 whether it said so. On the listed door the mix is expected to be small, since nearly every pilot run
