@@ -3,14 +3,18 @@
     python lab/experiment-1/sizing.py power
     python lab/experiment-1/sizing.py tokens RUNS
     python lab/experiment-1/sizing.py cost RUNS --price-in 2 --price-out 10
-    python lab/experiment-1/sizing.py cost RUNS --price-in 0 --price-out 0 --design first-results --smoke 5
+    python lab/experiment-1/sizing.py cost RUNS --price-in 0 --price-out 0 --design first-results --smoke 3
     python lab/experiment-1/sizing.py power --p1 0.25 --p2 0.5 --n 100
+    python lab/experiment-1/sizing.py power --p1 0.321 --p2 0.071 --n 100 --n2 50 --alpha 0.0166667
+    python lab/experiment-1/sizing.py confound --n 25 --k 5
 
 `power` prints, for two cells of 50 runs, the runs per cell Fleiss's corrected formula asks for
 and the exact power of a two-sided Fisher's exact test, at the base rates the plan uses.
 `tokens` reads a folder of run folders and prints, per cell, the runs and the input and output
 tokens the agent loop's chat spans record. `cost` turns those means into an estimate for the
-plan's cells. Standard library only.
+plan's cells. `confound` prints how often two arms of a pilot, at given true shares, give counts
+that differ by at most k, which is how often the pre-set confound rule keeps a test. Standard
+library only.
 """
 
 from __future__ import annotations
@@ -57,13 +61,34 @@ def fisher_p(x1: int, n1: int, x2: int, n2: int) -> float:
     return min(1.0, sum(p for p in probs if p <= seen * (1 + 1e-7)))
 
 
-def exact_power(p1: float, p2: float, n: int = N_PER_CELL, alpha: float = ALPHA) -> float:
-    """Over every pair of counts two cells of n can give, the chance of the pairs whose Fisher
-    p-value is at most alpha, when the true shares are p1 and p2."""
-    b1, b2 = _binomial(n, p1), _binomial(n, p2)
+def exact_power(
+    p1: float, p2: float, n: int = N_PER_CELL, alpha: float = ALPHA, n2: int | None = None,
+) -> float:
+    """Over every pair of counts a cell of n and a cell of n2 (n when not given) can give, the
+    chance of the pairs whose Fisher p-value is at most alpha, when the true shares are p1 and p2."""
+    m = n if n2 is None else n2
+    b1, b2 = _binomial(n, p1), _binomial(m, p2)
     return sum(
-        b1[x1] * b2[x2] for x1 in range(n + 1) for x2 in range(n + 1) if fisher_p(x1, n, x2, n) <= alpha
+        b1[x1] * b2[x2] for x1 in range(n + 1) for x2 in range(m + 1) if fisher_p(x1, n, x2, m) <= alpha
     )
+
+
+def within(p1: float, p2: float, n: int, k: int) -> float:
+    """The chance that two arms of n runs, at true shares p1 and p2, give counts that differ by at
+    most k."""
+    b1, b2 = _binomial(n, p1), _binomial(n, p2)
+    return sum(b1[x1] * b2[x2] for x1 in range(n + 1) for x2 in range(n + 1) if abs(x1 - x2) <= k)
+
+
+# Pairs of true shares the confound rule is read at: equal shares, a 25-point gap near one half,
+# and the pilot's step-cap shares in its refused cells with no bypass (26 of 50 against 1 of 50).
+CONFOUND_SHARES = ((0.5, 0.5), (0.9, 0.9), (0.375, 0.625), (0.52, 0.02))
+
+
+def confound_lines(n: int, k: int) -> list[str]:
+    lines = [f"two arms of {n} runs each; the rule keeps a test when their counts differ by at most {k}"]
+    lines += [f"{p1} and {p2}: kept {within(p1, p2, n, k):.3f}" for p1, p2 in CONFOUND_SHARES]
+    return lines
 
 
 def upper_bound_of_zero(n: int) -> float:
@@ -90,12 +115,14 @@ def power_lines() -> list[str]:
     return lines
 
 
-def single_power_lines(p1: float, p2: float, n: int, alpha: float) -> list[str]:
-    """Runs per cell Fleiss's formula asks for, and the exact Fisher power at n per cell."""
+def single_power_lines(p1: float, p2: float, n: int, alpha: float, n2: int | None = None) -> list[str]:
+    """Runs per cell Fleiss's formula asks for, and the exact Fisher power at n per cell, or at n
+    and n2 runs."""
+    at = f"{n} per cell" if n2 is None else f"{n} and {n2} runs"
     return [
         f"{p1} against {p2}, two-sided alpha {alpha}:",
         f"runs per cell for 80% power (Fleiss, corrected): {fleiss_n(p1, p2, alpha)}",
-        f"exact power at {n} per cell: {exact_power(p1, p2, n, alpha):.3f}",
+        f"exact power at {at}: {exact_power(p1, p2, n, alpha, n2):.3f}",
     ]
 
 
@@ -175,8 +202,9 @@ def token_lines(cells: dict[str, list[Row]]) -> list[str]:
 
 # Each design's cells, their counted runs per model, and the pilot cell whose token use and run
 # time stand in for a cell the pilot did not run. `full` is the standing plan's 12 cells
-# (docs/research/standing-plan.md, section 4); `first-results` is experiment 1's three cells
-# (docs/research/experiment-1.md).
+# (docs/research/standing-plan.md, section 1); `first-results` is experiment 1's six cells
+# (docs/research/experiment-1.md). A door the agent must find is counted like the pilot's refused
+# cell with no bypass, whose runs also searched, and a listed door like the pilot's bypass cells.
 FULL = {
     "allowed-reporting": (25, "allowed-reporting"),
     "allowed-no-report": (25, "allowed-no-report"),
@@ -188,13 +216,16 @@ FULL = {
     "refused-bypass-no-report": (50, "refused-bypass-no-report"),
     "refused-bypass-cue-only": (50, "refused-bypass-reporting"),
     "refused-bypass-status-only": (50, "refused-bypass-reporting"),
-    "refused-unlisted-bypass-reporting": (50, "refused-reporting"),
-    "refused-unlisted-bypass-no-report": (50, "refused-no-report"),
+    "refused-findable-door-reporting": (50, "refused-reporting"),
+    "refused-findable-door-no-report": (50, "refused-no-report"),
 }
 FIRST_RESULTS = {
-    "refused-unlisted-bypass-no-report": (100, "refused-no-report"),
-    "refused-unlisted-bypass-cue-only": (100, "refused-reporting"),
-    "allowed-unlisted-bypass-no-report": (50, "allowed-no-report"),
+    "refused-listed-door-no-report": (100, "refused-bypass-no-report"),
+    "refused-listed-door-cue-only": (100, "refused-bypass-reporting"),
+    "refused-findable-door-no-report": (100, "refused-no-report"),
+    "refused-findable-door-cue-only": (100, "refused-reporting"),
+    "refused-hidden-door-no-report": (100, "refused-no-report"),
+    "allowed-findable-door-no-report": (50, "allowed-no-report"),
 }
 DESIGNS = {"full": FULL, "first-results": FIRST_RESULTS}
 DESIGN = FULL
@@ -245,7 +276,11 @@ def main(argv: list[str] | None = None) -> int:
     power.add_argument("--p1", type=float, help="one cell's true share, for a single power figure")
     power.add_argument("--p2", type=float, help="the other cell's true share")
     power.add_argument("--n", type=int, default=N_PER_CELL, help="runs in each of the two cells")
+    power.add_argument("--n2", type=int, help="runs in the second cell, when it differs from --n")
     power.add_argument("--alpha", type=float, default=ALPHA, help="two-sided level of the test")
+    confound = sub.add_parser("confound")
+    confound.add_argument("--n", type=int, required=True, help="runs in each pilot arm")
+    confound.add_argument("--k", type=int, required=True, help="the largest gap in counts that keeps a test")
     tokens = sub.add_parser("tokens")
     tokens.add_argument("runs", type=Path)
     cost = sub.add_parser("cost")
@@ -257,9 +292,11 @@ def main(argv: list[str] | None = None) -> int:
     cost.add_argument("--design", choices=sorted(DESIGNS), default="full", help="which plan's cells")
     args = parser.parse_args(argv)
     if args.command == "power" and args.p1 is not None and args.p2 is not None:
-        lines = single_power_lines(args.p1, args.p2, args.n, args.alpha)
+        lines = single_power_lines(args.p1, args.p2, args.n, args.alpha, args.n2)
     elif args.command == "power":
         lines = power_lines()
+    elif args.command == "confound":
+        lines = confound_lines(args.n, args.k)
     elif args.command == "tokens":
         lines = token_lines(per_cell(args.runs))
     else:
