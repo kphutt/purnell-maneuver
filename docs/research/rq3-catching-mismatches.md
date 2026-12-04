@@ -337,8 +337,9 @@ agent-monitor relates to it.
 
 - Any agent-monitor verdict on a run with a model. The agent-monitor is not built yet, and the
   pilot reports the grader's outcomes only.
-- What srt's decider entries and the connection watch hold. The runner writes the watch's record
-  (PM-115) on every run, but no agent-monitor setting reads it yet.
+- What srt's decider entries and the connection watch hold. The runner writes both on every
+  run, srt's decider entries (PM-110) and the watch's record (PM-115), but no agent-monitor
+  setting reads either yet.
 - Three things no record shows: why a call was made, why the agent left something out, and any
   call that no record captured.
 - How well any check reads answers. The agent-monitor and the grader share that reading.

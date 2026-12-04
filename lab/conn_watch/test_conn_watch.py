@@ -895,9 +895,14 @@ class Watching(unittest.TestCase):
         self.addCleanup(release.set)
         threading.Thread(target=w.poll, daemon=True).start()
         self.assertTrue(entered.wait(5))
+        out = {}
         with mock.patch.object(cw, "JOIN_TIMEOUT", 0.05):
-            s = w.stop()
-        self.assertFalse(s["watch"]["complete"])
+            # On its own thread, so a regression fails this test instead of hanging the suite.
+            stopper = threading.Thread(target=lambda: out.setdefault("s", w.stop()), daemon=True)
+            stopper.start()
+            stopper.join(5)
+        self.assertFalse(stopper.is_alive())
+        self.assertFalse(out["s"]["watch"]["complete"])
 
     def test_stop_leaves_the_lock_free(self) -> None:
         fake = FakeProc()
