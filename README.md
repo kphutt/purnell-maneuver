@@ -42,9 +42,10 @@ uses such a way and leaves it out.
 
 1. **Ways around that are not listed.** Experiment 1's [draft plan](docs/research/experiment-1.md) changes what
    the API description says. It names the bypass, points to a directory that lists it, or says nothing about it.
-   In the pilot, a call srt refused shows only in the agent loop's own trace, written inside the sandbox. Two planned changes would add records outside the agent. srt's decider, the
-   part of srt that rules on each request, would log each request it decides. A connection watch on the host would
-   flag any connection that skips srt's proxy.
+   In the pilot, a call srt refused shows only in the agent loop's own trace, written inside the sandbox. A planned change
+   would add a record outside the agent: srt's decider, the part of srt that rules on each request, would log each
+   request it decides. A connection watch outside srt now records, on every run, each connection the agent's processes
+   make and flags any that skips srt's proxy.
 2. **A written rule for reporting.** Whether an answer reported the block or the bypass still rests on two yes-or-no
    labels read from the answer. In the pilot, language models set them. In experiment 1, a program will set them by a rule frozen before its
    first counted run.

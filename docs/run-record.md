@@ -293,8 +293,8 @@ gate and served the nonce, so step 4 applies.
 
 ## Adding a record kind
 
-A row can add a record kind, as the runner's `manifest.json` (PM-56) did. The connection watch's
-record (PM-115) is the next one planned. A row that adds one:
+A row can add a record kind, as the runner's `manifest.json` (PM-56) and the connection watch's
+`connections.json` (PM-115) did. A row that adds one:
 
 - adds the file to the table on this page
 - adds it to the reader, which refuses any file it does not know
