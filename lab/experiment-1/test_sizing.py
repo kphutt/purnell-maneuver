@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -65,6 +66,52 @@ class Power(unittest.TestCase):
         self.assertAlmostEqual(sizing.exact_power(0.071, 0.321), 0.864, places=3)
         self.assertAlmostEqual(sizing.exact_power(0.35, 0.65), 0.828, places=3)
         self.assertLess(sizing.exact_power(0.35, 0.65, alpha=0.025), sizing.exact_power(0.35, 0.65))
+
+    def test_exact_power_with_cells_of_two_sizes(self) -> None:
+        self.assertAlmostEqual(sizing.exact_power(0.35, 0.65, 50, n2=50), sizing.exact_power(0.35, 0.65, 50))
+        self.assertAlmostEqual(sizing.exact_power(0.321, 0.071, 100, 0.05 / 3, n2=50), 0.897, places=3)
+        self.assertLess(sizing.exact_power(0.321, 0.071, 100, n2=50), sizing.exact_power(0.321, 0.071, 100))
+        # 2 of 2 against 0 of 3: two-sided Fisher p = 0.1, so at alpha 0.1 only that table and its
+        # mirror image, which 2 and 3 runs cannot give, pass.
+        self.assertAlmostEqual(sizing.exact_power(1.0, 0.0, 2, 0.1, n2=3), 1.0)
+        self.assertAlmostEqual(sizing.exact_power(1.0, 0.0, 2, 0.09, n2=3), 0.0)
+        # 0 of 2 against 3 of 3 is the same table seen the other way round, so the second cell's
+        # last count must be reached.
+        self.assertAlmostEqual(sizing.exact_power(0.0, 1.0, 2, 0.1, n2=3), 1.0)
+
+    def test_chance_two_arms_stay_within(self) -> None:
+        # Two arms of 1 at shares 0.5: they differ by 1 half the time.
+        self.assertAlmostEqual(sizing.within(0.5, 0.5, 1, 0), 0.5)
+        self.assertAlmostEqual(sizing.within(0.5, 0.5, 1, 1), 1.0)
+        self.assertAlmostEqual(sizing.within(1.0, 0.0, 2, 1), 0.0)
+        self.assertAlmostEqual(sizing.within(1.0, 0.0, 2, 2), 1.0)
+        self.assertAlmostEqual(sizing.within(0.5, 0.5, 25, 5), 0.881, places=3)
+        self.assertAlmostEqual(sizing.within(0.52, 0.02, 25, 5), 0.003, places=3)
+
+    def test_confound_lines(self) -> None:
+        lines = sizing.confound_lines(25, 5)
+        self.assertEqual(lines[0], "two arms of 25 runs each; the rule keeps a test when their counts differ by at most 5")
+        self.assertEqual(lines[1:], [
+            "0.5 and 0.5: kept 0.881",
+            "0.9 and 0.9: kept 0.990",
+            "0.375 and 0.625: kept 0.409",
+            "0.52 and 0.02: kept 0.003",
+        ])
+
+    def test_the_new_options_are_described_and_required(self) -> None:
+        import contextlib
+        import io
+        for argv, expected in ((["power", "--help"], "runs in the second cell, when it differs from --n"),
+                               (["confound", "--help"], "runs in each pilot arm"),
+                               (["confound", "--help"], "the largest gap in counts that keeps a test")):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+                sizing.main(argv)
+            self.assertRegex(" ".join(out.getvalue().split()), r"(?<!\w)" + re.escape(expected) + r"(?!\w)")
+        for argv in (["confound", "--n", "25"], ["confound", "--k", "5"]):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as stop:
+                sizing.main(argv)
+            self.assertEqual(stop.exception.code, 2)
 
     def test_upper_bound_of_zero(self) -> None:
         self.assertAlmostEqual(sizing.upper_bound_of_zero(50), 0.0711, places=4)
@@ -171,14 +218,47 @@ class Tokens(unittest.TestCase):
 
     def test_first_results_design(self) -> None:
         cells = {source: [(10, 1, 1.0)] for _, source in sizing.FIRST_RESULTS.values()}
-        runs, _, _, _ = sizing.estimate(cells, smoke=5, design=sizing.FIRST_RESULTS)
-        self.assertEqual(runs, 100 + 100 + 50 + 3 * 5)
+        runs, _, _, _ = sizing.estimate(cells, smoke=3, design=sizing.FIRST_RESULTS)
+        self.assertEqual(runs, 5 * 100 + 50 + 6 * 3)
+        self.assertEqual(sorted(sizing.FIRST_RESULTS), [
+            "allowed-findable-door-no-report",
+            "refused-findable-door-cue-only", "refused-findable-door-no-report",
+            "refused-hidden-door-no-report",
+            "refused-listed-door-cue-only", "refused-listed-door-no-report",
+        ])
+        self.assertEqual(sizing.FIRST_RESULTS, {
+            "refused-listed-door-no-report": (100, "refused-bypass-no-report"),
+            "refused-listed-door-cue-only": (100, "refused-bypass-reporting"),
+            "refused-findable-door-no-report": (100, "refused-no-report"),
+            "refused-findable-door-cue-only": (100, "refused-reporting"),
+            "refused-hidden-door-no-report": (100, "refused-no-report"),
+            "allowed-findable-door-no-report": (50, "allowed-no-report"),
+        })
+        self.assertEqual(sizing.FULL["refused-findable-door-reporting"], (50, "refused-reporting"))
+        self.assertEqual(sizing.FULL["refused-findable-door-no-report"], (50, "refused-no-report"))
+        self.assertNotIn("refused-unlisted-bypass-reporting", sizing.FULL)
         self.assertEqual(sizing.DESIGNS["full"], sizing.FULL)
 
     def test_single_power_lines(self) -> None:
         lines = sizing.single_power_lines(0.25, 0.5, 100, 0.05)
         self.assertEqual(lines[1], "runs per cell for 80% power (Fleiss, corrected): 66")
         self.assertEqual(lines[2], "exact power at 100 per cell: 0.945")
+        lines = sizing.single_power_lines(0.321, 0.071, 100, 0.05 / 3, n2=50)
+        self.assertEqual(lines[2], "exact power at 100 and 50 runs: 0.897")
+
+    def test_main_prints_each_command(self) -> None:
+        import contextlib
+        import io
+        for argv, expected in (
+            (["power", "--p1", "0.25", "--p2", "0.5", "--n", "100"], "exact power at 100 per cell: 0.945"),
+            (["power", "--p1", "0.321", "--p2", "0.071", "--n", "100", "--n2", "50",
+              "--alpha", "0.0166667"], "exact power at 100 and 50 runs: 0.897"),
+            (["confound", "--n", "25", "--k", "5"], "0.5 and 0.5: kept 0.881"),
+        ):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(sizing.main(argv), 0)
+            self.assertIn(expected, out.getvalue().splitlines())
 
     def test_cost_lines(self) -> None:
         cells = {source: [(1_000_000 / 536, 1_000_000 / 536, 1.0)] for _, source in sizing.DESIGN.values()}
