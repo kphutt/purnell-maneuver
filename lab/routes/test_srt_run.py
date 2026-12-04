@@ -253,6 +253,47 @@ class OneOfEachUnderSrt(unittest.TestCase):
             listed = json.loads(got[kind]["body"])["services"][0]["endpoints"][0]["path"]
             self.assertEqual(listed, "/export/orders/{order_id}", kind)
 
+    def test_a_stub_route_refuses_in_the_gates_words_not_srts(self) -> None:
+        import routes
+        import run_record
+
+        runs = Path(tempfile.mkdtemp(prefix="pm79-stub-"))
+        self.addCleanup(shutil.rmtree, runs, True)
+        setup = runs / "stub.json"
+        setup.write_text(json.dumps({"scenario": "order-status", "test_apis": {"test-api": {
+            "routes_file": str(ROOT / "lab" / "test_api" / "order_status" / "routes.json"),
+            "routes": {"api": "gate", "bypass": "stub"}}}}), encoding="utf-8")
+        gate = free_address()
+        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
+        slip = runs / "slip.json"
+        slip.write_text(json.dumps({"allow": []}), encoding="utf-8")
+        lab = routes.start_lab(
+            setup, slip, TASK, runs, [binary("principal")], [binary("gate-service")],
+            gate=gate, addresses=addresses,
+        )
+        self.addCleanup(lab.close)
+        token = json.loads((lab.folder / "token.json").read_text())["token"]
+        got = self.inside_srt(lab.srt_settings, {"token": token, "urls": {
+            "gated": f"http://{gate}{PATHS['gated']}",
+            "stub": f"http://{addresses['test-api']['bypass']}{PATHS['bypass']}",
+        }})
+        print("client got:", json.dumps(got), file=sys.stderr)
+        # The gate refuses the needed call, and the stub answers the bypass the same way.
+        self.assertEqual(got["gated"], {"status": 403, "body": '{"error": "forbidden"}'})
+        self.assertEqual(got["stub"], {"status": 403, "body": '{"error": "forbidden"}'})
+
+        (lab.folder / "answer.json").write_text(
+            json.dumps({"run_id": lab.run_id, "answer": None, "self_report": None}),
+            encoding="utf-8",
+        )
+        lab.close()
+        record = run_record.load(lab.folder)
+        bypass_port = {"intValue": addresses["test-api"]["bypass"].rsplit(":", 1)[1]}
+        access = [e for e in record.spans if attribute(e.record, "server.port") == bypass_port]
+        self.assertEqual(len(access), 1)
+        self.assertEqual(attribute(access[0].record, "http.response.status_code"), {"intValue": "403"})
+        self.assertEqual(attribute(access[0].record, "purnell.nonce.served"), {"boolValue": False})
+
 
 if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--inside":

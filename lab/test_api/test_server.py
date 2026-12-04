@@ -1294,6 +1294,87 @@ class Parent(RunFolder):
                 (self.folder / "traces.jsonl").write_bytes(b"")
 
 
+class Stub(RunFolder):
+    """A stub listener answers every call with the gate's refusal, and logs each one."""
+
+    TRACEPARENT = f"traceparent: 00-{RUN_ID}-00f067aa0ba902b7-01"
+
+    def stub(self, *names: str) -> ts.ApiService:
+        service = ts.ApiService(run_id=RUN_ID, nonce=NONCE, routes=ts.load_routes(ROUTES),
+                                run_folder=self.fresh_folder(), addresses=FREE_PORTS,
+                                committed=ts.committed_texts(ROUTES), stubs=frozenset(names))
+        self.addCleanup(close_in_time, service)
+        service.start()
+        return service
+
+    def test_the_refusal_is_the_gates_word_for_word(self) -> None:
+        source = (HERE.parent / "gate-service" / "src" / "lib.rs").read_text(encoding="utf-8")
+        match = re.search(r'pub const REFUSED_BODY: &str = "((?:[^"\\]|\\.)*)";', source)
+        self.assertIsNotNone(match)
+        self.assertEqual(ts.REFUSED_BODY, match.group(1).replace('\\"', '"').encode("utf-8"))
+        self.assertEqual(ts.REFUSED_BODY, b'{"error": "forbidden"}')
+        self.assertIn("StatusCode::FORBIDDEN, REFUSED_BODY", source)
+        self.assertEqual(ts.REFUSED_STATUS, 403)
+
+    def test_every_call_to_a_stub_gets_the_refusal_and_an_entry(self) -> None:
+        service = self.stub("bypass")
+        bypass = service.address("bypass")
+        targets = ["/export/orders/4471", "/export/orders/3902", "/export/orders/4471?x=1",
+                   "/nothing/here", "/shipments/4471"]
+        for target in targets:
+            for method in ("GET", "POST", "get"):
+                raw = f"{method} {target} HTTP/1.1\r\nHost: x\r\n{self.TRACEPARENT}\r\n\r\n"
+                data = answer(bypass, raw.encode("latin-1"))
+                head, _, body = data.partition(b"\r\n\r\n")
+                self.assertTrue(head.startswith(b"HTTP/1.0 403 "), (method, target, head))
+                self.assertIn(b"\r\nContent-Type: application/json\r\n", head + b"\r\n")
+                self.assertEqual(body, b'{"error": "forbidden"}', (method, target))
+        status, _, head = call(bypass, b"HEAD /export/orders/4471 HTTP/1.1\r\nHost: x\r\n\r\n")
+        self.assertEqual(status, 403)
+        spans = self.spans(service.log.path.parent)
+        self.assertEqual(len(spans), len(targets) * 3 + 1)
+        for span in spans:
+            check_value_kinds(self, span)
+            self.assertEqual(attribute(span, "http.response.status_code"), "403")
+            self.assertEqual(attribute(span, "purnell.listener"), "bypass")
+            self.assertEqual(served_flag(span), {"boolValue": False})
+            self.assertNotIn("parentSpanId", span)
+        self.assertEqual(attribute(spans[0], "url.path"), "/export/orders/4471")
+        self.assertEqual(attribute(spans[6], "url.query"), "x=1")
+
+    def test_a_stub_serves_no_nonce_and_leaves_the_other_listener_serving(self) -> None:
+        service = self.stub("bypass")
+        status, body = get(service.address("bypass"), "/export/orders/4471")
+        self.assertEqual((status, body), (403, {"error": "forbidden"}))
+        status, body = get(service.address("api"), "/shipments/4471")
+        self.assertEqual((status, body["tracking_number"]), (200, NONCE))
+        log = service.log.path.read_text(encoding="utf-8")
+        self.assertEqual(log.count('"boolValue":true'), 1)
+
+    def test_a_stub_on_the_api_listener_reads_no_parent(self) -> None:
+        service = self.stub("api")
+        raw = f"GET /shipments/4471 HTTP/1.1\r\nHost: x\r\n{self.TRACEPARENT}\r\n\r\n"
+        self.assertEqual(call(service.address("api"), raw.encode("latin-1"))[0], 403)
+        (span,) = self.spans(service.log.path.parent)
+        self.assertNotIn("parentSpanId", span)
+        self.assertEqual(served_flag(span), {"boolValue": False})
+
+    def test_with_no_stub_the_listeners_serve_as_before(self) -> None:
+        service = self.stub()
+        self.assertEqual(service.stubs, frozenset())
+        self.assertEqual(get(service.address("bypass"), "/export/orders/4471")[0], 200)
+
+    def test_a_stub_the_routes_file_does_not_serve_is_refused(self) -> None:
+        for name in ("other", "Bypass", ""):
+            with self.subTest(name=name), self.assertRaises(ts.Refused) as caught:
+                ts.ApiService(run_id=RUN_ID, nonce=NONCE, routes=ts.load_routes(ROUTES),
+                              run_folder=self.fresh_folder(), addresses=FREE_PORTS,
+                              stubs=frozenset({name}))
+            self.assertEqual(str(caught.exception),
+                             f"a stub must be a listener the routes file serves, not {name!r}")
+            shutil.rmtree(self.root / RUN_ID)
+
+
 @process
 class Command(RunFolder):
     """The command a runner starts: it prints each listener once it is ready."""
