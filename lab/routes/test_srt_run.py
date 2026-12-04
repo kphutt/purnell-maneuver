@@ -229,7 +229,7 @@ class OneOfEachUnderSrt(unittest.TestCase):
         import routes
         import run_record
 
-        runs = Path(tempfile.mkdtemp(prefix="pm163-"))
+        runs = Path(tempfile.mkdtemp(prefix="pm79-stub-"))
         self.addCleanup(shutil.rmtree, runs, True)
         setup = runs / "stub.json"
         setup.write_text(json.dumps({"scenario": "order-status", "test_apis": {"test-api": {

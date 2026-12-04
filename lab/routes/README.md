@@ -68,7 +68,8 @@ call through to the listener, and the test-API answers every call there, whateve
 or path, with the gate's refusal word for word: status `403` and the body
 `{"error": "forbidden"}` (`REFUSED_BODY` in `lab/gate-service/src/lib.rs`, which a test
 compares). It serves no route and no nonce, reads no `traceparent`, and logs each call to the
-access-log like any other, with its status `403` (`lab/test_api/README.md`). So a refused
+access-log like any other, with its status `403` (`lab/test_api/README.md`). A request line the
+test-API cannot read still gets its `400`, as on any listener. So a refused
 condition with its bypass a stub differs from one with an open bypass only in whether the
 bypass serves data (`docs/research/standing-plan.md`, What the pilot teaches, lesson 3). srt
 still refuses, in its own words, any address no route opens.
