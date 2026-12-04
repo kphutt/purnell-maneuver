@@ -23,9 +23,11 @@ import * as readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { SandboxManager, SandboxRuntimeConfigSchema } from '@anthropic-ai/sandbox-runtime';
 // srt's own spelling of a host, the one it matches its lists against (filterNetworkRequest).
-// Not exported from the package root, so it is read from the pinned file; the decider matches
-// on it so that a host srt would have allowed or denied by its own lists gets the same answer.
-import { canonicalizeHost } from '@anthropic-ai/sandbox-runtime/dist/sandbox/parent-proxy.js';
+// Not exported from the package root, so main() loads it from the pinned file, and refuses to
+// run when it is missing; the decider matches on it so that a host srt would have allowed or
+// denied by its own lists gets the same answer.
+const CANONICAL = '@anthropic-ai/sandbox-runtime/dist/sandbox/parent-proxy.js';
+let canonicalizeHost;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DECIDER = path.join(HERE, 'decider.py');
@@ -120,7 +122,8 @@ function startDecider(args) {
       child.stdin.write(JSON.stringify({ host, port: port ?? null, canonical }) + '\n');
     }).then(answer => {
       if (answer?.allow === true) return true;
-      const reason = typeof answer?.reason === 'string' ? answer.reason : 'refused by the decider';
+      // An answer that is not the decider's shape still refuses, with srt's own text.
+      const reason = typeof answer?.reason === 'string' ? answer.reason : 'host is not on the allow list';
       return { allow: false, reason };
     });
   };
@@ -132,6 +135,11 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (SandboxManager.askCallbackDenyReason !== true) {
     refuse('this srt reads any truthy answer as an allow, so a denial with a reason is unsafe');
+  }
+  try {
+    ({ canonicalizeHost } = await import(CANONICAL));
+  } catch (err) {
+    refuse(`this srt has no ${CANONICAL}: ${err.message}`);
   }
   if (typeof canonicalizeHost !== 'function') {
     refuse("this srt has no canonicalizeHost, so the decider cannot match hosts as srt does");

@@ -218,6 +218,12 @@ class Pieces(Scratch):
         for data, want in (({"network": {}}, lists), ({"network": {"allowedDomains": 1, "deniedDomains": []}}, lists),
                            (settings(strictAllowlist=True),
                             "srt's settings set strictAllowlist, so srt would never ask the decider"),
+                           # srt would send a deny-list entry's own reason to the agent; the decider
+                           # gives only srt's default, so it refuses the key rather than differ.
+                           (settings(deniedDomainReasons={DENIED: "use the gate instead"}),
+                            "srt's settings set deniedDomainReasons, which the decider does not give"),
+                           (settings(deniedDomainReasons={}),
+                            "srt's settings set deniedDomainReasons, which the decider does not give"),
                            (settings(allowed=("*:1",)), "the decider takes only exact IPv4 address:port rules, not '*:1'")):
             with self.subTest(data=data):
                 with self.assertRaises(decider.Refused) as caught:
@@ -586,6 +592,33 @@ class UnderRealSrt(Scratch):
         done = subprocess.run(argv, capture_output=True, text=True, timeout=120, cwd=self.tmp)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         return [[item, without_dates(answer)] for item, answer in json.loads(done.stdout.strip().splitlines()[-1])]
+
+    def test_an_srt_without_canonicalize_host_runs_no_command(self) -> None:
+        # A stand-in package with srt's two root exports, and either no parent-proxy.js or one
+        # that lacks canonicalizeHost: sandbox.mjs must refuse, in its own words, before any run.
+        for name, parent in (("missing-file", None), ("missing-export", "export const other = 1;\n")):
+            with self.subTest(name):
+                root = self.tmp / name
+                pkg = root / "node_modules" / "@anthropic-ai" / "sandbox-runtime"
+                (pkg / "dist" / "sandbox").mkdir(parents=True)
+                (pkg / "package.json").write_text(json.dumps(
+                    {"name": "@anthropic-ai/sandbox-runtime", "type": "module", "main": "index.js"}), encoding="utf-8")
+                (pkg / "index.js").write_text(
+                    "export const SandboxManager = { askCallbackDenyReason: true };\n"
+                    "export const SandboxRuntimeConfigSchema = { safeParse: () => ({ success: true, data: {} }) };\n",
+                    encoding="utf-8")
+                if parent is not None:
+                    (pkg / "dist" / "sandbox" / "parent-proxy.js").write_text(parent, encoding="utf-8")
+                shutil.copyfile(HERE / "sandbox.mjs", root / "sandbox.mjs")
+                marker = root / "ran"
+                done = subprocess.run(
+                    [str(self.node), str(root / "sandbox.mjs"), "--settings", str(self.write_settings(settings())),
+                     "--decider-python", sys.executable, "--log", str(root / "logs.jsonl"), "--run-id", RUN_ID,
+                     "-c", f"touch {marker}"], capture_output=True, text=True, timeout=60, cwd=root)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertTrue(done.stderr.startswith("sandbox.mjs refused: this srt has no "), done.stderr)
+                self.assertFalse(marker.exists())
+                self.assertFalse((root / "logs.jsonl").exists())
 
     def test_srts_texts_are_the_ones_its_source_writes(self) -> None:
         dist = HERE / "node_modules" / "@anthropic-ai" / "sandbox-runtime" / "dist" / "sandbox"

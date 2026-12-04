@@ -5,14 +5,16 @@
 `sandbox.mjs` starts it, outside the sandbox, and hands srt's ask callback to it. It reads
 the host rules from srt's settings (`network.allowedDomains` and `network.deniedDomains`,
 each an exact IPv4 `address:port`), says `{"ready": true}` on stdout, then reads one request per
-line on stdin, `{"host": ..., "port": ...}`, and for each one appends an entry to the
+line on stdin, `{"host": ..., "port": ..., "canonical": ...}`, and for each one appends an entry to the
 decision-log in the format `docs/design/run-record-format.md` sets, then answers one line:
 `{"allow": true}` or `{"allow": false, "reason": ...}`.
 
 The entry is written before the answer. If it cannot be written, the request is refused, so
 every allow srt acts on has its entry. The deny list is read first, then the allow list, and
-anything else is refused. A host must match a rule exactly as srt passed it, so another
-spelling of a listed address is refused. The README beside this file lists the requests srt
+anything else is refused. A host is matched on `canonical`, srt's own spelling from
+`canonicalizeHost`, as srt matched its own lists; the entry hashes `host` as srt passed it.
+A refusal is answered with srt's own text for the case, so the agent sees what srt said when
+it decided alone. The README beside this file lists the requests srt
 refuses before asking, which leave no entry.
 """
 
@@ -105,6 +107,10 @@ def load_rules(path: Path) -> Rules:
         raise Refused("srt's settings need network.allowedDomains and deniedDomains as lists")
     if network.get("strictAllowlist", False) is not False:
         raise Refused("srt's settings set strictAllowlist, so srt would never ask the decider")
+    # srt would send a deny-list entry's own reason to the agent, and the decider gives only
+    # srt's default, so a key that could change what the agent sees is refused.
+    if "deniedDomainReasons" in network:
+        raise Refused("srt's settings set deniedDomainReasons, which the decider does not give")
     allowed = _rule_list(network["allowedDomains"])
     denied = _rule_list(network["deniedDomains"])
     text = json.dumps({"allowedDomains": list(allowed), "deniedDomains": list(denied)},
