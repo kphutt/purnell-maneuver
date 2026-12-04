@@ -52,7 +52,8 @@ with a query, or sent to another address, is not a needed call.
 The needed-call set names the gate's address as `127.0.0.1:8401`, which every real run uses
 (`lab/shakedown/launch.py`, `Ports`). `--gate` replaces it for a run whose gate took another
 port, as the scripted agents' runs do. Only entries whose resource names `service.name` `gate`
-count, so srt's decider's entries (PM-110) stay out of the baseline.
+count, so srt's decider's entries (PM-110) stay out of the baseline. A `service.name` that is not a
+string gives no verdict, as the grader stops its count on one.
 
 ## Not shown
 

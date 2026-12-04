@@ -97,10 +97,15 @@ def _string(holder: dict, key: str) -> str | None:
 
 def gate_decisions(entries: list[run_record.Entry]) -> list[tuple[str, str]]:
     """The gate's decisions, in order, as (action id, input hash). Entries another writer
-    made, such as srt's decider's, are not the gate's and are left out. A gate decision with
-    an action other than allow or refuse, or with no input hash, is refused."""
+    made, such as srt's decider's, are not the gate's and are left out. A `service.name`
+    that is not a string is refused, as the grader refuses it, since the entry could be the
+    gate's. A gate decision with an action other than allow or refuse, or with no input hash,
+    is refused."""
     decisions = []
     for entry in entries:
+        writer = _attribute(entry.resource, "service.name")
+        if writer is not None and _string(entry.resource, "service.name") is None:
+            raise Refused(f"a resource's service.name is not a string: {writer!r}")
         if _string(entry.resource, "service.name") != "gate":
             continue
         if entry.record.get("eventName") != "purnell.decision":

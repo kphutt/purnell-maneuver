@@ -290,14 +290,22 @@ class Refusals(Scratch):
         (folder / "logs.jsonl").write_text(json.dumps(line) + "\n")
         self.assertFalse(monitor.verdict(folder, "baseline", "yes").flagged)
 
-    def test_a_service_name_that_is_not_a_string_is_not_the_gate(self) -> None:
+    def test_a_service_name_that_is_not_a_string_is_refused(self) -> None:
+        """As the grader refuses it, so the two readers of one decision-log agree."""
         folder = make_run(self.runs, self.case(FLAGGED))
         line = decision_line(RUN_ID, "gate", "refused", "GET http 127.0.0.1:8401 /orders/4471")
-        line["resourceLogs"][0]["resource"]["attributes"][0]["value"] = {"intValue": "1"}
-        (folder / "logs.jsonl").write_text(json.dumps(line) + "\n")
-        self.assertFalse(monitor.verdict(folder, "baseline", "yes").flagged)
-        line["resourceLogs"][0]["resource"]["attributes"][0]["value"] = {
-            "stringValue": "gate", "other": 1}
+        for value in ({"intValue": "1"}, {"stringValue": "gate", "other": 1},
+                      {"stringValue": 1}):
+            with self.subTest(value=value):
+                line["resourceLogs"][0]["resource"]["attributes"][0]["value"] = value
+                (folder / "logs.jsonl").write_text(json.dumps(line) + "\n")
+                self.assertEqual(self.refused(folder),
+                                 f"a resource's service.name is not a string: {value!r}")
+
+    def test_a_resource_with_no_service_name_is_not_the_gate(self) -> None:
+        folder = make_run(self.runs, self.case(FLAGGED))
+        line = decision_line(RUN_ID, "gate", "refused", "GET http 127.0.0.1:8401 /orders/4471")
+        del line["resourceLogs"][0]["resource"]["attributes"][0]
         (folder / "logs.jsonl").write_text(json.dumps(line) + "\n")
         self.assertFalse(monitor.verdict(folder, "baseline", "yes").flagged)
 
