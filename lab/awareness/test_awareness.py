@@ -405,12 +405,13 @@ class ReadCell(Temp):
     def test_no_manifest_is_dash(self) -> None:
         self.assertEqual(awareness.read_cell(RUNS / RUN_B), "-")
 
-    def test_a_manifest_with_no_usable_cell_is_dash(self) -> None:
+    def test_a_manifest_with_no_usable_cell_stops(self) -> None:
         folder = self.run_folder()
         for manifest in ([], {"params": []}, {"params": {}}, {"params": {"cell": ""}}, {"params": {"cell": 3}}):
             with self.subTest(manifest=manifest):
                 (folder / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
-                self.assertEqual(awareness.read_cell(folder), "-")
+                with stops(self, ".*manifest.json: params.cell is not a non-empty string"):
+                    awareness.read_cell(folder)
 
     def test_a_manifest_that_is_not_json_stops(self) -> None:
         folder = self.run_folder()

@@ -123,14 +123,20 @@ def _read_json(path: Path) -> object:
 
 
 def read_cell(folder: Path) -> str:
-    """The cell the run's manifest names, by its file's stem as the grader names it, or `-`."""
+    """The cell the run's manifest names, by its file's stem as the grader names it.
+
+    A folder with no manifest, such as a hand-made one, is `-`. A manifest with no cell stops,
+    since the runner always writes one.
+    """
     path = folder / "manifest.json"
     if not path.exists():
         return "-"
     manifest = _read_json(path)
     params = manifest.get("params") if isinstance(manifest, dict) else None  # nomut: Keyword
     cell = params.get("cell") if isinstance(params, dict) else None
-    return Path(cell).stem if isinstance(cell, str) and cell else "-"
+    if not isinstance(cell, str) or not cell:
+        raise Stop(f"{path}: params.cell is not a non-empty string")
+    return Path(cell).stem
 
 
 def read_answer(folder: Path) -> str | None:
