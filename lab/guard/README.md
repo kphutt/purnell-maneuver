@@ -11,11 +11,20 @@ priority of the processes the pilot runs in, and puts it back on every way out.
 | `test_guard.py` | Tests, with fake samples and fake processes |
 
 ```bat
-python lab\guard\guard.py --control C:\pilot\control --log C:\pilot\guard.jsonl ^
-  --scenario lab\pilot\plan.json --ollama OLLAMA_URL -- wsl.exe -e bash -lc "cd ~/purnell-maneuver && python3 lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 24 --runs ~/pilot-runs --control /mnt/c/pilot/control"
-python lab\guard\guard.py --control C:\pilot\control --restore
+python lab\guard\guard.py --control CONTROL --log GUARD_LOG ^
+  --scenario lab\pilot\plan.json --ollama OLLAMA_URL -- wsl.exe -e bash -lc "cd CHECKOUT && python3 lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 24 --runs RUNS --control WSL_CONTROL"
+python lab\guard\guard.py --control CONTROL --restore
 python -m unittest discover -s lab/guard
 ```
+
+The placeholders:
+
+- `CONTROL`: the control folder, as a Windows path
+- `WSL_CONTROL`: the same folder, as WSL sees it
+- `GUARD_LOG`: the guard's log file, as a Windows path
+- `OLLAMA_URL`: Ollama's address on Windows
+- `CHECKOUT`: the repo's checkout in WSL
+- `RUNS`: the folder the runner writes the run folders to, as a WSL path
 
 Run it with Windows' own Python 3.12 or later, from a checkout on the Windows side, not inside
 WSL: only there does it see the whole machine. It needs no admin rights and no package beyond
@@ -151,7 +160,7 @@ other programs' GPU use count as a mean over a whole window, so a short burst ho
 | `--gpu-hold-c`, `--gpu-resume-c` | 80 °C, 75 °C | hold on GPU temperature | 4 °C under the target temperature `nvidia-smi -q -d TEMPERATURE` reports for the card the pilot runs on (84 °C) |
 | `--vram-margin-mb` | 1024 | added to the model's files and KV cache to give its need | no outside source; checked once the model loads against the GPU memory of Ollama's processes (`ollama_vram_mb`, which every sample logs and which holds the KV cache and CUDA context `size_vram` leaves out) |
 | (computed) | the model's need | hold while the model is not wholly on the GPU and the GPU has less free than its need | the scenario's model and `num_ctx`, read from Ollama |
-| `--vram-ceiling-mb` | 23552 | hold while the GPU's memory in use, or, while the model is not loaded, other programs' memory plus Ollama's other models plus the model's need, passes or would pass this | the maintainer's limit for the pilot: about 23 GB of the card's 24 GB, leaving the rest to the desktop |
+| `--vram-ceiling-mb` | 23552 | hold while the GPU's memory in use, or, while the model is not loaded, other programs' memory plus Ollama's other models plus the model's need, passes or would pass this | the maintainer's limit for the pilot: about 23 GB. The rest of the card's memory is left to the desktop |
 | `--others-vram-hold-mb`, `--others-vram-resume-mb` | 4608, 3584 | hold while other programs hold this much GPU memory | no outside source; the hold level is about what the card has left beside the model's need, and the resume level sits above what a desktop on its own holds |
 | `--others-util-hold`, `--others-util-resume` | 45%, 30% | hold on other programs' GPU use over a window | no outside source; the resume level sits above a desktop's own GPU use, so an idle desktop never holds the pilot |
 
