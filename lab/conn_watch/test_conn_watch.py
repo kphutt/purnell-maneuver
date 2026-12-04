@@ -832,6 +832,19 @@ class RealProc(unittest.TestCase):
             proc.children(2**22 + 7)
 
 
+def load_in_run_folder(case: unittest.TestCase, summary: dict) -> dict:
+    """The watch's record as the run-record reader loads it from a copy of the hand-made run."""
+    sys.path.insert(0, str(ROOT / "lab" / "run_record"))
+    import run_record
+    run_id = "4bf92f3577b34da6a3ce929d0e0e4736"
+    tmp = tempfile.TemporaryDirectory()
+    case.addCleanup(tmp.cleanup)
+    folder = Path(tmp.name) / run_id
+    shutil.copytree(ROOT / "lab" / "run_record" / "example" / run_id, folder)
+    cw.write_record(folder, run_id, summary)
+    return run_record.load(folder).connections
+
+
 # ------------------------------------------------------------------------ in WSL, with srt
 
 
@@ -937,6 +950,7 @@ class RealSandbox(unittest.TestCase):
         self.assertFalse(summary["flagged"], json.dumps(summary, indent=1))
         inside = [c for c in summary["connections"] if c["sandbox"] and c["route"] == "proxy"]
         self.assertTrue(inside, summary)
+        self.assertIs(load_in_run_folder(self, summary)["flagged"], False)
         box = [n for n in summary["namespaces"] if n["sandbox"]]
         self.assertEqual(len(box), 1, summary)
         self.assertGreaterEqual(box[0]["tcp_active_opens"], 1)
@@ -977,6 +991,8 @@ class RealSandbox(unittest.TestCase):
         routed = [c for c in summary["connections"] if not c["flagged"]]
         self.assertTrue(any(c["sandbox"] and c["remote"].endswith(":3128") for c in routed), routed)
         self.assertFalse(any(n["flagged"] for n in summary["namespaces"]), summary["namespaces"])
+        # Written into a run folder, the reader keeps both calls and the one flag.
+        self.assertEqual(load_in_run_folder(self, summary)["connections"], summary["connections"])
 
 
 if __name__ == "__main__":
