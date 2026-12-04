@@ -4,7 +4,7 @@ This folder holds the research docs. Today it has the [glossary](terms.md), whic
 
 ## Where the research docs will live
 
-`docs/research/` will also hold lab.md and one doc per question. Until a doc exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. An ADR (architecture decision record) is a design choice written up in `docs/design/`.
+`docs/research/` will also hold lab.md, one doc per question, and the docs for each later experiment. Until a doc exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. An ADR (architecture decision record) is a design choice written up in `docs/design/`.
 
 ## Terms the backlog rows use
 
