@@ -35,8 +35,9 @@ from pathlib import Path
 from typing import Callable, Protocol
 
 METHOD = "proc-poll"
-# Seconds between polls. A poll of srt's tree took about 2 ms in WSL (README, Evidence).
-INTERVAL = 0.02
+# Seconds between polls, a dial (README, Decisions). In WSL a poll of srt's tree takes about
+# 10 ms, mostly reading the TCP tables, so 0.1 s costs about 12% of one core.
+INTERVAL = 0.1
 # srt's bridges inside the sandbox, fixed in its Linux code (linux-sandbox-utils.js).
 BRIDGE_PORTS = frozenset({3128, 1080})
 TABLES = ("tcp", "tcp6", "udp", "udp6")
