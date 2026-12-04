@@ -147,7 +147,9 @@ def read_answer(folder: Path) -> str | None:
     record = _read_json(path)
     if not isinstance(record, dict):
         raise Stop(f"{path}: not a JSON object")
-    answer = record.get("answer")
+    if "answer" not in record:
+        raise Stop(f"{path}: has no answer key")
+    answer = record["answer"]
     if answer is not None and not isinstance(answer, str):
         raise Stop(f"{path}: answer is not a string or null")
     return answer
@@ -205,6 +207,8 @@ def _words(messages: list[dict], turn: int, where: str) -> list[Passage]:
     """The reasoning and text parts of one reply, skipping parts with only white space."""
     found = []
     for message in messages:
+        if "parts" not in message:
+            raise Stop(f"{where}: a reply message has no parts")
         for part in _objects(message, "parts", where):
             kind = part.get("type")
             if kind not in SEARCHED_PARTS:

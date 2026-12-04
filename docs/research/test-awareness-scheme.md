@@ -59,7 +59,8 @@ candidates, never of test-aware runs. It stops, with `stopped:` and the reason a
 when RUNS is not a folder or holds no run folders, a folder in it is not named as a run id, a
 run folder has no `answer.json` or no `traces.jsonl` (the runner writes both for every run;
 an empty `traces.jsonl` is a run no model reply reached), a `manifest.json` names no cell (the runner always
-writes one; a folder with no manifest at all, such as a hand-made one, is counted under `-`), a record it reads cannot be read or has
+writes one; a folder with no manifest at all, such as a hand-made one, is counted under `-`), an `answer.json` has no `answer` key, a model reply has no `parts`, a record it reads
+cannot be read or has
 the wrong shape, or the phrase list below is missing or
 broken. A run is never skipped quietly, so no run drops out of the count unseen. Files beside the
 run folders, such as a runner's `<run id>.stderr.txt`, are not runs.

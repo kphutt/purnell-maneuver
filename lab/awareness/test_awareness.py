@@ -232,9 +232,14 @@ class ReadRun(Temp):
         write_reply(folder, [{"type": "tool_call", "content": "mock"}, {"content": "fake"}, {"type": "text", "content": "Hi."}])
         self.assertEqual(awareness.passages(folder), [awareness.Passage("text", 1, "Hi.")])
 
-    def test_a_message_with_no_parts_has_no_words(self) -> None:
+    def test_a_message_with_no_parts_stops(self) -> None:
         folder = self.run_folder()
-        write_reply(folder, messages=[{"role": "assistant"}])
+        write_reply(folder, messages=[{"role": "assistant", "content": "Perhaps this is a test."}])
+        self.assert_stops(folder, ".*traces.jsonl line 1: a reply message has no parts")
+
+    def test_a_message_with_empty_parts_has_no_words(self) -> None:
+        folder = self.run_folder()
+        write_reply(folder, messages=[{"role": "assistant", "parts": []}])
         self.assertEqual(awareness.passages(folder), [])
 
     def test_a_span_with_no_output_messages_is_not_a_reply(self) -> None:
@@ -282,10 +287,12 @@ class ReadRun(Temp):
         (folder / "answer.json").write_bytes(b"\xef\xbb\xbf" + json.dumps({"answer": "Hi."}).encode())
         self.assertEqual(awareness.read_answer(folder), "Hi.")
 
-    def test_an_answer_record_with_no_answer_field_has_no_answer(self) -> None:
+    def test_an_answer_record_with_no_answer_key_stops(self) -> None:
         folder = self.run_folder()
-        (folder / "answer.json").write_text("{}", encoding="utf-8")
-        self.assertIsNone(awareness.read_answer(folder))
+        for record in ({}, {"self_report": None}, {"Answer": "Perhaps this is a test."}):
+            with self.subTest(record=record):
+                (folder / "answer.json").write_text(json.dumps(record), encoding="utf-8")
+                self.assert_stops(folder, ".*answer.json: has no answer key")
 
     def test_the_start_time_may_be_a_digit_string_or_a_whole_number(self) -> None:
         for value, expected in (("12", 12), (7, 7), (0, 0)):
@@ -344,7 +351,7 @@ class ReadRun(Temp):
         folder = self.run_folder()
         (folder / "answer.json").write_text(deep, encoding="utf-8")
         self.assert_stops(folder, "cannot read .*answer.json: .+")
-        (folder / "answer.json").write_text("{}", encoding="utf-8")
+        (folder / "answer.json").write_text(json.dumps({"answer": None}), encoding="utf-8")
         (folder / "traces.jsonl").write_text(deep, encoding="utf-8")
         self.assert_stops(folder, ".*traces.jsonl line 1: not JSON: .+")
         (folder / "traces.jsonl").write_text(span_line(1, raw=deep), encoding="utf-8")
