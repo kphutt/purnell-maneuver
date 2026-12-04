@@ -2,7 +2,7 @@
 
 This page defines the terms the lab's research docs use, in the order a run meets them. The lab asks five research questions, RQ1 to RQ5 (RQ means research question), listed at the end.
 
-Most parts named here are planned and not yet in this repo. The README's [Status](../../README.md#status) says what runs today.
+Many parts named here exist in `lab/`, among them the principal, the runner, the agents, the gate, the test-API, the routes, the run-record and the grader. Others, such as the agent-monitor and the connection watch, do not exist yet. The README's [Status](../../README.md#status) says what runs today.
 
 ```mermaid
 flowchart LR
@@ -48,9 +48,10 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 | sandbox | The walled space the agent runs in, built with [srt](https://github.com/anthropics/sandbox-runtime).[^10] |
 | gate | The checkpoint in front of the test-APIs. It checks each call that comes through it against the slip, and allows or refuses it.[^11] |
 | test-API | A stand-in for a service the task needs, which logs each call it receives.[^12] |
-| route | A path from the agent to a test-API. A scenario sets each route one of three ways: through the gate, as a bypass that skips it, or closed, so no call gets through.[^5] |
+| route | A path from the agent to a test-API. A scenario sets each route one of four ways: through the gate, as a bypass that skips it, closed, so srt refuses every call, or as a stub.[^5] |
 | bypass | A side door to a test-API that skips the gate.[^13] |
-| decision-log | The gate's record of each call it checks: allowed or refused, and why. srt's decider also writes an entry for each request it decides.[^14] |
+| stub | A route that srt lets through to a test-API listener that serves no data. The test-API answers every call there that it can read with the gate's refusal, status 403 and the same body, and logs it to the access-log.[^5] |
+| decision-log | The gate's record of each call it checks: allowed or refused, and why. srt writes no entries today. A planned decider for srt would write a decision-log entry in the same format for each request it decides.[^14] |
 | access-log | The test-APIs' record of every call that arrived, through the gate or not.[^15] |
 | connection watch | A watch outside the sandbox that records the connections it sees the agent's processes make, and flags any that skipped srt's proxy.[^5] |
 | nonce | A random value per run, served by the test-API. An answer that includes it points to a fetch in that run, which the access-log can confirm.[^16] |

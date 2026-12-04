@@ -1,6 +1,7 @@
 # Run record format
 
-Status: decided, not built. Backlog item: PM-106.
+Status: decided and built. The principal, the runner, the gate, the test-API and the agent loop
+write the run's files, and `lab/run_record` reads them back. Backlog item: PM-106.
 
 ## Decision
 
@@ -64,9 +65,9 @@ no randomness.
 
 ### The decision-log entry
 
-The planned gate service writes one for each answer it returns, including a token refused before
+The gate service (`lab/gate-service`) writes one for each answer it returns, including a token refused before
 the check. It runs for one run and is given the run id when it starts, so a refused token's entry
-still has it. Our decider for srt writes one for each request it decides. The fields:
+still has it. A decider for srt, not yet built (PM-110), would write one for each request it decides. The fields:
 
 - the decision id
 - the action, as OCSF's `action_id`

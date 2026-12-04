@@ -92,8 +92,8 @@ python -m unittest discover -s lab/principal
 The Rust tests cover each rule above. One of them runs the real command with
 `/dev/urandom`, on Unix only. The Python tests run the real command, add the four records
 the runner writes later, and load the folder with the run-record reader. They need
-`/dev/urandom` and `cargo`, and are skipped elsewhere. No hook or CI step runs the lab's
-Python tests until PM-132.
+`/dev/urandom` and `cargo`, and are skipped elsewhere. The pre-push hook and CI run them
+(`scripts/lab_tests.py`).
 
 ## Not shown / limits
 
