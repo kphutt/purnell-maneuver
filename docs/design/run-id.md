@@ -24,11 +24,10 @@ Three terms, from the [glossary](../research/terms.md):
   - This repo: the run id is signed, and the core's check (`gate::check`) cannot read it. The core has no
     randomness. So whoever makes the id is outside the core, and only the party that seals binds
     it. [What the code says](../evidence/run-id-evidence.md#what-the-code-says) gives each place.
-    - Macaroons: the target that makes a macaroon chooses its identifier, such as a random nonce,
+  - Macaroons: the target that makes a macaroon chooses its identifier, such as a random nonce,
     and the signature covers it.
   - Biscuit: a block's revocation id is its signature, so the signer makes it.
   - JWT (RFC 7519): the issuer gives the `jti` id, with a negligible chance of a collision.
-
   - Trace standards: a W3C trace id is 16 bytes, not all zero, with random preferred. OTel gives a
     root span a new trace id, but lets the caller plug in its own id maker.
   - Evaluation frameworks: Inspect AI and OpenAI evals make the run id in the runner. Neither

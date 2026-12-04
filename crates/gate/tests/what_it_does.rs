@@ -194,11 +194,12 @@ fn every_function_the_page_names_still_exists() {
         .iter()
         .map(|path| read_relative(path))
         .collect();
-    // The test and proof names live on the evidence page, so both pages are read.
-    let page = page() + &read("docs/evidence/what-it-does-tests.md");
+    // The test and proof names live on the evidence page, so both pages are read. Each
+    // is split on its own, so a stray backtick on one page cannot hide names on the other.
+    let pages = [page(), read("docs/evidence/what-it-does-tests.md")];
     let mut missing: Vec<String> = Vec::new();
 
-    for (index, piece) in page.split('`').enumerate() {
+    for (index, piece) in pages.iter().flat_map(|page| page.split('`').enumerate()) {
         // Odd pieces are the ones between backticks.
         if index % 2 == 0 || !looks_like_a_function_name(piece) {
             continue;
