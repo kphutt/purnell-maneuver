@@ -73,8 +73,7 @@ class Pieces(Scratch):
 
     def test_the_policy_version_is_the_rules_digest(self) -> None:
         rules = decider.load_rules(self.write_settings(settings()))
-        text = json.dumps({"allowedDomains": [ALLOWED], "deniedDomains": [DENIED]},
-                          sort_keys=True, separators=(",", ":"))
+        text = '{"allowedDomains":["127.0.0.1:8401"],"deniedDomains":["127.0.0.1:8402"]}'
         self.assertEqual(rules.version, hashlib.sha256(text.encode()).hexdigest()[:12])
         other = decider.load_rules(self.write_settings(settings(allowed=(ALLOWED, "127.0.0.1:9"))))
         self.assertNotEqual(other.version, rules.version)
@@ -154,8 +153,39 @@ class Pieces(Scratch):
         self.assertTrue(decider.decide(rules, "127.0.0.1", 8401).allow)
 
     def test_every_reason_is_named(self) -> None:
-        self.assertEqual(set(decider.REASONS), {"allow_list", "deny_list", "not_listed", "malformed"})
-        self.assertTrue(all(isinstance(r, str) and r for r in decider.REASONS.values()))
+        # The agent reads a refusal's reason as the status phrase of srt's 403, so its text is pinned.
+        self.assertEqual(decider.REASONS, {
+            "allow_list": "the host and port are on srt's allow list",
+            "deny_list": "the host and port are on srt's deny list",
+            "not_listed": "the host and port are on no list srt was given",
+            "malformed": "srt asked about a request that is not one host and port",
+        })
+        self.assertEqual(decider.WRITE_FAILED, "the decision-log entry could not be written")
+
+    def test_the_highest_port_is_a_port(self) -> None:
+        rules = decider.load_rules(self.write_settings(settings(allowed=("127.0.0.1:65535",))))
+        self.assertTrue(decider.decide(rules, "127.0.0.1", 65535).allow)
+        self.assertTrue(decider.decide(rules, "127.0.0.1", 1).rule == "not_listed")
+
+    def test_rules_and_verdicts_cannot_be_changed(self) -> None:
+        import dataclasses
+
+        rules = decider.load_rules(self.write_settings(settings()))
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            rules.allowed = ("127.0.0.1:1",)
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            decider.decide(rules, "127.0.0.1", 8402).allow = True
+
+    def test_each_refusal_says_why_in_full(self) -> None:
+        lists = "srt's settings need network.allowedDomains and deniedDomains as lists"
+        for data, want in (({"network": {}}, lists), ({"network": {"allowedDomains": 1, "deniedDomains": []}}, lists),
+                           (settings(strictAllowlist=True),
+                            "srt's settings set strictAllowlist, so srt would never ask the decider"),
+                           (settings(allowed=("*:1",)), "the decider takes only exact host:port rules, not '*:1'")):
+            with self.subTest(data=data):
+                with self.assertRaises(decider.Refused) as caught:
+                    decider.load_rules(self.write_settings(data))
+                self.assertEqual(str(caught.exception), want)
 
     # ------------------------------------------------------------------ the entry
 
@@ -305,7 +335,9 @@ class Pieces(Scratch):
             decider.serve(rules, RUN_ID, log, io.StringIO(json.dumps({"host": "127.0.0.1", "port": 8401}) + "\n"), out)
         self.assertEqual([json.loads(x) for x in out.getvalue().splitlines()],
                          [{"allow": False, "reason": decider.WRITE_FAILED}])
-        self.assertIn("could not write", err.getvalue())
+        self.assertTrue(err.getvalue().startswith("srt decider: could not write the decision-log entry: "),
+                        err.getvalue())
+        self.assertIn("a-folder", err.getvalue())
 
     def test_answers_are_flushed_one_by_one(self) -> None:
         class Out(io.StringIO):
@@ -351,18 +383,28 @@ class Pieces(Scratch):
             with self.subTest(bad=bad):
                 code, lines, err = self.main(self.argv(**{"--run-id": bad}))
                 self.assertEqual((code, lines), (2, []))
-                self.assertIn("run id", err)
+                self.assertEqual(err, "refused: the run id must be 32 lowercase hex digits, not all zero\n")
 
     def test_the_command_refuses_bad_rules_before_saying_ready(self) -> None:
         bad = self.write_settings({"network": {}}, "bad.json")
         code, lines, err = self.main(self.argv(**{"--settings": str(bad)}))
         self.assertEqual((code, lines), (2, []))
-        self.assertIn("refused:", err)
+        self.assertEqual(err, "refused: srt's settings need network.allowedDomains and deniedDomains as lists\n")
+
+    def test_the_command_needs_every_flag(self) -> None:
+        for flag in ("--settings", "--log", "--run-id"):
+            with self.subTest(flag=flag):
+                argv = self.argv()
+                at = argv.index(flag)
+                with self.assertRaises(SystemExit) as caught:
+                    self.main(argv[:at] + argv[at + 2:])
+                self.assertEqual(caught.exception.code, 2)
 
     def test_the_command_refuses_a_log_it_cannot_append_to(self) -> None:
         code, lines, err = self.main(self.argv(**{"--log": str(self.tmp / "no" / "logs.jsonl")}))
         self.assertEqual((code, lines), (2, []))
-        self.assertIn("decision-log", err)
+        self.assertTrue(err.startswith("refused: the decision-log cannot be appended to: "), err)
+        self.assertIn("logs.jsonl", err)
         self.assertFalse((self.tmp / "no").exists())
 
 

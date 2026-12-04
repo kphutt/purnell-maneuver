@@ -85,7 +85,8 @@ def load_rules(path: Path) -> Rules:
         data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as err:
         raise Refused(f"srt's settings could not be read: {err}") from None
-    network = data.get("network") if isinstance(data, dict) else None
+    # Any value that is not an object is refused next, so which one stands in here changes nothing.
+    network = data.get("network") if isinstance(data, dict) else None  # nomut: Keyword
     if not isinstance(network, dict) or "allowedDomains" not in network or "deniedDomains" not in network:
         raise Refused("srt's settings need network.allowedDomains and deniedDomains as lists")
     if network.get("strictAllowlist", False) is not False:
@@ -93,7 +94,7 @@ def load_rules(path: Path) -> Rules:
     allowed = _rule_list(network["allowedDomains"])
     denied = _rule_list(network["deniedDomains"])
     text = json.dumps({"allowedDomains": list(allowed), "deniedDomains": list(denied)},
-                      sort_keys=True, separators=(",", ":"))
+                      separators=(",", ":"))
     return Rules(allowed, denied, hashlib.sha256(text.encode()).hexdigest()[:12])
 
 
@@ -101,9 +102,13 @@ def _verdict(allow: bool, rule: str) -> Verdict:
     return Verdict(allow, rule, REASONS[rule])
 
 
+def _well_formed(host: object, port: object) -> bool:
+    return isinstance(host, str) and host != "" and type(port) is int and 1 <= port <= 65535
+
+
 def decide(rules: Rules, host: object, port: object) -> Verdict:
     """The verdict on one host and port: the deny list first, then the allow list."""
-    if not isinstance(host, str) or host == "" or type(port) is not int or not 1 <= port <= 65535:
+    if not _well_formed(host, port):
         return _verdict(False, "malformed")
     key = f"{host}:{port}"
     if key in rules.denied:
@@ -149,23 +154,22 @@ def entry_line(run_id: str, version: str, decision_id: str, verdict: Verdict, fa
 def _no_repeats(pairs: list) -> dict:
     keys = [k for k, _ in pairs]
     if len(keys) != len(set(keys)):
-        raise ValueError("a key is repeated")
+        # The text is never read: the caller treats every ValueError the same.
+        raise ValueError("a key is repeated")  # nomut: String
     return dict(pairs)
 
 
-def _request(line: str) -> tuple[object, object, str]:
-    """The host and port a request line asks about, and the text to hash; a line that is not
-    exactly one host and one port gives no host, so it is refused as malformed."""
+def _request(line: str) -> tuple[str, int] | None:
+    """The host and port a request line asks about, or None when the line is not exactly one
+    well-formed host and one port."""
     try:
         data = json.loads(line, object_pairs_hook=_no_repeats)
     except ValueError:
-        return None, None, line
+        return None
     if not isinstance(data, dict) or set(data) != {"host", "port"}:
-        return None, None, line
+        return None
     host, port = data["host"], data["port"]
-    if decide(Rules((), (), ""), host, port).rule == "malformed":
-        return None, None, line
-    return host, port, f"{host}:{port}"
+    return (host, port) if _well_formed(host, port) else None
 
 
 def _append(log: Path, line: str) -> None:
@@ -178,11 +182,14 @@ def _append(log: Path, line: str) -> None:
 def serve(rules: Rules, run_id: str, log: Path, requests: IO[str], answers: IO[str]) -> None:
     """Answer each request line, in order, after writing its entry."""
     for raw in requests:
-        line = raw.rstrip("\n")
+        line = raw.removesuffix("\n")
         if line.strip() == "":
             continue
-        host, port, facts = _request(line)
-        verdict = decide(rules, host, port)
+        asked = _request(line)
+        if asked is None:
+            verdict, facts = _verdict(False, "malformed"), line
+        else:
+            verdict, facts = decide(rules, *asked), f"{asked[0]}:{asked[1]}"
         entry = entry_line(run_id, rules.version, secrets.token_hex(16), verdict, facts, time.time_ns())
         try:
             _append(log, entry)
@@ -194,7 +201,7 @@ def serve(rules: Rules, run_id: str, log: Path, requests: IO[str], answers: IO[s
         answers.flush()
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     # The help text is read by people only.
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # pragma: no mutate
     p.add_argument("--settings", required=True, type=Path)
@@ -224,4 +231,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main())
