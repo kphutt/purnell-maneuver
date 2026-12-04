@@ -82,16 +82,21 @@ class Pieces(Scratch):
         rules = decider.load_rules(self.write_settings(settings(allowed=(), denied=())))
         self.assertEqual((rules.allowed, rules.denied), ((), ()))
 
-    def test_only_an_exact_host_and_port_is_a_rule(self) -> None:
+    def test_only_an_exact_ipv4_address_and_port_is_a_rule(self) -> None:
+        # A host name is refused: srt starts with empty lists, so its own check of the address a
+        # name resolves to would not see a deny rule (PM-110 review).
         for bad in ("*.example.com:80", "example.com", "127.0.0.1:0", "127.0.0.1:65536",
                     "127.0.0.1:+80", "127.0.0.1:080", ":80", "[::1]:80", "a b:80", "127.0.0.1:८०",
-                    "127.0.0.1:80 ", "", 80, None):
+                    "127.0.0.1:80 ", "", 80, None, "lab-a.example:443", "localhost:80",
+                    "256.0.0.1:80", "127.0.0.300:80", "127.0.0:80", "127.0.0.1.1:80",
+                    "127.0.0.01:80", "1270.0.0.1:80"):
             for key in ("allowed", "denied"):
                 with self.subTest(bad=bad, key=key):
                     data = settings(**{key: (bad,)})
-                    with self.assertRaisesRegex(decider.Refused, "host:port"):
+                    with self.assertRaisesRegex(decider.Refused, "IPv4 address:port"):
                         decider.load_rules(self.write_settings(data))
-        for good in ("127.0.0.1:1", "127.0.0.1:65535", "lab-a.example:443"):
+        for good in ("127.0.0.1:1", "127.0.0.1:65535", "0.0.0.0:80", "255.255.255.255:80",
+                     "10.0.0.250:443", "192.168.100.9:8080"):
             with self.subTest(good=good):
                 decider.load_rules(self.write_settings(settings(allowed=(good,))))
 
@@ -181,7 +186,7 @@ class Pieces(Scratch):
         for data, want in (({"network": {}}, lists), ({"network": {"allowedDomains": 1, "deniedDomains": []}}, lists),
                            (settings(strictAllowlist=True),
                             "srt's settings set strictAllowlist, so srt would never ask the decider"),
-                           (settings(allowed=("*:1",)), "the decider takes only exact host:port rules, not '*:1'")):
+                           (settings(allowed=("*:1",)), "the decider takes only exact IPv4 address:port rules, not '*:1'")):
             with self.subTest(data=data):
                 with self.assertRaises(decider.Refused) as caught:
                     decider.load_rules(self.write_settings(data))
@@ -572,7 +577,7 @@ class UnderRealSrt(Scratch):
             capture_output=True, text=True, timeout=120, cwd=self.tmp)
         self.assertNotEqual(done.returncode, 0)
         self.assertFalse(marker.exists())
-        self.assertIn("host:port", done.stderr)
+        self.assertIn("IPv4 address:port", done.stderr)
 
     def test_no_command_runs_under_settings_srt_would_decide_alone(self) -> None:
         marker = self.tmp / "ran"

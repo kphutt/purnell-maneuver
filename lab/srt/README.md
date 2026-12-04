@@ -64,10 +64,16 @@ srt itself is not changed. `srt proxy`, srt's other decider, does not fit: it ru
 sandboxed command.
 
 For each question the decider reads the deny list, then the allow list, and refuses
-anything else. A rule is an exact `host:port`, and the decider refuses to start on any other
-form, or when the settings set `strictAllowlist`, since srt would then never ask. It writes
+anything else. A rule is an exact IPv4 `address:port`, and the decider refuses to start on any
+other form, a host name included, or when the settings set `strictAllowlist`, since srt would then never ask. It writes
 the entry first and answers second. When the entry cannot be written, it refuses. If the
 decider stops, srt refuses every later request, with no entry.
+
+Host names are refused because srt starts with empty lists. srt's own guard on the address a
+host name resolves to reads the IP-literal rules in those lists (`createResolvedAddressGuard`
+in `dist/sandbox/sandbox-manager.js`), so with a host-name allow rule and an IP-literal deny
+rule, a name resolving to the denied address would be dialled. With IPv4 rules only, the
+decider decides every destination by its address, as the lab's settings already do.
 
 An entry is the format `docs/design/run-record-format.md` sets, marked as srt's: the
 resource's `service.name` is `srt` (the gate's is `gate`), the scope is `srt-decider`, and

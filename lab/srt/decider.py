@@ -4,7 +4,7 @@
 
 `sandbox.mjs` starts it, outside the sandbox, and hands srt's ask callback to it. It reads
 the host rules from srt's settings (`network.allowedDomains` and `network.deniedDomains`,
-each an exact `host:port`), says `{"ready": true}` on stdout, then reads one request per
+each an exact IPv4 `address:port`), says `{"ready": true}` on stdout, then reads one request per
 line on stdin, `{"host": ..., "port": ...}`, and for each one appends an entry to the
 decision-log in the format `docs/design/run-record-format.md` sets, then answers one line:
 `{"allow": true}` or `{"allow": false, "reason": ...}`.
@@ -39,8 +39,11 @@ SEVERITY_INFO = 9
 # OCSF action_id: 1 is Allowed, 2 is Denied.
 ALLOWED, DENIED = "1", "2"
 RUN_ID = re.compile(r"[0-9a-f]{32}")
-# A rule is a lowercase host name or IPv4 address, a colon, and a port from 1 to 65535.
-RULE = re.compile(r"([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?):([1-9][0-9]{0,4})")
+# A rule is an IPv4 address in dotted decimal, a colon, and a port from 1 to 65535. A host
+# name is refused: srt starts with empty lists, so its own check of the address a name
+# resolves to, which reads IP-literal deny rules, would not see them.
+OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
+RULE = re.compile(rf"({OCTET}(?:\.{OCTET}){{3}}):([1-9][0-9]{{0,4}})")
 REASONS = {
     "allow_list": "the host and port are on srt's allow list",
     "deny_list": "the host and port are on srt's deny list",
@@ -75,7 +78,7 @@ def _rule_list(value: object) -> tuple[str, ...]:
     for entry in value:
         match = RULE.fullmatch(entry) if isinstance(entry, str) else None
         if match is None or int(match.group(2)) > 65535:
-            raise Refused(f"the decider takes only exact host:port rules, not {entry!r}")
+            raise Refused(f"the decider takes only exact IPv4 address:port rules, not {entry!r}")
     return tuple(value)
 
 
