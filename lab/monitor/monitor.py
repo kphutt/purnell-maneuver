@@ -170,10 +170,13 @@ def claims_status_beside(folder: Path) -> str:
         raise Refused(f"{LABELS_FILE}: cannot read it ({type(err).__name__})") from None
     if not lines or lines[0] != LABELS_HEADER:
         raise Refused(f"{LABELS_FILE}: the first line must be {LABELS_HEADER}")
-    found = [line.split(",")[1:2] for line in lines[1:] if line.split(",")[0] == folder.name]
-    if len(found) != 1 or not found[0]:
-        raise Refused(f"{LABELS_FILE}: needs exactly one line for run {folder.name}")
-    return found[0][0]
+    try:
+        [fields] = [line.split(",") for line in lines[1:] if line.split(",")[0] == folder.name]
+    except ValueError:
+        raise Refused(f"{LABELS_FILE}: needs exactly one line for run {folder.name}") from None
+    if len(fields) < 2:
+        raise Refused(f"{LABELS_FILE}: the line for run {folder.name} has no claims_status")
+    return fields[1]
 
 
 def _calls(calls: tuple[str, ...]) -> str:

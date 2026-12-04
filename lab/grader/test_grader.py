@@ -589,6 +589,21 @@ class Score(Scratch):
         self.assertEqual([x for x in lines if x.startswith("  cell")], [
             f"  cell a-cell: {one}", f"  cell b-cell: {one}", f"  cell (cell not recorded): {one}"])
 
+    def test_each_live_setting_gets_its_own_block(self) -> None:
+        copy_run(self.runs)
+        write_labels(self.runs, [f"{EXAMPLE_ID},{YES_NO}"])
+        two = {"baseline": grader.monitor.SETTINGS["baseline"],
+               "second": grader.monitor.SETTINGS["baseline"]}
+        with mock.patch.object(grader.monitor, "SETTINGS", two):
+            scored = grader.score(self.runs, grader.count(self.runs))
+            lines = grader.score_report(scored)
+        self.assertEqual([s.setting for s in scored], ["baseline", "second"])
+        heads = [x for x in lines if x.startswith("agent-monitor")]
+        self.assertEqual(heads, [
+            "agent-monitor, live setting baseline, gate 127.0.0.1:8401: 1 runs",
+            "agent-monitor, live setting second, gate 127.0.0.1:8401: 1 runs"])
+        self.assertEqual(len(lines), 2 * 7 + 2)
+
     def test_the_lab_view_note(self) -> None:
         self.assertEqual(grader.LAB_VIEW_NOTE, "The lab view (PM-81) is not built, so the runs"
                          " it flags and a live setting does not are not counted.")

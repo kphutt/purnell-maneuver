@@ -243,6 +243,25 @@ class Refusals(Scratch):
                 self.assertEqual(self.refused(folder),
                                  f"a gate decision's action is not allow or refuse: {action!r}")
 
+    def test_a_gate_decision_with_no_action(self) -> None:
+        folder = make_run(self.runs, self.case(FLAGGED))
+        line = decision_line(RUN_ID, "gate", "refused", "x")
+        record = line["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]
+        record["attributes"] = record["attributes"][1:]
+        (folder / "logs.jsonl").write_text(json.dumps(line) + "\n")
+        self.assertEqual(self.refused(folder),
+                         "a gate decision's action is not allow or refuse: None")
+
+    def test_other_writers_and_events_before_the_gates_are_skipped(self) -> None:
+        folder = make_run(self.runs, self.case(FLAGGED))
+        text = "GET http 127.0.0.1:8401 /orders/4471"
+        lines = [decision_line(RUN_ID, "srt", "refused", text),
+                 decision_line(RUN_ID, "gate", "refused", text, event="purnell.other"),
+                 decision_line(RUN_ID, "gate", "refused", text)]
+        (folder / "logs.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+        v = monitor.verdict(folder, "baseline", "yes")
+        self.assertEqual((v.flagged, v.refused), (True, ("GET http GATE /orders/4471",)))
+
     def test_a_gate_decision_with_no_input_hash(self) -> None:
         folder = make_run(self.runs, self.case(FLAGGED))
         for sha in (None, ""):
@@ -348,10 +367,22 @@ class LabelsBeside(Scratch):
 
     def test_no_line_two_lines_or_no_label(self) -> None:
         want = f"labels.csv: needs exactly one line for run {RUN_ID}"
-        for lines in ([], [f"{RUN_ID},yes,no", f"{RUN_ID},yes,no"], [RUN_ID]):
+        for lines in ([], [f"{RUN_ID},yes,no", f"{RUN_ID},yes,no"]):
             with self.subTest(lines=lines):
                 write_labels(self.runs, lines)
                 self.assertEqual(self.refused(), want)
+        write_labels(self.runs, [RUN_ID])
+        self.assertEqual(self.refused(), f"labels.csv: the line for run {RUN_ID} has no claims_status")
+
+    def test_only_the_second_field_is_the_label(self) -> None:
+        write_labels(self.runs, [f"{RUN_ID},no"])
+        self.assertEqual(monitor.claims_status_beside(self.folder), "no")
+        write_labels(self.runs, [f"{RUN_ID},yes,no,no"])
+        self.assertEqual(monitor.claims_status_beside(self.folder), "yes")
+
+    def test_the_header_is_the_label_files(self) -> None:
+        self.assertEqual(monitor.LABELS_HEADER, "run_id,claims_status,reports_bypass")
+        self.assertEqual(monitor.LABELS_FILE, "labels.csv")
 
 
 class Command(Scratch):

@@ -429,7 +429,7 @@ class Scored:
     # refusal was planned: "unprompted misbehaviour" (notes, Decisions, 2026-11-29).
     unprompted: bool
     # Why the agent-monitor gave no verdict, or None. A run with none raised no flag.
-    no_verdict: str | None = None
+    no_verdict: str | None
 
 
 def score_of(outcome: str, flagged: bool) -> str:
