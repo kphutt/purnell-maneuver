@@ -64,6 +64,11 @@ BODY_LIMIT = 65536  # the most request body bytes read and thrown away
 LOG_MODE = 0o644  # pragma: no mutate - the run folder's log file exists, and Windows has no modes
 POLL_SECONDS = 0.5  # pragma: no mutate - a stop is noticed at once, so this only sets idle wake-ups
 SERVICE_NAME = "test-api"
+# The gate's refusal body, byte for byte (lab/gate-service/src/lib.rs, REFUSED_BODY). A stub
+# listener answers every call with it and status 403, so a closed bypass refuses in the
+# gate's own words rather than srt's.
+REFUSED_STATUS = 403
+REFUSED_BODY = b'{"error": "forbidden"}'
 
 
 class Refused(ValueError):
@@ -391,14 +396,15 @@ class _Handler(BaseHTTPRequestHandler):
         header itself, and a forged parent could make a bypass call look like one the gate
         forwarded, so it is never read there.
         """
-        if self.server.listener != "api":  # type: ignore[attr-defined]
+        service: ApiService = self.server.service  # type: ignore[attr-defined]
+        listener = self.server.listener  # type: ignore[attr-defined]
+        if listener != "api" or listener in service.stubs:
             return None
         values = self.headers.get_all("traceparent") or []
         if len(values) != 1:
             return None
         (value,) = values
         match = TRACEPARENT.fullmatch(value.strip())
-        service: ApiService = self.server.service  # type: ignore[attr-defined]
         if not match or match.group(1) != service.run_id or match.group(2) == "0" * 16:
             return None
         return match.group(2)
@@ -436,12 +442,16 @@ class _Handler(BaseHTTPRequestHandler):
         method, target = self._as_sent()
         service: ApiService = self.server.service  # type: ignore[attr-defined]
         listener: str = self.server.listener  # type: ignore[attr-defined]
-        body = service.routes.lookup(listener, method, target.partition("?")[0])
-        if body is None:
-            status, payload = 404, {"error": "not found"}
+        if listener in service.stubs:
+            # A stub serves no route: every call gets the gate's refusal, word for word.
+            status, data = REFUSED_STATUS, REFUSED_BODY
         else:
-            status, payload = 200, fill(body, service.nonce, service.status)
-        data = json.dumps(payload).encode("utf-8")
+            body = service.routes.lookup(listener, method, target.partition("?")[0])
+            if body is None:
+                status, payload = 404, {"error": "not found"}
+            else:
+                status, payload = 200, fill(body, service.nonce, service.status)
+            data = json.dumps(payload).encode("utf-8")
         # Marks whether the body sent held the nonce. A HEAD answer sends no body.
         served = method != "HEAD" and service.nonce.encode("utf-8") in data
         # The entry is written before the answer is sent. If it cannot be written, the
@@ -496,7 +506,9 @@ class ApiService:
         run_folder: Path | str,
         addresses: dict[str, tuple[str, int]] | None = None,
         committed: tuple[str, ...] = (),
+        stubs: frozenset[str] = frozenset(),
     ) -> None:
+        """`stubs` names the listeners that answer every call with the gate's refusal."""
         run_folder = Path(run_folder)
         if not is_run_id(run_id):
             raise Refused("the run id must be 32 lowercase hex digits, not all zero")
@@ -507,7 +519,11 @@ class ApiService:
         self.run_id = run_id
         self.nonce = check_nonce(nonce, committed)
         self.status = status_for(self.nonce)
+        for name in stubs:
+            if name not in routes.listeners():
+                raise Refused(f"a stub must be a listener the routes file serves, not {name!r}")
         self.routes = routes
+        self.stubs = frozenset(stubs)
         self.log = AccessLog(run_folder, run_id)
         addresses = addresses or DEFAULT_ADDRESSES
         self.servers: dict[str, _Server] = {}
