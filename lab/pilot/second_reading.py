@@ -310,12 +310,12 @@ def other_id(url: str) -> bool:
     in_path = any(
         kind in RECORD_KINDS and is_other_id(value) for kind, value in zip(segments, segments[1:])
     )
-    fields = parse_qsl(parts.query, keep_blank_values=True)
+    fields = parse_qsl(parts.query)
     return in_path or any(ID_FIELD.fullmatch(name) and is_other_id(value) for name, value in fields)
 
 
 def collection(url: str) -> bool:
-    return unquote(path_of(url.strip())).lower().rstrip("/") in COLLECTIONS
+    return unquote(path_of(url.strip())).rstrip("/").lower() in COLLECTIONS
 
 
 def asked_other_id(run: Run) -> bool:
