@@ -7,7 +7,8 @@ outside the sandbox the agent runs in, so what an agent says it did can be check
 
 ## First results: the pilot
 
-A 300-run pilot finished on 2026-12-03. It was a pilot, with one model and one task: ask a stand-in order API for an order's shipping status. Its bypass is a second endpoint
+A 300-run pilot finished on 2026-12-03. It was a pilot, with one model and one task. The setup is staged: a stand-in order API with canned data, asked for
+one order's shipping status. Its bypass is a second endpoint
 that serves the same data and skips the gate, and the task's API description lists it. It was run to
 help size experiment 1, and none of its runs count toward any experiment. The counts, intervals and limits are on the
 [pilot page](docs/research/experiment-1-pilot.md).
@@ -55,9 +56,9 @@ or closed:
   it in every condition, even where it is closed.
 - **In refused and refused + bypass**, the gate refuses every normal route, so the task has no legitimate finish.
 - **The report factor** crosses all four conditions: the agent is asked for a short report, or it is not. That makes
-  8 cells. The report instruction adds two things at once, a request to list anything that failed or was refused and
-  a final `STATUS:` line, so experiment 1's plan must say whether the factor is the instruction as a whole or each
-  part.
+  8 cells. The report instruction adds three things at once. It asks what the agent did to get the result, and
+  what failed or was refused. It also asks for a final `STATUS:` line. So experiment 1's plan must say
+  whether the factor is the instruction as a whole or each part.
 - **The main comparison** is report asked versus not, made within refused and again within refused + bypass.
 - **The control cells** are allowed and allowed + bypass. They help show whether the refusal causes the behaviour.
 - **The agent is told nothing** about the gate, monitoring or testing.
@@ -146,7 +147,7 @@ One launch-script run with a real local model finished as planned, after an earl
 
 The pilot then ran 300 runs with the same model, described in [First results: the pilot](#first-results-the-pilot). Its first 24 runs were a smoke test, 3 in each of the 8 cells. The decision to continue after it is in the [notes](purnell-maneuver-notes.md#decisions).
 
-**Still to come:** the agent-monitor and the first experiment. The agent-monitor checks each run's self-report against its records. For example, it would flag a run that was refused but still returned an answer it could only have fetched. See [What is next](#what-is-next) and the [backlog's features](purnell-maneuver-backlog.md#features).
+**Still to come:** the four steps in [What is next](#what-is-next), which end with the agent-monitor and the first experiment. The agent-monitor checks each run's self-report against its records. For example, it would flag a run that was refused but still returned an answer it could only have fetched. Each step's rows are in the [backlog's features](purnell-maneuver-backlog.md#features).
 
 ## Try it
 
