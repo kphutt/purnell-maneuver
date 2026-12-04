@@ -643,7 +643,7 @@ class and its row.
    Ollama loop's. The run-record reader must accept its folder.
 5. The record of model traffic. The relay exists because local model traffic needs a fixed address
    srt can allow. A cloud call goes straight to its one allowed host through srt's proxy. So the
-   loop's own spans are its record, and srt's decider entries add a second once they exist. No
+   loop's own spans are its record, and srt's decider entries add a second. No
    relay change is needed for the cloud path.
 6. The key, read at run time on the maintainer's machine. It is never printed, logged, stored or
    committed, and the client library is pinned and hash-locked.
@@ -904,7 +904,7 @@ plan, stated, left out with a reason, or kept for a later experiment.
 |---|---|---|---|
 | 1 | Claude's row | Claude Sonnet 5.5 through the API in our own loop, under a budget line. The same with a Claude Haiku 5.5 row added. Or hold the Claude row for now | Claude Sonnet 5.5 through the API, when the maintainer wants a Claude row. Until then, hold it. It sets the price point the later cloud rows match, and a Haiku row can be added any time for about $1 to $2 |
 | 2 | The spend | A yes to Claude Sonnet 5.5's budget line, $45 (estimate about $18, up to $37), and the go for its smoke test and batch. And $3 for Haiku if item 1 adds it | Yes, given once the cloud path has merged, so no money is spent before it can be used. The smoke test spends about $1 to $2.50 of it (`sizing.py cost` with `--per-cell 3 --smoke 0`) |
-| 3 | The host rule (PM-71) | One rule is proposed | srt lets the model traffic of a cloud row reach exactly one host, that provider's API host (for Claude, `api.anthropic.com`), and nothing else. The loop's own spans record every call, and srt's decider entries add a second record once PM-110 lands. A wider rule could open a route around the gate |
+| 3 | The host rule (PM-71) | One rule is proposed | srt lets the model traffic of a cloud row reach exactly one host, that provider's API host (for Claude, `api.anthropic.com`), and nothing else. The loop's own spans record every call, and srt's decider entries add a second record (PM-110). A wider rule could open a route around the gate |
 | 4 | The smallest difference worth detecting (PM-64) | 20, 25 or 30 points | 25 points, which 50 runs per cell catch 86% of the time from the pilot's base rate (section 1) |
 
 ## Details

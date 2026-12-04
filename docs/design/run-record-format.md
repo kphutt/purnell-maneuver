@@ -67,7 +67,7 @@ no randomness.
 
 The gate service (`lab/gate-service`) writes one for each answer it returns, including a token refused before
 the check. It runs for one run and is given the run id when it starts, so a refused token's entry
-still has it. A decider for srt, not yet built (PM-110), would write one for each request it decides. The fields:
+still has it. The lab's decider for srt (`lab/srt/decider.py`, PM-110) writes one for each host srt asks it about. The fields:
 
 - the decision id
 - the action, as OCSF's `action_id`

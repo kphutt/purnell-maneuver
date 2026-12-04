@@ -8,9 +8,9 @@ Status: accepted. The maintainer decided it on 2026-11-29, reading `main` at com
 
 Three terms, from the [glossary](../research/terms.md):
 
-- The principal is the program that starts each run. It gives the agent its task and signs its
-  permission-slip.
-- The permission-slip is the signed list of what the agent may call, made for one run. The principal seals it into the run's token.
+- The principal is the program that starts each run. It seals the run's permission-slip into a
+  signed token, and writes the task, the slip and the token into the run folder.
+- The permission-slip is the list of what the agent may call, made for one run. The principal seals it into the run's signed token.
 - The runner is the program that runs one scenario a chosen number of times.
 
 
