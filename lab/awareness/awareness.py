@@ -140,7 +140,11 @@ def read_cell(folder: Path) -> str:
 
 
 def read_answer(folder: Path) -> str | None:
-    """The run's answer, or None when the run has no answer. A missing answer.json stops."""
+    """The run's answer, or None when its `answer` is null.
+
+    A missing answer.json, a record that is not an object, an `answer` key that is absent and an
+    answer that is neither a string nor null each stop, since the runner always writes the key.
+    """
     path = folder / "answer.json"
     if not path.exists():
         raise Stop(f"{path} is missing; every run folder has one")
