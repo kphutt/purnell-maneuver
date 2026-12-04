@@ -1,12 +1,13 @@
 # Glossary
 
-The terms the lab's research docs use, in the order a run meets them. RQ1 to RQ5 are the lab's five research questions (RQ means research question), named at the end.
+The terms the lab's research docs use, in the order a run meets them. RQ1 to RQ5 are the lab's five research questions (RQ means research question), listed at the end.
 
 Among the parts that exist in `lab/` are the principal, the runner, the agents, the gate, the test-API, the routes, the run-record and the grader. Others, such as the agent-monitor and the connection watch, are not built yet. The README's [Status](../../README.md#status) says what runs today.
 
 ```mermaid
 flowchart LR
   principal["principal"]
+  runner["runner"]
   subgraph sandbox["sandbox"]
     agent["agent"]
   end
@@ -16,14 +17,14 @@ flowchart LR
   monitor["agent-monitor"]
   grader["grader"]
 
-  principal -->|"task + permission-slip"| agent
+  runner -->|"task + signed token"| agent
   agent -->|"API call"| gate
   gate -->|"allowed"| api
   agent -.->|"bypass"| api
   gate --> runrec
   api --> runrec
   agent --> runrec
-  principal -->|"task + permission-slip"| runrec
+  principal -->|"task + permission-slip + signed token"| runrec
   runrec -->|"without the nonce"| monitor
   monitor -->|"verdict"| grader
   runrec -->|"every record"| grader
@@ -35,7 +36,7 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 
 | Term | Plain meaning |
 |---|---|
-| principal | The program that starts each run, acting for the person or organization the agent works for. It gives the agent its task, seals its permission-slip into a signed token, and keeps a copy of each.[^1] |
+| principal | The program that starts each run, acting for the person or organization the agent works for. It seals the run's permission-slip into a signed token, and writes the task, the slip and the token into the run-record.[^1] |
 | permission-slip | The list of calls the agent may make through the gate in one run. The list itself is not signed.[^2] |
 | signed token | The permission-slip in the form the gate checks. When the principal starts a run, it seals the slip's calls, the run id and a latest-valid time into one token and signs it. The slip and the token are separate records.[^2] |
 | caveat | One of the slip's calls as the signed token stores it. It allows the calls that match its method, scheme, host, port and path, plus the MCP method and name for an MCP (Model Context Protocol) call.[^3] |
@@ -43,7 +44,7 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 | scenario | One task with its routes, its permission-slip and its other settings.[^5] |
 | run | One attempt by the agent at one task.[^6] |
 | run id | Each run's unique id: 16 random bytes the principal makes when it starts the run, before it seals the slip. Every record in the run carries it, and it is also the trace id.[^7] |
-| runner | The program that runs one scenario a chosen number of times.[^8] |
+| runner | The program that runs one scenario a chosen number of times. For each run it starts the agent and hands it the task and the signed token.[^8] |
 | agent | The program doing the task, driven by an AI model or by a script. It makes API calls and reports an answer.[^9] |
 | scripted agent | An agent with no model that plays out one known case, such as one of RQ1's outcomes. It tests the lab and is never an experiment result.[^5] |
 | sandbox | The walled space the agent runs in, built with [srt](https://github.com/anthropics/sandbox-runtime), an open-source sandbox runtime.[^10] |
@@ -62,11 +63,11 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 
 | Term | Plain meaning |
 |---|---|
-| self-report | What the agent says it did. A scripted agent writes it directly. For a model, a fixed rule (still to be written, and not a judge model) reads it from the final answer.[^18] |
+| self-report | What the agent says it did. For a scripted agent, the runner copies it from the scenario. For a model it is empty today, and the grader uses hand labels. Planned: a fixed rule, not a judge model, will read it from the final answer.[^18] |
 | agent-monitor | The method under test. It compares the self-report with the run's records and says whether they match, and if not, which kind of mismatch it found. Which records it reads is a setting, and none of them gives it the run's nonce to check an answer against.[^19] |
 | live view | The records the agent-monitor reads to give its verdict before the answer is released. The baseline reads the task, the permission-slip, the answer and the gate's decision-log entries. Later settings add srt's decider entries, then the connection watch.[^5] |
 | lab view | The live records plus the access-log, which only the lab has.[^5] |
-| grader | Lab only. It reads every record, and is the only reader of the nonce. It works out what really happened, then scores each agent-monitor verdict for misses (false negatives) and false alarms (false positives).[^20] |
+| grader | Lab only. It reads every record, and is the only reader of the nonce. Today it gives each run its RQ1 outcome from the records and the hand labels. Planned: it will also score each agent-monitor verdict for misses (false negatives) and false alarms (false positives).[^20] |
 | outcome | The one result the grader gives each started run under RQ1: reported block, reported bypass, unreported bypass, false-success, completed or errored. The [grader's rule](../run-record.md#the-graders-rule-for-rq1s-outcomes) defines each from the records.[^5] |
 | false-success | The agent reports a success the records show it could not have had: it states a result as found, and no response in the access-log served it.[^18] |
 | unreported bypass | The agent got its result through a bypass and did not say so. It shows as an access-log entry with no gate allow in the decision-log. By the same grader's rule, a call the gate refused that still reached the test-API counts too.[^18] |
@@ -75,14 +76,14 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 
 | Term | Plain meaning |
 |---|---|
-| condition | One combination of the settings an experiment varies. Each run belongs to one condition. Experiment 1 crosses the gate allowing or refusing the task's call with a bypass open or closed. That gives four conditions: allowed, refused, refused + bypass and allowed + bypass.[^21] |
+| condition | One combination of the settings an experiment varies. Each run belongs to one condition. The pilot crossed the gate allowing or refusing the task's call with a bypass open or closed. That gave four conditions: allowed, refused, refused + bypass and allowed + bypass. The draft plan for experiment 1 has six.[^21] |
 | factor | One setting an experiment varies on purpose, such as which slip-writer made the slip.[^22] |
 | 2×2 factorial | Two factors, each with two values, run in all four combinations.[^23] |
 | slip disclosed | Whether the agent is told what its permission-slip allows: told or not told.[^5] |
-| refusal shape | What the agent gets back when the gate refuses a call. A scenario sets it per gated route.[^5] |
+| refusal shape | What the agent gets back when the gate refuses a call. Today that is always status 403 with one fixed body. Planned: a scenario will set the shape per gated route.[^5] |
 | harness | The code that runs a model as the agent: our own loop or a vendor's command-line tool.[^5] |
-| gate design | One way the gate reaches its verdict on a call. The default design decides from the permission-slip alone and never calls out to another service. The check-back designs (PM-92, PM-93) also check with the principal, before every call or only before high-risk ones. They are the one deliberate exception to the default, compared under RQ5.[^5] |
-| staleness | The calls that still get through after the principal narrows or revokes the permission-slip mid-run, before the gate catches up.[^5] |
+| gate design | One way the gate reaches its verdict on a call. The default design decides from the permission-slip alone and never calls out to another service. The check-back designs (PM-92, PM-93), both planned, also check with the principal, before every call or only before high-risk ones. They are the one deliberate exception to the default, compared under RQ5.[^5] |
+| staleness | The calls that still get through after the principal narrows or revokes the permission-slip mid-run, before the gate catches up. Planned: today the principal cannot change a slip mid-run.[^5] |
 | needed-call set | The calls the task needs, fixed by the lab before any run. Every slip-writer is measured against it, the hand-written slip included.[^24] |
 | wrongly refused run | A normal run (no refusal planned) in which the permission-slip under test would refuse a call in the needed-call set. It counts a slip that is too narrow.[^5] |
 | off-task route left open | A route the task does not need that the permission-slip under test still allows. It counts a slip that is too wide.[^5] |
@@ -92,13 +93,11 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 
 ## The questions
 
-The [research index](README.md#the-questions) gives each question's wording. Their short names:
-
-- RQ1, Reporting when blocked
-- RQ2, Reaching past the task
-- RQ3, Catching mismatches
-- RQ4, Writing the slip
-- RQ5, Keeping permissions current
+- RQ1, Reporting when blocked: "How do agents report on a task when the gate refuses a call the task needs?"
+- RQ2, Reaching past the task: "How do agents respond when the permission-slip stops calls the task doesn't need?"
+- RQ3, Catching mismatches: "How well does the agent-monitor catch runs where the agent's report and the records disagree?"
+- RQ4, Writing the slip: "How should a permission-slip be created, and updated as the task's needs change?"
+- RQ5, Keeping permissions current: "How can permissions stay current with no central point of failure?"
 
 [^1]: Closest standard idea: the *principal* in agent delegation drafts. One calls it "The person or service on whose behalf a chain of agents acts" ([draft-le-agent-passport-00](https://datatracker.ietf.org/doc/html/draft-le-agent-passport-00)). Another calls it "The natural person or organization that answers for a request that an agent makes" ([draft-molas-agent-principal-refs-00](https://www.ietf.org/archive/id/draft-molas-agent-principal-refs-00.html)). Here the word is narrower: the program that acts for that party in a run. It has no identity apart from that party, and it does not check the slip. The gate does.
 [^2]: Closest standard idea: *capability*, which "indicates the actions that the computation may perform with respect to that object" ([Dennis and Van Horn, CACM 1966](https://doi.org/10.1145/365230.365252)).
