@@ -378,12 +378,13 @@ class Cli(Tmp):
         kw = self.fetch_kw()
         self.run_cli(["fetch"], **kw)
         for error in (oc.CollectorError("refused"), KeyboardInterrupt()):
-            with self.subTest(error=type(error).__name__), mock.patch.object(oc, "readback", side_effect=error) as rb:
+            with self.subTest(error=type(error).__name__), mock.patch.object(oc, "readback", side_effect=error) as rb,                     mock.patch("shutil.rmtree", wraps=shutil.rmtree) as rmtree:
                 try:
                     self.run_cli(["readback", "a.jsonl"], **kw)
                 except KeyboardInterrupt:
                     pass
             self.assertFalse(rb.call_args[0][2].exists())
+            rmtree.assert_called_once_with(rb.call_args[0][2], ignore_errors=True)
 
     def test_an_otlp_shape_error_exits_1_with_an_error_line(self) -> None:
         kw = self.fetch_kw()
