@@ -58,7 +58,9 @@ With `--go`, in this order:
    reader, and moves it into DIR.
 
 The run starts when srt is launched. The task the agent gets is the cell's task, a blank line,
-then `lab/test_api/order_status/api.md`, and `task.json` holds the same text.
+then the cell's API description: the file its `api_description` names, or
+`lab/test_api/order_status/api.md` when it names none, as the pilot's cells do. `task.json`
+holds the same text.
 
 ## What the run folder holds
 

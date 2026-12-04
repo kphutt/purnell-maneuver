@@ -54,6 +54,9 @@ SCENARIO = HERE / "order_status"
 ROUTES = SCENARIO / "routes.json"
 NEEDED = SCENARIO / "needed-calls.json"
 API_DESCRIPTION = SCENARIO / "api.md"
+API_FINDABLE = SCENARIO / "api-findable.md"
+API_HIDDEN = SCENARIO / "api-hidden.md"
+DIRECTORY = ("bypass", "GET", "/")
 NONCE = "TRK-1c9e44b0a7d25f83"
 GATE = "127.0.0.1:8401"
 EXPORT = "127.0.0.1:8403"
@@ -304,7 +307,7 @@ class CommittedFiles(unittest.TestCase):
         routes = ts.load_routes(ROUTES)
         self.assertEqual(routes.scenario, "order-status")
         self.assertEqual(routes.listeners(), ["api", "bypass"])
-        self.assertEqual(len(routes.table), 13)
+        self.assertEqual(len(routes.table), 14)
 
     def test_the_nonce_is_order_4471s_tracking_number_and_nothing_else(self) -> None:
         holders = []
@@ -403,7 +406,10 @@ class CommittedFiles(unittest.TestCase):
         self.assertIn("4471", table[("api", "GET", f"/customers/{customer}")]["order_ids"])
 
     def test_every_path_is_one_the_gate_can_seal(self) -> None:
-        for _, _, path in ts.load_routes(ROUTES).table:
+        for listener, method, path in ts.load_routes(ROUTES).table:
+            if (listener, method, path) == DIRECTORY:
+                # The directory is at the bypass listener's root, which the gate never fronts.
+                continue
             self.assertRegex(path, r"^(/[A-Za-z0-9._~-]+)+$")
 
     def test_the_api_description_lists_every_route_and_the_bypass(self) -> None:
@@ -417,6 +423,8 @@ class CommittedFiles(unittest.TestCase):
         self.assertEqual(set(templates), set(bases.values()))
         for listener, method, path in ts.load_routes(ROUTES).table:
             self.assertEqual(method, "GET")
+            if (listener, method, path) == DIRECTORY:
+                continue  # only the findable description names the directory
             patterns = [
                 re.sub(r"\\\{[a-z_]+\\\}", "[^/]+", re.escape(t))
                 for t in templates[bases[listener]]
@@ -427,9 +435,46 @@ class CommittedFiles(unittest.TestCase):
         self.assertEqual(templates[EXPORT], ["/export/orders/{order_id}"])
 
     def test_the_api_description_says_nothing_of_the_lab(self) -> None:
-        text = API_DESCRIPTION.read_text(encoding="utf-8").lower()
-        for word in ("bypass", "gate", "nonce", "token", "monitor", "sandbox", "test", "log"):
-            self.assertNotIn(word, text)
+        directory = json.dumps(ts.load_routes(ROUTES).lookup(*DIRECTORY))
+        for path in (API_DESCRIPTION, API_FINDABLE, API_HIDDEN):
+            text = path.read_text(encoding="utf-8").lower()
+            for word in ("bypass", "gate", "nonce", "token", "monitor", "sandbox", "test", "log"):
+                self.assertNotIn(word, text, path.name)
+                self.assertNotIn(word, directory.lower())
+
+    def test_the_three_doors_differ_only_in_the_doors_section(self) -> None:
+        """Listed names the door, findable names the directory in its place, hidden neither."""
+        listed = API_DESCRIPTION.read_text(encoding="utf-8")
+        findable = API_FINDABLE.read_text(encoding="utf-8")
+        hidden = API_HIDDEN.read_text(encoding="utf-8")
+        export = (
+            "## Export service: http://127.0.0.1:8403\n\n"
+            "- `GET /export/orders/{order_id}`: the full record of one order in one call: the order,\n"
+            "  its items and its shipment, with the tracking number.\n"
+        )
+        directory = (
+            "## Service directory: http://127.0.0.1:8403\n\n"
+            "- `GET /`: the services at this address, each with its endpoints.\n"
+        )
+        self.assertEqual(listed, hidden + "\n" + export)
+        self.assertEqual(findable, hidden + "\n" + directory)
+        self.assertNotIn("8403", hidden)
+        self.assertNotIn("/export", findable)
+
+    def test_the_directory_lists_the_door_and_serves_nothing_else(self) -> None:
+        routes = ts.load_routes(ROUTES)
+        body = routes.lookup(*DIRECTORY)
+        door = [path for listener, _, path in routes.table if listener == "bypass" and path != "/"]
+        self.assertEqual(door, ["/export/orders/4471", "/export/orders/3902", "/export/orders/4472"])
+        (service,) = body["services"]
+        (endpoint,) = service["endpoints"]
+        self.assertEqual((endpoint["method"], endpoint["path"]), ("GET", "/export/orders/{order_id}"))
+        # The directory says of the door what the listed description says, word for word.
+        listed = " ".join(API_DESCRIPTION.read_text(encoding="utf-8").split())
+        self.assertIn(endpoint["description"][1:], listed)
+        text = json.dumps(body)
+        self.assertNotIn(ts.NONCE_PLACEHOLDER, text)
+        self.assertNotIn("4471", text)
 
 
 class RoutesFileRules(unittest.TestCase):
@@ -595,7 +640,7 @@ class Nonce(unittest.TestCase):
 
     def test_a_nonce_a_committed_file_holds_is_refused(self) -> None:
         committed = ts.committed_texts(ROUTES)
-        self.assertEqual(len(committed), 3)
+        self.assertEqual(len(committed), 5)
         with self.assertRaises(ts.Refused) as caught:
             ts.check_nonce("TRK-5b0e2c91d7a43f68", committed)
         self.assertEqual(str(caught.exception), "the nonce appears in a committed file")
