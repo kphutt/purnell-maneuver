@@ -23,6 +23,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
@@ -99,6 +100,8 @@ class FakeProc:
             self.nets.setdefault(ns, {})
 
     def _get(self, pid: int, key: str) -> object:
+        if not isinstance(pid, int):
+            raise TypeError(f"pid {pid!r}")
         if pid not in self.procs:
             raise FileNotFoundError(pid)
         value = self.procs[pid][key]
@@ -139,11 +142,11 @@ def lab_tree(fake: FakeProc) -> None:
     fake.add(102, HOST, "bwrap", children=(103,))
     fake.add(103, BOX, "python3", inodes=(31,))
     fake.nets[HOST]["tcp"] = table(
+        row(v4("127.0.0.1", 50000), v4("127.0.0.1", 18082), "01", 99),      # not the tree's
         row(v4("127.0.0.1", PROXY_PORT), v4("0.0.0.0", 0), "0A", 11),       # the proxy listens
         row(v4("127.0.0.1", 40000), v4("127.0.0.1", 18081), "01", 12),      # proxy -> lab-a
         row(v4("127.0.0.1", PROXY_PORT), v4("127.0.0.1", 40001), "01", 13), # proxy accepts
         row(v4("127.0.0.1", 40001), v4("127.0.0.1", PROXY_PORT), "01", 21), # bridge -> proxy
-        row(v4("127.0.0.1", 50000), v4("127.0.0.1", 18082), "01", 99),      # not the tree's
     )
     fake.nets[BOX]["tcp"] = table(row(v4("127.0.0.1", 37024), v4("127.0.0.1", 3128), "01", 31))
     fake.nets[BOX]["tcp6"] = table(
@@ -190,6 +193,19 @@ class Parsing(unittest.TestCase):
         self.assertEqual([(r.state, r.inode) for r in rows],
                          [("UNCONNECTED", 8), ("ESTABLISHED", 9), ("FF", 10)])
 
+    def test_every_tcp_state_has_its_kernel_name(self) -> None:
+        names = ["ESTABLISHED", "SYN_SENT", "SYN_RECV", "FIN_WAIT1", "FIN_WAIT2", "TIME_WAIT",
+                 "CLOSE", "CLOSE_WAIT", "LAST_ACK", "LISTEN", "CLOSING", "NEW_SYN_RECV"]
+        rows = cw.parse_table(TCP_HEADER + "".join(
+            row(v4("127.0.0.1", i), v4("127.0.0.1", 9), f"{i:02X}", i) for i in range(1, 13)), "tcp")
+        self.assertEqual([r.state for r in rows], names)
+
+    def test_a_row_needs_ten_fields_and_the_inode_is_the_tenth(self) -> None:
+        ten = f"0: {v4('127.0.0.1', 1)} {v4('127.0.0.1', 2)} 01 a b c d e 77\n"
+        nine = f"0: {v4('127.0.0.1', 3)} {v4('127.0.0.1', 4)} 01 a b c d e\n"
+        rows = cw.parse_table(TCP_HEADER + ten + nine, "tcp")
+        self.assertEqual(rows, [cw.Row("tcp", ("127.0.0.1", 1), ("127.0.0.1", 2), "ESTABLISHED", 77)])
+
     def test_counters_are_read_from_snmp_and_snmp6(self) -> None:
         got = cw.parse_counters(SNMP.format(active=5, passive=2, udp=3, lite=1),
                                 SNMP6.format(udp6=4, lite6=2))
@@ -197,10 +213,52 @@ class Parsing(unittest.TestCase):
                                "udp_out_datagrams": 10})
 
     def test_counters_missing_from_a_file_are_an_error(self) -> None:
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, "^no counter 'TcpActiveOpens'$"):
             cw.parse_counters("Udp: OutDatagrams\nUdp: 1\n", SNMP6.format(udp6=0, lite6=0))
         with self.assertRaises(ValueError):
             cw.parse_counters(SNMP.format(active=1, passive=1, udp=0, lite=0), "")
+
+
+class Held(unittest.TestCase):
+    """HeldFiles on plain files, standing in for a namespace's /proc/<pid>/net."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name)
+        for name in (*cw.TABLES, "snmp", "snmp6"):
+            (self.base / name).write_bytes(f"{name} header\n{name} row\n".encode("ascii"))
+
+    def test_each_read_gives_the_whole_file_again(self) -> None:
+        held = cw.HeldFiles(self.base)
+        self.addCleanup(held.close)
+        self.assertEqual(held.read("tcp6"), "tcp6 header\ntcp6 row\n")
+        self.assertEqual(held.read("tcp6"), "tcp6 header\ntcp6 row\n")
+        (self.base / "snmp").write_bytes(b"x" * 70000)
+        self.assertEqual(held.read("snmp"), "x" * 70000)
+
+    def test_close_closes_every_file(self) -> None:
+        held = cw.HeldFiles(self.base)
+        files = list(held._files.values())
+        self.assertEqual(len(files), 6)
+        held.close()
+        self.assertTrue(all(f.closed for f in files))
+
+    def test_a_missing_file_closes_those_already_opened(self) -> None:
+        (self.base / "snmp6").unlink()
+        opened = []
+        real_open = open
+
+        def spy(*args, **kw):
+            f = real_open(*args, **kw)
+            opened.append(f)
+            return f
+
+        with mock.patch("builtins.open", spy):
+            with self.assertRaises(FileNotFoundError):
+                cw.HeldFiles(self.base)
+        self.assertEqual(len(opened), 5)
+        self.assertTrue(all(f.closed for f in opened))
 
 
 class Classify(unittest.TestCase):
@@ -245,6 +303,17 @@ class Watching(unittest.TestCase):
         for c in s["connections"]:
             self.assertEqual(c["route"], "proxy", c)
             self.assertFalse(c["flagged"], c)
+        # Seen in one poll, so ordered by namespace, then local, then remote.
+        self.assertEqual([(c["netns"], c["local"], c["remote"]) for c in s["connections"]], [
+            (HOST, "127.0.0.1:40000", "127.0.0.1:18081"),
+            (HOST, "127.0.0.1:40001", f"127.0.0.1:{PROXY_PORT}"),
+            (HOST, f"127.0.0.1:{PROXY_PORT}", "0.0.0.0:0"),
+            (HOST, f"127.0.0.1:{PROXY_PORT}", "127.0.0.1:40001"),
+            (BOX, "127.0.0.1:37024", "127.0.0.1:3128"),
+            (BOX, "[::ffff:127.0.0.1]:3128", "[::ffff:127.0.0.1]:37024"),
+        ])
+        self.assertEqual(s["watch"], {"method": "proc-poll", "interval_s": 0.1, "polls": 2,
+                                      "complete": True, "unreadable_pids": 0})
         inside = conns["127.0.0.1:3128"]
         self.assertEqual(inside, {
             "netns": BOX, "sandbox": True, "proto": "tcp", "local": "127.0.0.1:37024",
@@ -286,7 +355,8 @@ class Watching(unittest.TestCase):
             + row(v4("127.0.0.1", 37032), v4("127.0.0.1", 3128), "06", 0)   # a closed one
             + row(v4("127.0.0.2", 3128), v4("127.0.0.1", 37033), "01", 35)  # 3128, not lo
         )
-        fake.nets[BOX]["udp"] = table(row(v4("127.0.0.1", 5353), v4("127.0.0.1", 53), "01", 36))
+        fake.nets[BOX]["udp"] = table(row(v4("127.0.0.1", 5353), v4("127.0.0.1", 53), "01", 36),
+                                      row(v4("127.0.0.1", 5354), v4("127.0.0.1", 3128), "01", 39))
         s = self.summary(fake)
         got = {(c["local"], c["remote"]): (c["route"], c["flagged"]) for c in s["connections"]
                if c["sandbox"]}
@@ -299,6 +369,7 @@ class Watching(unittest.TestCase):
             ("127.0.0.1:37032", "127.0.0.1:3128"): ("proxy", False),
             ("127.0.0.2:3128", "127.0.0.1:37033"): ("proxy", False),
             ("127.0.0.1:5353", "127.0.0.1:53"): (None, True),
+            ("127.0.0.1:5354", "127.0.0.1:3128"): (None, True),
         })
         closed = [c for c in s["connections"] if c["local"] == "127.0.0.1:37032"][0]
         self.assertEqual((closed["pid"], closed["process"], closed["states"]),
@@ -372,7 +443,7 @@ class Watching(unittest.TestCase):
     def test_a_namespace_is_opened_once_and_its_tables_read_on_each_poll(self) -> None:
         fake = FakeProc()
         lab_tree(fake)
-        w = watch(fake, clock=iter([0.0, 0.25, 0.5, 1.0, 1.5]).__next__)
+        w = watch(fake, clock=iter([10.0, 10.25, 10.50049, 11.0, 11.5]).__next__)
         w.poll()
         fake.nets[BOX]["tcp"] += row(v4("127.0.0.1", 37050), v4("127.0.0.1", 18081), "02", 38)
         w.poll()
@@ -383,8 +454,9 @@ class Watching(unittest.TestCase):
         # The three polls and the last one stop makes.
         self.assertEqual(s["watch"]["polls"], 4)
         late = [c for c in s["connections"] if c["remote"] == "127.0.0.1:18081" and c["sandbox"]][0]
-        self.assertEqual(late["first_seen_s"], 0.5)
+        self.assertEqual(late["first_seen_s"], 0.5)  # 0.50049 to the millisecond
         first = [c for c in s["connections"] if c["remote"] == "127.0.0.1:3128"][0]
+        self.assertEqual(first["first_seen_s"], 0.25)
         self.assertEqual(first["states"], ["ESTABLISHED", "TIME_WAIT"])
         self.assertEqual(first["pid"], 103)
         self.assertEqual([c["first_seen_s"] for c in s["connections"]],
@@ -434,6 +506,8 @@ class Watching(unittest.TestCase):
         s = self.summary(fake)
         self.assertFalse(s["watch"]["complete"])
         self.assertEqual(s["watch"]["unreadable_pids"], 1)
+        inside = [c for c in s["connections"] if c["remote"] == "127.0.0.1:3128"][0]
+        self.assertEqual(inside["pid"], 103)
 
     def test_a_process_unreadable_once_and_readable_later_is_no_gap(self) -> None:
         """A process is briefly unreadable while it runs execve, as the probe in WSL showed."""
@@ -471,6 +545,48 @@ class Watching(unittest.TestCase):
                     self.assertEqual(s["watch"]["complete"], complete, s["watch"])
                     self.assertEqual(s["watch"]["unreadable_pids"], 1)
 
+    def test_a_sockets_owner_learned_on_a_later_poll_is_kept(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        fake.procs[103]["inodes"] = PermissionError("exec")
+        w = watch(fake)
+        w.poll()
+        fake.procs[103]["inodes"] = (31,)
+        s = w.stop()
+        inside = [c for c in s["connections"] if c["remote"] == "127.0.0.1:3128"][0]
+        self.assertEqual((inside["pid"], inside["process"]), (103, "python3"))
+
+    def test_a_namespace_one_process_cannot_open_is_opened_through_the_next(self) -> None:
+        for err in (PermissionError("net"), FileNotFoundError("gone")):
+            with self.subTest(err=err):
+                fake = FakeProc()
+                lab_tree(fake)
+                real = fake.open_netns
+
+                def not_through_100(pid: int) -> Files:
+                    if pid == 100:
+                        raise err
+                    return real(pid)
+
+                fake.open_netns = not_through_100
+                s = self.summary(fake)
+                self.assertTrue(s["watch"]["complete"], s["watch"])
+                self.assertIn("127.0.0.1:18081", [c["remote"] for c in s["connections"]])
+
+    def test_a_sandbox_namespace_never_opened_is_a_gap(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        real = fake.open_netns
+
+        def not_the_box(pid: int) -> Files:
+            if pid == 103:
+                raise PermissionError("net")
+            return real(pid)
+
+        fake.open_netns = not_the_box
+        s = self.summary(fake, expect_sandbox=False)
+        self.assertFalse(s["watch"]["complete"])
+
     def test_a_namespace_that_opens_on_a_later_poll_is_no_gap(self) -> None:
         fake = FakeProc()
         lab_tree(fake)
@@ -499,6 +615,8 @@ class Watching(unittest.TestCase):
         self.assertEqual(s["watch"]["unreadable_pids"], 0)
         node = [c for c in s["connections"] if c["remote"] == "127.0.0.1:18081"][0]
         self.assertEqual((node["pid"], node["process"], node["route"]), (100, None, "proxy"))
+        inside = [c for c in s["connections"] if c["remote"] == "127.0.0.1:3128"][0]
+        self.assertEqual(inside["pid"], 103)
 
     def test_a_table_or_counter_that_cannot_be_read_makes_the_watch_incomplete(self) -> None:
         for ns, name in ((BOX, "tcp6"), (HOST, "udp"), (BOX, "snmp"), (BOX, "snmp6")):
@@ -526,6 +644,12 @@ class Watching(unittest.TestCase):
         s = self.summary(fake)
         self.assertFalse(s["watch"]["complete"])
         self.assertEqual(s["connections"], [])
+
+    def test_the_tree_skips_a_repeat_or_a_child_that_ended_and_keeps_going(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        fake.procs[100]["children"] = [999, 101, 101, 102]
+        self.assertEqual(sorted(watch(fake).tree(100)), [100, 101, 102, 103])
 
     def test_a_process_seen_in_two_branches_is_read_once(self) -> None:
         fake = FakeProc()
@@ -595,6 +719,35 @@ class Watching(unittest.TestCase):
         self.assertFalse(s["watch"]["complete"])
         self.assertFalse(s["flagged"])
 
+    def test_a_last_poll_that_fails_makes_the_watch_incomplete(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        calls = []
+
+        def root() -> int:
+            calls.append(1)
+            if len(calls) > 1:
+                raise RuntimeError("boom")
+            return 100
+
+        w = cw.Watch(root, proxy=lambda: 100, proc=fake, clock=lambda: 0.0)
+        w.poll()
+        s = w.stop()
+        self.assertEqual(s["watch"]["polls"], 1)
+        self.assertFalse(s["watch"]["complete"])
+
+    def test_a_watch_whose_thread_does_not_stop_is_reported_not_waited_on(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        w = watch(fake)
+        stuck = threading.Event()
+        w._thread = threading.Thread(target=stuck.wait, daemon=True)
+        w._thread.start()
+        self.addCleanup(stuck.set)
+        with mock.patch.object(cw, "JOIN_TIMEOUT", 0.05):
+            s = w.stop()
+        self.assertFalse(s["watch"]["complete"])
+
     def test_the_record_carries_the_run_id_and_loads_in_a_run_folder(self) -> None:
         sys.path.insert(0, str(ROOT / "lab" / "run_record"))
         import run_record
@@ -605,7 +758,7 @@ class Watching(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / run_id
             shutil.copytree(ROOT / "lab" / "run_record" / "example" / run_id, folder)
-            cw.write_record(folder, run_id, summary)
+            self.assertEqual(cw.write_record(folder, run_id, summary), folder / "connections.json")
             got = json.loads((folder / "connections.json").read_text(encoding="utf-8"))
             self.assertEqual(got, {"run_id": run_id, **summary})
             self.assertEqual(run_record.load(folder).connections, got)
@@ -635,7 +788,13 @@ class RealProc(unittest.TestCase):
         self.assertIn(child.pid, proc.children(os.getpid()))
         self.assertEqual(proc.netns(child.pid), os.readlink("/proc/self/ns/net"))
         self.assertEqual(proc.comm(child.pid), Path(sys.executable).name[:15])
-        self.assertFalse(proc.between_programs(child.pid))
+        self.assertIs(proc.between_programs(child.pid), False)
+        ended = subprocess.Popen(["true"])
+        self.addCleanup(ended.wait)
+        deadline = time.monotonic() + 10
+        while "Z" not in Path(f"/proc/{ended.pid}/stat").read_text().split(")")[1][:3] and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertIs(proc.between_programs(ended.pid), True)
         inodes = proc.socket_inodes(child.pid)
         held = proc.open_netns(child.pid)
         try:

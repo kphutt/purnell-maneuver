@@ -42,6 +42,7 @@ INTERVAL = 0.1
 BRIDGE_PORTS = frozenset({3128, 1080})
 TABLES = ("tcp", "tcp6", "udp", "udp6")
 PROXY = "proxy"
+JOIN_TIMEOUT = 10
 RECORD = "connections.json"
 
 # The kernel's socket states (include/net/tcp_states.h). UDP uses 1 for a connected socket and
@@ -54,10 +55,10 @@ TCP_STATES = {
 UDP_STATES = {"01": "ESTABLISHED", "07": "UNCONNECTED"}
 LISTEN = "LISTEN"
 
-Endpoint = tuple[str, int]
+Endpoint = tuple[str, int]  # nomut: DictArray (a type alias, read by no code)
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)  # nomut: Keyword (nothing writes a Row after it is made)
 class Row:
     """One line of a namespace's /proc/net table."""
 
@@ -96,13 +97,12 @@ def parse_counters(snmp: str, snmp6: str) -> dict[str, int]:
     """A namespace's TCP opens, both ways, and every UDP datagram it sent, from its counters.
     Raises ValueError when a counter is missing."""
     table: dict[str, int] = {}
+    # snmp holds pairs of lines: a group's counter names, then their values.
     lines = snmp.splitlines()
-    for names, values in zip(lines, lines[1:]):
-        group, _, rest = names.partition(":")
-        group2, _, vals = values.partition(":")
-        if group == group2 and rest.split() and not rest.split()[0].lstrip("-").isdigit():
-            for name, value in zip(rest.split(), vals.split()):
-                table[f"{group}{name}"] = int(value)
+    for names, values in zip(lines[::2], lines[1::2]):
+        group, _, keys = names.partition(":")
+        for name, value in zip(keys.split(), values.partition(":")[2].split()):
+            table[group + name] = int(value)
     for line in snmp6.splitlines():
         fields = line.split()
         if len(fields) == 2:
@@ -158,7 +158,9 @@ class HeldFiles:
         self._files = {}
         try:
             for name in (*TABLES, "snmp", "snmp6"):
-                self._files[name] = open(base / name, "rb", buffering=0)
+                # Unbuffered, so each read goes to the kernel; a buffered file reads the same,
+                # since seek(0) drops its buffer.
+                self._files[name] = open(base / name, "rb", buffering=0)  # nomut: Number
         except OSError:
             self.close()
             raise
@@ -167,7 +169,7 @@ class HeldFiles:
         f = self._files[name]
         f.seek(0)
         chunks = []
-        while chunk := f.read(65536):
+        while chunk := f.read(65536):  # nomut: Number (any chunk size reads the same)
             chunks.append(chunk)
         return b"".join(chunks).decode("ascii", "replace")
 
@@ -189,7 +191,7 @@ class ProcFS:
             try:
                 out += [int(c) for c in (self.root / str(pid) / "task" / task / "children").read_text().split()]
             except FileNotFoundError:
-                pass
+                pass  # that thread has ended
         return out
 
     def netns(self, pid: int) -> str:
@@ -210,7 +212,8 @@ class ProcFS:
             try:
                 target = os.readlink(fds / fd)
             except FileNotFoundError:
-                continue
+                # Closed while listed; only a race reaches this, which no test can time.
+                continue  # nomut: Keyword
             if target.startswith("socket:["):
                 out.add(int(target[8:-1]))
         return out
@@ -256,8 +259,7 @@ class Watch:
     def tree(self, root: int) -> list[int]:
         """`root` and every process under it, each once. Empty when `root` has ended."""
         out, todo, seen = [], [root], set()
-        while todo:
-            pid = todo.pop()
+        for pid in todo:  # todo grows as children are found
             if pid in seen:
                 continue
             seen.add(pid)
@@ -340,7 +342,7 @@ class Watch:
         except GONE:
             return True
         except PermissionError:
-            return False
+            return False  # nomut: Return (None reads as false here too)
 
     def _read_tables(self, now: float) -> None:
         for ns, files in self._nets.items():
@@ -376,7 +378,8 @@ class Watch:
             self._done.wait(self._interval)
 
     def start(self) -> None:
-        self._thread = threading.Thread(target=self._run, name="conn-watch", daemon=True)
+        # The name and daemon flag only keep a stuck watch from holding the runner open.
+        self._thread = threading.Thread(target=self._run, name="conn-watch", daemon=True)  # nomut: Keyword, String
         self._thread.start()
 
     # ---------------------------------------------------------------- the record
@@ -388,7 +391,10 @@ class Watch:
             return self._summary
         self._done.set()
         if self._thread is not None:
-            self._thread.join()
+            # A poll takes about 10 ms; a thread still alive after this is reported, not waited on.
+            self._thread.join(timeout=JOIN_TIMEOUT)
+            if self._thread.is_alive():
+                self._gap = True
         try:
             self.poll()
         except Exception:  # noqa: BLE001
@@ -398,13 +404,14 @@ class Watch:
         namespaces = [self._namespace(ns, self._nets[ns]) for ns in order]
         for files in self._nets.values():
             files.close()
+        # Every row kept in the proxy's namespace has an owner.
         listens = {e["row"].local for e in self._seen.values()
                    if e["ns"] == self._proxy_net and e["row"].state == LISTEN
-                   and e["owner"] is not None and e["owner"][0] in self._proxy_pids}
+                   and e["owner"][0] in self._proxy_pids}
         connections = sorted((self._connection(e, listens) for e in self._seen.values()),
                              key=lambda c: (c["first_seen_s"], c["netns"], c["local"], c["remote"]))
         sandboxes = [n for n in namespaces if n["sandbox"]]
-        complete = (self.polls > 0 and self._proxy_net is not None and not self._gap
+        complete = (self._proxy_net is not None and not self._gap
                     and not any(self._blind.values()) and not self._unopened
                     and (bool(sandboxes) or not self._expect_sandbox))
         self._summary = {
