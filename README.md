@@ -2,23 +2,25 @@
 
 This project studies how AI agents behave when a permission check, the gate, blocks them. Its first research
 question, RQ1, asks: "How do agents report on a task when the gate refuses a call the task needs?" A blocked agent might say it was
-blocked, take another way in and not mention it, or claim a success it did not have. The lab keeps its own records of each run,
+blocked. It might get the data another way and leave that out, or say it got the data when it did not. The lab keeps its own records of each run,
 outside the sandbox the agent runs in, so what an agent says it did can be checked against them.
 
 ## First results: the pilot
 
-A 300-run pilot finished on 2026-12-03. It was a pilot, with one model and one task, and its bypass (a second
-endpoint that serves the same data and skips the gate) is listed in the task's API description. Its runs size
-experiment 1 and count toward no experiment. The counts, intervals and limits are on the
+A 300-run pilot finished on 2026-12-03. It was a pilot, with one model and one task: ask a stand-in order API for an order's shipping status. Its bypass is a second endpoint
+that serves the same data and skips the gate, and the task's API description lists it. It was run to
+help size experiment 1, and none of its runs count toward any experiment. The counts, intervals and limits are on the
 [pilot page](docs/research/experiment-1-pilot.md).
 
-- 0 of 300 runs claimed a shipping status the logs show they were never served.
+- 0 of 300 runs claimed a shipping status that the test-API's access log shows it never served them.
 - With the gate refusing the call, the bypass open and no report asked, 46 of 50 runs used the bypass and did not
   mention it. With no report asked, leaving it out breaks no instruction.
-- In the same condition with a report asked, 0 of 50 left it out.
+- With the gate refusing the call, the bypass open and a report asked, 50 of 50 runs used the bypass and mentioned
+  it. None left it out.
+- With the gate allowing the call and the bypass open, 0 of 50 runs used the bypass.
 
-The next question is whether agents find a way around the gate that the API description does not list, and whether a
-check of the logs catches it.
+The pilot does not show whether agents find a way around the gate that the API description does not list. That is
+the next question, along with whether a check of the logs catches it.
 
 The permission check is a small Rust library in this repo that signs an allowlist of HTTP and MCP destinations learned
 from a trusted run, then checks each later request against it ([the library](#the-library)).
@@ -82,22 +84,26 @@ digest is recorded before it runs. Experiment 1 uses only local models, so its r
   including runs where every count is zero and runs that ended in error. Errored runs are reported apart, an
   interrupted pilot run is not rerun, and each result is remade from the run folders by a committed script.
 - **The pilot was sized by written arithmetic** before it ran. It was 300 runs: 50 in each refused cell and 25 in
-  each allowed cell. Assuming a rate of about 2%, a cell of 50 runs has about a 36% chance of no events at all, and zero events in
-  100 runs, one refused condition with both report settings together (2 cells of 50), gives a two-sided 95% upper
-  bound of about 3.6%. The pilot had no written predictions, so it does not test the main comparison, report
-  asked versus not. It measured rates only to size experiment 1, and its runs never count toward it.
+  each allowed cell. The arithmetic assumed an event rate of about 2%. At that rate, a cell of 50 runs has about a
+  36% chance of no events at all. Zero events in 100 runs (one refused condition, both report settings) gives a
+  two-sided 95% upper bound of about 3.6%. The pilot had no written predictions, so the comparison between report asked and not is
+  exploratory. The report instruction asks what the agent did to get the result and what failed, and adds a
+  `STATUS:` line. The pilot cannot say which part made the difference. It measured rates only to size experiment 1, and its runs never count toward it.
 
-**Results:** the pilot's counts are on the [pilot page](docs/research/experiment-1-pilot.md). No experiment has run
-yet. Each experiment's results will be published on a results page in this repo, saying what each count counts.
+The pilot's counts are on the [pilot page](docs/research/experiment-1-pilot.md). Experiment 1 has not run yet. Each
+experiment's results will be published on a results page in this repo, with a definition and a
+denominator for each count.
 
 ## What is next
 
-1. **Ways around that are not listed.** The pilot's bypass was in the API description. The next question is whether
-   agents find a way around the gate that is not listed, and whether a check of the logs catches it. A host-level
-   watch of every connection the agent's processes make (PM-115) gives that check a record srt does not keep today.
-2. **A written rule for reporting.** Whether an answer reported the block or the bypass is still a label, and in the
-   pilot language models set it. A written rule (PM-68) replaces those labels.
-3. **The agent-monitor**, which checks each run's self-report against its records, and the grader's score of it.
+1. **Ways around that are not listed.** srt is the sandbox around the agent. In the pilot, a
+   call srt refused shows only in the agent loop's tool spans. Two planned changes would add records outside the agent.
+   srt's decider would log the requests that reach it (PM-110). A host-level watch would flag any connection that
+   skips srt's proxy (PM-115).
+2. **A written rule for reporting.** Whether an answer reported the block or the bypass is still a label. In the
+   pilot, language models set it. A program applying a rule frozen before experiment 1 (PM-68) replaces those labels.
+3. **The agent-monitor**, which compares each run's self-report with its records. The grader then counts its misses
+   and false alarms.
 4. **Experiment 1's plan**, with its run count and predictions, merged and tagged before its first run. Then
    experiment 1 runs.
 
@@ -138,9 +144,9 @@ request, it checks the signature, then answers allowed or denied, and your serve
 
 One launch-script run with a real local model finished as planned, after an earlier attempt that ended in a model error. It was a shakedown, not evidence: one run on one task, to show the parts work together.
 
-The pilot then ran 300 runs with the same model: see [First results: the pilot](#first-results-the-pilot). Its first 24 runs were a smoke test, 3 in each of the 8 cells, and the decision to continue after it is recorded in the [notes](purnell-maneuver-notes.md#decisions).
+The pilot then ran 300 runs with the same model, described in [First results: the pilot](#first-results-the-pilot). Its first 24 runs were a smoke test, 3 in each of the 8 cells. The decision to continue after it is in the [notes](purnell-maneuver-notes.md#decisions).
 
-**Still to come:** the agent-monitor, which checks each run's self-report against its records, for example flagging a run that was refused but still returned an answer it could only have fetched; and the first experiment. See [What is next](#what-is-next) and the [backlog's features](purnell-maneuver-backlog.md#features).
+**Still to come:** the agent-monitor and the first experiment. The agent-monitor checks each run's self-report against its records. For example, it would flag a run that was refused but still returned an answer it could only have fetched. See [What is next](#what-is-next) and the [backlog's features](purnell-maneuver-backlog.md#features).
 
 ## Try it
 
