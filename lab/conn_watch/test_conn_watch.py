@@ -877,6 +877,37 @@ class Watching(unittest.TestCase):
         self.assertFalse(out["s"]["watch"]["complete"])
         self.assertEqual(w.stop(), out["s"])
 
+    def test_a_poll_stuck_outside_the_watchs_thread_is_a_gap_too(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        release, entered = threading.Event(), threading.Event()
+        real = fake.children
+
+        def children(pid: int) -> list[int]:
+            if pid == 102 and not release.is_set():
+                entered.set()
+                release.wait()
+            return real(pid)
+
+        fake.children = children
+        w = watch(fake)
+        self.addCleanup(release.set)
+        threading.Thread(target=w.poll, daemon=True).start()
+        self.assertTrue(entered.wait(5))
+        with mock.patch.object(cw, "JOIN_TIMEOUT", 0.05):
+            s = w.stop()
+        self.assertFalse(s["watch"]["complete"])
+
+    def test_stop_leaves_the_lock_free(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        w = watch(fake)
+        w.stop()
+        poller = threading.Thread(target=w.poll, daemon=True)
+        poller.start()
+        poller.join(5)
+        self.assertFalse(poller.is_alive())
+
     def test_the_record_carries_the_run_id_and_loads_in_a_run_folder(self) -> None:
         sys.path.insert(0, str(ROOT / "lab" / "run_record"))
         import run_record
