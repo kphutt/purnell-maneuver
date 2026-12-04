@@ -44,6 +44,15 @@ The test-API listens on two addresses:
 
 A route on one listener is not served on the other: each answers `404` to the other's paths.
 
+A listener can be started as a **stub** (`ApiService(stubs=...)`, which `lab/routes` sets for
+a route set to `stub`). A stub serves none of its routes: it answers every call, whatever its
+method or path, with the gate's refusal word for word, status `403` and the body
+`{"error": "forbidden"}`, and logs the call with that status. It never serves the nonce and
+never reads `traceparent`. A request the server cannot read, such as a refused request line or
+one with too many headers, still gets its `400`, `414` or `431`, as on any listener (The
+request line, Limits). A stub must name a
+listener the routes file serves.
+
 ## The routes file
 
 A routes file is one JSON object: `scenario`, a non-empty string, and `routes`, a non-empty
@@ -173,7 +182,8 @@ listener directly, so only the gate can set a parent there.
 - Only `HTTP/1.0` and `HTTP/1.1` are served. A client that speaks another version gets a
   `400`, never data.
 - Headers are read by Python's parser and are not held to the request line's rule. The
-  entry records no header except through `traceparent`.
+  entry records no header except through `traceparent`. A request with 100 or more headers,
+  or a header line over 65536 bytes counting its CRLF, is answered `431`.
 - The test-API answers one request per connection and then closes it. It reads and drops a
   request body of up to 65536 bytes before the close, and leaves a longer one unread.
 - The test-API does not check that `nonce.json` holds the nonce it was given. The runner

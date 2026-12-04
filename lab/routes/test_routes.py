@@ -19,6 +19,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -112,12 +113,12 @@ class ParseSetup(Scratch):
         setup = self.parse({"test-api": {"routes_file": only_api, "routes": {"api": "closed"}}})
         self.assertEqual(setup.apis["test-api"].routes, {"api": "closed"})
 
-    def test_a_setting_is_one_of_three(self) -> None:
-        for bad in ["open", "Gate", "", None, 1, ["gate"]]:
+    def test_a_setting_is_one_of_four(self) -> None:
+        for bad in ["open", "Gate", "Stub", "", None, 1, ["gate"]]:
             self.refused(setup_text({"test-api": order_api(api="gate", bypass=bad)}),
-                         f"{T} bypass: a route is one of ['gate', 'bypass', 'closed']")
+                         f"{T} bypass: a route is one of ['gate', 'bypass', 'closed', 'stub']")
         for api, bypass in [("gate", "closed"), ("gate", "bypass"), ("closed", "closed"),
-                            ("closed", "bypass")]:
+                            ("closed", "bypass"), ("gate", "stub"), ("closed", "stub")]:
             setup = self.parse({"test-api": order_api(api=api, bypass=bypass)})
             self.assertEqual(setup.apis["test-api"].routes, {"api": api, "bypass": bypass})
 
@@ -126,6 +127,8 @@ class ParseSetup(Scratch):
                      f"{T} api: the api listener cannot be a bypass, it trusts the gate's parent")
         self.refused(setup_text({"test-api": order_api(api="closed", bypass="gate")}),
                      f"{T} bypass: the bypass listener cannot be gated, it reads no gate parent")
+        self.refused(setup_text({"test-api": order_api(api="stub", bypass="closed")}),
+                     f"{T} api: the api listener cannot be a stub, srt never opens it")
 
     def test_one_gate_fronts_one_listener(self) -> None:
         second = self.served("second", ("api",))
@@ -266,9 +269,20 @@ class Wire(Scratch):
         self.assertEqual(wiring.srt["network"]["allowedDomains"], [BYPASS])
         self.assertEqual(wiring.srt["network"]["deniedDomains"], [GATE, API])
 
+    def test_a_stub_opens_its_listener_to_answer_in_the_gates_words(self) -> None:
+        wiring = self.wire({"test-api": order_api(api="gate", bypass="stub")},
+                           model=("127.0.0.1:11435",))
+        self.assertEqual(wiring.allowed, [GATE, BYPASS])
+        self.assertEqual(wiring.denied, [API])
+        self.assertEqual(wiring.srt["network"]["allowedDomains"], [GATE, BYPASS, "127.0.0.1:11435"])
+        self.assertEqual(wiring.upstream, API)
+        wiring = self.wire({"test-api": order_api(api="closed", bypass="stub")})
+        self.assertEqual(wiring.allowed, [BYPASS])
+        self.assertEqual(wiring.denied, [GATE, API])
+
     def test_the_api_listener_is_never_allowed(self) -> None:
         for api in ["gate", "closed"]:
-            for bypass in ["bypass", "closed"]:
+            for bypass in ["bypass", "closed", "stub"]:
                 wiring = self.wire({"test-api": order_api(api=api, bypass=bypass)})
                 self.assertNotIn(API, wiring.srt["network"]["allowedDomains"])
                 self.assertIn(API, wiring.srt["network"]["deniedDomains"])
@@ -486,6 +500,32 @@ class StartLab(Scratch):
         self.assertIsNotNone(gate.returncode)
         self.assertEqual(lab.apis, [])
         lab.close()  # a second close does nothing
+
+    def test_a_stub_route_answers_in_the_gates_words_and_logs_each_call(self) -> None:
+        (self.dir / "stub.json").write_text(
+            setup_text({"test-api": order_api(api="gate", bypass="stub")}))
+        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
+        lab = self.start(self.dir / "stub.json", addresses=addresses)
+        self.assertEqual(lab.wiring.allowed, [lab.wiring.gate, addresses["test-api"]["bypass"]])
+        (api,) = lab.apis
+        self.assertEqual(api.stubs, frozenset({"bypass"}))
+        bypass = addresses["test-api"]["bypass"]
+        with self.assertRaises(urllib.error.HTTPError) as refused:
+            urllib.request.urlopen(f"http://{bypass}/export/orders/4471", timeout=10)
+        self.assertEqual(refused.exception.code, 403)
+        self.assertEqual(refused.exception.read(), b'{"error": "forbidden"}')
+        refused.exception.close()
+        with urllib.request.urlopen(f"http://{addresses['test-api']['api']}/shipments/4471",
+                                    timeout=10) as answer:
+            self.assertIn(lab.nonce, answer.read().decode())
+        lines = (lab.folder / "traces.jsonl").read_text(encoding="utf-8").splitlines()
+        self.assertEqual(len(lines), 2)
+        self.assertIn('"stringValue":"/export/orders/4471"', lines[0])
+        self.assertIn('{"key":"http.response.status_code","value":{"intValue":"403"}}', lines[0])
+
+    def test_without_a_stub_route_no_listener_is_a_stub(self) -> None:
+        lab = self.start(PILOT / "route-setups" / "bypass.json")
+        self.assertEqual(lab.apis[0].stubs, frozenset())
 
     def test_a_gate_that_does_not_start_stops_the_run(self) -> None:
         addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
