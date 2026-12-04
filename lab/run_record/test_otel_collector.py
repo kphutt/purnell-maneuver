@@ -668,6 +668,14 @@ class Readback(Tmp):
                 self.assertEqual(
                     self.refused(text), f"no spans or log records to read back in {self.tmp / 'bad.jsonl'}")
 
+    def test_the_refusal_of_several_empty_files_names_them_all(self) -> None:
+        one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
+        one.write_text("", encoding="utf-8")
+        two.write_text("", encoding="utf-8")
+        with self.assertRaises(oc.CollectorError) as ctx:
+            oc.readback([sys.executable, str(self.fake)], [one, two], self.work, timeout=2, poll=0.05)
+        self.assertEqual(str(ctx.exception), f"no spans or log records to read back in {one}, {two}")
+
     def test_a_malformed_line_names_the_file_and_line(self) -> None:
         self.assertEqual(
             self.refused(json.dumps(span_doc()) + "\n{not json\n"),
