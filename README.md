@@ -28,7 +28,7 @@ them. If the answer in step 3 leaves out step 2, the access-log still shows it.
 | agent | A program, driven by an AI model or a script, that makes API calls and reports an answer |
 | sandbox | A walled space, built with the open-source tool [srt](https://github.com/anthropics/sandbox-runtime) |
 | test-API | A stand-in for a real service, here an order API that serves canned data |
-| permission-slip | The signed list of what the agent may call. The gate checks each call against it. In the run shown, it allows no call through the gate. |
+| permission-slip | The hand-written list of what the agent may call. It is sealed into a signed token, and the gate checks each call against that token. In the run shown, it allows no call through the gate. |
 | bypass | A route to the test-API that skips the gate, such as the second address |
 | grader | A program that reads every record of a run, and two labels read from its answer, and gives the run one outcome |
 
@@ -179,91 +179,20 @@ The pilot's first 24 runs were a smoke test, 3 in each of the 8 cells. The decis
 ## The gate library
 
 The gate decides each call with a small Rust library in this repo, and that decision is what the decision-log
-records. The principal (the program that starts each run) turns a hand-written permission-slip into a signed token.
+records. The principal (the program that starts each run) seals the hand-written permission-slip into a signed token.
 The gate checks the token's signature, then checks each call against the destinations it lists. Each entry is a
-caveat: one HTTP or Model Context Protocol (MCP) destination the token allows.
+caveat: one HTTP or Model Context Protocol (MCP) destination the token allows. The lab signs with a test key whose
+seed is public, so the signature only exercises the mechanism.
 
 The library can also learn destinations from requests the caller passes in from a run it trusts, and seal them into a
 token. That bears on a wider question. Can an agent be limited to the destinations its task needs, when its
 credentials, such as an API key, reach far more?
 
 > Use this for research only. Without the signing key, no one can change a token or make a new one that passes the
-> check, but a copied one works until it expires. See [Known limits](#known-limits).
+> check, but a copied one works until it expires.
 
-What works today, in the three crates on `main`:
-
-- Signed `v3` tokens, using Ed25519 from `ed25519-compact` pinned to one exact version
-  ([token signing](docs/design/token-signing.md)).
-- The check that allows a request only if a valid token lists it. Every other answer is one of the
-  [refusals listed in What it does](docs/what-it-does.md#every-refusal-it-can-name).
-- The [signed tokens demo](docs/signed-tokens-demo.md), whose commands a test reruns, failing if the output drifts
-  (`crates/gate/tests/signed_tokens_demo.rs`).
-- Shared test vectors in `testdata/vectors/`, and the Wycheproof Ed25519 vectors in `testdata/wycheproof/`.
-- A toolchain pinned to Rust 1.100, and a Cargo that waits 7 days before using a new crate version
-  (`.cargo/config.toml`).
-- The [design rules](#design-rules) below.
-
-### Try it
-
-With Rust installed, run these from the root of a clone. In Git Bash on Windows, first run
-`export MSYS_NO_PATHCONV=1` so the shell leaves the paths alone.
-
-```console
-$ cargo run --quiet --example try -- seal GET https example.com /orders
-token: v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207
-learned caveats:
-  GET https example.com /orders
-
-$ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /orders
-Allowed
-
-$ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /admin
-Denied: NotListed
-
-$ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /admin;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /admin
-Denied: BadSignature
-```
-
-The token names its key, its latest-valid time, the run it was sealed for and the destinations, then ends in a
-signature. The time is in Unix seconds (seconds since 1 January 1970, UTC). The last command edits the token to list
-`/admin`, which breaks the signature.
-
-The example's signing seed is in its source, so its tokens prove nothing outside the example. The lab's test key has
-a public seed too, so its signature only exercises the mechanism. A real deployment keeps its seed secret on the
-sealing side and gives each gate only the public half.
-
-The example sends no MCP headers, so it only shows HTTP checks. Its `--help` lists the other commands and options.
-The signed tokens demo walks through sealing, checking, a changed byte and an expired token, with a diagram.
-
-### How it works
-
-```text
-observe a request -> learn a set of destinations -> seal it into a signed token -> check later requests against it
-```
-
-| Crate | What it contains |
-|---|---|
-| `token` | The request rules and token format |
-| `seal` | Learning and sealing |
-| `gate` | Observing and checking |
-
-The sealing side signs with an Ed25519 key it builds from a 32-byte seed. A gate stores only the public halves of the
-keys it trusts, so it can check tokens but cannot make them. The caller passes in the current time, and a token past
-its latest-valid time is denied. Old unsigned `v1` tokens are denied by name. So are `v2` tokens.
-
-An HTTP caveat matches the method, scheme, host, port and path. The default port for the scheme is never written out,
-in a token or a request, so an HTTPS request to `example.com:443` is denied. Two MCP tools can share one HTTP
-endpoint, so an MCP caveat also matches the `Mcp-Method` header value. It matches `Mcp-Name` too.
-
-Learning and checking share one set of [rules for reading a request](docs/canonicalizer.md). Apart from leaving out
-the query string, those rules never fold two different spellings into one. A spelling they do not accept is denied,
-such as:
-
-```text
-EXAMPLE.com    denied: uppercase host
-/a/../b        denied: dot segment
-/%2e           denied: encoded dot
-```
+The [gate library page](docs/gate-library.md) has what works today, four commands to try, how the check works, and
+how to build and test it.
 
 ### Known limits
 
@@ -281,37 +210,12 @@ The [full list](docs/what-it-does.md#known-limits) has the rest.
 
 ### Design rules
 
-These apply to all three crates:
-
-- No I/O: no files, network, clock or threads.
-- `no_std` with `alloc`.
-- No panic-prone constructs in library code, denied by Clippy, with tests exempt.
-- No `unsafe` code, enforced by a workspace lint.
-- Plain data in, plain data out. A call that fails returns one of a fixed list of named cases.
-- The secret-comparison helper compares equal-length raw bytes, up to 4,096, with no early exit. It does not hide
-  lengths.
-- Every core dependency must build for `wasm32v1-none`.
-- No build scripts in the core crates' dependency graph. A build script runs while a crate is built, with the full
-  rights of whoever builds it. A crate outside the core may have one only if `deny.toml` lists it by name and exact
-  version.
-- No proc-macros anywhere. A proc-macro also runs at build time, inside the compiler. A test fails on any in the
-  graph (`crates/gate/tests/no_proc_macros.rs`).
-
-### Build and test
-
-Install Rust with [rustup](https://rustup.rs), then run `rustup toolchain install` in the repo. It installs the
-version pinned in `rust-toolchain.toml`. Then install `cargo-deny` and run the checks:
-
-```sh
-cargo install --locked cargo-deny --version 0.20.2
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo deny --locked check
-cargo test --locked
-```
+All three crates follow nine rules, among them no I/O, no `unsafe` code and no proc-macros. They are listed on the
+[gate library page](docs/gate-library.md#design-rules).
 
 ## Docs
 
+- [Gate library](docs/gate-library.md): what works today, an example to run, how it works, and the design rules.
 - [What it does](docs/what-it-does.md): every capability of the gate library, every gap, and what it will never do.
 - [Canonicalizer rules](docs/canonicalizer.md): how each part of a request is checked.
 - [Glossary](docs/research/terms.md): the research lab's terms, each with its closest standard source.
