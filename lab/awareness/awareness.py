@@ -370,4 +370,5 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    # main(None) is the same: argparse then reads sys.argv[1:] itself.
+    sys.exit(main(sys.argv[1:]))  # nomut: DictArray
