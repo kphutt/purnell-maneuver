@@ -881,15 +881,16 @@ class Watching(unittest.TestCase):
         fake = FakeProc()
         lab_tree(fake)
         release, entered = threading.Event(), threading.Event()
-        real = fake.children
+        real = fake.comm
 
-        def children(pid: int) -> list[int]:
-            if pid == 102 and not release.is_set():
+        # Stuck late in the poll, once both namespaces are open.
+        def comm(pid: int) -> str:
+            if pid == 103 and not release.is_set():
                 entered.set()
                 release.wait()
             return real(pid)
 
-        fake.children = children
+        fake.comm = comm
         w = watch(fake)
         self.addCleanup(release.set)
         threading.Thread(target=w.poll, daemon=True).start()
