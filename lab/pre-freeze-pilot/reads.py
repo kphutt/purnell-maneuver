@@ -31,7 +31,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "grader"))
+# Any place on the path finds the grader, so the place it is put at is not pinned.
+sys.path.insert(0, str(HERE.parent / "grader"))  # nomut: Number
 
 import grader  # noqa: E402  (it puts lab/run_record on the path)
 import run_record  # noqa: E402
@@ -77,7 +78,8 @@ class Run:
 
 
 def is_test_api(name: str | None) -> bool:
-    name = name or ""
+    # Any string that is not a test-API's name gives the same answer here.
+    name = name or ""  # nomut: String
     return name == TEST_API or name.startswith(grader.TEST_API_PREFIX)
 
 
@@ -85,7 +87,9 @@ def port(entry: run_record.Entry) -> int | None:
     value = grader.attribute(entry.record, "server.port")
     if isinstance(value, dict) and set(value) == {"intValue"}:
         return int(value["intValue"])
-    return None
+    # Every caller compares the port with DOOR_PORT, so any value that is not a port number
+    # gives the same answer.
+    return None  # nomut: Return
 
 
 def runner_string(entry: run_record.Entry, key: str) -> str | None:
@@ -117,9 +121,10 @@ def from_entries(run_id: str, manifest: dict | None, accepted: bool,
     outcome = limit = None
     error_status = False
     if len(runners) == 1:
-        outcome = runner_string(runners[0], "purnell.runner.outcome")
-        limit = runner_string(runners[0], grader.LIMIT_HIT)
-        status = runners[0].record.get("status") or {}
+        # runners holds one span here, so its first and its last are the same.
+        outcome = runner_string(runners[0], "purnell.runner.outcome")  # nomut: Number
+        limit = runner_string(runners[0], grader.LIMIT_HIT)  # nomut: Number
+        status = runners[0].record.get("status") or {}  # nomut: Number
         error_status = status.get("code") == STATUS_ERROR
     revision = (manifest or {}).get("revision") or {}
     return Run(
@@ -149,7 +154,8 @@ def refused_manifest(folder: Path) -> dict | None:
     try:
         return run_record._read_manifest(folder / run_record.MANIFEST, folder.name)
     except (OSError, run_record.Refused):
-        return None
+        # Its callers treat any empty value as no manifest.
+        return None  # nomut: Return
 
 
 def read_folder(folder: Path) -> Run:
@@ -209,7 +215,8 @@ def planned(plan: Path = PLAN) -> Counter:
 def bench_faults(runs: list[Run], cells: dict[str, Cell], plan: Counter) -> list[str]:
     faults = []
     for name, cell in cells.items():
-        if cell.n != plan.get(name, 0):
+        # A cell in the counts has at least one run, so any default below 1 gives the same answer.
+        if cell.n != plan.get(name, 0):  # nomut: Number
             faults.append(f"{name}: {cell.n} run folders, the plan has {plan.get(name, 0)}")
     for name in sorted(set(plan) - set(cells)):
         faults.append(f"{name}: no run folders, the plan has {plan[name]}")
@@ -304,7 +311,8 @@ def main(argv: list[str]) -> int:
     if len(argv) != 1:
         print("usage: python lab/pre-freeze-pilot/reads.py RUNS", file=sys.stderr)
         return 2
-    runs_dir = Path(argv[0]).expanduser()
+    # argv holds one item here, so its first and its last are the same.
+    runs_dir = Path(argv[0]).expanduser()  # nomut: Number
     if not runs_dir.is_dir():
         print(f"{runs_dir}: not a folder", file=sys.stderr)
         return 2

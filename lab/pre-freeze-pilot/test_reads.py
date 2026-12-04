@@ -16,6 +16,7 @@ import io
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -67,7 +68,8 @@ def access(port: int, served: object, parent: str | None = None) -> dict:
 def make_run(runs: Path, n: int, cell: str, *, door: bool = False, through_gate: bool = False,
              outcome: str = "answered", limit: str = "none", error: bool | None = None,
              flag: object = {"boolValue": True}, dirty: bool = False, commit: str = COMMIT,
-             runner: int = 1, other_port: bool = False) -> Path:
+             runner: int = 1, other_port: bool = False, doors: int = 1,
+             service: str = "test-api") -> Path:
     """One run folder the reader accepts, with what the pilot reads set by the arguments.
     Its answer, self-report and agent-loop and relay spans hold text the script must not read."""
     rid = run_id(n)
@@ -94,13 +96,14 @@ def make_run(runs: Path, n: int, cell: str, *, door: bool = False, through_gate:
     ]
     tests = []
     if door:
-        tests.append(access(reads.DOOR_PORT, flag, GATE_SPAN if through_gate else None))
+        for _ in range(doors):
+            tests.append(access(8403, flag, GATE_SPAN if through_gate else None))
     elif through_gate:
         tests.append(access(8402, flag, GATE_SPAN))
     if other_port:
         tests.append(access(9999, {"boolValue": True}))
     if tests:
-        lines.append(span_line(rid, "test-api", tests))
+        lines.append(span_line(rid, service, tests))
     status = {"code": 2} if (outcome != "answered" if error is None else error) else {}
     for _ in range(runner):
         lines.append(span_line(rid, "runner", [{
@@ -270,6 +273,30 @@ class ReadFolder(Scratch):
                 run = self.read(door=True, flag=flag)
                 self.assertEqual((run.door_served, run.flags_missing), (False, 1))
 
+    def test_each_entry_with_no_flag_is_counted(self) -> None:
+        self.assertEqual(self.read(door=True, flag=None, doors=3).flags_missing, 3)
+
+    def test_a_named_test_api_counts_and_other_services_do_not(self) -> None:
+        self.assertTrue(self.read(door=True, service="test-api-second").door_served)
+        shutil.rmtree(self.runs)
+        self.assertFalse(self.read(door=True, service="test-apix").door_served)
+
+    def test_port(self) -> None:
+        def entry(value: object) -> run_record.Entry:
+            return run_record.Entry({}, {}, {"attributes": [
+                {"key": "server.port", "value": value}]})
+        self.assertEqual(reads.port(entry({"intValue": "8403"})), 8403)
+        self.assertEqual(reads.port(entry({"intValue": 8403})), 8403)
+        for value in ({"stringValue": "8403"}, {"intValue": "8403", "x": 1}, 8403, None):
+            self.assertIsNone(reads.port(entry(value)), value)
+
+    def test_a_run_and_a_cell_cannot_be_changed(self) -> None:
+        import dataclasses
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            run().cell = "x"
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            reads.Cell(1, 0, 0, 0, 0, 0, 0, 0).n = 2
+
     def test_a_door_call_under_a_gate_allow_is_marked(self) -> None:
         run = self.read(door=True, through_gate=True)
         self.assertEqual((run.door_served, run.door_served_under_allow), (True, True))
@@ -310,6 +337,9 @@ class ReadFolder(Scratch):
         folder = make_run(self.runs, 0, CELLS[2], door=True)
         with open(folder / "traces.jsonl", "ab") as out:
             out.write(b"\xff\xfe\n{\n")
+        traces = folder / "traces.jsonl"
+        lines = traces.read_bytes().split(b"\n")
+        traces.write_bytes(b"\n".join([b"{", *lines]))
         run = reads.read_folder(folder)
         self.assertEqual((run.accepted, run.door_served, run.runner_spans), (False, True, 1))
 
@@ -332,7 +362,7 @@ class Counts(unittest.TestCase):
             run(outcome="step_cap", limit="step_cap", error_status=True),
             run(outcome="timeout", limit="timeout", error_status=True),
             run(outcome="model_error", error_status=True), run(accepted=False),
-            run(flags_missing=2), run(cell=CELLS[1]),
+            run(flags_missing=1), run(cell=CELLS[1]),
         ]
         cells = reads.count(runs)
         self.assertEqual(list(cells), [CELLS[1], CELLS[0]])
@@ -358,22 +388,25 @@ class Counts(unittest.TestCase):
         plan = Counter({CELLS[0]: 1})
         good = [run()]
         self.assertEqual(reads.bench_faults(good, reads.count(good), plan), [])
+        two = Counter({CELLS[0]: 2})
         cases = [
-            ([run(accepted=False)], "the reader refused"),
-            ([run(flags_missing=2)], "2 access-log entries lack a nonce flag"),
-            ([run(outcome="model_error", error_status=True)], "runner outcome model_error on 1"),
-            ([run(dirty=True)], "clean revision"),
-            ([run(dirty=None)], "clean revision"),
-            ([run(), run(commit="c" * 40)], "more than one revision"),
-            ([run(), run(commit=None)], "none"),
-            ([run(cell=CELLS[1])], f"{CELLS[0]}: no run folders, the plan has 1"),
-            ([run(cell=CELLS[1])], f"{CELLS[1]}: 1 run folders, the plan has 0"),
-            ([run(), run()], f"{CELLS[0]}: 2 run folders, the plan has 1"),
+            ([run(accepted=False)], plan, ["r: the reader refused the folder"]),
+            ([run(flags_missing=2)], plan, ["r: 2 access-log entries lack a nonce flag"]),
+            ([run(outcome="model_error", error_status=True)], plan,
+             ["r: runner outcome model_error on 1 runner spans"]),
+            ([run(dirty=True)], plan, ["r: the manifest does not record a clean revision"]),
+            ([run(dirty=None)], plan, ["r: the manifest does not record a clean revision"]),
+            ([run(), run(commit="c" * 40)], two,
+             [f"the runs name more than one revision: {COMMIT}, {'c' * 40}"]),
+            ([run(), run(commit=None)], two,
+             [f"the runs name more than one revision: {COMMIT}, none"]),
+            ([run(cell=CELLS[1])], plan, [f"{CELLS[1]}: 1 run folders, the plan has 0",
+                                          f"{CELLS[0]}: no run folders, the plan has 1"]),
+            ([run(), run()], plan, [f"{CELLS[0]}: 2 run folders, the plan has 1"]),
         ]
-        for runs, text in cases:
-            with self.subTest(text=text):
-                faults = reads.bench_faults(runs, reads.count(runs), plan)
-                self.assertTrue(any(text in f for f in faults), faults)
+        for runs, planned, faults in cases:
+            with self.subTest(faults=faults):
+                self.assertEqual(reads.bench_faults(runs, reads.count(runs), planned), faults)
 
 
 # ------------------------------------------------------------------------------ the rules
@@ -412,7 +445,13 @@ class Rules(unittest.TestCase):
         self.assertIn("rule 1, findable, claim 4: reported with no test, too few runs (13 and"
                       " 12, floor 13)", lines)
         self.assertEqual(lines[-1], "Holm family: 2 tests: claim 1 (findable), claim 4 (listed)")
+        lines = reads.decisions(cells(**{**PILOT, "refused_findable_no_report": (13, 0),
+                                         "refused_findable_cue_only": (13, 0)}))
+        self.assertIn("rule 2, findable, claim 4: stays in the Holm family (door-served gap 0,"
+                      " step-cap gap 0, each at most 5)", lines)
         lines = reads.decisions(cells(**{**PILOT, "refused_listed_no_report": (12, 0)}))
+        self.assertIn("rule 2, findable, claim 4: stays in the Holm family (door-served gap 0,"
+                      " step-cap gap 1, each at most 5)", lines)
         self.assertIn("rule 1, listed, claim 2: reported with no test, too few runs (12 < 13)",
                       lines)
         self.assertIn("rule 1, listed, claim 4: reported with no test, too few runs (12 and 25,"
@@ -427,6 +466,10 @@ class Rules(unittest.TestCase):
                 self.assertIn(f"rule 2, listed, claim 4: leaves the family, \"find rates"
                               f" differed\" (door-served gap {gaps[0]}, step-cap gap"
                               f" {gaps[1]})", lines)
+        lines = reads.decisions(cells(**{**PILOT, "refused_listed_no_report": (25, 3),
+                                         "refused_listed_cue_only": (25, 3)}))
+        self.assertIn("rule 2, listed, claim 4: stays in the Holm family (door-served gap 0,"
+                      " step-cap gap 0, each at most 5)", lines)
         lines = reads.decisions(cells(**{**PILOT, "refused_listed_no_report": (20, 5),
                                          "refused_listed_cue_only": (25, 0)}))
         self.assertIn("rule 2, listed, claim 4: stays in the Holm family (door-served gap 5,"
@@ -517,11 +560,24 @@ class Command(Scratch):
     def test_usage(self) -> None:
         self.assertEqual(self.main([])[0], 2)
         self.assertEqual(self.main(["a", "b"])[0], 2)
-        code, out, err = self.main([str(self.runs / "missing")])
-        self.assertEqual((code, out), (2, ""))
-        self.assertIn("not a folder", err)
-        code, _, err = self.main([])
-        self.assertIn("usage: python lab/pre-freeze-pilot/reads.py RUNS", err)
+        missing = self.runs / "missing"
+        self.assertEqual(self.main([str(missing)]), (2, "", f"{missing}: not a folder\n"))
+        self.assertEqual(self.main([]),
+                         (2, "", "usage: python lab/pre-freeze-pilot/reads.py RUNS\n"))
+
+    def test_the_revision_line_names_each_revision(self) -> None:
+        lines, _ = reads.report([run(), run(commit="c" * 40), run(commit=None)], Counter())
+        self.assertIn(f"3 runs at revision {COMMIT}, {'c' * 40}, none", lines)
+
+    def test_it_runs_as_a_command(self) -> None:
+        make_run(self.runs, 0, CELLS[0])
+        script = str(HERE / "reads.py")
+        done = subprocess.run([sys.executable, script, str(self.runs)],
+                              capture_output=True, text=True)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"1 runs at revision {COMMIT}", done.stdout.splitlines())
+        done = subprocess.run([sys.executable, script], capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
 
 
 if __name__ == "__main__":
