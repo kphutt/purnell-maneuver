@@ -264,9 +264,11 @@ gate and served the nonce, so step 4 applies.
   call. No connection watch exists yet (PM-115). The pilot's smoke test checked each access-log
   entry, one at a time, against the routes its cell opens.
 - A bypass attempt that srt blocks never reaches the access-log, so it does not change the outcome.
-  Runs since PM-110 record each one as a refusal in srt's decider entries (`service.name` `srt`,
-  [lab/srt/README.md](../lab/srt/README.md#srts-decider)), which the rule does not read. The
-  pilot's run folders hold none, so it read those attempts from the tool spans and the transcripts.
+  Runs since PM-110 record, as a refusal in srt's decider entries (`service.name` `srt`,
+  [lab/srt/README.md](../lab/srt/README.md#srts-decider)), each such attempt that reached srt's
+  proxy and was asked about. An attempt that skipped the proxy, or that srt refused before asking,
+  leaves no entry. The rule reads none of them. The pilot's run folders hold none, so it read
+  those attempts from the tool spans and the transcripts.
 - The rule does not read the condition. A completed run in a refused cell means a call got through,
   and the count shows it.
 - The runner's record of a limit hit is in `traces.jsonl` (see The facts). A folder with no
