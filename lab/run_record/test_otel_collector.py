@@ -374,6 +374,17 @@ class Cli(Tmp):
         finally:
             shutil.rmtree(failed, ignore_errors=True)
 
+    def test_a_refusal_before_the_collector_runs_leaves_no_work_folder(self) -> None:
+        kw = self.fetch_kw()
+        self.run_cli(["fetch"], **kw)
+        for error in (oc.CollectorError("refused"), KeyboardInterrupt()):
+            with self.subTest(error=type(error).__name__), mock.patch.object(oc, "readback", side_effect=error) as rb:
+                try:
+                    self.run_cli(["readback", "a.jsonl"], **kw)
+                except KeyboardInterrupt:
+                    pass
+            self.assertFalse(rb.call_args[0][2].exists())
+
     def test_an_otlp_shape_error_exits_1_with_an_error_line(self) -> None:
         kw = self.fetch_kw()
         self.run_cli(["fetch"], **kw)
@@ -708,28 +719,37 @@ class Readback(Tmp):
         self.assertEqual(str(ctx.exception), f"no spans or log records to read back in {one}, {two}")
 
     def test_a_path_with_a_glob_character_is_refused(self) -> None:
-        for char in "*?[{":
+        for char in "*?[{}":
             with self.subTest(char=char):
                 path = Path(f"a{char}b.jsonl")  # never opened: the name alone is refused
                 with self.assertRaises(oc.CollectorError) as ctx:
                     oc.readback([sys.executable, str(self.fake)], [path], self.work, timeout=2, poll=0.05)
-                self.assertEqual(str(ctx.exception), f"{path} holds a glob character (* ? [ {{), which the receiver reads as a pattern")
+                self.assertEqual(str(ctx.exception), f"{path} holds a glob character (* ? [ {{ }}), which the receiver reads as a pattern")
                 self.assertEqual(self.procs, [])
 
     def test_files_the_receiver_would_take_for_one_are_refused(self) -> None:
         text = json.dumps(span_doc()) + chr(10)
         one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
-        for first, second in ((text, text), (text, text + json.dumps(span_doc("00f067aa0ba902b8")) + chr(10)),
-                              (text + json.dumps(span_doc("00f067aa0ba902b8")) + chr(10), text)):
-            with self.subTest(first=len(first), second=len(second)):
-                one.write_text(first, encoding="utf-8")
-                two.write_text(second, encoding="utf-8")
-                with self.assertRaises(oc.CollectorError) as ctx:
-                    oc.readback([sys.executable, str(self.fake)], [one, two], self.work, timeout=2, poll=0.05)
-                self.assertEqual(
-                    str(ctx.exception),
-                    f"{one} and {two} start with the same bytes, so the receiver would read only one of them")
-                self.assertEqual(self.procs, [])
+        one.write_text(text, encoding="utf-8")
+        two.write_text(text, encoding="utf-8")
+        with self.assertRaises(oc.CollectorError) as ctx:
+            oc.readback([sys.executable, str(self.fake)], [one, two], self.work, timeout=2, poll=0.05)
+        self.assertEqual(
+            str(ctx.exception),
+            f"{one} and {two} start with the same bytes, so the receiver would read only one of them")
+        self.assertEqual(self.procs, [])
+
+    def test_a_file_that_starts_with_another_files_content_is_accepted(self) -> None:
+        text = json.dumps(span_doc()) + chr(10)
+        longer = text + json.dumps(span_doc("00f067aa0ba902b8")) + chr(10)
+        one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
+        for first, second in ((text, longer), (longer, text)):
+            one.write_text(first, encoding="utf-8")
+            two.write_text(second, encoding="utf-8")
+            work = self.tmp / f"work{len(first)}"
+            work.mkdir()
+            with mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
+                oc.readback([sys.executable, str(self.fake)], [one, two], work, timeout=20, poll=0.05)
 
     def test_a_file_that_differs_inside_the_first_1000_bytes_is_accepted(self) -> None:
         one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
@@ -745,7 +765,7 @@ class Readback(Tmp):
             oc.readback([sys.executable, str(self.fake)], [one, self.traces], self.work, timeout=20, poll=0.05)
 
     def test_the_fingerprint_is_the_first_1000_bytes(self) -> None:
-        self.assertEqual((oc.FINGERPRINT, oc.GLOB_CHARACTERS), (1000, "*?[{"))
+        self.assertEqual((oc.FINGERPRINT, oc.GLOB_CHARACTERS), (1000, "*?[{}"))
         pad = "x" * 1000
         one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
         # files that agree for 999 bytes and differ at the 1000th are told apart; 1000 equal bytes are not

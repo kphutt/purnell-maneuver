@@ -280,7 +280,7 @@ def _load(files: list[Path]) -> list[dict]:
 
 
 FINGERPRINT = 1000  # bytes of a file the receiver compares to tell whether it has seen the file
-GLOB_CHARACTERS = "*?[{"
+GLOB_CHARACTERS = "*?[{}"
 
 
 def _check_names(files: list[Path]) -> None:
@@ -290,11 +290,11 @@ def _check_names(files: list[Path]) -> None:
 
 
 def _check_receivable(files: list[Path]) -> None:
-    """Refuse inputs the receiver would read differently from how `readback` counts them."""
+    """Refuse two files the receiver would take for one: it skips a file whose first 1000 bytes equal another's."""
     heads = [(f, Path(f).read_bytes()[:FINGERPRINT]) for f in files]
     for i, (a, head_a) in enumerate(heads):
         for b, head_b in heads[i + 1:]:
-            if head_a and head_b and (head_a.startswith(head_b) or head_b.startswith(head_a)):
+            if head_a and head_a == head_b:
                 raise CollectorError(f"{a} and {b} start with the same bytes, so the receiver would read only one of them")
 
 
@@ -345,7 +345,13 @@ def main(
             return 0
         binary = verified_binary(key, cache, pins)
         work = Path(tempfile.mkdtemp(prefix="otel-readback-"))
-        readback([str(binary)], [Path(f) for f in files], work)  # a failure leaves `work` for its log and output
+        try:
+            readback([str(binary)], [Path(f) for f in files], work)
+        except ReadbackMismatch:
+            raise  # keep `work`: the message names its log and output
+        except BaseException:
+            shutil.rmtree(work, ignore_errors=True)
+            raise
         shutil.rmtree(work)
         print(f"the pinned Collector {VERSION} read back {len(files)} file(s) unchanged")
         return 0
