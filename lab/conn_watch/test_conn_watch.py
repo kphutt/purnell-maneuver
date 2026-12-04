@@ -172,6 +172,16 @@ class Parsing(unittest.TestCase):
         self.assertEqual(cw.decode(v6("::1", 1080)), ("::1", 1080))
         self.assertEqual(cw.decode(v6("2001:db8::7", 443)), ("2001:db8::7", 443))
 
+    def test_a_mapped_address_has_one_spelling_on_every_python(self) -> None:
+        """Python 3.12 writes ::ffff:127.0.0.1 as ::ffff:7f00:1; the record must not change
+        with the interpreter."""
+        import ipaddress
+        # As Python 3.12 spells it.
+        with mock.patch.object(ipaddress.IPv6Address, "__str__", lambda a: "::ffff:7f00:1"):
+            self.assertEqual(cw.decode("0000000000000000FFFF00000100007F:91A0"),
+                             ("::ffff:127.0.0.1", 0x91A0))
+            self.assertEqual(cw.decode("7F000001:0C38", "big"), ("127.0.0.1", 3128))
+
     def test_a_big_endian_host_reads_the_bytes_in_order(self) -> None:
         self.assertEqual(cw.decode("7F000001:0C38", "big"), ("127.0.0.1", 3128))
         self.assertEqual(cw.decode("00000000000000000000FFFF7F000001:0050", "big"),
@@ -607,6 +617,55 @@ class Watching(unittest.TestCase):
         self.assertEqual(s["watch"]["polls"], 1)
         self.assertFalse(s["watch"]["complete"])
 
+    def test_a_namespace_with_a_file_missing_is_a_gap(self) -> None:
+        """A kernel with no IPv6 has no tcp6: the namespace was never read, though its
+        processes are there."""
+        fake = FakeProc()
+        lab_tree(fake)
+
+        def no_tcp6(pid: int) -> Files:
+            raise FileNotFoundError("tcp6")
+
+        fake.open_netns = no_tcp6
+        s = self.summary(fake, expect_sandbox=False)
+        self.assertFalse(s["watch"]["complete"])
+        self.assertEqual((s["connections"], s["namespaces"]), ([], []))
+
+    def test_the_proxys_namespace_must_be_read(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        real = fake.open_netns
+        tries = []
+
+        def host_gone(pid: int) -> Files:
+            if fake.procs[pid]["ns"] == HOST:
+                tries.append(pid)
+                # The process ends as its files are opened.
+                fake.procs[pid]["ns"] = FileNotFoundError("gone")
+                raise FileNotFoundError("gone")
+            return real(pid)
+
+        fake.open_netns = host_gone
+        w = watch(fake)
+        w.poll()
+        s = w.stop()
+        self.assertTrue(tries)
+        self.assertFalse(s["watch"]["complete"])
+
+    def test_first_seen_counts_from_the_start_not_from_the_watchs_making(self) -> None:
+        fake = FakeProc()
+        lab_tree(fake)
+        times = [0.0, 5.0]
+
+        def clock() -> float:
+            # Made at 0, started at 5, and every poll after that at 5.25.
+            return times.pop(0) if times else 5.25
+
+        w = watch(fake, clock=clock, interval=60)
+        w.start()
+        s = w.stop()
+        self.assertEqual({c["first_seen_s"] for c in s["connections"]}, {0.25})
+
     def test_a_namespace_that_opens_on_a_later_poll_is_no_gap(self) -> None:
         fake = FakeProc()
         lab_tree(fake)
@@ -791,6 +850,8 @@ class RealProc(unittest.TestCase):
 
     def test_it_reads_a_childs_namespace_sockets_and_tables(self) -> None:
         import socket
+        if not Path("/proc/self/net/tcp6").exists():
+            self.skipTest("this kernel has no IPv6, so a namespace's files cannot all be held")
         proc = cw.ProcFS()
         server = socket.socket()
         server.bind(("127.0.0.1", 0))

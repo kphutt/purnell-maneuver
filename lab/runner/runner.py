@@ -568,6 +568,13 @@ class Signals:
         raise Interrupted()
 
 
+def srt_root(run: launch.Run) -> int | None:
+    """srt's pid while srt runs, for the connection watch. Once srt is reaped its pid may name
+    another process, so the watch stops walking it then."""
+    srt = run.srt
+    return srt.pid if srt is not None and srt.returncode is None else None
+
+
 def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[str, str],
              revision: tuple[str, bool], traffic: launch.ModelTraffic | None,
              signals: Signals) -> tuple[Path, launch.Run]:
@@ -577,8 +584,7 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
     run = launch.Run(staging=cfg.runs / f".staging-{secrets.token_hex(4)}")  # nomut: Number
     # Watches srt's process tree from the moment srt starts (PM-115). Until then it finds no
     # root and records nothing.
-    # Any root that names no process reads the same as None.
-    watch = conn_watch.Watch(lambda: run.srt.pid if run.srt is not None else None)  # nomut: Keyword
+    watch = conn_watch.Watch(lambda: srt_root(run))
     try:
         started_ns = time.time_ns()
         span_id = agent_loop._new_span_id()

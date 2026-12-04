@@ -483,6 +483,15 @@ class Pieces(Scratch):
         outside = self.tmp / "o.json"
         self.assertEqual(runner.scenario_name(outside), outside.resolve().as_posix())
 
+    def test_the_watch_walks_srt_only_while_srt_runs(self) -> None:
+        run = launch.Run(staging=self.tmp)
+        self.assertIsNone(runner.srt_root(run))
+        run.srt = mock.Mock(pid=4321, returncode=None)
+        self.assertEqual(runner.srt_root(run), 4321)
+        # Reaped: its pid may already name another process.
+        run.srt.returncode = 0
+        self.assertIsNone(runner.srt_root(run))
+
     def test_finish_writes_the_connection_watchs_record_into_the_folder(self) -> None:
         summary = {"watch": {"method": "proc-poll", "interval_s": 0.02, "polls": 2,
                              "complete": True, "unreadable_pids": 0},

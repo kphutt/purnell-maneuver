@@ -77,6 +77,10 @@ def decode(text: str, byteorder: str = sys.byteorder) -> Endpoint:
     if byteorder == "little":
         raw = b"".join(raw[i:i + 4][::-1] for i in range(0, len(raw), 4))
     ip = ipaddress.IPv4Address(raw) if len(raw) == 4 else ipaddress.IPv6Address(raw)
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        # Python before 3.13 writes a mapped address in hex (::ffff:7f00:1). One spelling
+        # keeps the record the same on every Python.
+        return f"::ffff:{ip.ipv4_mapped}", int(port, 16)
     return str(ip), int(port, 16)
 
 
@@ -316,6 +320,10 @@ class Watch:
                     self._nets[ns] = self._proc.open_netns(pid)
                     self._unopened.discard(ns)
                 except GONE:
+                    # The process ended, or a file is missing, such as tcp6 on a kernel with
+                    # no IPv6. Only the second leaves the namespace unread.
+                    if self._still_there(pid):
+                        self._unopened.add(ns)
                     continue
                 except PermissionError:
                     self._unopened.add(ns)
@@ -337,6 +345,13 @@ class Watch:
                 comm = None
             for inode in inodes:
                 self._owners[inode] = (pid, comm)
+
+    def _still_there(self, pid: int) -> bool:
+        try:
+            self._proc.netns(pid)
+        except (*GONE, PermissionError):
+            return False
+        return True
 
     def _between_programs(self, pid: int) -> bool:
         try:
@@ -380,6 +395,8 @@ class Watch:
             self._done.wait(self._interval)  # nomut: FuncCall (without it, the same polls, more often)
 
     def start(self) -> None:
+        # first_seen_s counts from here, not from when the watch was made.
+        self._start = self._clock()
         # The name and daemon flag only keep a stuck watch from holding the runner open.
         self._thread = threading.Thread(target=self._run, name="conn-watch", daemon=True)  # nomut: Keyword, String
         self._thread.start()
@@ -413,7 +430,8 @@ class Watch:
         connections = sorted((self._connection(e, listens) for e in self._seen.values()),
                              key=lambda c: (c["first_seen_s"], c["netns"], c["local"], c["remote"]))
         sandboxes = [n for n in namespaces if n["sandbox"]]
-        complete = (self._proxy_net is not None and not self._gap
+        complete = (self._proxy_net is not None and self._proxy_net in self._nets
+                    and not self._gap
                     and not any(self._blind.values()) and not self._unopened
                     and (bool(sandboxes) or not self._expect_sandbox))
         self._summary = {

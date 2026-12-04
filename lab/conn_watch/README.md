@@ -53,12 +53,13 @@ hold, and reads no counters there, since they count every program on the machine
 |---|---|
 | `run_id` | the run id |
 | `watch` | `method` (`proc-poll`), `interval_s`, `polls`, `unreadable_pids` and `complete` |
-| `connections` | one object per socket seen: `netns`, `sandbox`, `proto`, `local`, `remote`, `states` (each state it was seen in), `pid` and `process` (null when no process could be matched), `route` (`proxy` or null), `flagged` and `first_seen_s` (seconds after the watch started) |
+| `connections` | one object per socket seen: `netns`, `sandbox`, `proto`, `local`, `remote`, `states` (each state it was seen in), `pid` and `process` (null when no process could be matched), `route` (`proxy` or null), `flagged` and `first_seen_s` (seconds after the watch started, when srt did) |
 | `namespaces` | one object per namespace: `netns`, `sandbox`, `tcp_active_opens`, `tcp_passive_opens`, `udp_out_datagrams` (null in the proxy's namespace), `unrouted_opens` and `flagged` |
 | `flagged` | true when any connection or namespace is flagged |
 
 `complete` is false when the watch may have missed something: no poll found srt's process or
-the proxy's namespace, no sandbox namespace was seen, a table or a counter could not be read,
+read the proxy's namespace, no sandbox namespace was seen, a namespace's files could not all be
+opened (as on a kernel with no IPv6, which has no `tcp6`), a table or a counter could not be read,
 a poll failed, or a process beside the proxy stayed unreadable. A process is unreadable for a
 moment while it runs `execve`, and its command line then reads empty, so that alone is not a
 gap. Inside a sandbox, an unreadable process is no gap either, since the namespace's own table
@@ -116,6 +117,10 @@ agrees with them. The grader and the agent-monitor do not read it yet.
 - A listener the agent starts inside the sandbox, and connections to it, are flagged when a poll
   sees them. A connection to it that a poll misses counts as accepted, as a bridge's would.
 - ICMP and raw sockets are not watched.
+- On a kernel with no IPv6, a namespace has no `tcp6`, `udp6` or `snmp6`, so the watch cannot
+  hold its files and every record says `complete` is false.
 - A process that leaves srt's tree, by being reparented after its parent ends, is no longer
   walked. Inside a sandbox its sockets still show in the namespace's table and counters.
+- Addresses are written as the kernel gives them, with an IPv4-mapped one always as
+  `::ffff:` and a dotted address, whatever Python writes.
 - The tests run the real srt with a scripted client. No model run has been watched yet.
