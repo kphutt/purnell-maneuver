@@ -298,6 +298,14 @@ def _check_receivable(files: list[Path]) -> None:
                 raise CollectorError(f"{a} and {b} start with the same bytes, so the receiver would read only one of them")
 
 
+def _look(out: Path, log: Path) -> Counter:
+    """What the Collector has written so far; an output in a shape we do not know names its files."""
+    try:
+        return signature(_read_docs(out))
+    except CollectorError as e:
+        raise CollectorError(f"{e}; see {log} and {out}") from e
+
+
 def readback(command: list[str], files: list[Path], work: Path, timeout: float = 60, poll: float = 0.2) -> None:
     """Run the Collector over `files` and raise ReadbackMismatch unless it reads back what they say.
 
@@ -314,12 +322,12 @@ def readback(command: list[str], files: list[Path], work: Path, timeout: float =
         proc = subprocess.Popen([*command, "--config", str(config)], stdout=logfile, stderr=subprocess.STDOUT)
         deadline = time.monotonic() + timeout
         try:
-            while proc.poll() is None and time.monotonic() < deadline and signature(_read_docs(out)) != want:
+            while proc.poll() is None and time.monotonic() < deadline and _look(out, log) != want:
                 time.sleep(poll)
         finally:
             proc.kill()
             proc.wait()
-    got = signature(_read_docs(out))
+    got = _look(out, log)
     if got != want:
         raise ReadbackMismatch(
             f"the Collector read back {sum(got.values())} entries, the files hold {sum(want.values())}, "
@@ -347,10 +355,9 @@ def main(
         work = Path(tempfile.mkdtemp(prefix="otel-readback-"))
         try:
             readback([str(binary)], [Path(f) for f in files], work)
-        except ReadbackMismatch:
-            raise  # keep `work`: the message names its log and output
         except BaseException:
-            shutil.rmtree(work, ignore_errors=True)
+            if not (work / "collector.log").exists():
+                shutil.rmtree(work, ignore_errors=True)  # refused before the Collector started
             raise
         shutil.rmtree(work)
         print(f"the pinned Collector {VERSION} read back {len(files)} file(s) unchanged")

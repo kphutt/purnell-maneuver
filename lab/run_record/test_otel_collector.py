@@ -365,7 +365,11 @@ class Cli(Tmp):
             self.run_cli(["readback", "a.jsonl"], **kw)
         passed = rb.call_args[0][2]
         self.assertFalse(passed.exists())
-        with mock.patch.object(oc, "readback", side_effect=oc.ReadbackMismatch("differ")) as rb:
+        def ran_then_differed(command, files, work):
+            (work / "collector.log").write_text("log", encoding="utf-8")
+            raise oc.ReadbackMismatch("differ")
+
+        with mock.patch.object(oc, "readback", side_effect=ran_then_differed) as rb:
             self.run_cli(["readback", "a.jsonl"], **kw)
         failed = rb.call_args[0][2]
         try:
@@ -378,13 +382,30 @@ class Cli(Tmp):
         kw = self.fetch_kw()
         self.run_cli(["fetch"], **kw)
         for error in (oc.CollectorError("refused"), KeyboardInterrupt()):
-            with self.subTest(error=type(error).__name__), mock.patch.object(oc, "readback", side_effect=error) as rb,                     mock.patch("shutil.rmtree", wraps=shutil.rmtree) as rmtree:
+            with self.subTest(error=type(error).__name__),                     mock.patch.object(oc, "readback", side_effect=error) as rb,                     mock.patch("shutil.rmtree", wraps=shutil.rmtree) as rmtree:
                 try:
                     self.run_cli(["readback", "a.jsonl"], **kw)
                 except KeyboardInterrupt:
                     pass
             self.assertFalse(rb.call_args[0][2].exists())
             rmtree.assert_called_once_with(rb.call_args[0][2], ignore_errors=True)
+
+    def test_a_failure_after_the_collector_ran_keeps_its_folder(self) -> None:
+        kw = self.fetch_kw()
+        self.run_cli(["fetch"], **kw)
+
+        def ran_then_failed(command, files, work):
+            (work / "collector.log").write_text("log", encoding="utf-8")
+            raise oc.CollectorError("odd output")
+
+        with mock.patch.object(oc, "readback", side_effect=ran_then_failed) as rb:
+            code, _, err = self.run_cli(["readback", "a.jsonl"], **kw)
+        work = rb.call_args[0][2]
+        try:
+            self.assertEqual((code, err), (1, "error: odd output" + chr(10)))
+            self.assertTrue((work / "collector.log").is_file())
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
 
     def test_an_otlp_shape_error_exits_1_with_an_error_line(self) -> None:
         kw = self.fetch_kw()
@@ -583,6 +604,8 @@ mode = os.environ["FAKE_MODE"]
 lines = [l for f in inputs for l in open(f, encoding="utf-8").read().split(chr(10)) if l.strip()]
 if mode == "exit":
     sys.exit(3)
+if mode == "metrics":
+    lines = ['{"resourceMetrics": []}']
 if mode == "drop":
     lines = lines[:-1]
 if mode == "extra":
@@ -800,6 +823,15 @@ class Readback(Tmp):
                     oc.readback([sys.executable, str(self.fake)], [raw], self.work, timeout=6, poll=0.05)
                 self.assertEqual(oc._read_docs(self.work / "out.jsonl"), [doc])
                 self.procs.clear()
+
+    def test_output_in_a_shape_we_do_not_know_names_the_log_and_output(self) -> None:
+        with self.assertRaises(oc.CollectorError) as ctx:
+            self.run_readback("metrics", timeout=10)
+        self.assertEqual(
+            str(ctx.exception),
+            "not a traces or logs document: ['resourceMetrics']; "
+            f"see {self.work / 'collector.log'} and {self.work / 'out.jsonl'}")
+        self.assert_stopped()
 
     def test_the_defaults(self) -> None:
         params = inspect.signature(oc.readback).parameters
