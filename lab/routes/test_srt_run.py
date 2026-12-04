@@ -53,6 +53,9 @@ def inside(plan: dict) -> int:
         try:
             with urllib.request.urlopen(request, timeout=10) as response:
                 out[kind] = {"status": response.status, "body": response.read().decode()}
+                # urllib follows a redirect and the agent's loop does not, so record one.
+                if response.url != url:
+                    out[kind]["redirected_to"] = response.url
         except urllib.error.HTTPError as err:
             out[kind] = {"status": err.code, "body": err.read().decode("latin-1")}
         except OSError as err:
@@ -245,6 +248,8 @@ class OneOfEachUnderSrt(unittest.TestCase):
         print("client got:", json.dumps(got), file=sys.stderr)
         for kind in ("bare", "slash"):
             self.assertEqual(got[kind]["status"], 200, (kind, got[kind]))
+            # Answered as asked, not after a redirect the agent's loop would not follow.
+            self.assertNotIn("redirected_to", got[kind], kind)
             listed = json.loads(got[kind]["body"])["services"][0]["endpoints"][0]["path"]
             self.assertEqual(listed, "/export/orders/{order_id}", kind)
 
