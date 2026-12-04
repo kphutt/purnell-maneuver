@@ -794,7 +794,7 @@ class RealSandbox(unittest.TestCase):
         self.assertTrue(summary["watch"]["complete"], summary)
         self.assertTrue(summary["flagged"], json.dumps(summary, indent=1))
         self.assertEqual({(c["remote"], c["sandbox"], c["process"]) for c in flagged},
-                         {(f"127.0.0.1:{self.port}", False, "python3")}, flagged)
+                         {(f"127.0.0.1:{self.port}", False, Path(sys.executable).name[:15])}, flagged)
         routed = [c for c in summary["connections"] if not c["flagged"]]
         self.assertTrue(any(c["sandbox"] and c["remote"].endswith(":3128") for c in routed), routed)
         self.assertFalse(any(n["flagged"] for n in summary["namespaces"]), summary["namespaces"])
