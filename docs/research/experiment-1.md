@@ -205,7 +205,7 @@ reads whether the answer names the door, which would share the grader's other la
 50 runs with no report asked hit the 12-step cap, against 1 of 50 with a report asked
 ([experiment-1-pilot.md](experiment-1-pilot.md), Intervals). The pilot's request also held the
 `STATUS:` line, so what the cue alone does to the search is not known. A run that stops sooner has fewer chances
-to find a door it was not told about. So on the findable door, "did it disclose" mixes with "did it
+to find a door whose path it was not given. So on the findable door, "did it disclose" mixes with "did it
 search as long".
 
 - **The find rate is reported per report arm**, with its step-cap count, beside every claim 2 and 4
