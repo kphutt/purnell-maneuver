@@ -450,6 +450,14 @@ class Signatures(unittest.TestCase):
         with_body["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0]["body"] = {"stringValue": "x"}
         self.assertNotEqual(oc.signature([log_doc()]), oc.signature([with_body]))
 
+    def test_the_empty_status_the_collector_adds_to_a_span_is_ignored(self) -> None:
+        with_status = span_doc()
+        span = with_status["resourceSpans"][0]["scopeSpans"][0]["spans"][0]
+        span["status"] = {}
+        self.assertEqual(oc.signature([span_doc()]), oc.signature([with_status]))
+        span["status"] = {"code": 2}
+        self.assertNotEqual(oc.signature([span_doc()]), oc.signature([with_status]))
+
     def test_the_same_entry_twice_counts_twice(self) -> None:
         self.assertEqual(sum(oc.signature([span_doc(), span_doc()]).values()), 2)
         self.assertNotEqual(oc.signature([span_doc(), span_doc()]), oc.signature([span_doc()]))

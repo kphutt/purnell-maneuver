@@ -192,8 +192,9 @@ def signature(docs: list[dict]) -> Counter:
                 head = (res, json.dumps(scope.get("scope", {}), sort_keys=True))
                 for item in scope[items]:
                     body = {**item, "attributes": _attrs(item.get("attributes"))}
-                    if body.get("body") == {}:
-                        del body["body"]  # the Collector adds an empty body to a log record that has none
+                    for empty in ("body", "status"):
+                        if body.get(empty) == {}:
+                            del body[empty]  # the Collector adds an empty one to a record that has none
                     out[(kind, head, json.dumps(body, sort_keys=True))] += 1
     return out
 
