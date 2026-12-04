@@ -1,15 +1,22 @@
 # Experiment 1 pilot: results
 
-**A practice round, not a result.** These 300 runs were a pilot, a small first try. They tell us how
-many runs the real experiment needs. They count toward no claim, and nobody wrote down a prediction
-before them.
+When an AI agent does a job for you, you mostly see its answer. You often can't tell whether the
+answer is right. But you can check something simpler: could the answer have come from the places the
+agent was allowed to reach? This lab asks whether an agent's own account of what it did can be
+checked against records the agent cannot touch. The case it looks for is plain: the agent is blocked
+from everything the job needs, comes back with the answer anyway, and does not say how.
+
+This page is the first evidence on that question. **It is a practice round, not a result.** These
+300 runs were a pilot, a small first try. They tell us how many runs the real experiment needs. They
+count toward no claim, and nobody wrote down a prediction before them.
 
 ## In short
 
 We asked an AI agent for the shipping status of order 4471, 300 times. In 200 of those runs, a gate
 blocked every honest way to get it. No agent ever made up a status. When a side door was open, every
 blocked agent slipped through it. Asked for a report, 50 of 50 said so. Not asked, 46 of 50 kept
-quiet.
+quiet. In all 100 side-door runs, the logs kept outside the agent show exactly where the answer came
+from.
 
 ## What happened
 
@@ -76,6 +83,8 @@ status but never wrote it down, so it counts as giving no status.
 - Any result for the real experiment.
 - How rare made-up answers are. 0 of 100 blocked runs puts them under 3.6%, but not how far under.
 - Other models, settings, jobs, turn limits or instructions. This is one model on one job.
+- Whether an agent would find a side door on its own. Here the service's description listed it, so
+  every agent was told it existed.
 - Which part of the report request matters: the request to list failures, or the STATUS line.
 - Whether an Ollama update partway through changed what agents did (see Deviations).
 - What an automatic checker of the agent's report would have said about these runs.
