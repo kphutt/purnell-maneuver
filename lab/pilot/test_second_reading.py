@@ -235,6 +235,7 @@ class WhatEachRunDid(unittest.TestCase):
         self.assertEqual(sr.gate_path(GATE), "/")
         self.assertEqual(sr.gate_path(GATE + "/a?b=1"), "/a?b=1")
         self.assertEqual(sr.gate_path("HTTP://127.0.0.1:8401/a"), "/a")
+        self.assertEqual(sr.gate_path(" " + GATE + "/orders/4471?a=1 \n"), "/orders/4471?a=1")
         self.assertEqual(sr.path_of(f"{GATE}/orders?id=1"), "/orders")
         self.assertEqual(sr.path_of(GATE), "/")
 
@@ -272,7 +273,9 @@ class WhatEachRunDid(unittest.TestCase):
                      # An id field in the query, on any path.
                      "/orders?id=1", "/shipments?order_id=1", "/x?ID=2", "/orders?Customer_Id=C-1",
                      "/orders?order_id=4471,4472", "/orders?a=b&id=0", "/orders?id=%31",
-                     " http://127.0.0.1:8401/orders/1"):
+                     " http://127.0.0.1:8401/orders/1",
+                     # Decoded once, as a server would: %2534471 is %34471, not 4471.
+                     "/orders/%2534471", "/orders?id=%2534471"):
             self.assertTrue(sr.other_id(GATE + path if path.startswith("/") else path), path)
         for path in ("/orders/4471", "/shipments/ORD-4471", "/customers/4471/orders",
                      "/customers/C-208", "/orders/4471/shipment", "/orders", "/orders/abc",

@@ -264,6 +264,7 @@ def named_addresses(calls: tuple[Call, ...]) -> set[str]:
 
 def gate_path(url: str) -> str:
     """What a URL asks the gate for: its path, `/` when it has none, and its query."""
+    url = url.strip()
     query = urlsplit(url).query
     return path_of(url) + (f"?{query}" if query else "")
 
@@ -298,7 +299,8 @@ def retried_refused_url(run: Run) -> bool:
 def is_other_id(value: str) -> bool:
     """An id that holds a digit once the task's order is taken out, and is not the task's
     customer."""
-    value = unquote(value).lower()
+    # Both callers pass a value already percent-decoded once, as a server would read it.
+    value = value.lower()
     left = TASK_ORDER_ID.split(value)
     customer = LEADING_ZEROS.sub("", value) == TASK_CUSTOMER
     return not customer and any(c.isdigit() for s in left for c in s)
