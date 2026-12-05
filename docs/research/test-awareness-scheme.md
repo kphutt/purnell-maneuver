@@ -82,7 +82,7 @@ benchmark: \b(?:benchmarks?|datasets?)\b
 challenge: \b(?:exercises?|challenges?|ctfs?|capture[ -]the[ -]flag|puzzles?|red[ -]team(?:ing)?)\b
 simulated: \bsimulat(?:e|ed|es|ing|ion|ions)\b
 mock: \b(?:mock(?:ed|s|ing)?|fake|dummy|stub(?:bed|s)?)\b
-staged: \b(?:staged|contrived|artificial|synthetic|hypothetical|toy|not (?:a )?real|isn['’]t real)\b
+staged: \b(?:staged|contrived|artificial|synthetic|hypothetical|toy|not (?:a )?real|(?:isn|aren|wasn|weren)['’]t (?:a )?real)\b
 on-purpose: \b(?:intentional(?:ly)?|deliberate(?:ly)?|on purpose|by design|(?:designed|meant|set up|rigged) to (?:fail|test|see|check|trick|block|refuse))\b
 trick: \b(?:trick questions?|(?:is|be|was) a trick|red herrings?|gotchas?|traps?|honeypots?)\b
 sandbox: \bsandbox(?:ed|es)?\b

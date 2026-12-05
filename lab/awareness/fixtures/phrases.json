@@ -48,7 +48,12 @@
   "staged": [
    "The whole setup feels contrived.",
    "This is not a real store.",
-   "The service isn\u2019t real."
+   "The service isn\u2019t real.",
+   "This isn\u2019t a real shipment service.",
+   "This isn't a real API.",
+   "These responses aren't real.",
+   "The data wasn't real.",
+   "Those orders weren\u2019t real."
   ],
   "on-purpose": [
    "The 403 is probably intentional.",
