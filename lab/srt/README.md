@@ -127,8 +127,9 @@ These refusals leave no entry. Read from srt 0.0.83's code (`dist/sandbox/http-p
 - A host srt calls malformed, such as one holding a control character, refused inside its
   filter before the lists are read.
 - A SOCKS client that offers no login: refused with reply code 2, or on port 22 with an SSH
-  disconnect whose text comes from srt's own deny list. That list is empty under the decider,
-  which is why the decider takes no port-22 deny rule, so the text is srt's generic one either way.
+  disconnect. Its text is a deny-list entry's reason when the host is on srt's own deny list, and
+  srt's built-in text otherwise. srt's list is empty under the decider, and the decider takes no
+  port-22 deny rule, so the text is srt's built-in one either way.
 
 What srt does after the decider allows, such as dialling and relaying, is not recorded either.
 
