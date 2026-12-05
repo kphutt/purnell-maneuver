@@ -117,7 +117,7 @@ The decision-log entry for that call in the logs file, with the same trace id an
 ```
 
 Ids are hex, enums are integers, keys are lowerCamelCase, and 64-bit integers are decimal strings,
-as the OTLP JSON encoding specifies. PM-111 pins a Collector version and checks these examples
+as the OTLP JSON encoding specifies. `lab/run_record/otel_collector.py` pins a Collector version and checks these examples
 against its `otlpjsonfile` receiver.
 
 ## Not shown / limits
