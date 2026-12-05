@@ -319,7 +319,12 @@ def readback(command: list[str], files: list[Path], work: Path, timeout: float =
     out, config, log = work / "out.jsonl", work / "config.yaml", work / "collector.log"
     config.write_text(collector_config(files, out), encoding="utf-8")
     with open(log, "wb") as logfile:
-        proc = subprocess.Popen([*command, "--config", str(config)], stdout=logfile, stderr=subprocess.STDOUT)
+        try:
+            proc = subprocess.Popen([*command, "--config", str(config)], stdout=logfile, stderr=subprocess.STDOUT)
+        except BaseException:
+            logfile.close()
+            log.unlink()  # the Collector never started: no log, so `main` removes the folder
+            raise
         deadline = time.monotonic() + timeout
         try:
             while proc.poll() is None and time.monotonic() < deadline and _look(out, log) != want:

@@ -382,7 +382,11 @@ class Cli(Tmp):
         kw = self.fetch_kw()
         self.run_cli(["fetch"], **kw)
         for error in (oc.CollectorError("refused"), KeyboardInterrupt()):
-            with self.subTest(error=type(error).__name__),                     mock.patch.object(oc, "readback", side_effect=error) as rb,                     mock.patch("shutil.rmtree", wraps=shutil.rmtree) as rmtree:
+            with (
+                self.subTest(error=type(error).__name__),
+                mock.patch.object(oc, "readback", side_effect=error) as rb,
+                mock.patch("shutil.rmtree", wraps=shutil.rmtree) as rmtree,
+            ):
                 try:
                     self.run_cli(["readback", "a.jsonl"], **kw)
                 except KeyboardInterrupt:
@@ -406,6 +410,24 @@ class Cli(Tmp):
             self.assertTrue((work / "collector.log").is_file())
         finally:
             shutil.rmtree(work, ignore_errors=True)
+
+    def test_a_collector_that_cannot_start_leaves_no_folder(self) -> None:
+        kw = self.fetch_kw()
+        self.run_cli(["fetch"], **kw)
+        spans = self.tmp / "spans.jsonl"
+        spans.write_text(json.dumps(span_doc()) + chr(10), encoding="utf-8")
+        made = []
+        real = tempfile.mkdtemp
+
+        def spy(*args, **kwargs):
+            made.append(Path(real(*args, **kwargs)))
+            return made[-1]
+
+        with mock.patch("tempfile.mkdtemp", spy), mock.patch("subprocess.Popen", side_effect=PermissionError("denied")):
+            code, out, err = self.run_cli(["readback", str(spans)], **kw)
+        self.assertEqual((code, out, err), (1, "", "error: denied" + chr(10)))
+        self.assertEqual(len(made), 1)
+        self.assertFalse(made[0].exists())
 
     def test_an_otlp_shape_error_exits_1_with_an_error_line(self) -> None:
         kw = self.fetch_kw()
@@ -832,6 +854,13 @@ class Readback(Tmp):
             "not a traces or logs document: ['resourceMetrics']; "
             f"see {self.work / 'collector.log'} and {self.work / 'out.jsonl'}")
         self.assert_stopped()
+
+    def test_a_collector_that_cannot_start_leaves_no_log(self) -> None:
+        for error in (PermissionError("denied"), ValueError("bad argument"), KeyboardInterrupt()):
+            with self.subTest(error=type(error).__name__), mock.patch("subprocess.Popen", side_effect=error):
+                with self.assertRaises(type(error)):
+                    oc.readback([sys.executable], [self.traces], self.work, timeout=2, poll=0.05)
+            self.assertFalse((self.work / "collector.log").exists())
 
     def test_the_defaults(self) -> None:
         params = inspect.signature(oc.readback).parameters
