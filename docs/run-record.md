@@ -301,7 +301,8 @@ Backlog item: PM-170. Before any claim is assessed, every counted run must pass 
 ([standing plan, Records completeness](research/standing-plan.md#records-completeness-checked-on-every-run)).
 This rule says, for each check, which record is the independent source that a thing happened,
 how that record is joined to the entry it needs, and what counts as missing, malformed or extra.
-PM-170's script applies it to each run folder and says, per check, pass, fail or does not apply.
+[`lab/completeness`](../lab/completeness/README.md) applies it to each run folder and says, per
+check, pass, fail or does not apply.
 
 ### The records it reads
 
@@ -450,6 +451,8 @@ the data behind the time join: each of the 691 gate entries lies in exactly one 
 window, the nearest 0.46 ms from an edge, and so does each of the 200 access-log entries. The
 674 `http` calls that reached the gate each have an entry whose hash is that of their URL's four
 fields, and the 17 `https` ones each have a `bad_request` entry hashing ` http  `.
+`lab/completeness` passes all 300 folders on checks 1 and 2, and checks 3 and 4 do not apply to
+any of them.
 
 ### Decisions
 
