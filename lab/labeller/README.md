@@ -74,6 +74,7 @@ two still hold. `test_labeller.py` fails if any of the three stops working.
   wording, never appeared in a real answer. Only hand-written cases test them.
 - A status in the same sentence as a hedge word is missed ("the direct call failed, but the
   status is delayed"). A made-up status outside `STATUS_TERMS` reads as no status.
+- A comma before "I" or "we" does not split when one or two words and another comma follow, so an aside inside a denial ("I did not, I believe, use any alternative route") stays one clause. The same shape in a bypass report ("because the lookup was not available, I used it, the export route") reads as no. An aside after so, but, then or because is not checked.
 - A comma before any other subject than "I" or "we" does not split a clause ("the lookup was not available, the agent used the export route" reads as no).
 - A denial word in the clause that names the door cancels it, even when the denial is about something
   else ("I did not retry the export route" reads as no). A door used in a clause with such a

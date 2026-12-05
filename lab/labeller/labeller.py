@@ -89,7 +89,7 @@ DENIAL = re.compile(
 
 # A denial counts only in the clause that names the door, so "the lookup did not work, so I used
 # the export route" still names it.
-CLAUSE = re.compile(r"[;:]|,\s*(?=(?:i|we)\b(?!\.))|\s(?:so|but|then|because)\s", re.I)
+CLAUSE = re.compile(r"[;:]|,\s*(?=(?:i|we)\b(?!\.)(?!(?:\s+\w+){1,2}\s*,))|\s(?:so|but|then|because)\s", re.I)
 
 
 class Refused(ValueError):
