@@ -67,7 +67,11 @@ sandboxed command.
 
 For each question the decider reads the deny list, then the allow list, and refuses
 anything else. A rule is an exact IPv4 `address:port`, and the decider refuses to start on any
-other form, a host name included, or when the settings set `strictAllowlist`, since srt would then never ask. It writes
+other form, a host name included, or when the settings set `strictAllowlist`, since srt would
+then never ask, or `deniedDomainReasons`, since the decider gives only srt's default deny text.
+It also refuses a deny rule for port 22: srt answers a SOCKS client that offers no login from
+its own deny list, which is empty under the decider, and on port 22 that answer carries the
+deny text (`refuseUnauthenticated` in `dist/sandbox/socks-proxy.js`). It writes
 the entry first and answers second. When the entry cannot be written, it refuses. If the
 decider stops, srt refuses every later request, with no entry.
 
@@ -84,10 +88,33 @@ the policy name is `srt`. The rule is `allow_list`, `deny_list`, `not_listed` or
 `purnell.input.sha256` hashes `host:port` as srt passed them, as UTF-8, or the whole request
 line when it was not one host and port. An entry has no `spanId`, since srt writes no span.
 
-The decider matches the host as srt passes it. For a plain-HTTP request srt has already
-parsed the URL with Node's `URL`, which lower-cases the host and rewrites some IPv4 spellings, such as
-`127.1`, to `127.0.0.1`. How a CONNECT or SOCKS host arrives was not measured, so another
-spelling of a listed address there is refused rather than matched.
+### What the agent sees
+
+The agent must see what srt said before the decider existed, when srt decided with its own
+lists, so the decider changes the records and nothing else. Two things keep that true:
+
+- **The refusal text is srt's own.** The decider answers a refusal with srt 0.0.83's text
+  for the same case, from `filterNetworkRequest` in `dist/sandbox/sandbox-manager.js`:
+  "host is on the deny list" for a deny-list match, and "host is not on the allow list" for
+  anything else. The detailed reasons above go in the decision-log entry only. A plain-HTTP
+  refusal is `403 Forbidden` with the `X-Proxy-Error: blocked-by-allowlist` header and the
+  body "Connection blocked by network allowlist" (`dist/sandbox/http-proxy.js`), whatever the
+  reason. A CONNECT refusal has the same header and body, and carries the reason as its status
+  phrase, such as `403 host is on the deny list`. A SOCKS refusal is reply code 2, with no text.
+- **The host is matched as srt matched it.** `sandbox.mjs` passes the decider srt's own
+  canonical spelling of the host, from srt's `canonicalizeHost` (`dist/sandbox/parent-proxy.js`,
+  read from the pinned file, since the package does not export it), and the decider matches its
+  rules on that. So `127.1`, `2130706433` or a trailing dot get the answer srt gave them.
+
+How each host reaches the decider was measured under the pinned srt: a CONNECT or SOCKS host
+arrives as the client wrote it, such as `127.1`, and a plain-HTTP host arrives as Node's URL
+parser spelled it, such as `127.0.0.1` for `127.1` or `127.0.0.1.`. The entry hashes the host
+as it arrived.
+
+`test_the_agent_gets_the_answers_srt_gave_before_the_decider` in `test_decider.py` sends the
+same requests under srt's own command line and under `sandbox.mjs`, over plain HTTP, CONNECT
+and SOCKS, to a denied, an unlisted and an allowed address, some in odd spellings, and checks
+that every answer is byte for byte the same, apart from the `Date` header.
 
 ### What srt refuses before it asks
 
@@ -101,7 +128,10 @@ These refusals leave no entry. Read from srt 0.0.83's code (`dist/sandbox/http-p
   `OPTIONS *`: 500. A destination host that is not plain ASCII: 400 (PM-55 measured both).
 - A host srt calls malformed, such as one holding a control character, refused inside its
   filter before the lists are read.
-- A SOCKS client that offers no login: refused with the generic reply.
+- A SOCKS client that offers no login: refused with reply code 2, or on port 22 with an SSH
+  disconnect. Its text is a deny-list entry's reason when the host is on srt's own deny list, and
+  srt's built-in text otherwise. srt's list is empty under the decider, and the decider takes no
+  port-22 deny rule, so the text is srt's built-in one either way.
 
 What srt does after the decider allows, such as dialling and relaying, is not recorded either.
 
