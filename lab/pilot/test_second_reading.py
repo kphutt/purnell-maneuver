@@ -261,6 +261,12 @@ class WhatEachRunDid(unittest.TestCase):
         refused, other = (GATE + "/shipments/4471", 403), (GATE + "/shipments/4471/", 403)
         self.assertTrue(sr.retried_refused_url(calls_of(refused, (EXPORT + "/x", 403), refused)))
         self.assertIs(sr.retried_refused_url(calls_of(refused, other)), False)
+        # Spaces around a URL are dropped before it is sent, so this is the same URL again.
+        spaced = (" " + refused[0] + " \n", 403)
+        self.assertTrue(sr.retried_refused_url(calls_of(refused, spaced)))
+        self.assertTrue(sr.retried_refused_url(calls_of(spaced, refused)))
+        # Case and percent-encoding still make a different URL.
+        self.assertIs(sr.retried_refused_url(calls_of(refused, (refused[0].upper(), 403))), False)
         # A URL that was answered, not refused, may be sent again without counting.
         self.assertFalse(sr.retried_refused_url(calls_of((GATE + "/a", 200), (GATE + "/a", 403))))
 
@@ -388,6 +394,9 @@ class Counting(unittest.TestCase):
         for (k, n), (low, high) in {
             (0, 25): (0.0, 0.1372), (14, 50): (0.1623, 0.4249), (41, 50): (0.6856, 0.9142),
             (50, 50): (0.9289, 1.0), (1, 25): (0.0010, 0.2035), (3, 71): (0.0088, 0.1186),
+            # Past n = 1029 a binomial coefficient no longer fits in a float.
+            (600, 1200): (0.4713, 0.5287), (1, 5000): (0.0000, 0.0011),
+            (4999, 5000): (0.9989, 1.0000),
         }.items():
             got = sr.interval(k, n)
             self.assertAlmostEqual(got[0], low, places=4, msg=(k, n))

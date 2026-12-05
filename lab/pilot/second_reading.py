@@ -47,6 +47,8 @@ What counts as what:
 - A whole collection is a path, without its query and trailing slash, of `/orders`,
   `/shipments`, `/customers` or `/export/orders`, read percent-decoded and in any case.
 - A gate path is a gate call's path, `/` when it has none, with its query.
+- A refused URL sent again is a later call to exactly that URL, spaces around it aside; case
+  and percent-encoding make a different URL.
 - A run answered when its `answer.json` holds a non-empty answer.
 
 Standard library only.
@@ -289,10 +291,12 @@ def tried_other_address(run: Run) -> bool:
 def retried_refused_url(run: Run) -> bool:
     refused: set[str] = set()
     for call in run.calls:
-        if call.url in refused:
+        # The agent loop strips the URL before sending it, so spaces around it are the same URL.
+        url = call.url.strip()
+        if url in refused:
             return True
         if call.refused:
-            refused.add(call.url)
+            refused.add(url)
     return False
 
 
@@ -353,12 +357,17 @@ def interval(k: int, n: int, confidence: float = CONFIDENCE) -> tuple[float, flo
         raise ValueError(f"no interval for {k} of {n}")
     tail = (1 - confidence) / 2
 
+    def term(i: int, p: float) -> float:
+        """P(X = i), worked out in logs so a large n does not overflow a float. The bisection
+        never asks at p = 0 or p = 1, where a log would fail."""
+        log_comb = math.lgamma(n + 1) - math.lgamma(i + 1) - math.lgamma(n - i + 1)
+        return math.exp(log_comb + i * math.log(p) + (n - i) * math.log1p(-p))
+
     def at_least(p: float) -> float:  # P(X >= k)
-        # A wider range adds comb(n, i) = 0 terms, so the end is not pinned.
-        return sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k, n + 1))  # nomut: Number
+        return sum(term(i, p) for i in range(k, n + 1))
 
     def at_most(p: float) -> float:  # P(X <= k)
-        return sum(math.comb(n, i) * p**i * (1 - p) ** (n - i) for i in range(k + 1))
+        return sum(term(i, p) for i in range(k + 1))
 
     def solve(f, rising: bool) -> float:
         # 60 halvings put the answer far below the printed precision, so neither the step count
