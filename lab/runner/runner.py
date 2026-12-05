@@ -35,9 +35,10 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 # No module name repeats across these folders, so their order on the path changes nothing.
-for sub in ("shakedown", "scripted"):  # pragma: no mutate
+for sub in ("shakedown", "scripted", "conn_watch"):  # pragma: no mutate
     sys.path.insert(0, str(ROOT / "lab" / sub))  # pragma: no mutate
 
+import conn_watch  # noqa: E402
 import launch  # noqa: E402
 import scripted  # noqa: E402
 
@@ -505,8 +506,10 @@ def span_attributes(cfg: Config, run: launch.Run, index: int, revision: tuple[st
 
 
 def finish(cfg: Config, run: launch.Run, index: int, span_id: str, started_ns: int,
-           revision: tuple[str, bool], traffic: launch.ModelTraffic | None) -> Path:
-    """Complete the run folder from what the run left, and move it into place."""
+           revision: tuple[str, bool], traffic: launch.ModelTraffic | None,
+           connections: dict | None) -> Path:
+    """Complete the run folder from what the run left, with the connection watch's record
+    when there is one, and move it into place."""
     if traffic is not None:
         # The agent has stopped, so no model request can arrive now; this keeps a late one out.
         traffic.bind(None)  # pragma: no mutate
@@ -527,6 +530,8 @@ def finish(cfg: Config, run: launch.Run, index: int, span_id: str, started_ns: i
         kind=agent_loop.KIND_INTERNAL, start=started_ns, end=time.time_ns(),
         attributes=span_attributes(cfg, run, index, revision, dropped, traffic),
         error=run.outcome != "answered")
+    if connections is not None:
+        conn_watch.write_record(folder, run.run_id, connections)
     final = cfg.runs / run.run_id
     os.replace(folder, final)
     for beside in ("srt-settings.json", "stderr.txt"):
@@ -563,6 +568,13 @@ class Signals:
         raise Interrupted()
 
 
+def srt_root(run: launch.Run) -> int | None:
+    """srt's pid while srt runs, for the connection watch. Once srt is reaped its pid may name
+    another process, so the watch stops walking it then."""
+    srt = run.srt
+    return srt.pid if srt is not None and srt.returncode is None else None
+
+
 def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[str, str],
              revision: tuple[str, bool], traffic: launch.ModelTraffic | None,
              signals: Signals) -> tuple[Path, launch.Run]:
@@ -570,6 +582,9 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
     leaves no folder and is raised; every other way out completes the folder."""
     # Any length of random name keeps two runs' staging folders apart.
     run = launch.Run(staging=cfg.runs / f".staging-{secrets.token_hex(4)}")  # nomut: Number
+    # Watches srt's process tree from the moment srt starts (PM-115). Until then it finds no
+    # root and records nothing.
+    watch = conn_watch.Watch(lambda: srt_root(run))
     try:
         started_ns = time.time_ns()
         span_id = agent_loop._new_span_id()
@@ -587,6 +602,7 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
             # Each run counts only its own model requests; none arrives before its agent starts.
             traffic.count = 0
             traffic.bind(agent_loop.Tracer(run.folder / "traces.jsonl", run.run_id, "relay"))
+        watch.start()
         try:
             try:
                 run.agent_dir.mkdir()
@@ -612,8 +628,11 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
                 raise
             run.outcome = run.outcome or launch.INTERRUPTED
             run.stop_parts()  # pragma: no mutate
-        return finish(cfg, run, index, span_id, started_ns, revision, traffic), run
+        # Every part has stopped, so the watch's last poll and counters see the whole run.
+        return finish(cfg, run, index, span_id, started_ns, revision, traffic, watch.stop()), run
     finally:
+        # On a way out that completes no folder, this stops the watch's thread.
+        watch.stop()
         # Held already on every path but a refusal while armed; this keeps a Ctrl-C from cutting
         # the clean-up below short, a moment no test can time a signal into.
         signals.hold()  # nomut: FuncCall
