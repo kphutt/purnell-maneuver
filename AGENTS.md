@@ -226,10 +226,10 @@ Closes: PM-5
 - **One line:** what this is, in plain English.
 - **Bullets:** what the commit does.
 - **`Closes:`** (with a colon): the backlog items it finishes, comma-separated, or `none, <reason>`
-  (a bare `none` is refused; the reason goes on the same line). It is the last paragraph of the
-  PR body's visible part, so git's trailer parser reads it.
-  `Closes #NNN` (no colon) closes a GitHub issue, on its own line.
-- A next step never goes in a commit message: it becomes an issue, or a backlog row.
+  (the merge step refuses a bare `none`; the reason goes on the same line). It is the last
+  paragraph of the PR body, below any folded section, so git's trailer parser reads it.
+  `Closes #NNN` (no colon) closes a GitHub issue. Put it in its own paragraph above the
+  `Closes:` line: in the same paragraph, git reads no trailer at all.
 
 This repo has no tagged releases. To point at an exact state, link to its commit.
 
