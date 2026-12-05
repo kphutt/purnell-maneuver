@@ -225,7 +225,9 @@ Closes: PM-5
 - **Title:** `type(scope): summary` in the imperative mood.
 - **One line:** what this is, in plain English.
 - **Bullets:** what the commit does.
-- **`Closes:`** (with a colon): the backlog items it finishes, comma-separated, or `none`.
+- **`Closes:`** (with a colon): the backlog items it finishes, comma-separated, or `none, <reason>`
+  (a bare `none` is refused; the reason goes on the same line). It is the last paragraph of the
+  PR body's visible part, so git's trailer parser reads it.
   `Closes #NNN` (no colon) closes a GitHub issue, on its own line.
 - A next step never goes in a commit message: it becomes an issue, or a backlog row.
 
