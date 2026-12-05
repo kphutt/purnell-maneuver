@@ -64,7 +64,7 @@ access-log, which only the lab has, to the third live view.
 |---|---|---|---|
 | Baseline live view | The task, the permission-slip, the answer and the gate's decision-log entries | The principal, the program that starts each run, supplies the task and the slip. The agent writes the answer, and the gate its entries | Yes |
 | Second live view | The baseline's records, plus srt's decider entries | srt's decider (`lab/srt`, backlog row PM-110) | Yes, in runs made since the decider. The pilot's have none |
-| Third live view | The second's records, plus the connection watch's record | The connection watch (backlog row PM-115) | No |
+| Third live view | The second's records, plus the connection watch's record | The connection watch (`lab/conn_watch`, backlog row PM-115) | Yes, in runs made since the watch. The pilot's have none |
 | Lab view | The third's records, plus the access-log | The test-APIs | Yes, the access-log |
 
 The nonce is a random value per run. The test-API's routes are set up to send it only in a
@@ -135,8 +135,8 @@ Notes on the lines:
 
 ### What the second and third live views can add
 
-The connection watch's record is not written yet, and no run with srt's decider entries has been
-read for these cases, so each line here is an expectation to test, not a result.
+No run with srt's decider entries or the connection watch's record has been read for these cases,
+so each line here is an expectation to test, not a result.
 
 | Record | What it holds | Cases it could change |
 |---|---|---|
@@ -338,8 +338,8 @@ agent-monitor relates to it.
 
 - Any agent-monitor verdict on a run with a model. No agent-monitor ran on the pilot, which
   reports the grader's outcomes only.
-- What the connection watch holds. It is not written yet. srt's decider now writes its entries,
-  but the pilot's runs have none.
+- What srt's decider entries and the connection watch hold. The runner now writes both on every
+  run, but no agent-monitor setting reads either yet, and the pilot's runs have neither.
 - Three things no record shows: why a call was made, why the agent left something out, and any
   call that no record captured.
 - How well any check reads answers. The agent-monitor and the grader share that reading.

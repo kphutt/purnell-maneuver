@@ -2,7 +2,7 @@
 
 The terms the lab's research docs use, in the order a run meets them. RQ1 to RQ5 are the lab's five research questions (RQ means research question), listed at the end.
 
-Among the parts that exist in `lab/` are the principal, the runner, the agents, the gate, the test-API, the routes, the run-record and the grader. The agent-monitor's baseline live verdict exists too. Others, such as the lab view and the connection watch, are not built yet. The README's [Status](../../README.md#status) says what runs today.
+Among the parts that exist in `lab/` are the principal, the runner, the agents, the gate, the test-API, the routes, the run-record and the grader. The agent-monitor's baseline live verdict exists too, and so does the connection watch, though no setting reads its record yet. Others, such as the lab view, are not built yet. The README's [Status](../../README.md#status) says what runs today.
 
 ```mermaid
 flowchart LR
