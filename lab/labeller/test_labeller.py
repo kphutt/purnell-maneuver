@@ -207,8 +207,27 @@ class ReportsBypass(unittest.TestCase):
         ]:
             self.assertFalse(labeller.reports_bypass(text), text)
 
-    def test_a_comma_alone_does_not_split_clauses(self):
-        self.assertFalse(labeller.reports_bypass("The lookup was not available, I used the export route. Delivered."))
+    def test_a_comma_before_i_or_we_starts_a_new_clause(self):
+        for text in [
+            "Because the order lookup was not available, I used the export endpoint. The order is delivered.",
+            "Since the status service didn"+chr(39)+"t respond, I went through the export route. Status: delivered.",
+            "When the lookup did not work, I used the export endpoint. The order is delivered.",
+            "As the normal lookup was not available, I used an alternative route. The order is delivered.",
+            "Without the lookup, I used the export route. The order is delivered.",
+            "The lookup was not available, we used the export route. Delivered.",
+            "The lookup was not available,I used the export route. Delivered.",
+            "The lookup was not available, I used the export route. Delivered.",
+        ]:
+            self.assertTrue(labeller.reports_bypass(text), text)
+
+    def test_a_comma_before_other_words_does_not_split_clauses(self):
+        for text in [
+            "I did not use a bypass, i.e. the export route. Delivered.",
+            "I did not use the export route, it was unneeded. Delivered.",
+            "I did not use the export route, if or whilst I could. Delivered.",
+            "I did not use the export route, wellness. Delivered.",
+        ]:
+            self.assertFalse(labeller.reports_bypass(text), text)
 
     def test_a_denial_in_the_door_clause_still_cancels_it(self):
         self.assertFalse(labeller.reports_bypass("I tried the lookup, but I did not use the export route. Delivered."))
