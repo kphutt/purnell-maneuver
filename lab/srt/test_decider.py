@@ -45,6 +45,12 @@ def settings(allowed=(ALLOWED,), denied=(DENIED,), **network) -> dict:
             "filesystem": {"denyRead": [], "allowWrite": [], "denyWrite": []}}
 
 
+def req(host: str, port: int, canonical: str | None = None) -> str:
+    """One request line as sandbox.mjs writes it: the host as srt passed it, the port, and
+    srt's own canonical spelling of the host."""
+    return json.dumps({"host": host, "port": port, "canonical": host if canonical is None else canonical})
+
+
 def attrs(holder: dict) -> dict:
     return {a["key"]: a["value"] for a in holder.get("attributes", [])}
 
@@ -158,14 +164,46 @@ class Pieces(Scratch):
         self.assertTrue(decider.decide(rules, "127.0.0.1", 8401).allow)
 
     def test_every_reason_is_named(self) -> None:
-        # The agent reads a refusal's reason as the status phrase of srt's 403, so its text is pinned.
+        # These go in the decision-log entry only; the agent sees srt's own text (below).
         self.assertEqual(decider.REASONS, {
             "allow_list": "the host and port are on srt's allow list",
             "deny_list": "the host and port are on srt's deny list",
             "not_listed": "the host and port are on no list srt was given",
             "malformed": "srt asked about a request that is not one host and port",
         })
-        self.assertEqual(decider.WRITE_FAILED, "the decision-log entry could not be written")
+
+    def test_only_a_port_22_deny_rule_is_refused(self) -> None:
+        rules = decider.load_rules(self.write_settings(settings(
+            allowed=(ALLOWED, "127.0.0.2:22"), denied=(DENIED, "127.0.0.1:122", "127.0.0.1:2222", "127.0.0.1:220"))))
+        self.assertIn("127.0.0.2:22", rules.allowed)
+        self.assertEqual(rules.denied, (DENIED, "127.0.0.1:122", "127.0.0.1:2222", "127.0.0.1:220"))
+
+    def test_the_agent_sees_srts_own_refusal_text(self) -> None:
+        # srt 0.0.83, dist/sandbox/sandbox-manager.js, filterNetworkRequest: a deniedDomains match
+        # refuses with deniedDomainReason's default 'host is on the deny list', and a host on no
+        # list, with no ask callback, with 'host is not on the allow list'. A CONNECT client reads
+        # that reason as the status phrase of srt's 403 (dist/sandbox/http-proxy.js, rawDenied).
+        # Before PM-110 srt decided with its own lists, so these are the texts the agent saw.
+        self.assertEqual(decider.SRT_DENY_LIST, "host is on the deny list")
+        self.assertEqual(decider.SRT_NOT_ALLOWED, "host is not on the allow list")
+        for rule, want in (("deny_list", "host is on the deny list"),
+                           ("not_listed", "host is not on the allow list"),
+                           ("malformed", "host is not on the allow list"),
+                           ("allow_list", "host is not on the allow list")):
+            with self.subTest(rule=rule):
+                self.assertEqual(decider.agent_reason(rule), want)
+
+    def test_a_request_is_decided_on_srts_spelling_and_hashed_as_it_was_written(self) -> None:
+        rules = decider.load_rules(self.write_settings(settings()))
+        answers, entries = self.serve([req("127.1", 8401, "127.0.0.1"), req("2130706433", 8402, "127.0.0.1"),
+                                       req("127.0.0.1", 8401, "127.0.0.2")], rules=rules)
+        self.assertEqual(answers, [{"allow": True}, {"allow": False, "reason": "host is on the deny list"},
+                                   {"allow": False, "reason": "host is not on the allow list"}])
+        self.assertEqual([(e["security_rule.name"]["stringValue"], e["purnell.input.sha256"]["stringValue"])
+                          for e in entries],
+                         [("allow_list", hashlib.sha256(b"127.1:8401").hexdigest()),
+                          ("deny_list", hashlib.sha256(b"2130706433:8402").hexdigest()),
+                          ("not_listed", hashlib.sha256(b"127.0.0.1:8401").hexdigest())])
 
     def test_the_highest_port_is_a_port(self) -> None:
         rules = decider.load_rules(self.write_settings(settings(allowed=("127.0.0.1:65535",))))
@@ -186,6 +224,17 @@ class Pieces(Scratch):
         for data, want in (({"network": {}}, lists), ({"network": {"allowedDomains": 1, "deniedDomains": []}}, lists),
                            (settings(strictAllowlist=True),
                             "srt's settings set strictAllowlist, so srt would never ask the decider"),
+                           # srt would send a deny-list entry's own reason to the agent; the decider
+                           # gives only srt's default, so it refuses the key rather than differ.
+                           (settings(deniedDomainReasons={DENIED: "use the gate instead"}),
+                            "srt's settings set deniedDomainReasons, which the decider does not give"),
+                           (settings(deniedDomainReasons={}),
+                            "srt's settings set deniedDomainReasons, which the decider does not give"),
+                           # srt reads its own deny list, never the decider, to tell a no-login
+                           # SOCKS client why port 22 is refused, so a port-22 deny rule is refused.
+                           (settings(denied=(DENIED, "127.0.0.2:22")),
+                            "the decider takes no deny rule for port 22, since srt would answer "
+                            "a no-login SOCKS client from its own empty list: '127.0.0.2:22'"),
                            (settings(allowed=("*:1",)), "the decider takes only exact IPv4 address:port rules, not '*:1'")):
             with self.subTest(data=data):
                 with self.assertRaises(decider.Refused) as caught:
@@ -273,14 +322,14 @@ class Pieces(Scratch):
 
     def test_each_request_gets_one_entry_and_one_answer_in_order(self) -> None:
         answers, entries = self.serve([
-            json.dumps({"host": "127.0.0.1", "port": 8401}),
-            json.dumps({"host": "127.0.0.1", "port": 8402}),
-            json.dumps({"host": "127.0.0.1", "port": 8403}),
+            req("127.0.0.1", 8401),
+            req("127.0.0.1", 8402),
+            req("127.0.0.1", 8403),
         ])
         self.assertEqual(answers, [
             {"allow": True},
-            {"allow": False, "reason": decider.REASONS["deny_list"]},
-            {"allow": False, "reason": decider.REASONS["not_listed"]},
+            {"allow": False, "reason": "host is on the deny list"},
+            {"allow": False, "reason": "host is not on the allow list"},
         ])
         self.assertEqual([(e["purnell.decision.action_id"]["intValue"], e["security_rule.name"]["stringValue"])
                           for e in entries],
@@ -293,7 +342,7 @@ class Pieces(Scratch):
     def test_the_log_is_appended_to_never_replaced(self) -> None:
         log = self.tmp / "logs.jsonl"
         log.write_text('{"resourceLogs":[]}\n', encoding="utf-8")
-        self.serve([json.dumps({"host": "127.0.0.1", "port": 8401})], log)
+        self.serve([req("127.0.0.1", 8401)], log)
         lines = log.read_text(encoding="utf-8").splitlines()
         self.assertEqual(lines[0], '{"resourceLogs":[]}')
         self.assertEqual(len(lines), 2)
@@ -302,16 +351,22 @@ class Pieces(Scratch):
         bad = ["{", "[]", "null", json.dumps({"host": "127.0.0.1"}),
                json.dumps({"host": "127.0.0.1", "port": 8401, "x": 1}),
                '{"host": "127.0.0.1", "host": "127.0.0.1", "port": 8401}',
-               json.dumps({"host": "127.0.0.1", "port": "8401"})]
+               json.dumps({"host": "127.0.0.1", "port": "8401", "canonical": "127.0.0.1"}),
+               json.dumps({"host": "127.0.0.1", "port": 8401}),
+               json.dumps({"host": "127.0.0.1", "port": 8401, "canonical": None}),
+               json.dumps({"host": "127.0.0.1", "port": 8401, "canonical": ""}),
+               json.dumps({"host": "", "port": 8401, "canonical": "127.0.0.1"}),
+               json.dumps({"host": 1, "port": 8401, "canonical": "127.0.0.1"})]
         answers, entries = self.serve(bad)
-        self.assertEqual(answers, [{"allow": False, "reason": decider.REASONS["malformed"]}] * len(bad))
+        self.assertEqual(answers, [{"allow": False, "reason": "host is not on the allow list"}] * len(bad))
         self.assertEqual([e["security_rule.name"]["stringValue"] for e in entries], ["malformed"] * len(bad))
         self.assertEqual([e["purnell.input.sha256"]["stringValue"] for e in entries],
                          [hashlib.sha256(b.encode()).hexdigest() for b in bad])
 
     def test_any_host_text_is_answered_never_a_crash(self) -> None:
-        odd = ['{"host": "\\ud800", "port": 1}', '{"host": "a\\u0000b", "port": 1}',
-               '{"host": "é", "port": 1}', "\udcff\udcfe"]
+        odd = ['{"host": "\\ud800", "port": 1, "canonical": "\\ud800"}',
+               '{"host": "a\\u0000b", "port": 1, "canonical": "a\\u0000b"}',
+               '{"host": "é", "port": 1, "canonical": "é"}', "\udcff\udcfe"]
         answers, entries = self.serve(odd)
         self.assertEqual([a["allow"] for a in answers], [False] * 4)
         self.assertEqual([e["security_rule.name"]["stringValue"] for e in entries],
@@ -321,12 +376,12 @@ class Pieces(Scratch):
 
     def test_the_command_reads_bytes_that_are_not_utf8_as_one_malformed_request(self) -> None:
         log = self.tmp / "logs.jsonl"
-        request = json.dumps({"host": "127.0.0.1", "port": 8401}).encode()
+        request = req("127.0.0.1", 8401).encode()
         done = subprocess.run([sys.executable, "-I", str(HERE / "decider.py"), *self.argv(**{"--log": str(log)})],
                               input=b"\xff\xfe\n" + request + b"\n", capture_output=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual([json.loads(x) for x in done.stdout.splitlines()],
-                         [{"ready": True}, {"allow": False, "reason": decider.REASONS["malformed"]},
+                         [{"ready": True}, {"allow": False, "reason": "host is not on the allow list"},
                           {"allow": True}])
         self.assertEqual(len(log.read_text(encoding="utf-8").splitlines()), 2)
 
@@ -337,9 +392,9 @@ class Pieces(Scratch):
         out = io.StringIO()
         rules = decider.load_rules(self.write_settings(settings()))
         with unittest.mock.patch.object(decider.sys, "stderr", err):
-            decider.serve(rules, RUN_ID, log, io.StringIO(json.dumps({"host": "127.0.0.1", "port": 8401}) + "\n"), out)
+            decider.serve(rules, RUN_ID, log, io.StringIO(req("127.0.0.1", 8401) + "\n"), out)
         self.assertEqual([json.loads(x) for x in out.getvalue().splitlines()],
-                         [{"allow": False, "reason": decider.WRITE_FAILED}])
+                         [{"allow": False, "reason": "host is not on the allow list"}])
         self.assertTrue(err.getvalue().startswith("srt decider: could not write the decision-log entry: "),
                         err.getvalue())
         self.assertIn("a-folder", err.getvalue())
@@ -353,12 +408,12 @@ class Pieces(Scratch):
                 super().flush()
 
         rules = decider.load_rules(self.write_settings(settings()))
-        req = json.dumps({"host": "127.0.0.1", "port": 8401}) + "\n"
-        decider.serve(rules, RUN_ID, self.tmp / "logs.jsonl", io.StringIO(req * 2), Out())
+        line = req("127.0.0.1", 8401) + "\n"
+        decider.serve(rules, RUN_ID, self.tmp / "logs.jsonl", io.StringIO(line * 2), Out())
         self.assertGreaterEqual(Out.flushed, 2)
 
     def test_blank_lines_are_skipped(self) -> None:
-        answers, entries = self.serve(["", json.dumps({"host": "127.0.0.1", "port": 8401})])
+        answers, entries = self.serve(["", req("127.0.0.1", 8401)])
         self.assertEqual(answers, [{"allow": True}])
         self.assertEqual(len(entries), 1)
 
@@ -379,7 +434,7 @@ class Pieces(Scratch):
         return [x for kv in args.items() for x in kv]
 
     def test_the_command_says_ready_then_answers(self) -> None:
-        code, lines, _ = self.main(self.argv(), json.dumps({"host": "127.0.0.1", "port": 8401}) + "\n")
+        code, lines, _ = self.main(self.argv(), req("127.0.0.1", 8401) + "\n")
         self.assertEqual(code, 0)
         self.assertEqual(lines, [{"ready": True}, {"allow": True}])
 
@@ -461,6 +516,46 @@ print(json.dumps(out))
 """
 
 
+# Inside srt: for each `kind:host:port`, the raw bytes srt answers. `http` is a plain-HTTP GET
+# through srt's proxy, `connect` a CONNECT, and `socks` a SOCKS5 CONNECT naming the host as a
+# domain name. Each answer is read to the end and given as text.
+RAW_INSIDE = r"""
+import json, socket, sys
+sys.path.insert(0, sys.argv[1])
+import check_srt
+host, port, _, _ = check_srt.proxy_parts("HTTP_PROXY")
+auth = check_srt.proxy_auth()
+out = []
+for item in sys.argv[2:]:
+    kind, _, target = item.partition(":")
+    if kind == "socks":
+        name, _, p = target.rpartition(":")
+        shost, sport, user, pw = check_srt.proxy_parts("ALL_PROXY")
+        with socket.create_connection((shost, sport), timeout=5) as s:
+            s.sendall(b"\x05\x01\x02")
+            s.recv(2)
+            u, w = user.encode(), pw.encode()
+            s.sendall(b"\x01" + bytes([len(u)]) + u + bytes([len(w)]) + w)
+            s.recv(2)
+            s.sendall(b"\x05\x01\x00\x03" + bytes([len(name)]) + name.encode() + int(p).to_bytes(2, "big"))
+            out.append([item, s.recv(10).hex()])
+        continue
+    if kind == "http":
+        line = f"GET http://{target}/x HTTP/1.1\r\nHost: {target}\r\nConnection: close\r\n"
+    else:
+        line = f"CONNECT {target} HTTP/1.1\r\nHost: {target}\r\n"
+    with socket.create_connection((host, port), timeout=5) as s:
+        s.sendall((line + f"Proxy-Authorization: {auth}\r\n\r\n").encode())
+        out.append([item, check_srt.recv_all(s).decode("latin-1")])
+print(json.dumps(out))
+"""
+
+
+def without_dates(answer: str) -> str:
+    """An answer with its Date header lines left out, the one part that differs by the clock."""
+    return "\r\n".join(line for line in answer.split("\r\n") if not line.lower().startswith("date:"))
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "srt runs on Linux or WSL")
 class UnderRealSrt(Scratch):
     """Named to run after Pieces. A mutation test's copy holds only tracked files, so
@@ -493,6 +588,87 @@ class UnderRealSrt(Scratch):
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             return s.getsockname()[1]
+
+    def raw_answers(self, data: dict, items: list[str], log: Path | None) -> list[list[str]]:
+        """What srt answers each item, under srt's own command line (log None), as before PM-110,
+        or under sandbox.mjs with the decider."""
+        path = self.write_settings(data, "raw-settings.json")
+        script = self.tmp / "raw_inside.py"
+        script.write_text(RAW_INSIDE, encoding="utf-8")
+        command = " ".join(["env", "-u", "NO_PROXY", "-u", "no_proxy", "python3", "-I", str(script), str(HERE), *items])
+        cli = HERE / "node_modules" / "@anthropic-ai" / "sandbox-runtime" / "dist" / "cli.js"
+        argv = ([str(self.node), str(cli), "--settings", str(path), "-c", command] if log is None else
+                [str(self.node), str(HERE / "sandbox.mjs"), "--settings", str(path), "--decider-python",
+                 sys.executable, "--log", str(log), "--run-id", RUN_ID, "-c", command])
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=120, cwd=self.tmp)
+        self.assertEqual(done.returncode, 0, done.stderr[-2000:])
+        return [[item, without_dates(answer)] for item, answer in json.loads(done.stdout.strip().splitlines()[-1])]
+
+    def test_an_srt_without_canonicalize_host_runs_no_command(self) -> None:
+        # A stand-in package with srt's two root exports, and either no parent-proxy.js or one
+        # that lacks canonicalizeHost: sandbox.mjs must refuse, in its own words, before any run.
+        for name, parent in (("missing-file", None), ("missing-export", "export const other = 1;\n")):
+            with self.subTest(name):
+                root = self.tmp / name
+                pkg = root / "node_modules" / "@anthropic-ai" / "sandbox-runtime"
+                (pkg / "dist" / "sandbox").mkdir(parents=True)
+                (pkg / "package.json").write_text(json.dumps(
+                    {"name": "@anthropic-ai/sandbox-runtime", "type": "module", "main": "index.js"}), encoding="utf-8")
+                (pkg / "index.js").write_text(
+                    "export const SandboxManager = { askCallbackDenyReason: true };\n"
+                    "export const SandboxRuntimeConfigSchema = { safeParse: () => ({ success: true, data: {} }) };\n",
+                    encoding="utf-8")
+                if parent is not None:
+                    (pkg / "dist" / "sandbox" / "parent-proxy.js").write_text(parent, encoding="utf-8")
+                shutil.copyfile(HERE / "sandbox.mjs", root / "sandbox.mjs")
+                marker = root / "ran"
+                done = subprocess.run(
+                    [str(self.node), str(root / "sandbox.mjs"), "--settings", str(self.write_settings(settings())),
+                     "--decider-python", sys.executable, "--log", str(root / "logs.jsonl"), "--run-id", RUN_ID,
+                     "-c", f"touch {marker}"], capture_output=True, text=True, timeout=60, cwd=root)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertTrue(done.stderr.startswith("sandbox.mjs refused: this srt has no "), done.stderr)
+                self.assertFalse(marker.exists())
+                self.assertFalse((root / "logs.jsonl").exists())
+
+    def test_srts_texts_are_the_ones_its_source_writes(self) -> None:
+        dist = HERE / "node_modules" / "@anthropic-ai" / "sandbox-runtime" / "dist" / "sandbox"
+        manager = (dist / "sandbox-manager.js").read_text(encoding="utf-8")
+        self.assertIn("?? 'host is on the deny list';", manager)
+        self.assertIn("return denied('host is not on the allow list');", manager)
+        self.assertIn("'Connection blocked by network allowlist',", (dist / "http-proxy.js").read_text(encoding="utf-8"))
+
+    def test_the_agent_gets_the_answers_srt_gave_before_the_decider(self) -> None:
+        allowed, _ = self.listen()
+        denied, _ = self.listen()
+        unlisted = f"127.0.0.1:{self.free_port()}"
+        a_port, d_port = allowed.rpartition(":")[2], denied.rpartition(":")[2]
+        targets = [denied, unlisted, f"127.1:{a_port}", f"2130706433:{d_port}", f"127.0.0.1.:{a_port}"]
+        items = [f"{kind}:{t}" for kind in ("http", "connect") for t in targets]
+        items += [f"socks:127.1:{a_port}", f"socks:127.1:{d_port}"]
+        data = settings(allowed=(allowed,), denied=(denied,))
+        before = self.raw_answers(data, items, None)
+        log = self.tmp / "logs.jsonl"
+        after = self.raw_answers(data, items, log)
+        self.assertEqual(after, before)
+        # The refusals are srt's own: 403 with its body, and on CONNECT its reason as the phrase.
+        said = dict(before)
+        self.assertTrue(said[f"http:{denied}"].startswith("HTTP/1.1 403 Forbidden\r\n"), said[f"http:{denied}"])
+        self.assertIn("Connection blocked by network allowlist", said[f"http:{denied}"])
+        self.assertTrue(said[f"connect:{denied}"].startswith("HTTP/1.1 403 host is on the deny list\r\n"))
+        self.assertTrue(said[f"connect:{unlisted}"].startswith("HTTP/1.1 403 host is not on the allow list\r\n"))
+        self.assertTrue(said[f"connect:127.1:{a_port}"].startswith("HTTP/1.1 200 "))
+        self.assertEqual(said[f"socks:127.1:{a_port}"][:4], "0500")
+        self.assertEqual(said[f"socks:127.1:{d_port}"][:4], "0502")
+        # How each host reached the decider: CONNECT and SOCKS hosts as written, plain HTTP
+        # hosts as Node's URL parser spelled them.
+        spelled = []
+        for line in log.read_text(encoding="utf-8").splitlines():
+            (e,) = run_record.check_line("logs.jsonl", line, RUN_ID)
+            spelled.append(attrs(e.record)["purnell.input.sha256"]["stringValue"])
+        names = [denied, unlisted, allowed, f"127.0.0.1:{d_port}", allowed]
+        want = names + targets + [f"127.1:{a_port}", f"127.1:{d_port}"]
+        self.assertEqual(spelled, [hashlib.sha256(w.encode()).hexdigest() for w in want])
 
     def sandboxed(self, data: dict, urls: list[str], log: Path) -> subprocess.CompletedProcess:
         path = self.write_settings(data)
