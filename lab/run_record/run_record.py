@@ -54,7 +54,12 @@ REVISION_KEYS = frozenset({"commit", "dirty"})
 COMMIT = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 # A UTC time to the microsecond, as the runner writes it.
 CREATED = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z")
-KNOWN_FILES = RECORD_FILES | {MANIFEST}
+# The connection watch's record (PM-115, lab/conn_watch). A folder written before the watch has
+# none and still loads.
+CONNECTIONS = "connections.json"
+CONNECTIONS_KEYS = frozenset({"run_id", "watch", "connections", "namespaces", "flagged"})
+WATCH_KEYS = frozenset({"method", "interval_s", "polls", "complete", "unreadable_pids"})
+KNOWN_FILES = RECORD_FILES | {MANIFEST, CONNECTIONS}
 
 
 class Refused(ValueError):
@@ -86,6 +91,8 @@ class RunRecord:
     log_records: list[Entry] = field(default_factory=list)
     # None for a folder with no manifest.json. load always passes it, so the default is unread.
     manifest: dict | None = None  # nomut: Keyword
+    # None for a folder with no connections.json. load always passes it, so the default is unread.
+    connections: dict | None = None  # nomut: Keyword
 
 
 def is_run_id(value: object) -> bool:
@@ -287,6 +294,35 @@ def _read_otlp(path: Path, run_id: str) -> list[Entry]:
     return entries
 
 
+def _read_connections(path: Path, run_id: str) -> dict:
+    """The connection watch's record: its keys, its watch, two lists of objects that each say
+    whether they are flagged, and an overall flag that agrees with them."""
+    where = CONNECTIONS
+    data = _strict_json(_read_text(path), where)
+    if not isinstance(data, dict) or set(data) != CONNECTIONS_KEYS:
+        raise Refused(f"{where}: must be an object with exactly the keys {sorted(CONNECTIONS_KEYS)}")
+    if data["run_id"] != run_id:
+        raise Refused(f"{where}: run_id {data['run_id']!r} differs from the folder's {run_id}")
+    watch = data["watch"]
+    if not isinstance(watch, dict) or set(watch) != WATCH_KEYS:
+        raise Refused(f"{where}: watch must be an object with exactly the keys {sorted(WATCH_KEYS)}")
+    if not isinstance(watch["complete"], bool):
+        raise Refused(f"{where}: watch.complete must be true or false")
+    flags = []
+    for key, one in (("connections", "connection"), ("namespaces", "namespace")):
+        items = data[key]
+        if not isinstance(items, list) or not all(isinstance(i, dict) for i in items):
+            raise Refused(f"{where}: {key} must be a list of objects")
+        for item in items:
+            if not isinstance(item.get("flagged"), bool):
+                raise Refused(f"{where}: each {one}'s flagged must be true or false")
+            flags.append(item["flagged"])
+    if data["flagged"] is not any(flags):
+        raise Refused(f"{where}: flagged must be true exactly when a connection or a namespace"
+                      " is flagged")
+    return data
+
+
 def load(folder: Path | str) -> RunRecord:
     """Read a run folder, or raise Refused naming the first rule it breaks."""
     folder = Path(folder)
@@ -312,6 +348,11 @@ def load(folder: Path | str) -> RunRecord:
         if not (folder / MANIFEST).is_file():
             raise Refused(f"{MANIFEST}: not a file")
         manifest = _read_manifest(folder / MANIFEST, run_id)
+    connections = None
+    if CONNECTIONS in names:
+        if not (folder / CONNECTIONS).is_file():
+            raise Refused(f"{CONNECTIONS}: not a file")
+        connections = _read_connections(folder / CONNECTIONS, run_id)
 
     records = {name: _read_json_record(folder / name, run_id) for name in JSON_RECORDS}
     _check_allow(records["permission-slip.json"]["allow"], "permission-slip.json")
@@ -328,6 +369,7 @@ def load(folder: Path | str) -> RunRecord:
         spans=_read_otlp(folder / "traces.jsonl", run_id),
         log_records=_read_otlp(folder / "logs.jsonl", run_id),
         manifest=manifest,
+        connections=connections,
     )
 
 
