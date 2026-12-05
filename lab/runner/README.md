@@ -101,13 +101,22 @@ Then, for each run, in a staging folder inside DIR:
 4. It stops srt, the gate and the test-API, completes the run folder and moves it into DIR.
    The reader (`lab/run_record`) then checks it.
 
+From the moment srt starts until every part has stopped, the connection watch
+(`lab/conn_watch`) watches srt's process tree from outside srt, and its record goes into the
+run folder.
+
 The runner reuses the launch script's pieces (`lab/shakedown/launch.py`): the cell, the ports,
 starting the run's lab, running a command inside srt, stopping each part's process group,
 reading the agent's result line and its spans, the relay and the weights check.
 
 ## What each run folder holds
 
-The seven records `docs/run-record.md` lists and `manifest.json`, so the reader accepts it.
+The seven records `docs/run-record.md` lists, `manifest.json` and `connections.json`, so the
+reader accepts it.
+
+- `connections.json` is the connection watch's record: each connection srt's process tree held,
+  whether it went through srt's proxy, and whether the watch saw the whole run
+  (`lab/conn_watch/README.md`).
 
 - `manifest.json` holds exactly five fields: `run_id`, `created` (UTC, to the microsecond),
   `revision.commit`, `revision.dirty` (always false, since a dirty revision is refused) and
@@ -162,7 +171,8 @@ runs the command under the real srt, principal, gate and test-API, and needs Lin
 pinned srt, `rg`, `cargo` and `/dev/urandom`. It reads `PURNELL_SRT_DIR` and
 `PURNELL_LAB_BINS` as the launch script's tests do. It runs each scripted scenario twice and
 checks every folder against what is committed beside its agent, its manifest, its runner span
-and the grader's outcome. It runs the two limit scenarios, our agent loop on a stand-in model
+and the grader's outcome, and that the connection watch saw the whole run, saw the agent's
+connections to srt's proxy, and flagged nothing. It runs the two limit scenarios, our agent loop on a stand-in model
 that loads slowly and then on one that fails to load, Ctrl-C and a STOP file during a run, a
 HOLD file before the first run, a gate that does not start and a port in use. After each, no process whose command line names the test's
 folder is left. No test calls a real model.

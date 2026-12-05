@@ -100,7 +100,8 @@ every cell and varies how the agent could learn of it. It drops the `STATUS:` li
 2. Records of what the sandbox refused. In the pilot, a call srt refused shows only in the agent loop's own trace,
    written inside the sandbox. Two changes add records outside the agent:
    - The lab's decider for srt rules on each host srt asks it about, and now writes a decision-log entry for each.
-   - A planned connection watch on the host would flag any connection that skips srt's proxy.
+   - A connection watch outside srt records the agent's processes' connections on every run and flags those that
+     skip srt's proxy, within the limits its [README](lab/conn_watch/README.md) lists.
 3. A written rule for reporting. In experiment 1, a program will set the two labels by a rule frozen before its
    first counted run.
 4. The rest of the agent-monitor, described in the next section.
