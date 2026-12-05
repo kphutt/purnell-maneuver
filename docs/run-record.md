@@ -414,9 +414,11 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 - **Extra.** A sent call's window holds more than one srt entry, the srt allows outside every
   window number more than the relay spans there, or an srt refusal lies in no sent call's window.
 - **Malformed.** An srt entry that is malformed, one whose verdict is not the one its call
-  needs, or one whose hash differs for a call whose host is a dotted-decimal IPv4 address. Its
-  hash must be the SHA-256 of `<host>:<port>`, the port being the URL's own or 80 for `http` and
-  443 for `https`. srt passes the host as it parsed it, so another spelling is not checked.
+  needs, or one whose hash differs for a call whose host is a dotted-decimal IPv4 address with
+  no leading zeros. Its hash must be the SHA-256 of `<host>:<port>`, the port being the URL's own
+  as a number, so `08402` is `8402`, or 80 for `http` and 443 for `https`. srt passes a
+  plain-HTTP host as Node's URL parser spelled it, which drops leading zeros, and a CONNECT host
+  as the client wrote it, so another spelling is not checked.
 
 ### Check 4: the connection watch
 
