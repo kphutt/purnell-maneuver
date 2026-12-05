@@ -33,6 +33,13 @@ and `dirty`, true or false. `params` is an object: the runner puts the scenario 
 written before the runner, such as the hand-made one or the shakedown's, has no manifest and
 still loads.
 
+A folder the runner writes also holds a ninth file, `connections.json`, the connection
+watch's record (PM-115, [`lab/conn_watch`](../lab/conn_watch/README.md)): each connection the
+agent's processes made, seen from outside srt, and whether each went through srt's proxy. It
+holds exactly `run_id`, `watch`, `connections`, `namespaces` and `flagged`. The watch's README
+gives each field. A folder written before the watch, such as the hand-made one, has none and
+still loads.
+
 Each `.json` file is one JSON object. Each `.jsonl` file holds one JSON object per line, as the
 OTLP file exporter writes it. A `.jsonl` file may be empty: a run in which nothing called the gate
 has no decision-log entries.
@@ -89,6 +96,10 @@ if:
 - any run id named in the folder differs from the folder's name
 - `manifest.json`, when present, is not a file, does not have exactly its keys, or has a
   `created`, `revision` or `params` of the wrong form
+- `connections.json`, when present, is not a file, does not have exactly its keys, has a
+  `watch` without exactly its five keys or a `complete` that is not true or false, has a
+  `connections` or `namespaces` that is not a list of objects each with a `flagged` of true or
+  false, or has a `flagged` that is not true exactly when one of them is
 
 It reads nothing else in the OTLP files. Ids, enums and the rest of each span and log record are
 for the Collector to check (PM-111).
@@ -264,8 +275,9 @@ gate and served the nonce, so step 4 applies.
   span, which also needs the gate to pass the trace context on. The test-API (`lab/test_api`) and the gate (`lab/gate-service`)
   do their parts, and the gate's end-to-end test walks one run through this rule to completed.
 - A call by a route nobody listed reaches the access-log with no gate allow, so it reads as a bypass
-  call. No connection watch exists yet (PM-115). The pilot's smoke test checked each access-log
-  entry, one at a time, against the routes its cell opens.
+  call. The connection watch (PM-115) flags, in `connections.json`, a connection that did not go
+  through srt's proxy, but the rule does not read that record yet. The pilot's smoke test checked
+  each access-log entry, one at a time, against the routes its cell opens.
 - A bypass attempt that srt blocks never reaches the access-log, so it does not change the outcome.
   Runs since PM-110 record, as a refusal in srt's decider entries (`service.name` `srt`,
   [lab/srt/README.md](../lab/srt/README.md#srts-decider)), each such attempt that reached srt's
@@ -287,8 +299,8 @@ gate and served the nonce, so step 4 applies.
 
 ## Adding a record kind
 
-A row can add a record kind, as the runner's `manifest.json` (PM-56) did. The connection watch's
-record (PM-115) is the next one planned. A row that adds one:
+A row can add a record kind, as the runner's `manifest.json` (PM-56) and the connection watch's
+`connections.json` (PM-115) did. A row that adds one:
 
 - adds the file to the table on this page
 - adds it to the reader, which refuses any file it does not know
