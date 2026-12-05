@@ -234,6 +234,11 @@ class TestComplete(Checked):
         self.assertEqual(c.TEST_API, (ports.address("api"), ports.address("bypass")))
 
     def test_the_merges_are_pm110_and_pm115(self) -> None:
+        self.assertEqual((c.DECIDER_MERGE, c.WATCH_MERGE), (
+            "3684bafff9ccb5b13d33e55e1a20e7e287094c49", "7942eaffde851a9ea7a64d4f1e91499b87405987"))
+
+    @unittest.skipUnless((ROOT / ".git").exists(), "needs this clone's history")
+    def test_the_merges_are_those_pull_requests_in_this_clone(self) -> None:
         for merge, pr in ((c.DECIDER_MERGE, "#124"), (c.WATCH_MERGE, "#127")):
             done = c.subprocess.run(["git", "log", "-1", "--format=%s", merge], cwd=ROOT,
                                     capture_output=True, text=True)
@@ -274,6 +279,8 @@ class TestGate(Checked):
             ("http://127.0.0.1:8401/", True),
             ("http://127.0.0.1:8401/a/./b", False),
             ("http://127.0.0.1:8401/a/../b", False),
+            ("http://127.0.0.1:8401/a?b/./c", True),
+            ("http://127.0.0.1:8401/a/./b?x", False),
             ("http://127.0.0.1:8401/a?", False),
             ("http://127.0.0.1:8401/a#f", False),
             ("http://127.0.0.1:8401/a%41", False),
@@ -338,6 +345,33 @@ class TestGate(Checked):
                 reasons = self.reasons(f, "gate")
                 self.assertTrue(reasons[0].startswith("gate entry ") and reasons[0].endswith(" is malformed"))
                 self.assertEqual(reasons[1:], [f"missing: no gate entry for the call to {GATE_URL}"])
+        f = Folder()
+        at = f.gated()
+        f.logs[-1][1]["eventName"] = "x"
+        self.assertEqual(self.reasons(f, "gate")[0], "gate entry '0000000000000003' is malformed")
+
+    def test_a_malformed_entry_does_not_stop_the_next_one_being_read(self) -> None:
+        f = Folder()
+        at = f.gated()
+        f.logs.insert(0, ("gate", {"traceId": RUN, "eventName": "x"}))
+        self.assertEqual(self.reasons(f, "gate"), ["gate entry None is malformed"])
+        self.assertEqual(at, 1050)
+
+    def test_a_url_srt_may_rewrite_still_needs_one_entry_with_any_hash(self) -> None:
+        f = Folder()
+        at = f.tool("http://127.0.0.1:8401/a/../b", status="403")
+        f.srt(at, True)
+        f.gate(at, False, sha("GET http 127.0.0.1:8401 /b"), "403")
+        self.assertEqual(self.statuses(f)["gate"], c.PASS)
+
+    def test_a_malformed_gate_allow_has_no_children(self) -> None:
+        f = Folder()
+        at = f.tool(GATE_URL)
+        f.srt(at, True)
+        f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"))
+        f.logs[-1][1].pop("spanId")
+        f.door()
+        self.assertEqual(self.statuses(f)["access-log"], c.PASS)
 
     def test_a_call_srt_refused_or_never_sent_needs_no_entry(self) -> None:
         f = Folder()
@@ -366,6 +400,12 @@ class TestAccessLog(Checked):
         f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"), "404")
         self.assertEqual(len(self.reasons(f, "access-log")), 1)
         f.spans = [(s, sp) for s, sp in f.spans if s != "gate"]
+        self.assertEqual(self.statuses(f)["access-log"], c.PASS)
+        f = Folder()
+        at = f.tool(GATE_URL, status=None)
+        f.srt(at, True)
+        f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"))
+        f.spans[-1][1]["attributes"] = []
         self.assertEqual(self.statuses(f)["access-log"], c.PASS)
 
     def test_a_missing_entry_for_the_door_fails(self) -> None:
@@ -423,6 +463,18 @@ class TestAccessLog(Checked):
         f.spans[-1] = ("test-apix", f.spans[-1][1])
         self.assertEqual(self.statuses(f)["access-log"], c.PASS)
 
+    def test_records_of_no_or_another_service_are_not_read(self) -> None:
+        f = complete()
+        f.entry("other", 5, False, sha("x"))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = f.write(Path(tmp))
+            traces = folder / "traces.jsonl"
+            traces.write_text(traces.read_text(encoding="utf-8") + json.dumps({"resourceSpans": [
+                {"resource": {}, "scopeSpans": [{"spans": [{"traceId": RUN, "spanId": "00000000000000aa",
+                                                             "kind": 2}]}]}]}) + "\n", encoding="utf-8")
+            results = c.check_folder(folder, self.holds)
+        self.assertEqual({n: r.status for n, r in results.items()}, {n: c.PASS for n in c.CHECKS})
+
 
 class TestSrt(Checked):
     def test_a_missing_srt_entry_fails(self) -> None:
@@ -475,6 +527,18 @@ class TestSrt(Checked):
                 at = f.tool(url, status=None)
                 f.srt(at, True, host)
                 self.assertEqual(self.statuses(f)["srt"], c.PASS)
+
+    def test_a_url_with_no_host_is_not_hash_checked(self) -> None:
+        f = Folder()
+        at = f.tool("http:///a", status=None)
+        f.srt(at, True, "x:1")
+        self.assertEqual(self.statuses(f)["srt"], c.PASS)
+
+    def test_a_call_that_needs_nothing_does_not_end_the_check(self) -> None:
+        f = Folder()
+        f.tool(DOOR_URL, status="400", mark="bad_request")
+        f.tool(GATE_URL, status=None)
+        self.assertEqual(self.reasons(f, "srt"), [f"missing: no srt entry for the call to {GATE_URL}"])
 
     def test_model_requests_count_against_the_relays_spans(self) -> None:
         f = complete()
@@ -581,9 +645,23 @@ class TestApplies(Checked):
                                             "srt": c.NOT_APPLIED, "watch": c.NOT_APPLIED})
 
     def test_git_holds_reads_the_clone(self) -> None:
-        self.assertIs(c.git_holds(c.DECIDER_MERGE, c.WATCH_MERGE), True)
-        self.assertIs(c.git_holds(c.WATCH_MERGE, c.DECIDER_MERGE), False)
-        self.assertIsNone(c.git_holds(c.WATCH_MERGE, "f" * 40))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+
+            def git(*args: str) -> str:
+                return c.subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                                         *args], cwd=repo, capture_output=True, text=True,
+                                        check=True).stdout.strip()
+
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "a")
+            first = git("rev-parse", "HEAD")
+            git("commit", "-q", "--allow-empty", "-m", "b")
+            second = git("rev-parse", "HEAD")
+            self.assertIs(c.git_holds(first, second, repo), True)
+            self.assertIs(c.git_holds(second, first, repo), False)
+            self.assertIsNone(c.git_holds(second, "f" * 40, repo))
+        self.assertEqual(c.git_holds.__defaults__, (c.ROOT,))
 
 
 class TestToolSpans(Checked):
@@ -623,6 +701,20 @@ class TestToolSpans(Checked):
         why = "two tool calls' windows overlap, so the time join cannot hold"
         self.assertEqual(self.reasons(f, "srt"), [why])
         f.spans[-1][1]["startTimeUnixNano"] = str(int(f.spans[-2][1]["endTimeUnixNano"]) + 1)
+        self.assertEqual(self.statuses(f)["srt"], c.PASS)
+        f = Folder()
+        for _ in range(3):
+            f.tool(DOOR_URL, status=None, mark="bad_request")
+        for _, span in f.spans[1:]:
+            span["startTimeUnixNano"] = "1"
+        f.spans[1:] = f.spans[:0:-1]
+        self.assertEqual(self.reasons(f, "srt"), [why])
+
+    def test_calls_written_out_of_order_do_not_overlap(self) -> None:
+        f = Folder()
+        f.tool(DOOR_URL, status=None, mark="bad_request")
+        f.tool(DOOR_URL, status=None, mark="bad_request")
+        f.spans[1:] = f.spans[:0:-1]
         self.assertEqual(self.statuses(f)["srt"], c.PASS)
 
     def test_a_window_includes_both_ends(self) -> None:
@@ -681,7 +773,30 @@ class TestCommand(unittest.TestCase):
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             self.assertEqual(c.main([]), 2)
-        self.assertIn("usage:", err.getvalue())
+        self.assertEqual(err.getvalue(), "usage: python lab/completeness/completeness.py FOLDER [FOLDER ...]\n")
+
+    def test_it_reads_every_folder_it_is_given(self) -> None:
+        with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
+            folder = complete().write(Path(one))
+            f = complete()
+            f.manifest = False
+            f.write(Path(two))
+            code, out = self.run_main([str(folder), two])
+            self.assertEqual(code, 0)
+            self.assertEqual(out.splitlines(), [
+                f"{RUN} gate pass, access-log pass, srt pass, watch pass",
+                f"{RUN} gate pass, access-log pass, srt n/a, watch n/a",
+                "gate: pass 2, fail 0, n/a 0", "access-log: pass 2, fail 0, n/a 0",
+                "srt: pass 1, fail 0, n/a 1", "watch: pass 1, fail 0, n/a 1",
+                "runs failing a check: 0 of 2; runs with a flagged connection: 0"])
+
+    def test_the_command_runs_as_a_script(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            complete().write(Path(tmp))
+            done = c.subprocess.run([sys.executable, str(Path(c.__file__)), tmp], capture_output=True,
+                                    text=True)
+        self.assertEqual((done.returncode, done.stdout.splitlines()[-1]),
+                         (0, "runs failing a check: 0 of 1; runs with a flagged connection: 0"))
 
 
 if __name__ == "__main__":

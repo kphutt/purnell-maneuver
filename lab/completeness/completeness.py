@@ -48,9 +48,10 @@ HEX64 = re.compile(r"[0-9a-f]{64}")
 HEX16 = re.compile(r"[0-9a-f]{16}")
 OCTET = r"(?:25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9]?[0-9])"
 IPV4 = re.compile(rf"{OCTET}(?:\.{OCTET}){{3}}")
-SAFE = r"A-Za-z0-9\-._~!$&()*+,;=:@"
-# A URL srt's proxy forwards unchanged (The join): its authority and its target.
-PLAIN = re.compile(rf"http://({IPV4.pattern}:[1-9][0-9]{{0,4}})(/[{SAFE}/]*(?:\?[{SAFE}/?]+)?)")
+# Letters and digits are inside the class twice over, so marking them XX changes nothing.
+SAFE = r"A-Za-z0-9\-._~!$&()*+,;=:@"  # nomut: String
+# A URL srt's proxy forwards unchanged (The join): its host, its port, its path and its query.
+PLAIN = re.compile(rf"http://({IPV4.pattern}):([1-9][0-9]{{0,4}})(/[{SAFE}/]*)((?:\?[{SAFE}/?]+)?)")
 
 
 @dataclass
@@ -99,14 +100,17 @@ def _value(holder: dict, key: str) -> object:
     """The one value of an attribute, such as the string of a stringValue, or None."""
     for item in holder.get("attributes", []):
         if item.get("key") == key and isinstance(item.get("value"), dict):
-            values = list(item["value"].values())
-            return values[0] if len(values) == 1 else None
+            match list(item["value"].values()):
+                case [value]:
+                    return value
+            return None
     return None
 
 
 def _service(entry: run_record.Entry) -> str | None:
     value = _value(entry.resource, "service.name")
-    return value if isinstance(value, str) else None
+    # Any value that is not a string matches no service, so which stands in for it is not pinned.
+    return value if isinstance(value, str) else None  # nomut: Keyword
 
 
 def _int(value: object) -> int | None:
@@ -161,15 +165,13 @@ def _gate_hash(call: Call) -> str | None:
     if call.scheme == "https":
         return UNREADABLE
     match = PLAIN.fullmatch(call.url)
-    if match is None or not _plain(match):
+    if match is None:
         return None
-    return hashlib.sha256(f"GET http {match.group(1)} {match.group(2)}".encode()).hexdigest()
-
-
-def _plain(match: re.Match) -> bool:
-    port = int(match.group(1).rsplit(":", 1)[1])
-    segments = match.group(2).split("?", 1)[0].split("/")
-    return port <= 65535 and port != 80 and "." not in segments and ".." not in segments
+    host, port, path, query = match.groups()
+    segments = path.split("/")
+    if int(port) > 65535 or port == "80" or "." in segments or ".." in segments:
+        return None
+    return hashlib.sha256(f"GET http {host}:{port} {path}{query}".encode()).hexdigest()
 
 
 def _srt_hash(call: Call) -> str | None:
@@ -188,7 +190,7 @@ class Run:
         self.problems: list[str] = []
         self.gate: list[tuple[Entry, dict]] = []
         self.srt: list[tuple[Entry, dict]] = []
-        self.gate_status: dict[str, str | None] = {}
+        self.gate_status: dict[str, object] = {}
         self.access: list[dict] = []
         self.relay: list[int | None] = []
         self.kinds: list[object] = []
@@ -197,15 +199,14 @@ class Run:
             name, span = _service(e), e.record
             if name == "agent-loop":
                 self.agent_loop = True
-                if str(span.get("name", "")).startswith("execute_tool"):
+                if str(span.get("name")).startswith("execute_tool"):
                     call = _call(span)
                     if isinstance(call, str):
                         self.problems.append(call)
                     elif call is not None:
                         self.calls.append(call)
             elif name == "gate" and isinstance(span.get("spanId"), str):
-                status = _value(span, "http.response.status_code")
-                self.gate_status[span["spanId"]] = status if isinstance(status, str) else None
+                self.gate_status[span["spanId"]] = _value(span, "http.response.status_code")
             elif _is_test_api(name) and span.get("kind") == 2:
                 self.access.append(span)
             elif name == "relay":
@@ -213,7 +214,7 @@ class Run:
             elif name == "runner":
                 self.kinds.append(_value(span, "purnell.agent.kind"))
         for e in record.log_records:
-            target = {"gate": self.gate, "srt": self.srt}.get(_service(e) or "")
+            target = {"gate": self.gate, "srt": self.srt}.get(_service(e))
             if target is not None:
                 target.append((_entry(e.record), e.record))
         self.calls.sort(key=lambda c: c.start)
@@ -226,7 +227,7 @@ class Run:
         return next((c for c in self.calls if c.holds(time)), None)
 
     def model_run(self) -> bool:
-        return self.kinds[0] == "model" if self.kinds else self.agent_loop
+        return "model" in self.kinds if self.kinds else self.agent_loop
 
 
 def check_gate(run: Run) -> list[str]:
@@ -303,16 +304,17 @@ def check_srt(run: Run) -> list[str]:
             reasons.append(f"extra: an srt refusal at {entry.time} lies in no call's window")
     for call in run.calls:
         entries = found[id(call)]
+        need = ALLOWED if call.passed_on else REFUSED if call.mark == SRT_REFUSED else None
         if len(entries) > 1:
             reasons.append(f"extra: {len(entries)} srt entries for the call to {call.url}")
-        need = ALLOWED if call.passed_on else REFUSED if call.mark == SRT_REFUSED else None
-        if need is None or not entries:
+        elif not entries:
             if need is not None:
                 reasons.append(f"missing: no srt entry for the call to {call.url}")
             continue
-        if entries[0].action != need:
+        [entry] = entries[:1]
+        if need not in (None, entry.action):
             reasons.append(f"malformed: the srt entry for the call to {call.url} has the wrong verdict")
-        elif _srt_hash(call) not in (None, entries[0].sha256):
+        elif _srt_hash(call) not in (None, entry.sha256):
             reasons.append(f"malformed: the srt entry's hash is not of the call to {call.url}")
     relayed = sum(1 for t in run.relay if run.call_at(t) is None)
     if outside < relayed:
@@ -332,10 +334,11 @@ def check_watch(record: run_record.RunRecord) -> Result:
     return Result(PASS, [], notes)
 
 
-def git_holds(merge: str, commit: str) -> bool | None:
-    """Whether `commit` holds `merge`, or None when this clone cannot tell."""
-    done = subprocess.run(["git", "merge-base", "--is-ancestor", merge, commit], cwd=ROOT,
-                          capture_output=True)
+def git_holds(merge: str, commit: str, clone: Path = ROOT) -> bool | None:
+    """Whether `commit` holds `merge`, or None when the clone cannot tell."""
+    # Capturing only keeps git's own messages off the command's output.
+    done = subprocess.run(["git", "merge-base", "--is-ancestor", merge, commit], cwd=clone,
+                          capture_output=True)  # nomut: Keyword
     return {0: True, 1: False}.get(done.returncode)
 
 
