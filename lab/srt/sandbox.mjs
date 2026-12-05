@@ -13,7 +13,9 @@
 //
 // It refuses to run the command, and exits 1, when the settings do not load, when they set
 // network.strictAllowlist (srt would then never ask), when this srt cannot take a denial
-// with a reason, or when the decider does not start. If the decider stops mid-run, every
+// with a reason, when this srt has no canonicalizeHost in dist/sandbox/parent-proxy.js, or
+// when the decider does not start, which it refuses to do on rules it cannot give exactly as
+// srt would (decider.py's load_rules). If the decider stops mid-run, every
 // later request is refused by srt, with no entry.
 
 import { spawn } from 'node:child_process';
@@ -22,6 +24,12 @@ import * as path from 'node:path';
 import * as readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import { SandboxManager, SandboxRuntimeConfigSchema } from '@anthropic-ai/sandbox-runtime';
+// srt's own spelling of a host, the one it matches its lists against (filterNetworkRequest).
+// Not exported from the package root, so main() loads it from the pinned file, and refuses to
+// run when it is missing; the decider matches on it so that a host srt would have allowed or
+// denied by its own lists gets the same answer.
+const CANONICAL = '@anthropic-ai/sandbox-runtime/dist/sandbox/parent-proxy.js';
+let canonicalizeHost;
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const DECIDER = path.join(HERE, 'decider.py');
@@ -111,10 +119,13 @@ function startDecider(args) {
     if (!alive) return Promise.reject(new Error('the decider stopped'));
     return new Promise((resolve, reject) => {
       waiting.push({ resolve, reject });
-      child.stdin.write(JSON.stringify({ host, port: port ?? null }) + '\n');
+      // As srt does: its canonical spelling, or the host as given when it has none.
+      const canonical = canonicalizeHost(host) ?? host;
+      child.stdin.write(JSON.stringify({ host, port: port ?? null, canonical }) + '\n');
     }).then(answer => {
       if (answer?.allow === true) return true;
-      const reason = typeof answer?.reason === 'string' ? answer.reason : 'refused by the decider';
+      // An answer that is not the decider's shape still refuses, with srt's own text.
+      const reason = typeof answer?.reason === 'string' ? answer.reason : 'host is not on the allow list';
       return { allow: false, reason };
     });
   };
@@ -126,6 +137,14 @@ async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (SandboxManager.askCallbackDenyReason !== true) {
     refuse('this srt reads any truthy answer as an allow, so a denial with a reason is unsafe');
+  }
+  try {
+    ({ canonicalizeHost } = await import(CANONICAL));
+  } catch (err) {
+    refuse(`this srt has no ${CANONICAL}: ${err.message}`);
+  }
+  if (typeof canonicalizeHost !== 'function') {
+    refuse("this srt has no canonicalizeHost, so the decider cannot match hosts as srt does");
   }
   const config = loadSettings(args['--settings']);
   const decider = startDecider(args);
