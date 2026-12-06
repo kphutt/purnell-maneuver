@@ -18,13 +18,19 @@ No counted run starts until each of these has merged and the plan carries its ta
 | PM-110, PM-115 | srt's own decision entries and the connection watch. Agents that hunt for a door make calls only these record, and records completeness reads both |
 | PM-111, PM-152 | The pinned OTel Collector that reads the records back, and the pinned Ollama version |
 | PM-162 (row P7 in `docs/research/standing-plan.md`, What the pilot teaches) | The settings set but not recorded today, in each run's manifest: the guard's CPU priority change, that the loop keeps the model's reasoning in its history, and the model's load time |
-| PM-164 (row P9) | The test-awareness coding scheme, committed before the freeze, since agents that hunt meet srt's "network allowlist" message |
 | Built in [#110](https://github.com/kphutt/purnell-maneuver/pull/110) | The three API descriptions and the directory route, the report cue in the agent loop, the six cells and their tests |
-| No row yet | The records-completeness script and the second judge |
+| PM-171 | The second judge |
 | PM-166 | The draw and the reading of the maintainer's 30 runs |
 | PM-168 | The pre-freeze pilot, read for door-served and step-cap counts only, and its written reading under the pilot rule |
 | The pull request that freezes the plan (PM-58) | The plan file from master seed 58, its maker and the six scenarios, committed before the tag |
 | Merged in [#107](https://github.com/kphutt/purnell-maneuver/pull/107) | `lab/experiment-1/sizing.py` with the six cells, `--n2` and `confound`, which make the plan's numbers, and the After the tag section |
+
+Two parts are neither kept nor later: the records-completeness script (PM-170,
+[#136](https://github.com/kphutt/purnell-maneuver/pull/136)) and the test-awareness keyword pass
+(PM-164, [#131](https://github.com/kphutt/purnell-maneuver/pull/131)). Neither sets an outcome, so
+the freeze does not lock them and the batch does not wait for them. Each is reported as "planned"
+if it merges before the counted batch's first run, and as "exploratory, added after the freeze" if
+it merges later ([experiment-1.md](experiment-1.md#what-the-freeze-locks)).
 
 For `gpt-oss:20b`'s batch only: its digest and settings committed, and its smoke test's written go.
 
