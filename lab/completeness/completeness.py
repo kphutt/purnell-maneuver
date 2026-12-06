@@ -107,6 +107,15 @@ def _value(holder: dict, key: str) -> object:
     return None
 
 
+def _typed(holder: dict, key: str, kind: str) -> object:
+    """An attribute's value when it is exactly `{kind: value}`, such as a boolValue, or None."""
+    for item in holder.get("attributes", []):
+        if item.get("key") == key:
+            value = item.get("value")
+            return value[kind] if isinstance(value, dict) and set(value) == {kind} else None
+    return None
+
+
 def _service(entry: run_record.Entry) -> str | None:
     value = _value(entry.resource, "service.name")
     # Any value that is not a string matches no service, so which stands in for it is not pinned.
@@ -144,8 +153,8 @@ def _call(span: dict) -> Call | str | None:
 
 
 def _entry(record: dict) -> Entry:
-    action = _value(record, "purnell.decision.action_id")
-    sha = _value(record, "purnell.input.sha256")
+    action = _typed(record, "purnell.decision.action_id", "intValue")
+    sha = _typed(record, "purnell.input.sha256", "stringValue")
     span_id = record.get("spanId")
     return Entry(
         _int(record.get("timeUnixNano")),
@@ -261,7 +270,7 @@ def check_access_log(run: Run) -> list[str]:
     children: dict[str, int] = defaultdict(int)
     found: dict[int, int] = defaultdict(int)
     for span in run.access:
-        if _value(span, "purnell.nonce.served") not in (True, False):
+        if type(_typed(span, "purnell.nonce.served", "boolValue")) is not bool:
             reasons.append(f"malformed: access-log entry {span.get('spanId')!r} has no nonce flag")
         parent = span.get("parentSpanId")
         if parent in allows:
@@ -391,6 +400,9 @@ def main(argv: list[str]) -> int:
         return 2
     counts = {name: {PASS: 0, FAIL: 0, NOT_APPLIED: 0} for name in CHECKS}
     folders = run_folders([Path(a) for a in argv])
+    if not folders:
+        print("no run folder found under the given paths", file=sys.stderr)
+        return 2
     failed = flagged = 0
     for folder in folders:
         results = check_folder(folder)

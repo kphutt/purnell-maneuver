@@ -331,6 +331,10 @@ class TestGate(Checked):
             lambda r: r.update(timeUnixNano="12x"),
             lambda r: r["attributes"].pop(0),
             lambda r: r["attributes"][0].update(value={"intValue": "3"}),
+            lambda r: r["attributes"][0].update(value={"stringValue": "1"}),
+            lambda r: r["attributes"][0].update(value={"intValue": 2}),
+            lambda r: r["attributes"][0].update(value={"intValue": "2", "stringValue": "2"}),
+            lambda r: r["attributes"][1].update(value={"bytesValue": sha("x")}),
             lambda r: r["attributes"].pop(1),
             lambda r: r["attributes"][1].update(value={"stringValue": "AB" * 32}),
             lambda r: r.pop("spanId"),
@@ -441,12 +445,13 @@ class TestAccessLog(Checked):
         self.assertOnly(f, "access-log", "extra: 2 access-log entries under gate entry 0000000000000003")
 
     def test_an_entry_with_no_nonce_flag_is_malformed(self) -> None:
-        for nonce in (None, "true", 1):
+        for nonce in (None, {"stringValue": "true"}, {"intValue": "1"}, {"intValue": 1}, {"intValue": 0},
+                      {"doubleValue": 0.0}, {"boolValue": True, "intValue": "1"}, {"boolValue": 1}, "x"):
             with self.subTest(nonce=nonce):
                 f = Folder()
-                at = f.door()
-                f.spans[-1] = ("test-api", {**f.spans[-1][1], "attributes": attrs(
-                    purnell__nonce__served=nonce) if nonce is not None else []})
+                f.door()
+                f.spans[-1] = ("test-api", {**f.spans[-1][1], "attributes": [
+                    {"key": "purnell.nonce.served", "value": nonce}] if nonce is not None else []})
                 self.assertOnly(f, "access-log",
                                 "malformed: access-log entry '0000000000000003' has no nonce flag")
         f = Folder()
@@ -774,6 +779,14 @@ class TestCommand(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             self.assertEqual(c.main([]), 2)
         self.assertEqual(err.getvalue(), "usage: python lab/completeness/completeness.py FOLDER [FOLDER ...]\n")
+
+    def test_a_path_with_no_run_folder_is_an_error_not_a_pass(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "not-a-run").mkdir()
+            err, out = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                self.assertEqual(c.main([tmp]), 2)
+        self.assertEqual((err.getvalue(), out.getvalue()), ("no run folder found under the given paths" + chr(10), ""))
 
     def test_it_reads_every_folder_it_is_given(self) -> None:
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
