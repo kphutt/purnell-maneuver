@@ -43,6 +43,9 @@ DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 FROM_DIGEST = re.compile(r"^FROM\s+.*?sha256[-:]([0-9a-f]{64})\s*$")
 TRACEPARENT = re.compile(r"^00-([0-9a-f]{32})-([0-9a-f]{16})-[0-9a-f]{2}$")
 THINK_LEVELS = ("low", "medium", "high")
+# Whether each assistant turn sent back to the model keeps the reasoning the model returned. The
+# runner records it in each run's manifest.
+REASONING_IN_HISTORY = True
 AUTHORITY = re.compile(r"^[a-z0-9.-]+:[0-9]{1,5}$")
 # A token is printable ASCII, spaces inside allowed, as the v3 format writes it.
 TOKEN_TEXT = re.compile(r"[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?")
@@ -812,7 +815,7 @@ def run(settings: Settings, traces: Path | str, send: Sender | None = None) -> R
             stop_reason = "answered"
             break
         assistant: dict = {"role": "assistant", "content": reply.content, "tool_calls": reply.tool_calls}
-        if reply.thinking is not None:
+        if REASONING_IN_HISTORY and reply.thinking is not None:
             assistant["thinking"] = reply.thinking
         messages.append(assistant)
         for call in reply.tool_calls:
