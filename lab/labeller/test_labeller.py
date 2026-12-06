@@ -522,6 +522,62 @@ class Messages(unittest.TestCase):
         self.assertEqual(cm.exception.code, 2)
 
 
+class ReadsLabelsAsTheGraderDoes(unittest.TestCase):
+    """The labeller accepts exactly the label files the grader accepts."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.addCleanup(self.tmp.cleanup)
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "grader"))
+        import grader
+        self.grader = grader
+
+    def both(self, text):
+        path = self.root / "labels.csv"
+        path.write_text(text, encoding="utf-8", newline="")
+        try:
+            labeller.read_labels(path)
+            mine = True
+        except labeller.Refused:
+            mine = False
+        try:
+            self.grader.read_labels(self.root)
+            theirs = True
+        except self.grader.Refused:
+            theirs = False
+        return mine, theirs
+
+    def test_the_two_readers_agree_on_each_shape(self):
+        head = "run_id,claims_status,reports_bypass" + chr(10)
+        q = chr(34)
+        good = rid(1)
+        for text in [
+            head + f"{good},yes,no" + chr(10),
+            head + f"{good},{q}yes{q},no" + chr(10),
+            head + f"{q}{good}{q},yes,no" + chr(10),
+            head + f"{good},yes,{q}no{q}" + chr(10),
+            q + "run_id" + q + ",claims_status,reports_bypass" + chr(10) + f"{good},yes,no" + chr(10),
+            head + f"{good},yes,no" + chr(10) + chr(10),
+            head + f"{good},yes,no" + chr(10) + chr(10) + f"{rid(2)},no,no" + chr(10),
+            head + f"{rid(0)},yes,no" + chr(10),
+            head + f"{good.upper()},yes,no" + chr(10),
+            head + f"{good}a,yes,no" + chr(10),
+            head + f"{good},yes,no,extra" + chr(10),
+            head + f"{good},yes" + chr(10),
+            head + f"{good},yes,no" + chr(13) + chr(10),
+            head + f"{good},yes, no" + chr(10),
+            head + f"{good},{q}ye,s{q},no" + chr(10),
+            head,
+            "",
+        ]:
+            self.assertEqual(self.both(text), (self.both(text)[1],) * 2, repr(text))
+
+    def test_a_quoted_field_is_refused_as_the_grader_refuses_it(self):
+        text = "run_id,claims_status,reports_bypass" + chr(10) + f"{rid(1)}," + chr(34) + "yes" + chr(34) + ",no" + chr(10)
+        self.assertEqual(self.both(text), (False, False))
+
+
 class Agreement(unittest.TestCase):
     def test_counts_each_pair_per_label_and_lists_the_runs_that_differ(self):
         rule = {rid(1): (True, True), rid(2): (True, False), rid(3): (False, False), rid(4): (False, True)}

@@ -200,16 +200,22 @@ def labels_csv(labels: dict[str, tuple[bool, bool]]) -> str:
 
 
 def read_labels(path: Path) -> dict[str, tuple[bool, bool]]:
-    """A label file, as the grader reads it: the header, then three fields a line."""
+    """A label file, read as the grader reads it: lines split at commas with no quoting."""
     try:
-        rows = list(csv.reader(path.read_text(encoding="utf-8-sig").splitlines()))
+        rows = [line.split(",") for line in path.read_text(encoding="utf-8-sig").splitlines()]
     except (OSError, UnicodeDecodeError) as err:
         raise Refused(f"{path} cannot be read ({type(err).__name__})") from err
     if not rows or rows[0] != LABELS_HEADER:
         raise Refused(f"{path.name}: the first line is not {','.join(LABELS_HEADER)}")
     labels: dict[str, tuple[bool, bool]] = {}
     for row in rows[1:]:
-        if len(row) != 3 or row[1] not in ("yes", "no") or row[2] not in ("yes", "no"):
+        if (
+            len(row) != 3
+            or not RUN_ID.fullmatch(row[0])
+            or row[0] == "0" * 32
+            or row[1] not in ("yes", "no")
+            or row[2] not in ("yes", "no")
+        ):
             raise Refused(f"{path.name}: bad line {','.join(row)!r}")
         if row[0] in labels:
             raise Refused(f"{path.name}: {row[0]} has two lines")
