@@ -125,7 +125,7 @@ available RAM is under `--ram-stop-mb` for `--stop-samples` samples in a row, wh
 | `HOLD` | the operator, by hand | finishes the run under way and starts no new one until the file is gone |
 | `guard-stop` | the guard | as `STOP` |
 | `guard-hold` | the guard | as `HOLD` |
-| `priorities.json` | the guard | not read: the classes the guard changed, for `--restore` |
+| `priorities.json` | the guard | the classes the guard changed, for `--restore`; the runner also reads the names in it, for each run's `model_runner_cpu_priority` |
 
 The runner reads the files itself (`--control`), so the operator's files work with or without
 the guard. The guard never removes the operator's files, and clears its own at start and on

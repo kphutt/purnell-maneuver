@@ -146,4 +146,3 @@ record kind.
 - These tests do not run the loop inside srt, through the relay and the gate, with a real model.
   The shakedown's tests (`lab/shakedown`) run it that way with a stand-in model only. The
   shakedown run and all 300 pilot runs used the loop with a real model.
-- The spans read back by the pinned Collector. That is PM-111.
