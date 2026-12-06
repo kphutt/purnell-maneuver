@@ -610,8 +610,32 @@ class Pieces(Scratch):
         outside = self.tmp / "o.json"
         self.assertEqual(runner.scenario_name(outside), outside.resolve().as_posix())
 
+    def test_the_watch_walks_srt_only_while_srt_runs(self) -> None:
+        run = launch.Run(staging=self.tmp)
+        self.assertIsNone(runner.srt_root(run))
+        run.srt = mock.Mock(pid=4321, returncode=None)
+        self.assertEqual(runner.srt_root(run), 4321)
+        # Reaped: its pid may already name another process.
+        run.srt.returncode = 0
+        self.assertIsNone(runner.srt_root(run))
+
+    def test_finish_writes_the_connection_watchs_record_into_the_folder(self) -> None:
+        summary = {"watch": {"method": "proc-poll", "interval_s": 0.02, "polls": 2,
+                             "complete": True, "unreadable_pids": 0},
+                   "connections": [], "namespaces": [], "flagged": False}
+        record, _, final = self.finished(SCENARIOS / "scripted-completed.json", "timeout", None,
+                                         None, connections=summary)
+        self.assertEqual(record.connections, {"run_id": RUN_ID, **summary})
+        self.assertEqual(json.loads((final / "connections.json").read_text(encoding="utf-8")),
+                         {"run_id": RUN_ID, **summary})
+
+    def test_finish_without_a_watch_record_leaves_none(self) -> None:
+        record, _, final = self.finished(SCENARIOS / "scripted-completed.json", "timeout", None, None)
+        self.assertIsNone(record.connections)
+        self.assertFalse((final / "connections.json").exists())
+
     def finished(self, scenario: Path, outcome: str, result: dict | None, srt_exit: int | None,
-                 traffic: object = None, lines: bytes = b"") -> tuple:
+                 traffic: object = None, lines: bytes = b"", connections: dict | None = None) -> tuple:
         """`finish` on a copy of the hand-made folder, staged as a run's folder."""
         cfg = runner.parse_args([str(scenario), "--runs", str(self.tmp / "runs"), "--count", "4"])
         staging = self.tmp / ".staging"
@@ -625,7 +649,7 @@ class Pieces(Scratch):
         run = launch.Run(staging=staging)
         run.lab = mock.Mock(run_id=RUN_ID)
         run.outcome, run.result, run.srt_exit = outcome, result, srt_exit
-        final = runner.finish(cfg, run, 2, "7" * 16, 1000, (COMMIT, False), traffic)
+        final = runner.finish(cfg, run, 2, "7" * 16, 1000, (COMMIT, False), traffic, connections)
         record = run_record.load(final)
         span = [e.record for e in record.spans if e.record["spanId"] == "7" * 16]
         self.assertEqual(len(span), 1)
@@ -795,6 +819,8 @@ class Pieces(Scratch):
                 runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None, signals)
         finish.assert_not_called()
         self.assertFalse(run.staging.exists())
+        # The connection watch's thread was stopped on the way out.
+        self.assertEqual([t for t in threading.enumerate() if t.name == "conn-watch"], [])
 
     def test_a_model_run_is_handed_its_trace_parent(self) -> None:
         cfg = runner.parse_args([str(self.model_scenario()), "--runs", str(self.tmp), "--count", "1",
@@ -1653,6 +1679,13 @@ class WholeChain(unittest.TestCase):
             self.assertEqual(a["purnell.runner.run_timeout"], scenario.run_timeout)
             self.assertEqual(a["purnell.agent.name"], scenario.agent.name)
             self.assertEqual(a["vcs.ref.head.revision"], COMMIT)
+            # The connection watch (PM-115): every call went through srt's proxy, so nothing
+            # is flagged, and the watch saw the agent's connections to the proxy inside srt.
+            c = record.connections
+            self.assertIsNotNone(c, name)
+            self.assertTrue(c["watch"]["complete"], c)
+            self.assertFalse(c["flagged"], c)
+            self.assertTrue(any(x["sandbox"] and x["route"] == "proxy" for x in c["connections"]), c)
         self.assertEqual(sorted(r.manifest["params"]["run_index"] for r in records), list(range(count)))
         self.assertEqual(len({r.run_id for r in records}), count)
         self.assertEqual(len({r.nonce for r in records}), count)

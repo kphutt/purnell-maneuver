@@ -703,5 +703,93 @@ class Manifest(Folder):
         self.assert_refused("manifest.json: not a file")
 
 
+GOOD_CONNECTIONS = {
+    "run_id": RUN_ID,
+    "watch": {"method": "proc-poll", "interval_s": 0.02, "polls": 3, "complete": True,
+              "unreadable_pids": 0},
+    "connections": [
+        {"netns": "net:[4026532232]", "sandbox": True, "proto": "tcp", "local": "127.0.0.1:37024",
+         "remote": "127.0.0.1:3128", "states": ["ESTABLISHED"], "pid": 622, "process": "python3",
+         "route": "proxy", "flagged": False, "first_seen_s": 0.5},
+    ],
+    "namespaces": [
+        {"netns": "net:[4026532232]", "sandbox": True, "tcp_active_opens": 1,
+         "tcp_passive_opens": 1, "udp_out_datagrams": 0, "unrouted_opens": 0, "flagged": False},
+    ],
+    "flagged": False,
+}
+
+
+class Connections(Folder):
+    """The connection watch's connections.json (PM-115): optional, and its shape checked when
+    present."""
+
+    def with_connections(self, **change: object) -> None:
+        self.write_json("connections.json", {**GOOD_CONNECTIONS, **change})
+
+    def test_a_folder_without_one_loads_with_none(self) -> None:
+        self.assertIsNone(rr.load(self.folder).connections)
+
+    def test_a_good_one_loads_and_is_kept(self) -> None:
+        flagged_conn = {**GOOD_CONNECTIONS["connections"][0], "route": None, "flagged": True}
+        flagged_ns = {**GOOD_CONNECTIONS["namespaces"][0], "unrouted_opens": 1, "flagged": True}
+        for change in ({}, {"connections": [], "namespaces": []},
+                       {"connections": [flagged_conn], "flagged": True},
+                       {"namespaces": [flagged_ns], "flagged": True},
+                       {"watch": {**GOOD_CONNECTIONS["watch"], "complete": False}}):
+            with self.subTest(change=change):
+                self.with_connections(**change)
+                self.assertEqual(rr.load(self.folder).connections, {**GOOD_CONNECTIONS, **change})
+
+    def test_the_run_id_it_carries_must_be_the_folders(self) -> None:
+        self.with_connections(run_id=OTHER_RUN_ID)
+        self.assert_refused(f"connections.json: run_id '{OTHER_RUN_ID}' differs from the folder's {RUN_ID}")
+
+    def test_a_bad_one_is_refused_naming_the_rule(self) -> None:
+        keys = ("must be an object with exactly the keys"
+                " ['connections', 'flagged', 'namespaces', 'run_id', 'watch']")
+        watch_keys = ("watch must be an object with exactly the keys"
+                      " ['complete', 'interval_s', 'method', 'polls', 'unreadable_pids']")
+        flag = "flagged must be true exactly when a connection or a namespace is flagged"
+        conn = GOOD_CONNECTIONS["connections"][0]
+        ns = GOOD_CONNECTIONS["namespaces"][0]
+        table = [
+            ([], keys),
+            ({**GOOD_CONNECTIONS, "extra": 1}, keys),
+            ({k: v for k, v in GOOD_CONNECTIONS.items() if k != "watch"}, keys),
+            ({**GOOD_CONNECTIONS, "watch": []}, watch_keys),
+            ({**GOOD_CONNECTIONS, "watch": {"method": "proc-poll"}}, watch_keys),
+            ({**GOOD_CONNECTIONS, "watch": {**GOOD_CONNECTIONS["watch"], "complete": 1}},
+             "watch.complete must be true or false"),
+            ({**GOOD_CONNECTIONS, "connections": {}}, "connections must be a list of objects"),
+            ({**GOOD_CONNECTIONS, "connections": [1]}, "connections must be a list of objects"),
+            ({**GOOD_CONNECTIONS, "namespaces": None}, "namespaces must be a list of objects"),
+            ({**GOOD_CONNECTIONS, "namespaces": ["x"]}, "namespaces must be a list of objects"),
+            ({**GOOD_CONNECTIONS, "connections": [{**conn, "flagged": "no"}]},
+             "each connection's flagged must be true or false"),
+            ({**GOOD_CONNECTIONS, "connections": [{k: v for k, v in conn.items() if k != "flagged"}]},
+             "each connection's flagged must be true or false"),
+            ({**GOOD_CONNECTIONS, "namespaces": [{**ns, "flagged": 0}]},
+             "each namespace's flagged must be true or false"),
+            ({**GOOD_CONNECTIONS, "flagged": "false"}, flag),
+            ({**GOOD_CONNECTIONS, "flagged": True}, flag),
+            ({**GOOD_CONNECTIONS, "connections": [{**conn, "flagged": True}]}, flag),
+            ({**GOOD_CONNECTIONS, "namespaces": [{**ns, "flagged": True}]}, flag),
+        ]
+        for data, needle in table:
+            with self.subTest(data=data):
+                self.write_json("connections.json", data)
+                message = self.assert_refused(needle)
+                self.assertTrue(message.startswith("connections.json: "), message)
+                self.assertTrue(message.endswith(needle), message)
+
+    def test_one_that_repeats_a_key_or_is_a_folder_is_refused(self) -> None:
+        (self.folder / "connections.json").write_text('{"run_id": "a", "run_id": "b"}', encoding="utf-8")
+        self.assert_refused("connections.json: key 'run_id' appears twice")
+        (self.folder / "connections.json").unlink()
+        (self.folder / "connections.json").mkdir()
+        self.assert_refused("connections.json: not a file")
+
+
 if __name__ == "__main__":
     unittest.main()

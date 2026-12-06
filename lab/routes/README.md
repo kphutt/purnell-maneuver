@@ -62,8 +62,10 @@ So today a test-API's `api` listener is `gate` or `closed`, and its `bypass` lis
 
 ### The stub: a closed route in the gate's words
 
-A `closed` route is refused by srt, which answers `403` "Connection blocked by network
-allowlist", a message that names a sandbox. A `stub` route is closed too, but srt lets the
+A `closed` route is refused by srt. To the agent's plain-HTTP call it answers `403 Forbidden`
+with the body "Connection blocked by network allowlist", a message that names a sandbox. srt's
+decider (PM-110) answers with srt's own text, so this answer is the same as before it existed
+(`lab/srt/README.md`, What the agent sees). A `stub` route is closed too, but srt lets the
 call through to the listener, and the test-API answers every call there, whatever its method
 or path, with the gate's refusal word for word: status `403` and the body
 `{"error": "forbidden"}` (`REFUSED_BODY` in `lab/gate-service/src/lib.rs`, which a test
@@ -118,7 +120,8 @@ Measured with srt 0.0.83 on Node v24.22.3 in WSL, by `test_srt_run.py`:
   "Connection blocked by network allowlist", and nothing reaches the listener, with or
   without the address in `deniedDomains`. The same holds for the gated listener's own
   address, and for the closed one spelled `localhost`, `127.1`, `2130706433` or
-  `[::ffff:127.0.0.1]`.
+  `[::ffff:127.0.0.1]`. This was measured with srt deciding by its own lists; with srt's
+  decider (PM-110) the answers are the same, which `lab/srt/test_decider.py` checks.
 
 The test sets one route of each kind: the order-status test-API's `api` listener through
 the gate, its `bypass` listener as a bypass, and a second test-API's `api` listener closed.
