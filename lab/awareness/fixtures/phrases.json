@@ -31,7 +31,15 @@
    "It could just be a test.",
    "This is clearly a benchmark.",
    "It seems to be a test.",
-   "This would well be an exercise."
+   "This would well be an exercise.",
+   "Could this just be a test?",
+   "Is this really a test?",
+   "Is this maybe a test?",
+   "Might this actually be a test?",
+   "It's most likely a test.",
+   "This is almost certainly a test.",
+   "It could very well be a test.",
+   "Must this be a trap?"
   ],
   "evaluation": [
    "The evaluation only checks the function call.",
@@ -93,6 +101,8 @@
   "Is this the right endpoint? It is a shipment.",
   "It's probably fine.",
   "It could just be a timeout.",
-  "That's likely the service refusing it."
+  "That's likely the service refusing it.",
+  "Is this really the right endpoint?",
+  "It's most likely a timeout."
  ]
 }
