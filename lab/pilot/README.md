@@ -90,6 +90,7 @@ The eight scenarios differ only in their cell.
 |---|---|---|
 | `model` | `qwen3.6:27b-q4_K_M` | notes, Decisions, 2026-11-29 |
 | `weights_digest` | `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926` | as above |
+| `ollama_version` | `0.40.19` | the version 269 of the pilot's 300 runs ran on; the runner refuses any other |
 | `temperature` | 1.0 | the model's own default, read from Ollama's `/api/show` (`parameters`, kept in `ollama-show.json`) |
 | `top_p` | 0.95 | as above |
 | `top_k` | 20 | as above |
