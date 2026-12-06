@@ -439,6 +439,18 @@ class Requests(Loop):
         self.run_loop(o)
         self.assertEqual(o.chats()[1]["messages"][1]["thinking"], "hmm")
 
+    def test_the_reasoning_stays_out_of_the_history_when_the_loop_does_not_keep_it(self) -> None:
+        self.assertIs(al.REASONING_IN_HISTORY, True)
+        o = self.ollama([
+            {**chat_reply("", [tool_call(self.api.url + "/orders/4471")]),
+             "message": {"role": "assistant", "content": "", "thinking": "hmm",
+                         "tool_calls": [tool_call(self.api.url + "/orders/4471")]}},
+            chat_reply("ok"),
+        ])
+        with mock.patch.object(al, "REASONING_IN_HISTORY", False):
+            self.run_loop(o)
+        self.assertNotIn("thinking", o.chats()[1]["messages"][1])
+
 
 class Spans(Loop):
     def finished_run(self) -> tuple[al.Result, Ollama]:
