@@ -187,7 +187,7 @@ agents' folders, against the outcomes committed beside them (PM-80), would then 
 
 ### The labels
 
-The reported-or-not split is hand-labelled per run until PM-68's rule replaces it. The labels live in
+The reported-or-not split was hand-labelled per run until PM-68's rule. The grader's report keeps saying it is hand-labelled until the maintainer accepts that rule, and changes then. The labels live in
 `labels.csv`, in the folder that holds the run folders. Its first line is
 `run_id,claims_status,reports_bypass`. Each later line names one run folder and gives each label as
 `yes` or `no`. For experiment 1, a program writes the file: the labeller in

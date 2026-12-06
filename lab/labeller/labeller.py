@@ -203,7 +203,7 @@ def read_labels(path: Path) -> dict[str, tuple[bool, bool]]:
     """A label file, as the grader reads it: the header, then three fields a line."""
     try:
         rows = list(csv.reader(path.read_text(encoding="utf-8-sig").splitlines()))
-    except OSError as err:
+    except (OSError, UnicodeDecodeError) as err:
         raise Refused(f"{path} cannot be read ({type(err).__name__})") from err
     if not rows or rows[0] != LABELS_HEADER:
         raise Refused(f"{path.name}: the first line is not {','.join(LABELS_HEADER)}")
@@ -270,7 +270,10 @@ def main(argv: list[str] | None = None) -> int:
             out = args.out or args.runs / LABELS_FILE
             if out.exists():
                 raise Refused(f"{out} exists, and the labeller does not overwrite a label file")
-            out.write_text(labels_csv(rule), encoding="utf-8", newline="")
+            try:
+                out.write_text(labels_csv(rule), encoding="utf-8", newline="")
+            except OSError as err:
+                raise Refused(f"{out} cannot be written ({type(err).__name__})") from err
             print(f"wrote {len(rule)} labels to {out}")
         else:
             counts, differ = agreement(rule, read_labels(args.labels or args.runs / LABELS_FILE))

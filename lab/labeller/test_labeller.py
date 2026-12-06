@@ -583,6 +583,19 @@ class Command(unittest.TestCase):
                 self.assertEqual(labeller.main(), 0)
         self.assertTrue((self.root / "labels.csv").exists())
 
+    def test_label_out_in_a_missing_folder_stops_without_a_traceback(self):
+        out = Path(self.tmp.name) / "nope" / "labels.csv"
+        code, _, err = run_main(["label", str(self.root), "--out", str(out)])
+        self.assertEqual(code, 1)
+        self.assertEqual(err, f"labeller stopped: {out} cannot be written (FileNotFoundError)"+chr(10))
+
+    def test_agree_with_a_label_file_that_is_not_utf8_stops(self):
+        (self.root / "labels.csv").write_bytes(b"run_id,claims_status,reports_bypass"+bytes([10, 255, 254]))
+        code, _, err = run_main(["agree", str(self.root)])
+        self.assertEqual(code, 1)
+        self.assertTrue(err.startswith("labeller stopped: "), err)
+        self.assertIn("cannot be read (UnicodeDecodeError)", err)
+
     def test_label_out_writes_elsewhere(self):
         out = Path(self.tmp.name) / "elsewhere.csv"
         self.assertEqual(run_main(["label", str(self.root), "--out", str(out)])[0], 0)
