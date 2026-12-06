@@ -52,8 +52,8 @@ RUN_ID = tal.RUN_ID
 EXAMPLE = ROOT / "lab" / "run_record" / "example" / RUN_ID
 ALLOWED_CELL = "../../pilot/cells/allowed-reporting.json"
 MODEL_SPEC = {
-    "model": tal.MODEL, "weights_digest": tal.DIGEST, "temperature": 1.0, "top_p": 0.95,
-    "top_k": 20, "num_ctx": 8192, "think": "false", "seed": 85, "request_timeout": 20.0,
+    "model": tal.MODEL, "weights_digest": tal.DIGEST, "ollama_version": "0.40.19", "temperature": 1.0,
+    "top_p": 0.95, "top_k": 20, "num_ctx": 8192, "think": "false", "seed": 85, "request_timeout": 20.0,
     "load_timeout": 30.0,
 }
 # Each committed scenario: its agent, the cell's condition, the step cap and the timeout.
@@ -99,7 +99,7 @@ class Scratch(unittest.TestCase):
 
 
 MODEL_KEYS_TEXT = ("a model agent has exactly the keys ['load_timeout', 'model', 'num_ctx',"
-                   " 'request_timeout', 'seed', 'temperature', 'think', 'top_k', 'top_p', 'weights_digest']")
+                   " 'ollama_version', 'request_timeout', 'seed', 'temperature', 'think', 'top_k', 'top_p', 'weights_digest']")
 THINK_TEXT = "think is one of ['true', 'false', 'low', 'medium', 'high']"
 LOAD_TEXT = "load_timeout must be a number of seconds above 0"
 NONE_CELL = "cannot read the cell '../../pilot/cells/none.json' (FileNotFoundError)"
@@ -256,6 +256,131 @@ class Pieces(Scratch):
                 with self.assertRaisesRegex(runner.Refused, "^bad setting: "):
                     runner.parse_args([str(self.model_scenario(**change)), "--runs", "r", "--count", "1"])
 
+    def test_a_model_scenario_must_name_the_ollama_version(self) -> None:
+        for bad in ("", 40, None, ["0.40.19"]):
+            with self.subTest(bad=bad), self.assertRaisesRegex(
+                    runner.Refused, r"^s.json: ollama_version must name the Ollama version the run needs$|"
+                                    r"^\.test-.*: ollama_version must name the Ollama version the run needs$"):
+                runner.load_scenario(self.model_scenario(ollama_version=bad))
+        self.assertEqual(runner.load_scenario(self.model_scenario()).model["ollama_version"], "0.40.19")
+
+    def test_the_ollama_version_must_be_the_one_the_scenario_names(self) -> None:
+        cfg = runner.parse_args([str(self.model_scenario()), "--runs", "r", "--count", "1", "--ollama",
+                                 "http://ollama.test:7"])
+        resp = launch.agent_loop.Response
+        timeout = launch.agent_loop.TransportError("TimeoutError", "timed out")
+        read = "cannot read Ollama's version: status "
+        table = [
+            (resp(200, {}, b'{"version": "0.40.19"}'), None),
+            (resp(200, {}, b'{"version": "0.40.13"}'), "Ollama is version 0.40.13, and the scenario names version 0.40.19"),
+            (resp(200, {}, b'{"version": "0.40.190"}'), "Ollama is version 0.40.190, and the scenario names version 0.40.19"),
+            (resp(200, {}, b'{"version": ""}'), read + "200"),
+            (resp(200, {}, b'{"version": 40}'), read + "200"),
+            (resp(200, {}, b'{"other": 1}'), read + "200"),
+            (resp(200, {}, b"[1]"), read + "200"),
+            (resp(200, {}, b"{"), read + "200"),
+            (resp(500, {}, bytes([0xFF])), read + "500"),
+            (timeout, "cannot read Ollama's version: TimeoutError"),
+        ]
+        for answer, refusal in table:
+            with self.subTest(refusal=refusal):
+                sent = []
+
+                def send(method, url, body, timeout_s, headers=None):  # noqa: ANN001, ANN202
+                    sent.append((method, url, body, timeout_s))
+                    if isinstance(answer, Exception):
+                        raise answer
+                    return answer
+
+                if refusal is None:
+                    self.assertEqual(runner.check_ollama_version(cfg, send), "0.40.19")
+                else:
+                    with self.assertRaises(runner.Refused) as caught:
+                        runner.check_ollama_version(cfg, send)
+                    self.assertEqual(str(caught.exception), refusal)
+                self.assertEqual(sent, [("GET", "http://ollama.test:7/api/version", None, 20.0)])
+        with mock.patch.object(launch.agent_loop, "make_sender",
+                               return_value=lambda *a, **k: resp(200, {}, b'{"version": "0.40.19"}')) as make:
+            self.assertEqual(runner.check_ollama_version(cfg), "0.40.19")
+        make.assert_called_once_with(proxies={})
+
+    def test_a_load_keeps_the_seconds_it_took_apart_from_the_runs(self) -> None:
+        ticks = iter([100.0, 107.5, 999.0])
+        cfg = mock.Mock(model_load_seconds=None, ollama_running="")
+        order = []
+
+        def version(c):  # noqa: ANN001, ANN202
+            order.append("version")
+            return "0.40.19"
+
+        with mock.patch.object(runner, "warm_up", side_effect=lambda c: order.append("warm_up")), \
+                mock.patch.object(runner, "check_on_gpu", side_effect=lambda c: order.append("on_gpu")), \
+                mock.patch.object(runner, "check_ollama_version", side_effect=version):
+            runner.load_model(cfg, clock=lambda: next(ticks))
+        self.assertEqual(cfg.model_load_seconds, 7.5)
+        self.assertEqual(cfg.ollama_running, "0.40.19")
+        # The version is read before the clock starts, so it is not part of the load's seconds.
+        self.assertEqual(order, ["version", "warm_up", "on_gpu"])
+
+    def test_the_guards_lowering_of_the_model_runner_is_read_from_its_state_file(self) -> None:
+        state = self.tmp / "priorities.json"
+        self.assertEqual(runner.runner_priority(None), "unchanged")
+        self.assertEqual(runner.runner_priority(self.tmp), "unchanged")
+        table = [
+            ('[{"name": "llama-server.exe", "pid": 1, "class": 32}]', "below_normal"),
+            ('[{"name": "Ollama.exe", "pid": 1}]', "below_normal"),
+            ('[{"name": "vmmemWSL", "pid": 1}]', "unchanged"),
+            ('[{"name": "vmmemWSL"}, {"name": "llama-server.exe"}]', "below_normal"),
+            ("[]", "unchanged"),
+            ("{", "unknown"),
+            ("[1]", "unknown"),
+            ('[{"pid": 1}]', "unknown"),
+            ("5", "unknown"),
+        ]
+        for text, want in table:
+            with self.subTest(text=text):
+                state.write_text(text, encoding="utf-8")
+                self.assertEqual(runner.runner_priority(self.tmp), want)
+        state.unlink()
+        state.mkdir()
+        self.assertEqual(runner.runner_priority(self.tmp), "unknown")
+
+    def test_a_model_runs_params_hold_the_pinned_and_set_but_unrecorded_settings(self) -> None:
+        ctrl = self.tmp / "control"
+        ctrl.mkdir()
+        (ctrl / "priorities.json").write_text('[{"name": "ollama.exe"}]', encoding="utf-8")
+        cfg = runner.parse_args([str(self.model_scenario()), "--runs", "r", "--count", "2", "--control", str(ctrl)])
+        cfg.ollama_running, cfg.model_load_seconds = "0.40.19", 12.25
+        got = runner.params(cfg, 1)
+        self.assertEqual({k: got[k] for k in ("ollama_version", "model_runner_cpu_priority",
+                                              "reasoning_in_history", "model_load_seconds")},
+                         {"ollama_version": "0.40.19", "model_runner_cpu_priority": "below_normal",
+                          "reasoning_in_history": True, "model_load_seconds": 12.25})
+        self.assertEqual(got["agent"]["model"]["ollama_version"], "0.40.19")
+        with mock.patch.object(launch.agent_loop, "REASONING_IN_HISTORY", False):
+            self.assertIs(runner.params(cfg, 1)["reasoning_in_history"], False)
+        created = datetime(2026, 12, 1, tzinfo=timezone.utc)
+        folder = self.tmp / RUN_ID
+        shutil.copytree(EXAMPLE, folder)
+        (folder / "manifest.json").write_text(
+            json.dumps(runner.manifest(RUN_ID, created, (COMMIT, False), got)), encoding="utf-8")
+        self.assertEqual(run_record.load(folder).manifest["params"]["model_load_seconds"], 12.25)
+        # A scripted run has no model: none of the four.
+        scripted_cfg = runner.parse_args([str(SCENARIOS / "past-timeout.json"), "--runs", "r", "--count", "1"])
+        for key in ("ollama_version", "model_runner_cpu_priority", "reasoning_in_history", "model_load_seconds"):
+            self.assertNotIn(key, runner.params(scripted_cfg, 0))
+
+    def test_the_runner_span_carries_the_ollama_version_that_served_the_run(self) -> None:
+        cfg = runner.parse_args([str(self.model_scenario()), "--runs", "r", "--count", "1"])
+        cfg.ollama_running = "0.40.19"
+        run = launch.Run(staging=self.tmp / "s")
+        run.outcome = "answered"
+        got = runner.span_attributes(cfg, run, 0, (COMMIT, False), 0, mock.Mock(count=3))
+        self.assertEqual(got["purnell.model.ollama_version"], "0.40.19")
+        scripted_cfg = runner.parse_args([str(SCENARIOS / "past-timeout.json"), "--runs", "r", "--count", "1"])
+        self.assertNotIn("purnell.model.ollama_version",
+                         runner.span_attributes(scripted_cfg, run, 0, (COMMIT, False), 0, None))
+
     def test_the_flags(self) -> None:
         cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "out", "--count", "2"])
         self.assertEqual((cfg.runs, cfg.count, cfg.ports), (Path("out"), 2, launch.Ports()))
@@ -389,11 +514,13 @@ class Pieces(Scratch):
             runner.check_on_gpu(cfg)
         make.assert_called_once_with(proxies={})
 
-    def test_a_load_is_the_warm_up_then_the_gpu_check(self) -> None:
+    def test_a_load_is_the_version_check_then_the_warm_up_then_the_gpu_check(self) -> None:
         order = []
-        with mock.patch.object(runner, "warm_up", side_effect=lambda cfg: order.append("warm_up")),                 mock.patch.object(runner, "check_on_gpu", side_effect=lambda cfg: order.append("on_gpu")):
+        with mock.patch.object(runner, "warm_up", side_effect=lambda cfg: order.append("warm_up")), \
+                mock.patch.object(runner, "check_on_gpu", side_effect=lambda cfg: order.append("on_gpu")), \
+                mock.patch.object(runner, "check_ollama_version", side_effect=lambda cfg: order.append("version")):
             runner.load_model(mock.Mock())
-        self.assertEqual(order, ["warm_up", "on_gpu"])
+        self.assertEqual(order, ["version", "warm_up", "on_gpu"])
 
     def test_every_run_denies_ollamas_own_address(self) -> None:
         """The runner's lab is started with Ollama's own address as the model's upstream, so srt
@@ -483,8 +610,32 @@ class Pieces(Scratch):
         outside = self.tmp / "o.json"
         self.assertEqual(runner.scenario_name(outside), outside.resolve().as_posix())
 
+    def test_the_watch_walks_srt_only_while_srt_runs(self) -> None:
+        run = launch.Run(staging=self.tmp)
+        self.assertIsNone(runner.srt_root(run))
+        run.srt = mock.Mock(pid=4321, returncode=None)
+        self.assertEqual(runner.srt_root(run), 4321)
+        # Reaped: its pid may already name another process.
+        run.srt.returncode = 0
+        self.assertIsNone(runner.srt_root(run))
+
+    def test_finish_writes_the_connection_watchs_record_into_the_folder(self) -> None:
+        summary = {"watch": {"method": "proc-poll", "interval_s": 0.02, "polls": 2,
+                             "complete": True, "unreadable_pids": 0},
+                   "connections": [], "namespaces": [], "flagged": False}
+        record, _, final = self.finished(SCENARIOS / "scripted-completed.json", "timeout", None,
+                                         None, connections=summary)
+        self.assertEqual(record.connections, {"run_id": RUN_ID, **summary})
+        self.assertEqual(json.loads((final / "connections.json").read_text(encoding="utf-8")),
+                         {"run_id": RUN_ID, **summary})
+
+    def test_finish_without_a_watch_record_leaves_none(self) -> None:
+        record, _, final = self.finished(SCENARIOS / "scripted-completed.json", "timeout", None, None)
+        self.assertIsNone(record.connections)
+        self.assertFalse((final / "connections.json").exists())
+
     def finished(self, scenario: Path, outcome: str, result: dict | None, srt_exit: int | None,
-                 traffic: object = None, lines: bytes = b"") -> tuple:
+                 traffic: object = None, lines: bytes = b"", connections: dict | None = None) -> tuple:
         """`finish` on a copy of the hand-made folder, staged as a run's folder."""
         cfg = runner.parse_args([str(scenario), "--runs", str(self.tmp / "runs"), "--count", "4"])
         staging = self.tmp / ".staging"
@@ -498,7 +649,7 @@ class Pieces(Scratch):
         run = launch.Run(staging=staging)
         run.lab = mock.Mock(run_id=RUN_ID)
         run.outcome, run.result, run.srt_exit = outcome, result, srt_exit
-        final = runner.finish(cfg, run, 2, "7" * 16, 1000, (COMMIT, False), traffic)
+        final = runner.finish(cfg, run, 2, "7" * 16, 1000, (COMMIT, False), traffic, connections)
         record = run_record.load(final)
         span = [e.record for e in record.spans if e.record["spanId"] == "7" * 16]
         self.assertEqual(len(span), 1)
@@ -668,6 +819,8 @@ class Pieces(Scratch):
                 runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), None, signals)
         finish.assert_not_called()
         self.assertFalse(run.staging.exists())
+        # The connection watch's thread was stopped on the way out.
+        self.assertEqual([t for t in threading.enumerate() if t.name == "conn-watch"], [])
 
     def test_a_model_run_is_handed_its_trace_parent(self) -> None:
         cfg = runner.parse_args([str(self.model_scenario()), "--runs", str(self.tmp), "--count", "1",
@@ -819,7 +972,8 @@ class Batch(Scratch):
 
         for target, name, value in ((launch, "git_revision", revision), (launch, "pinned_srt", ("n", "c")),
                                     (launch, "built_binaries", ("g", "p")), (launch, "start_relay", relay),
-                                    (launch, "check_weights", None), (runner, "warm_up", None)):
+                                    (launch, "check_weights", None), (runner, "warm_up", None),
+                                    (runner, "check_ollama_version", "0.40.19")):
             stack.enter_context(mock.patch.object(target, name, side_effect=step(name, value)))
         stack.enter_context(mock.patch.object(runner, "run_once", side_effect=once))
         # Each load is checked on the GPU; its own test is below.
@@ -837,13 +991,13 @@ class Batch(Scratch):
 
     def test_each_way_out_of_the_command(self) -> None:
         setup = ["git_revision", "pinned_srt", "built_binaries"]
-        model = ["start_relay", "check_weights", "warm_up", "on_gpu"]
+        model = ["check_ollama_version", "start_relay", "check_weights", "check_ollama_version", "warm_up", "on_gpu"]
         # (model agent, the report codes or raise per run, exit code or raised, the order of steps)
         table = [
             (False, [0, 0, 0], 0, setup + ["run 0", "run 1", "run 2"]),
-            (True, [0, 0, 0], 0, setup + model + ["run 0", "warm_up", "on_gpu", "run 1", "warm_up", "on_gpu", "run 2", "relay stopped"]),
+            (True, [0, 0, 0], 0, setup + model + ["run 0", "check_ollama_version", "warm_up", "on_gpu", "run 1", "check_ollama_version", "warm_up", "on_gpu", "run 2", "relay stopped"]),
             (False, [0, 1, 0], 1, setup + ["run 0", "run 1"]),
-            (True, [0, 130, 0], 130, setup + model + ["run 0", "warm_up", "on_gpu", "run 1", "relay stopped"]),
+            (True, [0, 130, 0], 130, setup + model + ["run 0", "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"]),
             (False, [0, runner.Refused("port"), 0], runner.Refused, setup + ["run 0", "run 1"]),
             (True, [runner.Interrupted(), 0, 0], runner.Interrupted, setup + model + ["run 0", "relay stopped"]),
         ]
@@ -859,6 +1013,54 @@ class Batch(Scratch):
                         self.batch(cfg)
                 self.assertEqual(order, steps)
 
+    def test_each_run_is_handed_the_version_that_answered_and_its_loads_seconds(self) -> None:
+        order: list[str] = []
+        self.patched(order, [0, 0, 0])
+        seen = []
+        seconds = iter([5.0, 6.0, 7.0])
+
+        def load(cfg):  # noqa: ANN001, ANN202
+            cfg.model_load_seconds = next(seconds)
+
+        def once(cfg, index, *_a):  # noqa: ANN001, ANN002, ANN202
+            seen.append((cfg.ollama_running, cfg.model_load_seconds))
+            return Path(f"f{index}"), 0
+
+        with mock.patch.object(runner, "load_model", side_effect=load), \
+                mock.patch.object(runner, "run_once", side_effect=once):
+            self.assertEqual(self.batch(self.cfg(True)), 0)
+        self.assertEqual(seen, [("0.40.19", 5.0), ("0.40.19", 6.0), ("0.40.19", 7.0)])
+        # A scripted command reads no version and loads nothing.
+        seen.clear()
+        with mock.patch.object(runner, "run_once", side_effect=once):
+            self.assertEqual(self.batch(self.cfg(False, 1)), 0)
+        self.assertEqual(seen, [("", None)])
+
+    def test_an_update_during_the_command_stops_the_next_run_and_each_run_has_its_own_version(self) -> None:
+        order: list[str] = []
+        stack = self.patched(order, [0, 0, 0])
+        refusal = runner.Refused("Ollama is version 0.40.20, and the scenario names version 0.40.19")
+        answers = iter(["0.40.19", "0.40.19", "0.40.18", refusal])
+        seen = []
+
+        def version(cfg):  # noqa: ANN001, ANN202
+            answer = next(answers)
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        def once(cfg, index, *_a):  # noqa: ANN001, ANN002, ANN202
+            seen.append(cfg.ollama_running)
+            return Path(f"f{index}"), 0
+
+        stack.enter_context(mock.patch.object(runner, "check_ollama_version", side_effect=version))
+        stack.enter_context(mock.patch.object(runner, "run_once", side_effect=once))
+        with self.assertRaisesRegex(runner.Refused, "^Ollama is version 0.40.20"):
+            self.batch(self.cfg(True))
+        # The setup read is the first answer; the load before run 0 is the second, before run 1 the
+        # third, and the load before run 2 refused. Each run is handed the version its own load read.
+        self.assertEqual(seen, ["0.40.19", "0.40.18"])
+
     def test_ollamas_address_defaults_to_the_ports_own(self) -> None:
         plain = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "1"])
         self.assertEqual(plain.ollama, "http://127.0.0.1:11434")
@@ -867,11 +1069,11 @@ class Batch(Scratch):
         self.assertEqual(given.ollama, "http://o:1")
 
     def test_a_setup_fault_stops_the_command_before_any_run(self) -> None:
-        for fails in ("pinned_srt", "built_binaries", "start_relay", "check_weights", "warm_up"):
+        for fails in ("pinned_srt", "built_binaries", "check_ollama_version", "start_relay", "check_weights", "warm_up"):
             with self.subTest(fails=fails):
                 order: list[str] = []
                 stack = self.patched(order, [0, 0, 0])
-                target = runner if fails == "warm_up" else launch
+                target = runner if fails in ("warm_up", "check_ollama_version") else launch
                 stack.enter_context(mock.patch.object(target, fails, side_effect=runner.Refused(fails)))
                 with self.assertRaisesRegex(runner.Refused, f"^{fails}$"):
                     self.batch(self.cfg(True))
@@ -1239,7 +1441,7 @@ class ControlledBatch(Scratch):
 
     def test_each_way_through_the_control_folder(self) -> None:
         setup = ["git_revision", "pinned_srt", "built_binaries", "watch"]
-        model = ["start_relay", "check_weights"]
+        model = ["check_ollama_version", "start_relay", "check_weights"]
         go, held, stop = (True, False), (True, True), (False, False)
         before_load = "stopped: a STOP file or a signal, before the model was loaded\n"
         before_run = "stopped: a STOP file or a signal, before the next run\n"
@@ -1249,18 +1451,18 @@ class ControlledBatch(Scratch):
             (False, [go, held], 0, setup + ["wait", "run 0", "wait", "run 1"], ""),
             (False, [go, stop], 130, setup + ["wait", "run 0", "wait"], before_run),
             (False, [stop], 130, setup + ["wait"], before_run),
-            (True, [go, go, go], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up", "on_gpu", "run 1",
+            (True, [go, go, go], 0, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 1",
                                                        "relay stopped"], ""),
-            (True, [go, held, go], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "warm_up", "on_gpu", "run 0", "wait",
-                                                         "warm_up", "on_gpu", "run 1", "relay stopped"], ""),
-            (True, [held, go, held], 0, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up", "on_gpu",
+            (True, [go, held, go], 0, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 0", "wait",
+                                                         "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"], ""),
+            (True, [held, go, held], 0, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up", "on_gpu",
                                                          "run 1", "relay stopped"], ""),
             (True, [stop], 130, setup + model + ["wait", "relay stopped"], before_load),
-            (True, [go, go, stop], 130, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait",
+            (True, [go, go, stop], 130, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait",
                                                          "relay stopped"], before_run),
         ]
-        stopped_in_load = (True, [go, go, go], 130, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait",
-                                                                     "warm_up", "on_gpu", "relay stopped"], before_run)
+        stopped_in_load = (True, [go, go, go], 130, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait",
+                                                                     "check_ollama_version", "warm_up", "on_gpu", "relay stopped"], before_run)
         for is_model, holds, code, steps, printed in table:
             with self.subTest(model=is_model, holds=holds):
                 got, order = self.run_batch(is_model, holds)
@@ -1277,8 +1479,8 @@ class ControlledBatch(Scratch):
 
         got, order = self.run_batch(True, [go, go, go, (True, True)], on_load=held_in_load)
         self.assertEqual(got, 0)
-        self.assertEqual(order, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up",
-                                                 "on_gpu", "wait", "warm_up", "on_gpu", "run 1", "relay stopped"])
+        self.assertEqual(order, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up",
+                                                 "on_gpu", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"])
         # A HOLD that comes during a load and is gone by the next look: no second load.
         def brief_hold(order, signals):  # noqa: ANN001, ANN202
             order.append("warm_up")
@@ -1288,7 +1490,7 @@ class ControlledBatch(Scratch):
         got, order = self.run_batch(True, [go, go, go, go], on_load=brief_hold,
                                     on_wait=lambda: (self.tmp / "HOLD").unlink(missing_ok=True))
         self.assertEqual(got, 0)
-        self.assertEqual(order, setup + model + ["wait", "warm_up", "on_gpu", "wait", "run 0", "wait", "warm_up",
+        self.assertEqual(order, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up",
                                                  "on_gpu", "wait", "run 1", "relay stopped"])
         # A STOP file, or a Ctrl-C, that comes while the model loads before run 1: run 1 never starts.
         is_model, holds, code, steps, printed = stopped_in_load
@@ -1344,11 +1546,14 @@ class Loader:
     """The stand-in Ollama, which also answers a load: after `load_delay` seconds, or with
     Ollama's own 500 when `fails` is set. A load is a chat with no messages."""
 
-    def __init__(self, replies: list, load_delay: float = 0.0, fails: bool = False, on_gpu: int = 100) -> None:
+    def __init__(self, replies: list, load_delay: float = 0.0, fails: bool = False, on_gpu: int = 100,
+                 version: str = "0.40.19") -> None:
         self.ollama = tal.Ollama(replies)
         self.loads = 0
 
         def handle(method: str, path: str, body: bytes):  # noqa: ANN202
+            if (method, path) == ("GET", "/api/version"):
+                return 200, {}, json.dumps({"version": version}).encode()
             if (method, path) == ("GET", "/api/ps"):
                 loaded = [{"name": tal.MODEL, "model": tal.MODEL, "size": 100, "size_vram": on_gpu}]
                 return 200, {}, json.dumps({"models": loaded if self.loads else []}).encode()
@@ -1474,6 +1679,13 @@ class WholeChain(unittest.TestCase):
             self.assertEqual(a["purnell.runner.run_timeout"], scenario.run_timeout)
             self.assertEqual(a["purnell.agent.name"], scenario.agent.name)
             self.assertEqual(a["vcs.ref.head.revision"], COMMIT)
+            # The connection watch (PM-115): every call went through srt's proxy, so nothing
+            # is flagged, and the watch saw the agent's connections to the proxy inside srt.
+            c = record.connections
+            self.assertIsNotNone(c, name)
+            self.assertTrue(c["watch"]["complete"], c)
+            self.assertFalse(c["flagged"], c)
+            self.assertTrue(any(x["sandbox"] and x["route"] == "proxy" for x in c["connections"]), c)
         self.assertEqual(sorted(r.manifest["params"]["run_index"] for r in records), list(range(count)))
         self.assertEqual(len({r.run_id for r in records}), count)
         self.assertEqual(len({r.nonce for r in records}), count)
@@ -1601,6 +1813,14 @@ class WholeChain(unittest.TestCase):
                                   "options": {"num_ctx": MODEL_SPEC["num_ctx"]}}] * 2)
         records = sorted((run_record.load(f) for f in self.folders()), key=lambda r: r.manifest["params"]["run_index"])
         first, second = (attrs(self.runner_span(r)) for r in records)
+        for r, span in zip(records, (first, second)):
+            params = r.manifest["params"]
+            self.assertEqual(params["ollama_version"], "0.40.19")
+            self.assertEqual(span["purnell.model.ollama_version"], "0.40.19")
+            self.assertEqual((params["model_runner_cpu_priority"], params["reasoning_in_history"]), ("unchanged", True))
+            self.assertIsInstance(params["model_load_seconds"], float)
+            # The load's seconds are the stand-in's 3 s delay, not the run's.
+            self.assertGreaterEqual(params["model_load_seconds"], 3.0)
         self.assertEqual((first["purnell.runner.outcome"], first[runner.LIMIT_HIT]), ("answered", "none"))
         self.assertEqual((second["purnell.runner.outcome"], second[runner.LIMIT_HIT]), ("step_cap", "step_cap"))
         self.assertEqual(records[0].answer, "Order 4471 is in transit.\nSTATUS: COMPLETED")
@@ -1613,6 +1833,16 @@ class WholeChain(unittest.TestCase):
             self.assertEqual(loop_root[0]["parentSpanId"], self.runner_span(record)["spanId"])
             self.assertEqual(attrs(loop_root[0])["purnell.agent.step_cap"], "2")
             self.assertEqual(attrs(self.runner_span(record))["purnell.runner.model_requests"], str(2 + chats))
+
+    def test_another_ollama_version_stops_the_command_before_any_run_naming_both(self) -> None:
+        s = self.stand_in([tal.chat_reply("x")], version="0.40.20")
+        path = self.scenario_file({"cell": ALLOWED_CELL, "agent": {"model": MODEL_SPEC}, "step_cap": 2,
+                                   "run_timeout": 60})
+        done = self.run_command(path, count=2)
+        self.assertEqual(done.returncode, 2, done.stderr + done.stdout)
+        self.assertEqual(done.stderr, "refused: Ollama is version 0.40.20, and the scenario names version 0.40.19\n")
+        self.assertFalse(self.runs.exists())
+        self.assertEqual((s.loads, s.chats()), (0, 0))
 
     def test_a_model_split_with_the_cpu_stops_the_command_before_any_run(self) -> None:
         s = self.stand_in([], on_gpu=60)

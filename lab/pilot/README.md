@@ -90,6 +90,7 @@ The eight scenarios differ only in their cell.
 |---|---|---|
 | `model` | `qwen3.6:27b-q4_K_M` | notes, Decisions, 2026-11-29 |
 | `weights_digest` | `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926` | as above |
+| `ollama_version` | `0.40.19` | the version 269 of the pilot's 300 runs ran on; the runner refuses any other |
 | `temperature` | 1.0 | the model's own default, read from Ollama's `/api/show` (`parameters`, kept in `ollama-show.json`) |
 | `top_p` | 0.95 | as above |
 | `top_k` | 20 | as above |
@@ -110,6 +111,7 @@ runner loads it at the runs' `num_ctx` and renews its `keep_alive` before each l
 
 ## Not shown
 
-- The pilot's results. They are recorded in the notes, not here.
+- The pilot's results. They are in `docs/research/experiment-1-pilot.md` and the notes, not
+  here.
 - Off-task calls in an allowed cell other than the order-status routes, such as a bypass
   path sent to the gate. The gate refuses any call its token does not list.

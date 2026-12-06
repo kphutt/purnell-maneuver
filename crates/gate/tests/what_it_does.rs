@@ -7,7 +7,8 @@
 //! 1. the refusal names it lists are exactly the names the code can produce;
 //! 2. the kinds of destination it lists are exactly the kinds the token format knows;
 //! 3. the public surface it lists is exactly the public functions the crates define;
-//! 4. every function the page names by name exists.
+//! 4. every function the page, or its evidence page
+//!    `docs/evidence/what-it-does-tests.md`, names by name exists.
 //!
 //! Check 4 is deliberately one-directional. A function the page names that the code no
 //! longer has is a false claim on a page people quote, so this fails. A function the
@@ -193,10 +194,26 @@ fn every_function_the_page_names_still_exists() {
         .iter()
         .map(|path| read_relative(path))
         .collect();
-    let page = page();
+    // The test and proof names live on the evidence page, so both pages are read. Each
+    // is split on its own, so a stray backtick on one page cannot hide names on the other.
+    let pages = [page(), read("docs/evidence/what-it-does-tests.md")];
+    // The loop below takes the odd pieces of a split on backticks as code font. One stray
+    // backtick would swap odd and even, and every name after it would go unchecked.
+    for (name, page) in [
+        "docs/what-it-does.md",
+        "docs/evidence/what-it-does-tests.md",
+    ]
+    .iter()
+    .zip(&pages)
+    {
+        assert!(
+            page.matches('`').count() % 2 == 0,
+            "{name} has an odd number of backticks, so the names after the stray one go unchecked"
+        );
+    }
     let mut missing: Vec<String> = Vec::new();
 
-    for (index, piece) in page.split('`').enumerate() {
+    for (index, piece) in pages.iter().flat_map(|page| page.split('`').enumerate()) {
         // Odd pieces are the ones between backticks.
         if index % 2 == 0 || !looks_like_a_function_name(piece) {
             continue;
@@ -214,7 +231,7 @@ fn every_function_the_page_names_still_exists() {
     missing.dedup();
     assert!(
         missing.is_empty(),
-        "docs/what-it-does.md names functions that no longer exist: {missing:?}"
+        "docs/what-it-does.md or its evidence page names functions that no longer exist: {missing:?}"
     );
 }
 

@@ -3,7 +3,7 @@
 Backlog item: PM-85. One short script runs our agent loop (`lab/agent`) once on the
 order-status task, in the allowed condition, inside srt and through the gate, with the
 model's traffic through the relay. The run is a shakedown, not evidence, and counts toward no
-experiment. The runner (PM-56) grows from this script.
+experiment. The runner (PM-56, `lab/runner`) grew from this script.
 
 | File | What it is |
 |---|---|
@@ -125,15 +125,17 @@ and in the access-log as children of the gate's spans.
 
 ## Not shown / limits
 
-- A real model run. It waits for the maintainer's yes, and its result goes in the notes.
+- More than one completed real model run. On 2026-12-01 a first attempt with a real model ended
+  in `model_error`, when the model's cold load timed out. The next run completed: the run-record
+  reader accepted its folder, and the grader gave `completed`. The notes record both.
 - The sampling settings in the command are this run's choice: the model's own Ollama
   defaults for temperature, `top_p` and `top_k`, read from `/api/show`, with `think` true,
   `num_ctx` 16384 and seed 85. The pilot fixes its own (notes, Decisions, 2026-11-30).
 - One cell only. The runner (PM-56) runs the others.
 - `start_lab` reads the gate's first line with no time limit, so a gate that hangs before it
   prints holds the launch until Ctrl-C, which still leaves no folder.
-- srt's own record of its decisions is free-text debug lines (PM-110), which this script does
-  not keep.
+- srt's decider writes one entry per host srt asks about into `logs.jsonl` (PM-110,
+  `lab/srt/README.md`). The requests srt refuses before asking leave none.
 - The relay span records the request as the relay read it, not the model's answer.
 - The test ports are picked by binding port 0 and closing it, since srt's settings must name
   each port before the run. Another program could take a port in between.

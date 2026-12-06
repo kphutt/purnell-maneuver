@@ -144,10 +144,11 @@ These hold by the shape of the code; keep it that way:
 - Integration tests under `crates/gate/tests/` allow the panic lints at the top of each
   file, because a test fails by panicking. Library code never does.
 - **`docs/what-it-does.md` is the one exhaustive list** of what this library does, what it
-  does not do yet, and what it will never do. Adding or removing a capability, a refusal
-  name or a caveat kind means editing that page in the same change.
+  does not do yet, and what it will never do. The tests and proofs behind each capability
+  are named on its evidence page, `docs/evidence/what-it-does-tests.md`. Adding or removing
+  a capability, a refusal name or a caveat kind means editing both pages in the same change.
   `crates/gate/tests/what_it_does.rs` fails on the parts a test can check: the refusal
-  names, the caveat kinds, the public functions, and whether a function the page names
+  names, the caveat kinds, the public functions, and whether a function either page names
   still exists. That last check reads only snake_case names of 12 or more characters, so
   it skips short names and paths such as `Denial::name`. Which list a limit belongs on is
   a judgement, and no test makes it.
@@ -224,8 +225,11 @@ Closes: PM-5
 - **Title:** `type(scope): summary` in the imperative mood.
 - **One line:** what this is, in plain English.
 - **Bullets:** what the commit does.
-- **`Closes:`** (with a colon): the backlog items it finishes, comma-separated, or `none`.
-  `Closes #NNN` (no colon) closes a GitHub issue, on its own line.
+- **`Closes:`** (with a colon): the backlog items it finishes, comma-separated, or `none, <reason>`
+  (a bare `none` is not accepted; the reason goes on the same line). It is the last
+  paragraph of the PR body, below any folded section, so git's trailer parser reads it.
+  `Closes #NNN` (no colon) closes a GitHub issue. Put it in its own paragraph above the
+  `Closes:` line: in the same paragraph, git reads no trailer at all.
 - A next step never goes in a commit message: it becomes an issue, or a backlog row.
 
 This repo has no tagged releases. To point at an exact state, link to its commit.
