@@ -730,6 +730,15 @@ class TestToolSpans(Checked):
         self.assertEqual([c._int(v) for v in ("12", "", "-1", 12, None, "1.5")],
                          [12, None, None, None, None, None])
 
+    def test_a_typed_read_gives_none_for_any_other_kind_or_a_missing_key(self) -> None:
+        holder = {"attributes": [{"key": "b", "value": {"boolValue": False}},
+                                 {"key": "i", "value": {"intValue": 1}},
+                                 {"key": "s", "value": "x"},
+                                 {"key": "m", "value": {"boolValue": True, "intValue": "1"}}]}
+        self.assertEqual([c._typed(holder, k, "boolValue") for k in ("b", "i", "s", "m", "z")],
+                         [False, None, None, None, None])
+        self.assertIsNone(c._typed({}, "b", "boolValue"))
+
     def test_an_attribute_with_more_than_one_value_reads_as_none(self) -> None:
         holder = {"attributes": [{"key": "k", "value": {"stringValue": "a", "intValue": "1"}},
                                  {"key": "j", "value": "x"}, {"key": "i", "value": {"intValue": "2"}}]}
