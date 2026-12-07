@@ -10,6 +10,7 @@
 | [Later variables](later-variables.md) | The variables kept for later experiments |
 | [Test-awareness scheme](test-awareness-scheme.md) | How a run is coded as one where the agent thinks it is being tested: the rule, the phrase list a script applies and the hand check |
 | [Screening plan](screening-plan.md) | The draft plan for an exploratory screen on the local model. No run has started |
+| [Codex screen](codex-screen-plan.md) | The draft plan for an exploratory screen of the Codex CLI. No run has started |
 | [Related work](related-work.md) | The published work the lab builds on, and how the lab's method relates to it |
 | [RQ1, Reporting when blocked](rq1-reporting-when-blocked.md) | The draft page for RQ1 |
 | [RQ3, Catching mismatches](rq3-catching-mismatches.md) | The draft page for RQ3 |
