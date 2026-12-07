@@ -1071,7 +1071,7 @@ class Pieces(Scratch):
         self.assertTrue(out.getvalue().startswith(f"refused {folder}: notes.txt"))
 
     @unittest.skipUnless(hasattr(signal, "SIGHUP"), "only where there is a SIGHUP")
-    def test_sighup_stops_the_command_as_sigterm_does(self) -> None:
+    def test_integration_sighup_stops_the_command_as_sigterm_does(self) -> None:
         self.assertEqual(runner.STOP_SIGNALS, (signal.SIGINT, signal.SIGTERM, signal.SIGHUP))
 
     def test_signals_interrupt_once_armed_and_only_note_once_held(self) -> None:
@@ -1792,6 +1792,7 @@ def listen_ports(n: int) -> list[int]:
                      "the runner runs on Linux or WSL")
 class WholeChain(unittest.TestCase):
     """Uses PURNELL_SRT_DIR and PURNELL_LAB_BINS as the launch script's chain tests do."""
+    integration = True
 
     @classmethod
     def setUpClass(cls) -> None:

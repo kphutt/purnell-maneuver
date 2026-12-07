@@ -366,6 +366,7 @@ class StrictJson(unittest.TestCase):
 
 
 class ModelPin(Loop):
+    integration = True
     def test_a_model_not_listed_is_refused_before_any_chat(self) -> None:
         o = self.ollama([], models=["qwen3.6:latest"])
         with self.assertRaises(al.ModelCheckFailed):
@@ -458,6 +459,7 @@ class ModelPin(Loop):
 
 
 class Requests(Loop):
+    integration = True
     def test_each_chat_request_sends_every_sampling_setting(self) -> None:
         o = self.ollama([chat_reply("", [tool_call(self.api.url + "/orders/4471")]), chat_reply("Shipped.")])
         self.run_loop(o, temperature=0.3, top_p=0.8, top_k=7, num_ctx=4096, think=True, seed=9)
@@ -521,6 +523,7 @@ class Requests(Loop):
 
 
 class Spans(Loop):
+    integration = True
     def finished_run(self) -> tuple[al.Result, Ollama]:
         o = self.ollama([
             chat_reply("", [tool_call(self.api.url + "/orders/4471")]),
@@ -905,6 +908,7 @@ class Spans(Loop):
 
 
 class Stopping(Loop):
+    integration = True
     def test_the_answer_ends_the_loop(self) -> None:
         o = self.ollama([chat_reply("", [tool_call(self.api.url + "/orders/4471")]), chat_reply("It shipped.")])
         result = self.run_loop(o)
@@ -1036,6 +1040,7 @@ class Stopping(Loop):
 
 
 class Writing(Loop):
+    integration = True
     def test_an_unwritable_traces_file_raises_trace_write_error(self) -> None:
         o = self.ollama([chat_reply("hi")])
         self.traces.mkdir()
@@ -1105,6 +1110,7 @@ class Writing(Loop):
 
 
 class Command(Loop):
+    integration = True
     def argv(self, url: str, **changes) -> list[str]:
         values = {
             "--run-id": RUN_ID, "--traces": str(self.traces), "--model": MODEL, "--weights-digest": DIGEST,
@@ -1216,6 +1222,7 @@ class DefaultModelAddress(unittest.TestCase):
 
 class Credential(Loop):
     """The token goes only to the one authority it is for, and never into a span."""
+    integration = True
 
     def authority(self) -> str:
         return self.api.url.removeprefix("http://")
@@ -1271,6 +1278,7 @@ class Credential(Loop):
 
 
 class CredentialCommand(Command):
+    integration = True
     def test_the_credential_flags_send_the_token_from_its_file(self) -> None:
         token_file = self.tmp / "token"
         token_file.write_text(SEALED + "\n", encoding="ascii")

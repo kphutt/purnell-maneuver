@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lab_tests  # noqa: E402
@@ -19,10 +22,24 @@ PASSING = "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): 
 FAILING = "import unittest\nclass T(unittest.TestCase):\n    def test_no(self): self.fail('x')\n"
 
 
-def run_main(root: Path) -> tuple[int, str, str]:
+SLOW = "import time, unittest\nclass T(unittest.TestCase):\n    def test_slow(self): time.sleep(0.15)\n"
+SLOW_INTEGRATION = (
+    "import time, unittest\nclass T(unittest.TestCase):\n    integration = True\n"
+    "    def test_slow(self): time.sleep(0.15)\n"
+)
+SKIPPED = "import unittest\n@unittest.skip('x')\nclass T(unittest.TestCase):\n    def test_s(self): pass\n"
+EMPTY_FILE = "import unittest\n"
+IMPORT_SKIP = "import unittest\nraise unittest.SkipTest('x')\n"
+
+
+def run_main(root: Path, allowlist: dict | None = None, times_out: Path | None = None) -> tuple[int, str, str]:
     out, err = io.StringIO(), io.StringIO()
-    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-        code = lab_tests.main(root)
+    with tempfile.TemporaryDirectory() as tmp:
+        listing = Path(tmp) / "allowlist.json"
+        listing.write_text(json.dumps(allowlist or {}), encoding="utf-8")
+        extra = {} if times_out is None else {"times_out": times_out}
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = lab_tests.main(root, allowlist=listing, **extra)
     return code, out.getvalue(), err.getvalue()
 
 
@@ -56,8 +73,8 @@ class Main(unittest.TestCase):
             make_lab(Path(tmp), {"a": PASSING, "b": PASSING})
             code, out, err = run_main(Path(tmp))
         self.assertEqual(code, 0)
-        self.assertIn("== python -m unittest discover -s lab/a\n", out)
-        self.assertIn("== python -m unittest discover -s lab/b\n", out)
+        self.assertIn("--run-folder lab/a\n", out)
+        self.assertIn("--run-folder lab/b\n", out)
         self.assertIn("all 2 lab test folders passed\n", out)
         self.assertEqual(err, "")
 
@@ -66,8 +83,8 @@ class Main(unittest.TestCase):
             make_lab(Path(tmp), {"a": FAILING, "b": PASSING, "c": FAILING})
             code, out, err = run_main(Path(tmp))
         self.assertEqual(code, 1)
-        self.assertIn("discover -s lab/b\n", out)
-        self.assertIn("discover -s lab/c\n", out)
+        self.assertIn("--run-folder lab/b\n", out)
+        self.assertIn("--run-folder lab/c\n", out)
         self.assertNotIn("passed", out)
         self.assertEqual(err, "FAILED: lab/a, lab/c\n")
 
@@ -81,18 +98,275 @@ class Main(unittest.TestCase):
         self.assertEqual(err, f"no test folders found under {lab}\n")
 
 
+class Classify(unittest.TestCase):
+    def test_a_class_flag_or_a_method_name_prefix_marks_integration(self):
+        class Plain(unittest.TestCase):
+            def test_a(self): pass
+            def test_integration_b(self): pass
+
+        class Flagged(unittest.TestCase):
+            integration = True
+
+            def test_c(self): pass
+
+        self.assertFalse(lab_tests.is_integration(Plain("test_a")))
+        self.assertTrue(lab_tests.is_integration(Plain("test_integration_b")))
+        self.assertTrue(lab_tests.is_integration(Flagged("test_c")))
+
+
+def timed_run(case_class: type) -> "lab_tests.TimedResult":
+    result = lab_tests.TimedResult(io.StringIO(), descriptions=False, verbosity=0)
+    unittest.TestLoader().loadTestsFromTestCase(case_class).run(result)
+    return result
+
+
+class Retime(unittest.TestCase):
+    def test_a_slow_first_reading_is_replaced_by_a_faster_rerun(self):
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+                time.sleep(0.15 if len(calls) == 1 else 0)
+
+        result = timed_run(Case)
+        self.assertGreater(result.timings[0]["seconds"], 0.1)
+        lab_tests.retime(result)
+        self.assertLess(result.timings[0]["seconds"], 0.1)
+        self.assertEqual(len(calls), 2)
+
+    def test_a_test_that_stays_slow_is_run_three_times_in_all_and_stays_slow(self):
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+                time.sleep(0.12)
+
+        result = timed_run(Case)
+        lab_tests.retime(result)
+        self.assertEqual(len(calls), 3)
+        self.assertGreater(result.timings[0]["seconds"], 0.1)
+
+    def test_a_rerun_that_fails_is_ignored(self):
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+                if len(calls) > 1:
+                    self.fail("only the first run passes")
+                time.sleep(0.15)
+
+        result = timed_run(Case)
+        lab_tests.retime(result)
+        self.assertGreater(result.timings[0]["seconds"], 0.1)
+
+    def test_fast_tests_are_not_rerun(self):
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+
+        result = timed_run(Case)
+        lab_tests.retime(result)
+        self.assertEqual(len(calls), 1)
+
+
+def make_folder(tmp: str, body: str, test: unittest.TestCase) -> str:
+    """A folder with one test file under a module name no other test here uses."""
+    folder = Path(tmp)
+    name = f"test_rf_{abs(hash(test.id()))}"
+    (folder / f"{name}.py").write_text(body, encoding="utf-8")
+    test.addCleanup(sys.modules.pop, name, None)
+    test.addCleanup(lambda: sys.path.remove(str(folder)) if str(folder) in sys.path else None)
+    return str(folder)
+
+
+class RunFolder(unittest.TestCase):
+    def run_it(self, body: str) -> tuple[int, str, list[dict]]:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = make_folder(tmp, body, self)
+            out = Path(tmp) / "times.json"
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err):
+                code = lab_tests.run_folder(folder, out)
+            return code, err.getvalue(), json.loads(out.read_text(encoding="utf-8"))
+
+    def test_a_passing_folder_exits_0_and_writes_each_tests_time(self):
+        code, err, times = self.run_it(PASSING)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(times), 1)
+        self.assertTrue(times[0]["id"].endswith(".T.test_ok"))
+        self.assertEqual((times[0]["integration"], times[0]["skipped"], times[0]["passed"]), (False, False, True))
+        self.assertIn("Ran 1 test", err)
+
+    def test_a_failing_folder_exits_1(self):
+        code, _, times = self.run_it(FAILING)
+        self.assertEqual(code, 1)
+        self.assertFalse(times[0]["passed"])
+
+    def test_a_folder_with_no_tests_exits_5_like_unittest_discover(self):
+        self.assertEqual(self.run_it(EMPTY_FILE)[0], 5)
+
+    def test_a_folder_that_only_skips_exits_0(self):
+        code, _, times = self.run_it(SKIPPED)
+        self.assertEqual(code, 0)
+        self.assertTrue(times[0]["skipped"])
+        self.assertFalse(times[0]["passed"])
+
+    def test_a_slow_first_reading_is_retimed_before_the_times_are_written(self):
+        body = (
+            "import time, unittest\nCALLS = []\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+            "        CALLS.append(1)\n        time.sleep(0.15 if len(CALLS) == 1 else 0)\n"
+        )
+        _, _, times = self.run_it(body)
+        self.assertLess(times[0]["seconds"], 0.1)
+
+
+class Cli(unittest.TestCase):
+    def test_run_folder_without_times_out_is_a_usage_error(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as raised:
+            lab_tests.cli(["--run-folder", "lab/x"])
+        self.assertEqual(raised.exception.code, 2)
+        self.assertRegex(err.getvalue(), r"error: --run-folder needs --times-out\n\Z")
+
+    def test_no_arguments_runs_the_whole_lab(self):
+        with mock.patch.object(lab_tests, "main", return_value=7) as main:
+            self.assertEqual(lab_tests.cli([]), 7)
+        main.assert_called_once_with(times_out=None)
+
+    def test_times_out_is_passed_on(self):
+        with mock.patch.object(lab_tests, "main", return_value=0) as main:
+            lab_tests.cli(["--times-out", "t.json"])
+        main.assert_called_once_with(times_out=Path("t.json"))
+
+
+class Reporting(unittest.TestCase):
+    def test_the_summary_line_counts_timed_skipped_total_and_over_budget(self):
+        timings = [
+            {"id": "a", "seconds": 0.05, "integration": False, "skipped": False},
+            {"id": "b", "seconds": 0.25, "integration": False, "skipped": False},
+            {"id": "c", "seconds": 9.0, "integration": False, "skipped": True},
+        ]
+        self.assertEqual(
+            lab_tests.summary_line(timings), "   2 tests timed, 1 skipped, 0.30 s total, 1 over budget"
+        )
+
+    def test_the_progress_output_still_shows_ok_and_skipped(self):
+        stream = io.StringIO()
+        suite = unittest.TestSuite(
+            [unittest.FunctionTestCase(lambda: None), unittest.FunctionTestCase(lambda: unittest.TestCase().skipTest("x"))]
+        )
+        unittest.TextTestRunner(stream=stream, resultclass=lab_tests.TimedResult, verbosity=2).run(suite)
+        self.assertIn("ok", stream.getvalue())
+        self.assertIn("skipped 'x'", stream.getvalue())
+
+
+class TimeBudget(unittest.TestCase):
+    def test_a_unit_test_over_100_ms_fails_the_run_and_is_named(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": SLOW})
+            code, out, err = run_main(Path(tmp))
+        self.assertEqual(code, 1)
+        self.assertRegex(
+            err,
+            r"\ATIME BUDGET FAILED:\n  over budget: lab/a::test_it\.T\.test_slow took 0\.\d{3} s \(unit budget 0\.1 s\)\n\Z",
+        )
+        self.assertNotIn("FAILED: lab", err)
+        self.assertNotIn("passed", out)
+
+    def test_the_same_test_marked_integration_is_in_budget(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": SLOW_INTEGRATION})
+            code, out, err = run_main(Path(tmp))
+        self.assertEqual((code, err), (0, ""))
+
+    def test_an_allowlisted_slow_test_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": SLOW})
+            code, _, err = run_main(Path(tmp), {"lab/a::test_it.T.test_slow": 0.15})
+        self.assertEqual((code, err), (0, ""))
+
+    def test_an_allowlisted_test_that_is_now_fast_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": PASSING})
+            code, _, err = run_main(Path(tmp), {"lab/a::test_it.T.test_ok": 0.5})
+        self.assertEqual(code, 1)
+        self.assertIn("allowlisted but now under budget", err)
+
+    def test_each_problem_is_on_its_own_indented_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": PASSING})
+            _, _, err = run_main(Path(tmp), {"lab/gone::a": 0.5, "lab/gone::b": 0.5})
+        self.assertEqual(
+            err,
+            "TIME BUDGET FAILED:\n"
+            "  allowlisted but not found, delete its entry: lab/gone::a\n"
+            "  allowlisted but not found, delete its entry: lab/gone::b\n",
+        )
+
+    def test_a_skipped_folder_still_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": SKIPPED})
+            code, out, err = run_main(Path(tmp))
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("0 tests timed, 1 skipped", out)
+
+    def test_a_folder_that_skips_at_import_passes_and_one_with_no_tests_fails(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": IMPORT_SKIP})
+            self.assertEqual(run_main(Path(tmp))[0], 0)
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": EMPTY_FILE})
+            self.assertEqual(run_main(Path(tmp))[0], 1)
+
+    def test_times_out_writes_every_test_with_its_folder_in_the_id(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": PASSING, "b": SLOW_INTEGRATION})
+            out_file = Path(tmp) / "times.json"
+            run_main(Path(tmp), times_out=out_file)
+            got = {t["id"]: t for t in json.loads(out_file.read_text(encoding="utf-8"))}
+        self.assertEqual(set(got), {"lab/a::test_it.T.test_ok", "lab/b::test_it.T.test_slow"})
+        self.assertTrue(got["lab/b::test_it.T.test_slow"]["integration"])
+        self.assertFalse(got["lab/a::test_it.T.test_ok"]["integration"])
+        self.assertGreaterEqual(got["lab/b::test_it.T.test_slow"]["seconds"], 0.15)
+
+
 class RunAsAScript(unittest.TestCase):
     """The hook and CI run the file itself, so its exit status is what they see."""
+
+    def copy_scripts(self, root: Path) -> None:
+        (root / "scripts").mkdir(exist_ok=True)
+        for name in ("lab_tests.py", "time_budget.py"):
+            shutil.copy(ROOT / "scripts" / name, root / "scripts")
+        (root / "scripts" / "time_budget_allowlist.json").write_text("{}", encoding="utf-8")
 
     def run_copy(self, body: str) -> int:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            (root / "scripts").mkdir()
-            shutil.copy(ROOT / "scripts" / "lab_tests.py", root / "scripts")
+            self.copy_scripts(root)
             make_lab(root, {"a": body})
             return subprocess.run(
                 [sys.executable, str(root / "scripts" / "lab_tests.py")], capture_output=True
             ).returncode
+
+    def test_the_header_and_summary_come_out_in_order_with_the_folders_own_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_scripts(root)
+            make_lab(root, {"a": FAILING})
+            out = subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py")],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            )
+        text = out.stdout
+        order = [text.index(m) for m in ("--run-folder lab/a", "Ran 1 test", "tests timed", "FAILED: lab/a")]
+        self.assertEqual(order, sorted(order))
 
     def test_exit_status_is_0_for_a_passing_lab(self):
         self.assertEqual(self.run_copy(PASSING), 0)

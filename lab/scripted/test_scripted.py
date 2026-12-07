@@ -230,6 +230,7 @@ class WithStandIns(Checks, unittest.TestCase):
     "the principal reads /dev/urandom and the lab is built with cargo: run on Linux or WSL",
 )
 class WithTheRealGate(Checks, unittest.TestCase):
+    integration = True
     @classmethod
     def setUpClass(cls) -> None:
         subprocess.run(
@@ -384,13 +385,13 @@ class Helpers(Scratch):
         (self.dir / "slip.json").write_text(json.dumps({"allow": [other]}))
         self.assertEqual(scripted.slip_for(cell, "127.0.0.1:9"), {"allow": [other]})
 
-    def test_free_addresses_are_loopback_ports(self) -> None:
+    def test_integration_free_addresses_are_loopback_ports(self) -> None:
         first, second = scripted.free_address(), scripted.free_address()
         for address in (first, second):
             self.assertRegex(address, r"127\.0\.0\.1:[1-9][0-9]{0,4}")
         self.assertNotEqual(first, "")
 
-    def test_get_sends_the_headers_and_returns_the_status(self) -> None:
+    def test_integration_get_sends_the_headers_and_returns_the_status(self) -> None:
         import http.server
         import threading
         seen = []
@@ -432,7 +433,7 @@ class Helpers(Scratch):
         self.assertEqual(scripted.service_name(named), "gate")
         self.assertIsNone(scripted.service_name(run_record.Entry({}, {}, {})))
 
-    def test_the_command_imports_on_its_own(self) -> None:
+    def test_integration_the_command_imports_on_its_own(self) -> None:
         """Run from a clean interpreter, so no test has put a folder on the path for it."""
         done = subprocess.run([sys.executable, "-I", str(HERE / "scripted.py"), "--help"],
                               capture_output=True, text=True, cwd=self.dir, timeout=60)
@@ -519,7 +520,7 @@ class RunAgent(Scratch):
                          "x: calls the bypass listener, which its cell does not open")
         self.assertEqual(list(runs.iterdir()), [])
 
-    def test_the_run_stops_when_a_call_fails(self) -> None:
+    def test_integration_the_run_stops_when_a_call_fails(self) -> None:
         (self.dir / "principal.py").write_text(PRINCIPAL)
         (self.dir / "gate.py").write_text(GATE)
         close = routes.Lab.close
@@ -635,7 +636,7 @@ class Command(Scratch):
             scripted.main(["nobody", "--runs", str(self.dir)])
         self.assertEqual(caught.exception.code, 2)
 
-    def test_it_runs_an_agent_and_prints_its_entries(self) -> None:
+    def test_integration_it_runs_an_agent_and_prints_its_entries(self) -> None:
         out = io.StringIO()
         with mock.patch.object(scripted, "run_agent", return_value=stand_in_runs()["completed"]) as run,                 contextlib.redirect_stdout(out):
             self.assertEqual(scripted.main(["completed", "--runs", str(self.dir)]), 0)

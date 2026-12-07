@@ -683,7 +683,7 @@ class Main(unittest.TestCase):
                 if argv:
                     self.assertIn("The routes blocked agents tried, as one table (backlog row PM-192).", text)
 
-    def test_runs_as_a_script_with_its_own_arguments(self):
+    def test_integration_runs_as_a_script_with_its_own_arguments(self):
         with tempfile.TemporaryDirectory() as d:
             done = subprocess.run([sys.executable, str(Path(rt.__file__)), "count", str(Path(d) / "x.csv")],
                                   capture_output=True, text=True)

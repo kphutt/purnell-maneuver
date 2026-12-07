@@ -417,6 +417,7 @@ def free_address() -> str:
 
 
 class StartLab(Scratch):
+    integration = True
     def setUp(self) -> None:
         super().setUp()
         self.runs = self.dir / "runs"

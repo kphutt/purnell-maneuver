@@ -374,7 +374,7 @@ class Pieces(Scratch):
         self.assertEqual(entries[0]["purnell.input.sha256"]["stringValue"],
                          hashlib.sha256("\ud800:1".encode("utf-8", "surrogatepass")).hexdigest())
 
-    def test_the_command_reads_bytes_that_are_not_utf8_as_one_malformed_request(self) -> None:
+    def test_integration_the_command_reads_bytes_that_are_not_utf8_as_one_malformed_request(self) -> None:
         log = self.tmp / "logs.jsonl"
         request = req("127.0.0.1", 8401).encode()
         done = subprocess.run([sys.executable, "-I", str(HERE / "decider.py"), *self.argv(**{"--log": str(log)})],
@@ -561,6 +561,7 @@ class UnderRealSrt(Scratch):
     """Named to run after Pieces. A mutation test's copy holds only tracked files, so
     PURNELL_SRT_DIR, a clone's `lab/srt` with the pinned srt installed, lends it `.nvmrc` and
     `node_modules`, as the runner's tests do."""
+    integration = True
 
     @classmethod
     def setUpClass(cls) -> None:

@@ -138,7 +138,7 @@ class Facts(unittest.TestCase):
 
     @unittest.skipUnless(sys.platform == "win32" or Path("/proc/sys/fs/binfmt_misc/WSLInterop").exists(),
                          "PowerShell's own -match needs Windows")
-    def test_the_script_keeps_only_the_server_process(self) -> None:
+    def test_integration_the_script_keeps_only_the_server_process(self) -> None:
         # The filter in WINDOWS_SCRIPT, run by PowerShell itself on command lines as Windows
         # shows them: the tray app's server, a model runner and the CLI the operator may type.
         lines = [r"C:\Users\u\AppData\Local\Programs\Ollama\ollama.exe serve",
@@ -182,7 +182,7 @@ class Facts(unittest.TestCase):
             with self.assertRaisesRegex(sf.Unavailable, "^no PRETTY_NAME$"):
                 sf.os_release(path)
 
-    def test_run_gives_stdout_or_raises_unavailable(self) -> None:
+    def test_integration_run_gives_stdout_or_raises_unavailable(self) -> None:
         py = sys.executable
         self.assertEqual(sf.run([py, "-c", "print('hi')"]), "hi\n")
         self.assertEqual(sf.run([py, "-c", "import sys; print(sys.stdin.read())"], stdin="in"), "in\n")
