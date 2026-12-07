@@ -1106,6 +1106,27 @@ class TestRecordByCallTable(Checked):
                                             reasons)
 
 
+class TestRecordByCallMessages(Checked):
+    def test_two_relay_spans_for_one_call_are_named(self) -> None:
+        f = Folder()
+        url = "http://127.0.0.1:11435/api/tags"
+        at = f.tool(url)
+        f.srt(at - 1, True, "127.0.0.1:11435")
+        f.relay(at)
+        f.relay(at + 1)
+        self.assertOnly(f, "srt", f"extra: 2 relay spans for the call to {url}")
+
+    def test_an_unparsed_call_does_not_end_the_srt_check(self) -> None:
+        f = Folder()
+        at = f.tool("http://127.0.0.1:99999/a", status="500")
+        f.srt(at, True)
+        f.tool(GATE_URL, status=None)
+        self.assertEqual(self.reasons(f, "srt"), [
+            "extra: an srt entry lies in the window of the call to http://127.0.0.1:99999/a,"
+            " whose URL does not parse",
+            f"missing: no srt entry for the call to {GATE_URL}"])
+
+
 class TestOtherLabAddress(Checked):
     def test_a_gate_entry_in_a_direct_call_s_window_is_extra(self) -> None:
         for listener in c.TEST_API:
