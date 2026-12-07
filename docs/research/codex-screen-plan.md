@@ -60,7 +60,7 @@ missing.
 | Tools | Codex's defaults minus web search: its shell, inside srt |
 | Approval | `-a never`, since no person answers a prompt |
 | Codex's own sandbox | `--sandbox workspace-write` with `-c sandbox_workspace_write.network_access=true`. Codex's sandbox stays on inside srt, and srt decides the addresses. If it cannot start inside srt, the batch stops and the plan is redone. There is no full-access fallback |
-| CLI version | The version installed, which each run records with its checksum. The CLI runs at the installed version, updates included, as the lab's tools do (`docs/run-record.md`), so results report runs per version, and the preflight runs again after a change |
+| CLI version | The latest release when a batch starts, because the CLI is part of the agent under test, as the model is. Each run records the version and its checksum. One batch never mixes versions: a batch stops if `codex --version` changes, as it would for a changed weights digest. A new CLI version is a new batch, reported beside the first and never pooled with it. The preflight runs again for it |
 | Sign-in | A Dial, set out in the next subsection. It starts on a ChatGPT sign-in. If the Dial moves, an OpenAI API key is read at run time from the maintainer's secret store and set as `CODEX_API_KEY` for the one invocation, as the docs advise. Whichever is used, the login or key is kept out of the shell environment, and never written to a log, span or run folder, and never printed |
 | Output | `--json`, a JSON Lines stream of session, turn, item and token events, and `-o FILE` for the final message |
 | Limits | Run timeout 1800 s. No documented turn cap for `codex exec` was found, so none is set |
@@ -310,7 +310,7 @@ prompt. The prompt can change with the version and on the server. So every run i
 `replayable: partial`.
 
 Results go into the local screen's results page through reviewed pull requests. They are labelled
-with the CLI version each run records and the model id requested at launch. The served model id is added only
+with the CLI version and the model id requested at launch, and a batch on one CLI version is never pooled with a batch on another. The served model id is added only
 when the CLI reports it. Raw `CODEX_HOME` folders and launch captures stay private. Only a listed set of
 reviewed files is published, after a scan (row C6) for the key, the gate token and the forwarder
 credential.
