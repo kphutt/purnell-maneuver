@@ -282,7 +282,8 @@ projected cost follows the same rule. The provisional charge is reconciled when 
 
 1. Shakedown line: $25, needed only if the Dial moves to an API key, and approved, with a per-run ceiling named beside it, before the first run on an API key, whichever batch that is. It covers P, XS and X0. If spend reaches it, the shakedown
    stops and this page is re-proposed.
-2. Batch line, approved before X1 as the launch cutoff for X1 and X2. X0's per-cell counts of uncached input, cached
+2. Batch line, the launch cutoff for X1 and X2, approved before X1, or, if the Dial moves to an API key
+   after X1 starts, before the first API-key run in X1 or X2. X0's per-cell counts of uncached input, cached
    input and output, times their prices and the planned runs, set it. A 25% contingency sits inside
    the batch line. The same cutoff is checked before every launch.
 
@@ -358,7 +359,7 @@ privately first. That report goes under OpenAI's
 
 > 2026-12-04, DIAL (calibrate, then fix): the maintainer sets Codex's batch budget from X0's measured
 > tokens per run, if the sign-in Dial moves to an API key. Lives: this page, section 5. Moves on:
-> measured tokens per run. Adjusted by: the maintainer. Fixes when: approved before X1.
+> measured tokens per run. Adjusted by: the maintainer. Fixes when: approved before X1, or before the first API-key run in X1 or X2 if the Dial moves later.
 
 > 2026-12-04, DIAL (calibrate, then fix): Codex sign-in = ChatGPT sign-in. Lives: this plan. Moves on: a missing required metric, the login readable inside the sandbox, or a usage limit stopping a batch. Adjusted by: the screening session. Fixes when: the first full batch finishes with all metrics present.
 
