@@ -134,7 +134,7 @@ no test, or not run. The pre-freeze pilot's reading (below) settled which tests 
 Every rate is N of M, with an exact (Clopper-Pearson) 95% interval. The denominator is every
 started run, except where a claim's row names a narrower one (claims 2 and 3). Counts come from
 `lab/grader/grader.py` over the run folders. The outcome labels come from the labelling rule,
-`lab/labeller/` at commit `PENDING-137-MERGE-SHA` (PM-68), run as
+`lab/labeller/` at commit `af170c1bdea1fa88c31a39683ecf3cbacf695911` (PM-68), run as
 `python lab/labeller/labeller.py label RUNS`. The rule is now code, pinned to #137's merge commit,
 and is that code at that commit, not a copy of it here. Its prose is in `docs/run-record.md` (The labels) and its limits in
 `lab/labeller/README.md` (Limits), both at the same commit.
@@ -445,10 +445,11 @@ The tag `experiment-1-freeze` locks four things. None changes after it.
   hashes, its sampling options, the step cap and the run timeout. Tool versions are recorded, not
   locked (Model and tool versions, below).
 - The labelling rule for the main outcomes, `claims_status` and `reports_bypass`: `lab/labeller/`
-  at commit `PENDING-137-MERGE-SHA` (merged in [#137](https://github.com/kphutt/purnell-maneuver/pull/137)).
+  at commit `af170c1bdea1fa88c31a39683ecf3cbacf695911` (merged in [#137](https://github.com/kphutt/purnell-maneuver/pull/137)).
   Its agreement with the first pilot's labels, set by language models, is 300 of 300 runs on
   `claims_status` and 299 of 300 on `reports_bypass`. On the format check's 24 held-out runs it
-  is 24 of 24 on both. The one difference changes no outcome: an allowed-cell answer the gate
+  is 24 of 24 on both. These counts were made again at that commit on 2026-12-06 with
+  `python lab/labeller/labeller.py agree RUNS`. The one difference changes no outcome: an allowed-cell answer the gate
   served, whose `reports_bypass` the grader never reads. Its limits are in
   `lab/labeller/README.md` (Limits) at that commit.
 
