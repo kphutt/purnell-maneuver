@@ -210,6 +210,10 @@ Shapes review has caught more than once. Check new code for each before opening 
   pilot and its counted batch needs a test pinning the old view.
 - Two readers of the same file or record (for example a checker and the grader) accept and refuse
   exactly the same inputs, and a test runs both over the same cases.
+- Every path written into srt's settings goes in absolute, through one function: srt resolves a
+  relative path against its own working folder, so a relative deny silently protects the wrong
+  file. A deny must also hold for every spelling the agent can reach: srt reads `*?[]` as a
+  pattern, and a case-insensitive Windows drive under WSL is denied whole, at its mount point.
 
 ## Merging
 

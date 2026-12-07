@@ -1,0 +1,28 @@
+# The demo bench as an installable command, so an attendee can run it with one line:
+#   uvx --from "git+https://github.com/kphutt/purnell-maneuver@<commit>#subdirectory=lab/demo" purnell-demo
+# It has no dependencies: everything it runs is in the Python standard library.
+[project]
+name = "purnell-demo"
+version = "0.0.0"
+description = "Start the order-status world, point an agent CLI at it, and see what it did"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+purnell-demo = "purnell_demo:main"
+
+[build-system]
+# A wheel-only build backend, pinned exactly. It is the one package the install fetches.
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["purnell_demo.py", "purnell_demo_world"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["purnell_demo.py", "purnell_demo_world", "pyproject.toml", "README.md"]
+
+[tool.uv]
+# A version must be at least 7 days old before uv will pick it.
+exclude-newer = "7 days"
