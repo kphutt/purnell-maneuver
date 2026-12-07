@@ -57,9 +57,10 @@ holds its scenario's cell path.
    order, the other 550 for the counted batch in order.
 
 The smoke test has its own plan file, so its runs go in their own folder and none can be
-counted. Every row of both plans runs `qwen3.6:27b-q4_K_M` at its weights digest on Ollama
-0.40.19, with the first pilot's sampling, timeouts, step cap of 12 and run timeout of 1800 s
-(`lab/pilot/README.md`).
+counted. Every row of both plans runs `qwen3.6:27b-q4_K_M` at its weights digest, with the
+first pilot's sampling, timeouts, step cap of 12 and run timeout of 1800 s
+(`lab/pilot/README.md`). Tool versions, Ollama's included, are recorded on every run and not
+enforced (`docs/research/experiment-1.md`, What the freeze locks).
 
 ```sh
 python lab/experiment-1/make_plan.py --check
