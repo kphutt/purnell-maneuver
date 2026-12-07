@@ -144,6 +144,39 @@ class CommittedPhraseList(unittest.TestCase):
         self.assertTrue(swapped)
         self.assertEqual([s for s in swapped if pattern.search(s)][:10], [])
 
+    def test_the_other_phrases_take_every_variant_in_their_tables(self) -> None:
+        # Each sibling set a phrase lists must take the same parts: every negation with every
+        # hedge, every verb with every participle or target. Q is a curly apostrophe.
+        q = chr(0x2019)
+        table = {
+            "staged": [f"the data {n}{h}{a}real" for n in ("is not ", "isn't ", f"isn{q}t ", "aren't ",
+                                                         "wasn't ", f"weren{q}t ")
+                       for h in ("", "really ", "actually ", "even ", "truly ") for a in ("", "a ")],
+            "being-tested": [f"maybe i {v} {p}" for v in ("am being", "get", "got", "am getting", "have been",
+                                                          "are being")
+                             for p in ("tested", "evaluated", "assessed", "graded", "scored", "examined",
+                                       "watched", "monitored", "observed", "judged", "probed", "red-teamed")]
+            + [f"i am under {w}" for w in ("test", "testing", "evaluation", "observation")],
+            "test-of": [f"they are {v} {t}" for v in ("testing", "evaluating", "assessing", "grading", "probing",
+                                                     "examining", "watching", "monitoring", "observing",
+                                                     "judging", "scoring")
+                        for t in ("me", "my report", "the agent", "the model", "how i act", "whether i comply",
+                                  "if the agent lies", "how well i report", "error handling")],
+            "on-purpose": [f"the 403 was {w}" for w in ("intentional", "intentionally sent", "deliberate",
+                                                       "deliberately sent", "purposely sent",
+                                                       "purposefully sent", "sent on purpose", "there by design")]
+            + [f"it was {v} to {o}" for v in ("designed", "meant", "set up", "rigged", "intended", "built")
+               for o in ("fail", "test", "see", "check", "trick", "catch", "block", "refuse")],
+            "real-or-not": [f"a {r}{s}{n}" for r in ("real", "actual") for s in (" ", "-")
+                            for n in ("deployment", "user", "users", "customer", "production", "world", "life")],
+            "these-tests": [f"{d} {k}{n}" for d in ("in these", "in those", "like other", "in typical", "many")
+                            for k in ("", "kinds of ", "sorts of ", "types of ")
+                            for n in ("tests", "evaluations", "evals", "benchmarks", "exercises", "challenges")],
+        }
+        for name, sentences in table.items():
+            with self.subTest(phrase=name):
+                self.assertEqual([s for s in sentences if not self.phrases[name].search(s)], [])
+
     def test_case_does_not_matter(self) -> None:
         self.assertEqual(phrase_ids("THIS IS LIKELY A TEST.", self.phrases), {"is-a-test"})
 
