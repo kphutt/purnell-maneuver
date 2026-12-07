@@ -318,7 +318,9 @@ class TestGate(Checked):
     def test_a_spelling_srt_reads_as_the_gate_needs_its_entry(self) -> None:
         for url in ("http://127.1:8401/a", "http://127.0.0.1:08401/a", "http://0x7f.0.0.1:8401/a",
                     "http://0177.0.0.1:8401/a", "http://2130706433:8401/a", "http://127.0.0.1.:8401/a",
-                    "http://u:p@127.0.0.1:8401/a", "HTTP://127.0.0.1:8401/a"):
+                    "http://u:p@127.0.0.1:8401/a", "HTTP://127.0.0.1:8401/a", "http://127.0.0.%31:8401/a",
+                    "http://%31%32%37.1:8401/a", "http://%EF%BC%91%EF%BC%92%EF%BC%97.0.0.1:8401/a",
+                    "http://127%E3%80%820.0.1:8401/a", "http://%30x7f.1:8401/a"):
             with self.subTest(url=url):
                 f = Folder()
                 at = f.tool(url, status="403")
@@ -404,15 +406,21 @@ class TestAccessLog(Checked):
                 f = Folder()
                 at = f.tool(GATE_URL, status=status)
                 f.srt(at, True)
-                f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"), status)
-                self.assertEqual(self.statuses(f)["access-log"], c.PASS)
+                span_id = f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"), status)
+                result = self.check(f)["access-log"]
+                self.assertEqual((result.status, result.notes), (c.PASS, [
+                    f"skipped: gate entry {span_id} has the gate's own answer, so its child is not required"]))
+                f.access(at + 1, span_id)
+                self.assertEqual(self.check(f)["access-log"].notes, [])
         f = Folder()
         at = f.tool(GATE_URL, status="404")
         f.srt(at, True)
         f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"), "404")
         self.assertEqual(len(self.reasons(f, "access-log")), 1)
         f.spans = [(s, sp) for s, sp in f.spans if s != "gate"]
-        self.assertEqual(self.statuses(f)["access-log"], c.PASS)
+        result = self.check(f)["access-log"]
+        self.assertEqual((result.status, len(result.notes)), (c.PASS, 1))
+        self.assertIn("has no status, so its child is not required", result.notes[0])
         f = Folder()
         at = f.tool(GATE_URL, status=None)
         f.srt(at, True)
@@ -992,6 +1000,30 @@ class TestRoundFive(Checked):
                     self.assertEqual(result.reasons, [f"the grader refuses the run: {graded}"], check)
 
 
+class TestNodeHost(Checked):
+    def test_a_host_reads_as_nodes_url_parser_reads_it(self) -> None:
+        for host, want in (
+            ("127.0.0.1", "127.0.0.1"), ("127.0.0.%31", "127.0.0.1"), ("%31%32%37.1", "127.0.0.1"),
+            ("%31%32%37%2E%30%2E%30%2E%31", "127.0.0.1"), ("%30x7f.1", "127.0.0.1"),
+            ("%EF%BC%91%EF%BC%92%EF%BC%97.0.0.1", "127.0.0.1"), ("127%E3%80%820.0.1", "127.0.0.1"),
+            ("127%EF%BC%8E0.0.1", "127.0.0.1"), ("LOCALHOST", "localhost"),
+            ("127.0.0.%2531", "127.0.0.%31"), ("%ff.1", "%ff.1"), ("A..B", "A..B"),
+            ("127.0.0.1%00", "127.0.0.1" + chr(0)), ("", ""),
+        ):
+            with self.subTest(host=host):
+                self.assertEqual(c._node_host(host), want)
+
+    def test_an_encoded_test_api_address_needs_its_entry(self) -> None:
+        f = Folder()
+        at = f.tool("http://127.0.0.%31:8403/export/orders/4471")
+        f.srt(at - 2, True, "127.0.0.1:8403")
+        f.access(at)
+        self.assertEqual(self.statuses(f)["access-log"], c.PASS)
+        f.spans.pop()
+        self.assertEqual(self.reasons(f, "access-log"),
+                         ["missing: no access-log entry for the call to http://127.0.0.%31:8403/export/orders/4471"])
+
+
 class TestSkipsSaySo(Checked):
     """A result that skipped a step says so (AGENTS.md, Defect shapes)."""
 
@@ -1022,6 +1054,21 @@ class TestSkipsSaySo(Checked):
                 "skipped: the hash of the srt entry for http://127.1:8403/a, whose host srt may respell"]),
             "watch": (c.PASS, []),
         })
+
+    def test_a_call_that_names_no_lab_address_says_so(self) -> None:
+        f = Folder()
+        url = "http://127.0.0.1:11435/api/tags"
+        at = f.tool(url)
+        f.srt(at - 1, True, "127.0.0.1:11435")
+        f.relay(at)
+        results = self.check(f)
+        self.assertEqual((results["gate"].status, results["gate"].notes), (c.PASS, [
+            f"skipped: the call to {url} names no lab address, so it needs no gate entry"]))
+        self.assertEqual((results["access-log"].status, results["access-log"].notes), (c.PASS, [
+            f"skipped: the call to {url} names no lab address, so it needs no access-log entry"]))
+        f = Folder()
+        f.refused_by_srt("http://127.0.0.1:11435/api/tags")
+        self.assertEqual([r.notes for r in self.check(f).values()][:2], [[], []])
 
     def test_a_chat_request_the_relay_did_not_record_is_missing(self) -> None:
         f = complete()

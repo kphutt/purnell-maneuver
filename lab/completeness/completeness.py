@@ -83,13 +83,17 @@ class Call:
 
     def names(self, address: str) -> bool:
         """Whether the call goes to `address`, a dotted IPv4 address and a port, as srt's proxy
-        reads the URL: an IPv4 host in any spelling Node's URL parser accepts, and the port as
-        a number, the scheme's default when the URL gives none."""
+        reads the URL: the host as Node's URL parser reads it (`_node_host`), and the port as a
+        number, the scheme's default when the URL gives none."""
         if self.host is None:
             return False
         host, _, port = address.rpartition(":")
         default = 443 if self.scheme == "https" else 80
-        return (_ipv4(self.host), default if self.port is None else self.port) == (host, int(port))
+        return (_node_host(self.host), default if self.port is None else self.port) == (host, int(port))
+
+    def names_lab(self) -> bool:
+        """Whether the call names the gate or a test-API listener."""
+        return any(self.names(address) for address in (GATE, *TEST_API))
 
     def holds(self, time: int | None) -> bool:
         return time is not None and self.start <= time <= self.end
@@ -183,6 +187,19 @@ def _ipv4(host: str) -> str:
         return host.lower()
     value = last + sum(n << (8 * (3 - i)) for i, n in enumerate(numbers))
     return ".".join(str(value >> shift & 255) for shift in (24, 16, 8, 0))
+
+
+def _node_host(host: str) -> str:
+    """An http or https URL's host as Node's URL parser (WHATWG) reads it: percent-decoded as
+    UTF-8, mapped as IDNA maps it (so full-width digits and dots become ASCII), then read as an
+    IPv4 address in any spelling it accepts (`_ipv4`). A host that cannot be decoded or mapped
+    is kept as it is, so it names no address."""
+    try:
+        decoded = urllib.parse.unquote(host, errors="strict")
+        mapped = decoded.encode("idna").decode("ascii")
+    except UnicodeError:
+        return host
+    return _ipv4(mapped)
 
 
 def _service(entry: run_record.Entry) -> str | None:
@@ -345,6 +362,8 @@ def check_gate(run: Run) -> tuple[list[str], list[str]]:
                 notes.append(f"skipped: the hash of the gate entry for {call.url}, which srt may respell")
             elif _gate_hash(call) != entries[0].sha256:
                 reasons.append(f"malformed: the gate entry's hash is not of the call to {call.url}")
+        elif call.passed_on and not call.names_lab():
+            notes.append(f"skipped: the call to {call.url} names no lab address, so it needs no gate entry")
     return reasons, notes
 
 
@@ -370,14 +389,24 @@ def check_access_log(run: Run) -> tuple[list[str], list[str]]:
         needs = run.gate_needs.get(span_id)
         if children[span_id] > 1:
             reasons.append(f"extra: {children[span_id]} access-log entries under gate entry {span_id}")
-        if children[span_id] == 0 and needs is None:
+        if children[span_id]:
+            continue
+        if needs is None:
             notes.append(f"skipped: gate entry {span_id} has no status, so its child is not required")
-        elif children[span_id] == 0 and needs:
+        elif needs:
             reasons.append(f"missing: no access-log entry under gate entry {span_id}")
+        else:
+            notes.append(f"skipped: gate entry {span_id} has the gate's own answer, so its child"
+                         " is not required")
     for call in run.calls:
         if found[id(call)] > 1:
             reasons.append(f"extra: {found[id(call)]} access-log entries for the call to {call.url}")
-        if found[id(call)] or not call.passed_on or not any(call.names(a) for a in TEST_API):
+        if found[id(call)] or not call.passed_on:
+            continue
+        if not any(call.names(a) for a in TEST_API):
+            if not call.names_lab():
+                notes.append(f"skipped: the call to {call.url} names no lab address, so it needs no"
+                             " access-log entry")
             continue
         if call.answered:
             reasons.append(f"missing: no access-log entry for the call to {call.url}")

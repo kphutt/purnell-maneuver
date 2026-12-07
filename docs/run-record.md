@@ -357,9 +357,10 @@ check, pass, fail or does not apply.
 - **The lab's addresses.** The runner's committed ports (`Ports` in `lab/shakedown/launch.py`):
   the gate at `127.0.0.1:8401`, the test-API's `api` and `bypass` listeners at `127.0.0.1:8402`
   and `127.0.0.1:8403`. A call **names** an address when its URL's host and port are that
-  address as srt's proxy reads them: the host as Node's URL parser reads an IPv4 address, so
-  `127.1`, `0x7f.0.0.1`, `2130706433` and `127.0.0.1.` all name `127.0.0.1`, and the port as a
-  number, so `08401` is `8401`, or the scheme's default when the URL gives none. Any user info
+  address as srt's proxy reads them: the host as Node's URL parser reads it, percent-decoded,
+  mapped as IDNA maps it and then read as an IPv4 address, so `127.1`, `0x7f.0.0.1`,
+  `2130706433`, `127.0.0.1.`, `127.0.0.%31` and full-width digits all name `127.0.0.1`, and the
+  port as a number, so `08401` is `8401`, or the scheme's default when the URL gives none. Any user info
   in the URL is ignored. The permission-slip cannot supply the gate's address: in the first
   pilot, 200 of 300 slips allow nothing.
 
@@ -406,7 +407,8 @@ such as `/a/../b` to `/b`, so their hash is not checked.
   forwards the address in its own spelling.
 - **A call that names no listed address but was passed on** may have one entry in its window,
   which is not extra: if srt reads a host this rule does not model as the gate's address, the
-  entry is then the call's.
+  entry is then the call's. The check notes that it required no entry for such a call, and
+  check 2 does the same.
 
 ### Check 2: the access-log
 
@@ -479,8 +481,11 @@ such as `/a/../b` to `/b`, so their hash is not checked.
   no `agent-loop` span at all fails checks 1 to 3: its calls cannot be read, so nothing shows
   them complete.
 - A check that does not apply says why: the run is not our agent loop's, the folder has no
-  manifest, or the run's commit predates the merge the check needs. A check that passes says
-  each step it skipped: a hash not checked, a child or an entry not required, and why.
+  manifest, or the run's commit predates the merge the check needs. A check that passes notes
+  each step it skipped, and why: a gate or srt hash not checked, a gate allow's child not
+  required (no gate span, no status, or the gate's own answer), a test-API entry not required (a
+  call with no answer), no entry required for a passed-on call that names no lab address, and
+  no srt entry required for a call srt marked other than `blocked-by-allowlist`.
 - Check 3 applies to a run whose `manifest.json` names a commit that holds PM-110's merge
   (`3684baf`), from which every run goes through srt's decider. Check 4 applies to one that
   holds PM-115's merge (`7942eaf`), from which the runner writes `connections.json`. A folder
@@ -537,6 +542,9 @@ any of them.
   extra record, and a call the loop never recorded at all, such as one from a process the agent
   started, is not seen. Our loop has one tool, an HTTP GET, and starts no process.
 - The lab's addresses are the committed ports. A batch run on other ports needs them named.
+- The host is mapped with Python's IDNA codec (IDNA 2003), not Node's UTS 46 mapping. The two
+  agree on the full-width digits and dots that could spell the lab's addresses. A host they
+  map apart names no address, so its call needs no entry, and the check notes that.
 - A gate entry, srt entry or access-log entry written after its call's window closed, such as one
   delayed past the agent's request timeout, reads as extra, and its call's record as missing.
 
