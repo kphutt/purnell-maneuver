@@ -234,8 +234,9 @@ folder is left. No test calls a real model.
   equally. srt's packages are installed from its lockfile, and the Rust build from
   `Cargo.lock`.
 - A server restart that leaves the same version and the same Windows process, or one the
-  process read cannot see (it reads through `powershell.exe`, and records `unavailable` when it
-  cannot).
+  process read cannot see. It reads through `powershell.exe` and keeps only the `ollama.exe serve`
+  process. When it cannot read, or finds no such process before and after the run, it compares
+  the version alone and records `version only` and why in `purnell.runner.restart_check`.
 - Every manifest field but the five above. PM-129 adds the rest, such as `plan_tag` and
   `packages`, before experiment 1's plan.
 - The model is loaded before the first run and its `keep_alive` renewed before each later

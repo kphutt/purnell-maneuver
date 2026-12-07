@@ -565,8 +565,9 @@ def restarted(cfg: Config, before: object,
     """Why the model's server is not the one that served the run's start, or None: it no longer
     answers, its version changed, or its Windows process is another one. Read after the run,
     against the version read before its load and the process `before` names. Also what the check
-    could compare: `version and process`, or `version only: ` and why a process read failed, so a
-    run checked on its version alone is told apart from one checked on both."""
+    could compare: `version and process`, or `version only: ` and why a process read failed or
+    found no `serve` process either time, so a run checked on its version alone is told apart from
+    one checked on both."""
     version = cfg.ollama_running
     try:
         after = check_ollama_version(cfg)

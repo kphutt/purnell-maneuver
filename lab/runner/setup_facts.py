@@ -26,7 +26,8 @@ NVIDIA_QUERY = ["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "-
 # One PowerShell call, through WSL's interop, for the Windows side: the build, Ollama's server
 # process and the last settings line Ollama's server logged. The server is the `ollama.exe serve`
 # process the tray app starts; a model runner (`ollama.exe runner ...`) and a command such as
-# `ollama ps` the operator types are other ollama.exe processes, left out.
+# `ollama ps` the operator types are other ollama.exe processes, left out. So is a server whose
+# command line Windows does not show (another user's, or an elevated one), so the list can be empty.
 WINDOWS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $server = @(Get-CimInstance Win32_Process -Filter "Name='ollama.exe'" |
@@ -148,7 +149,8 @@ def windows(runner: Run = run) -> dict:
 
 
 def ollama_server(runner: Run = run) -> object:
-    """Ollama's server process now, as `windows` reads it, or "unavailable: " and why."""
+    """Ollama's server processes now, as `windows` reads them (an empty list when none is found),
+    or "unavailable: " and why."""
     return fact(lambda: windows(runner)["ollama_server"])
 
 
