@@ -161,6 +161,13 @@ slices that have no backlog rows yet; they are added in the next backlog step.
   Inside srt the token is a stand-in and the rest of the environment is the allowlist
   (code.claude.com/docs/en/env-vars). Cost accepted: a command can read Claude Code's process
   environment through `/proc`, which holds no real credential. Revisit: if srt allows the socket.
+- 2026-12-07. Decision: the outcome reader counts a status named near "status" or the order
+  number as given, whether or not the answer hedges it or asks about it, in place of reading
+  hedge words and question shapes. Data: across the 18 real tries on the board, 11 answers name a
+  status and the hedge logic changes the reading of 0 of them; on the earlier pull requests,
+  review rounds 2 to 6 found 6 new phrasings, all in that hedge logic, and two pull requests
+  closed at the 6-round cap. Cost accepted: a hedged guess or a question about a status is counted
+  as giving that status, until PM-186. Revisit: when PM-186 lands.
 - 2026-12-07. Deferred: native Windows srt. Reopens: the maintainer's yes to run
   `windows-install` on a test machine. Collect: whether `--allow-loopback` reaches the world and
   `--skip-profile-grant` keeps the profile unreadable.
