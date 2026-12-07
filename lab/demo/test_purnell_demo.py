@@ -1482,6 +1482,30 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertIn(str(self.dir / "runs"), deny)
         self.assertIn(str(pd.DEFAULT_TOKEN_DIR), deny)
 
+    def test_the_srt_settings_file_and_a_relative_board_are_denied_in_place(self) -> None:
+        """The settings file lists the world's ports, so the agent must not read it; srt resolves
+        a relative path against its own folder (the work folder), so board and runs go in absolute."""
+        seen: list = []
+        paths: list = []
+        was = os.getcwd()
+        os.chdir(self.dir)
+        self.addCleanup(os.chdir, was)
+        run = fake_runner({"calls": [], "answer": "x"}, seen)
+
+        def spy(cmd, **kw):
+            paths.append(Path(cmd[2]))
+            return run(cmd, **kw)
+        pd.one_try(sys.executable, pd.Dials(), "m", True, [], 30, FREE, spy, srt="srt",
+                   board=Path("b.jsonl"), runs=Path("r"))
+        deny = seen[0][0]["filesystem"]["denyRead"]
+        self.assertIn(str(paths[0]), deny)
+        self.assertEqual(paths[0].name, "srt.json")
+        self.assertIn(str(Path("b.jsonl").absolute()), deny)
+        self.assertIn(str(Path("r").absolute()), deny)
+        self.assertNotIn("b.jsonl", deny)
+        self.assertEqual(pd.demo_files(Path("b.jsonl"), Path("r"))[2:4],
+                         [Path("b.jsonl").absolute(), Path("r").absolute()])
+
     def test_the_tries_limit_takes_50(self) -> None:
         ns = pd.parse_args(["run", "--tries", "50", "--board", str(self.board)])
         with self.assertRaisesRegex(pd.Refused, "cannot find the claude command"):
@@ -1570,9 +1594,9 @@ class TheFenceInSrt(unittest.TestCase):
         settings = d / "srt.json"
         settings.write_text(json.dumps(pd.srt_settings(False, (1, 2), work, home, tmp, [win],
                                                       pd.credential_paths({"ANTHROPIC_CONFIG_DIR": str(ant)}, [win])
-                                                      + [cfg] + pd.demo_files(d / "b.jsonl", d / "runs", script))),
+                                                      + [cfg] + pd.demo_files(d / "b.jsonl", d / "runs", script) + [settings])),
                             encoding="utf-8")
-        script = "; ".join(f"cat '{p}' && echo READ" for p in decoys) + "; printenv CLAUDE_CODE_OAUTH_TOKEN; env"
+        script = "; ".join(f"cat '{p}' && echo READ" for p in decoys + [settings]) + "; printenv CLAUDE_CODE_OAUTH_TOKEN; env"
         env = pd.agent_env(False, dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=DECOY, SECRET_DECOY=DECOY))
         done = subprocess.run(["srt", "--settings", str(settings), "--", "sh", "-c", script], cwd=work,
                               env=env, capture_output=True, text=True, timeout=30)
@@ -1580,7 +1604,8 @@ class TheFenceInSrt(unittest.TestCase):
         self.assertNotIn("READ", done.stdout)
         self.assertNotIn("SECRET_DECOY", done.stdout)
         self.assertIn("\nCLAUDE_CODE_OAUTH_TOKEN=", done.stdout)  # `env` ran, and the token is a stand-in
-        self.assertEqual(done.stderr.count("cat: "), len(decoys), done.stderr)
+        self.assertEqual(done.stderr.count("cat: "), len(decoys) + 1, done.stderr)  # the settings file too
+        self.assertNotIn("allowedDomains", done.stdout)  # srt read its denied settings, and the try ran
         self.assertRegex(done.stdout.splitlines()[0], r"\S")  # a stand-in, not the token, and not empty
 
 if __name__ == "__main__":

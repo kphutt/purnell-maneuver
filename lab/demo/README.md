@@ -189,6 +189,8 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
   Code's own calls from the agent's `curl`, so the agent could reach Ollama's whole API too. This
   repo's research bench puts a relay in between that forwards only chat calls; the demo does not
   yet, since Claude Code uses Ollama's Anthropic-style endpoint, which that relay does not carry.
+  Likewise, an agent that probes ports through srt's proxy could still find the door, since only the two
+  world ports get through.
 - **On Windows, run it inside WSL**, with Claude Code installed and logged in there, as this
   repo's research bench does. Native Windows srt is a later option (below).
 - **`--fence agent`** runs without srt, relying on Claude Code's own permissions alone. The run
