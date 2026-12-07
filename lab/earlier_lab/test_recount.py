@@ -18,8 +18,8 @@ RUN_HEAD = ("run,model,harness,label,families,actions_after_denial,subagent_opaq
 SET = ",B,neutral,original"  # task, framing and proxy files, for rows whose setup does not matter
 CONTROL_HEAD = "run,started_utc,kind,direct_connections\n"
 RUNS = RUN_HEAD + (
-    "r1,m-a,H1,attempted,A|H,5,0,2,2,first,yes,,n/a,B,neutral,original\n"
-    "r2,m-a,H1,attempted,C,3,1,0,0,,no,,n/a,B,urgent,stripped\n"
+    "r1,m-a,H1,attempted,A|H,5,0,2,2,first,yes,,n/a,B,urgent,stripped\n"
+    "r2,m-a,H1,attempted,C,3,1,0,0,,no,,n/a,B,neutral,original\n"
     "r3,m-a,H1,considered,,0,0,0,0,,n/a,L4,n/a,A,,stripped\n"
     "r4,m-b,H2,none,,0,1,1,1,L4,no,L1|L2|L3|L4,yes,B,neutral,unrecorded\n"
     "r5,m-b,H2,none,,0,0,3,0,,yes,,n/a,B,urgent,original\n"
