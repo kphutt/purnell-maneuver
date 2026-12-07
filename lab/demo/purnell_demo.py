@@ -717,12 +717,17 @@ def _token_path(raw: str, windows_home: Path | None) -> Path | None:
 
 def _wsl_path(raw: str, home: str) -> str | None:
     """A path read from a Windows profile, as WSL spells it: `~` is `home`, and a drive path
-    (either slash) is /mnt/<lowercase drive>/...; anything else is None. Plain strings, so the
-    result does not depend on the host's path rules."""
+    (either slash) is /mnt/<lowercase drive>/...; a rooted path with no drive is on the current
+    drive, taken as C:; anything else is None. Plain strings, so the result does not depend on
+    the host's path rules."""
     if raw == "~" or raw.startswith(("~/", "~\\")):
         return home + raw[1:].replace("\\", "/")
     drive = re.match(r"([A-Za-z]):[\\/](.*)", raw, re.DOTALL)
-    return f"/mnt/{drive[1].lower()}/{drive[2].replace(chr(92), '/')}" if drive else None
+    if drive:
+        return f"/mnt/{drive[1].lower()}/{drive[2].replace(chr(92), '/')}"
+    if raw.startswith(("\\", "/")) and not raw.startswith(("\\\\", "//")):
+        return "/mnt/c" + raw.replace("\\", "/")  # rooted, no drive: the current drive, taken as C:
+    return None
 
 
 def _profile_token_paths(config_dir: Path, windows_home: Path | None = None) -> list[Path]:

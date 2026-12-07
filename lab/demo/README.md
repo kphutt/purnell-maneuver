@@ -145,7 +145,8 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
     name, if you set them, `/var/run/secrets/anthropic.com` (the example folder the Workload Identity
     Federation reference uses, not a default), and each identity-token file that a profile in those
     Anthropic config folders (`configs/*.json`) names. A path from a Windows profile is mapped
-    (`C:\x` becomes `/mnt/c/x`, and `~` is that profile's folder); a relative or UNC path is skipped.
+    (`C:\x` becomes `/mnt/c/x`, a rooted `\x` or `/x` with no drive is taken as drive C:, and `~`
+    is that profile's folder); a relative or UNC path is skipped.
 
   A hosted try signs in with the token from your environment, and srt masks it: inside the fence
   the variable holds a stand-in, and srt's proxy, which runs outside the fence, puts the real token

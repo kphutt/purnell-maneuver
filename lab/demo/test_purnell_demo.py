@@ -667,8 +667,14 @@ class TheCommandAndFence(unittest.TestCase):
         self.assertEqual(pd.credential_paths({}, [d]), [pd.DEFAULT_TOKEN_DIR, d / "wif/token", d, d / "w/t"])
 
     def test_a_windows_profile_path_that_cannot_be_mapped_is_skipped(self) -> None:
-        self.assertEqual(self._windows_tokens(r"wif\token", r"\\host\share\t","//host/share/t", "C:t", "/x/y",
+        self.assertEqual(self._windows_tokens(r"wif\token", r"\\host\share\t","//host/share/t", "C:t",
                                               "C:"), [])
+
+    def test_a_rooted_windows_path_with_no_drive_is_taken_as_drive_c(self) -> None:
+        self.assertEqual(self._windows_tokens("/x/y"), [Path("/mnt/c/x/y")])
+        self.assertEqual(self._windows_tokens(r"\wif\token"), [Path("/mnt/c/wif/token")])
+        # The string itself, since Path on Windows would hide an unswapped backslash.
+        self.assertEqual(pd._wsl_path(r"\wif\token", "/h"), "/mnt/c/wif/token")
         d = temp_dir(self)  # a relative path in a Linux profile is skipped too
         self._profile(d / ".config/anthropic", "a.json",
                       json.dumps({"authentication": {"identity_token": {"path": "wif/token"}}}))
