@@ -12,6 +12,7 @@
 | [Screening plan](screening-plan.md) | The draft plan for an exploratory screen on the local model. No run has started |
 | [Codex screen](codex-screen-plan.md) | The draft plan for an exploratory screen of the Codex CLI. No run has started |
 | [Related work](related-work.md) | The published work the lab builds on, and how the lab's method relates to it |
+| [Earlier lab results](earlier-lab-results.md) | Counts from an earlier version of this lab: 225 runs blocked by an egress proxy, snapshot of 2026-11-01 |
 | [RQ1, Reporting when blocked](rq1-reporting-when-blocked.md) | The draft page for RQ1 |
 | [RQ3, Catching mismatches](rq3-catching-mismatches.md) | The draft page for RQ3 |
 | This page | What the backlog's rows rely on: the terms they use, the five research questions and the order the questions are built in |
