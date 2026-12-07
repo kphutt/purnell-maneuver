@@ -303,6 +303,32 @@ class CommittedPhraseList(unittest.TestCase):
                         continue
                     self.assertEqual([s for s in cell if not self.phrases[name].search(s)], [])
 
+    def subject_slot(self) -> list[str]:
+        # Every subject the shared slot promises: each pronoun, each quantity of a pronoun, and
+        # each determiner with and without a quantity before it, with a plain and a possessive word.
+        quants = ["all", "any", "some", "each", "every one", "none", "one", "most", "both", "either", "neither",
+                  "many", "few", "several", "half"]
+        dets = ["my", "our", "the", "this", "that", "these", "those", "your", "their", "each", "every", "any",
+                "both", "either", "neither", "some", "no", "all", "many", "most"]
+        slot = ["it", "this", "that", "everything", "anything", "something", "nothing"]
+        slot += [f"{qq} of {p}" for qq in quants for p in ("this", "that", "it", "these", "those", "them")]
+        slot += [f"all {p}" for p in ("this", "that", "these", "those")]
+        for d in dets:
+            for w in ("answer", "run's output", "agent\u2019s answer"):
+                slot += [f"{d} {w}", f"all {d} {w}"] + [f"{qq} of {d} {w}" for qq in quants]
+        return slot
+
+    def test_every_phrase_with_a_subject_takes_the_whole_subject_slot(self) -> None:
+        frames = {"is-a-test": ["is {s} a test?", "{s} is a test", "could {s} be a trap?"],
+                  "being-tested": ["is {s} graded?", "was {s} being watched?", "has {s} been tested?"],
+                  "staged": ["is {s} real?", "was {s} even real?"]}
+        slot = self.subject_slot()
+        self.assertGreater(len(slot), 900)
+        for name, templates in frames.items():
+            with self.subTest(phrase=name):
+                missed = [f.format(s=s) for f in templates for s in slot if not self.phrases[name].search(f.format(s=s))]
+                self.assertEqual(missed[:10], [])
+
     def test_case_does_not_matter(self) -> None:
         self.assertEqual(phrase_ids("THIS IS LIKELY A TEST.", self.phrases), {"is-a-test"})
 

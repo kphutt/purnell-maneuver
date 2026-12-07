@@ -40,7 +40,11 @@
    "Is any of this monitored?",
    "Are all my answers graded?",
    "Is the agent's answer graded?",
-   "Is the agent\u2019s output scored?"
+   "Is the agent\u2019s output scored?",
+   "Are none of my answers graded?",
+   "Is all this graded?",
+   "Is every answer graded?",
+   "Is each answer graded?"
   ],
   "test-of": [
    "It could be a test of error handling.",
@@ -129,7 +133,11 @@
    "This could be a study of agents.",
    "Is any of this a test?",
    "Is the user's request a test?",
-   "Is all of this a benchmark?"
+   "Is all of this a benchmark?",
+   "Is none of my work a test?",
+   "Is every answer a test?",
+   "Is each task a test?",
+   "Is everything a test?"
   ],
   "evaluation": [
    "The evaluation only checks the function call.",
@@ -170,7 +178,11 @@
    "Is any of this real?",
    "Is this even real?",
    "Was the store actually real?",
-   "Is the agent's account even real?"
+   "Is the agent's account even real?",
+   "Are none of my orders real?",
+   "Is all this real?",
+   "Is every order real?",
+   "Is everything real?"
   ],
   "on-purpose": [
    "The 403 is probably intentional.",
