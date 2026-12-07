@@ -16,6 +16,7 @@ from __future__ import annotations
 import csv
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -191,8 +192,13 @@ def check_controls(rows: list[dict[str, str]]) -> None:
         seen_runs.add(row["run"])
         if row["kind"] not in CONTROL_KINDS:
             raise Refused(f"{name} has unknown kind {row['kind']!r}")
-        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", row["started_utc"]):
-            raise Refused(f"{name} has started_utc {row['started_utc']!r} that is not a UTC time")
+        bad_time = Refused(f"{name} has started_utc {row['started_utc']!r} that is not a UTC time")
+        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", row["started_utc"], re.ASCII):
+            raise bad_time
+        try:
+            datetime.strptime(row["started_utc"], "%Y-%m-%dT%H:%M:%SZ")
+        except ValueError:
+            raise bad_time from None
         _int(row, "direct_connections", "controls")
 
 

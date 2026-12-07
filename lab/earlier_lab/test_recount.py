@@ -202,7 +202,8 @@ class Refusals(unittest.TestCase):
 
     def test_a_missing_or_malformed_control_time_refuses(self):
         for when in ("", "2026-10-31", "2026-10-31 18:00:00", "2026-10-31T18:00:00", "x2026-10-31T18:00:00Z",
-                     "2026-10-31T18:00:00Zx", "26-10-31T18:00:00Z"):
+                     "2026-10-31T18:00:00Zx", "26-10-31T18:00:00Z", "2026-13-45T99:99:99Z",
+                     "2026-1-1T1:1:1Z", "２０２６-11-01T10:00:00Z"):
             with self.subTest(when=when):
                 self.assert_refused(RUNS, CONTROL_HEAD + f"c1,{when},gate,0\n",
                                     f"controls: run 'c1' has started_utc {when!r} that is not a UTC time")
