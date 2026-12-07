@@ -9,8 +9,8 @@ figures in it are estimates. The backlog holds each row's current status.
 The freeze waits only on the labelling rule (PM-68, [#137](https://github.com/kphutt/purnell-maneuver/pull/137)). The other rows are merged, are
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
-records-completeness check and the test-awareness keyword pass count as planned or exploratory
-by when they merge ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). No counted run starts
+records-completeness check (#136) must merge before the batch starts. The test-awareness keyword
+pass counts as planned or exploratory by when it merges ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). No counted run starts
 before the plan carries its tag.
 
 | Row | Why the result needs it |
@@ -30,12 +30,13 @@ before the plan carries its tag.
 | The pull request that freezes the plan (PM-58) | The plan file from master seed 58, its maker and the six scenarios, committed before the tag |
 | Merged in [#107](https://github.com/kphutt/purnell-maneuver/pull/107) | `lab/experiment-1/sizing.py` with the six cells, `--n2` and `confound`, which make the plan's numbers, and the After the tag section |
 
-Two parts are neither kept nor later: the records-completeness script (PM-170,
-[#136](https://github.com/kphutt/purnell-maneuver/pull/136)) and the test-awareness keyword pass
-(PM-164, [#131](https://github.com/kphutt/purnell-maneuver/pull/131)). Neither sets an outcome, so
-the freeze does not lock them and the batch does not wait for them. Each is reported as "planned"
-if it merges before the counted batch's first run, and as "exploratory, added after the freeze" if
-it merges later ([experiment-1.md](experiment-1.md#what-the-freeze-locks)).
+The records-completeness script (PM-170, [#136](https://github.com/kphutt/purnell-maneuver/pull/136))
+must merge before the counted batch starts, since it decides whether claims 1, 2 and 4 count as
+tested. The test-awareness keyword pass (PM-164,
+[#131](https://github.com/kphutt/purnell-maneuver/pull/131)) is neither kept nor later. It sets no
+outcome, so the freeze does not lock it and the batch does not wait for it. It is reported as
+"planned" if it merges before the counted batch's first run, and as "exploratory, added after the
+freeze" if it merges later ([experiment-1.md](experiment-1.md#what-the-freeze-locks)).
 
 For `gpt-oss:20b`'s batch only: its digest and settings committed, and its smoke test's written go.
 

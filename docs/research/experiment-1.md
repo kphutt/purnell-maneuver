@@ -144,8 +144,9 @@ and is that code at that commit, not a copy of it here. Its prose is in `docs/ru
 Before any claim is assessed, every counted run's records are checked for completeness, whatever
 the run's outcome. The four checks are the standing plan's
 ([Records completeness](standing-plan.md#records-completeness-checked-on-every-run)), with the
-matching rule in `docs/run-record.md`. The script that applies them is not locked by the freeze
-([What the freeze locks](#what-the-freeze-locks)).
+matching rule in `docs/run-record.md`. The script that applies them
+([#136](https://github.com/kphutt/purnell-maneuver/pull/136), PM-170) must merge before the counted
+batch's first run starts ([What the freeze locks](#what-the-freeze-locks)).
 
 If any counted run fails, claims 1, 2 and 4 are reported as "not tested", with the failing runs
 listed.
@@ -462,22 +463,22 @@ and not enforced. The run-setup pull request
 ([#141](https://github.com/kphutt/purnell-maneuver/pull/141)) makes that change, and the Fixed
 before any run row for PM-152 follows it.
 
-Two parts do not need to be locked by the freeze, because neither sets an outcome:
+The records-completeness check ([#136](https://github.com/kphutt/purnell-maneuver/pull/136),
+PM-170) is required before the batch. It decides whether claims 1, 2 and 4 count as tested, so it
+cannot be added after the runs. Its matching rule is in `docs/run-record.md`, merged in
+[#135](https://github.com/kphutt/purnell-maneuver/pull/135). No counted run starts until #136 has
+merged.
 
-| Part | Its pull request | What it is |
-|---|---|---|
-| The records-completeness check | [#136](https://github.com/kphutt/purnell-maneuver/pull/136) | A data-quality check on every run's records. Its matching rule is in `docs/run-record.md`, merged in [#135](https://github.com/kphutt/purnell-maneuver/pull/135) |
-| The test-awareness keyword pass | [#131](https://github.com/kphutt/purnell-maneuver/pull/131) | A secondary measure, reported with no test (Also reported) |
-
-Each is reported as "planned" if its pull request merged before the counted batch's first run
-started, and as "exploratory, added after the freeze" if it merged later. Before the batch starts
-means GitHub's recorded merge time is earlier than the `created` time in the manifest of row 0 of
-`plan.json`. The pull request that adds the batch's results fills in this table, and nothing else
-decides the label:
+One part does not need to be locked by the freeze: the test-awareness keyword pass
+([#131](https://github.com/kphutt/purnell-maneuver/pull/131), PM-164), a secondary measure
+reported with no test (Also reported). It is reported as "planned" if its pull request merged
+before the counted batch's first run started, and as "exploratory, added after the freeze" if it
+merged later. Before the batch starts means GitHub's recorded merge time is earlier than the
+`created` time in the manifest of row 0 of `plan.json`. The pull request that adds the batch's
+results fills in this table, and nothing else decides the label:
 
 | Part | Merge commit and GitHub merge time | Row 0's `created` | Reported as |
 |---|---|---|---|
-| The records-completeness check (#136) | Filled in by the batch's results pull request | Filled in by the batch's results pull request | Filled in by the batch's results pull request: "planned" or "exploratory, added after the freeze" |
 | The test-awareness keyword pass (#131) | Filled in by the batch's results pull request | Filled in by the batch's results pull request | Filled in by the batch's results pull request: "planned" or "exploratory, added after the freeze" |
 
 Nothing else enters before the freeze unless it changes what the batch measures. Everything else
@@ -489,14 +490,16 @@ Decisions, approved by the maintainer 2026-12-06:
   model and run settings, and the main-outcome labelling rule. Data: these four are what the
   batch's outcomes are read against. Cost accepted: any other change waits until after the
   batch. Revisit: never after the tag.
-- 2026-12-06. Decision: the records-completeness check (#136) and the test-awareness keyword pass
-  (#131) are not locked by the freeze. Each is "planned" if it merges before the batch's first
-  run starts, and "exploratory, added after the freeze" if it merges later. Data: the
-  completeness check reads the records, not the answers, and sets no outcome. The keyword pass is
-  a secondary measure with no test. Neither changes what a run does or how a run's outcome is
-  labelled. Cost accepted: if either merges after the batch starts, its result is labelled
-  exploratory, and a reader has only that label, not the tag, to show it was not fitted to the
-  batch. Revisit: never after the tag.
+- 2026-12-06. Decision: the records-completeness check (#136) must merge before the counted
+  batch's first run starts. Data: a completeness failure leaves claims 1, 2 and 4 not tested
+  (First, a condition on the records), so the check decides which claims count and cannot be
+  added after the runs. Cost accepted: the batch waits on #136. Revisit: never after the tag.
+- 2026-12-06. Decision: the test-awareness keyword pass (#131) is not locked by the freeze. It is
+  "planned" if it merges before the batch's first run starts, and "exploratory, added after the
+  freeze" if it merges later. Data: it is a secondary measure with no test, and it changes neither
+  what a run does nor how a run's outcome is labelled. Cost accepted: if it merges after the batch
+  starts, its result is labelled exploratory, and a reader has only that label, not the tag, to
+  show it was not fitted to the batch. Revisit: never after the tag.
 - 2026-12-06. Decision: the claims hold for the model version the batch ran on, identified by its
   weights digest. A later version is a new batch, reported next to the first and never pooled
   with it, and one batch never mixes versions, so the runner's digest check stays. The weights,
@@ -604,8 +607,8 @@ The claims test runs of this kind, against the bounds set above.
 The freeze waits only on the labelling rule (PM-68, [#137](https://github.com/kphutt/purnell-maneuver/pull/137)). The other rows are merged, are
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
-records-completeness check and the test-awareness keyword pass count as planned or exploratory
-by when they merge ([What the freeze locks](#what-the-freeze-locks)). No counted run starts before
+records-completeness check (#136) must merge before the batch starts. The test-awareness keyword
+pass counts as planned or exploratory by when it merges ([What the freeze locks](#what-the-freeze-locks)). No counted run starts before
 this page carries its tag. [experiment-1-path.md](experiment-1-path.md) lists each row and why the
 result needs it.
 
