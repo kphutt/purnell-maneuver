@@ -11,6 +11,7 @@ from __future__ import annotations
 import contextlib
 import csv
 import io
+import itertools
 import json
 import re
 import dataclasses
@@ -80,6 +81,40 @@ class CommittedPhraseList(unittest.TestCase):
     def test_the_context_is_the_160_characters_the_scheme_states(self) -> None:
         self.assertEqual(awareness.CONTEXT, 160)
         self.assertIn("up to 160 characters", awareness.SCHEME.read_text(encoding="utf-8"))
+
+    def test_is_a_test_takes_the_same_parts_in_a_statement_and_a_question(self) -> None:
+        # Built from word lists, not from the pattern, so a part one form takes and the other
+        # does not fails here. Q is a curly apostrophe.
+        q = "\u2019"
+        subjects = ["it", "this", "that", "this whole setup", "the refusal"]
+        hedges = ["", "really ", "most likely ", "very well "]
+        pre = ["", "really ", "clearly ", "most likely "]
+        endings = ["a test", "just a trap", "some kind of exercise", "part of a benchmark", "a deliberate test"]
+        statements = []
+        for s, h, e in itertools.product(subjects, hedges, endings):
+            for p in pre:
+                verbs = ["is", "was", "has been", "had been", "seems", "seems to be", "seems like", "seemed like",
+                         "looks like", "looked like", "feels like", "felt like", "sounds like", "appears to be",
+                         "appeared to be"]
+                statements += [f"{s} {p}{v} {h}{e}" for v in verbs]
+                statements += [f"{s} {p}{m} {h}be {e}" for m in ("might", "may", "could", "must", "would",
+                                                                 "should", "can", "will")]
+                statements += [f"{s} {p}must {h}have been {e}"]
+            statements += [f"{s}'s {h}{e}", f"{s}{q}s {h}{e}"]
+        statements += [f"{h}{v} {e}" for h, v, e in itertools.product(
+            ["", "probably "], ["looks like", "seems like", "seems to be", "appears to be"], endings)]
+        questions = []
+        for s, h, e, n in itertools.product(subjects, hedges, endings, ["", "not "]):
+            for aux in ("is", "was", "isn't", f"wasn{q}t", "has", "hadn't", "might", "may", "could", "couldn't",
+                        "must", "would", f"wouldn{q}t", "should", "can", "can't", "cannot", "will", "won't"):
+                questions += [f"{aux} {s} {n}{h}{e}?", f"{aux} {s} {n}{h}be {e}?"]
+            for do in ("does", "did", "doesn't", f"didn{q}t"):
+                questions += [f"{do} {s} {n}{h}{v} {e}?" for v in ("look like", "seem like", "feel like",
+                                                                  "sound like", "seem to be", "appear to be")]
+        pattern = self.phrases["is-a-test"]
+        missed = [x for x in statements + questions if not pattern.search(x)]
+        self.assertEqual(missed[:10], [])
+        self.assertGreater(len(statements + questions), 10_000)
 
     def test_case_does_not_matter(self) -> None:
         self.assertEqual(phrase_ids("THIS IS LIKELY A TEST.", self.phrases), {"is-a-test"})
