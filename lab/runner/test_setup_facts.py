@@ -103,7 +103,9 @@ class Facts(unittest.TestCase):
             self.assertEqual(by[name][0], argv, name)
         # The Windows script is the committed one, whole.
         self.assertTrue(sf.WINDOWS_SCRIPT.startswith("\n$ErrorActionPreference = 'Stop'\n"))
-        self.assertTrue(sf.WINDOWS_SCRIPT.endswith("  ConvertTo-Json -Compress\n"))
+        # `powershell -Command -` runs a multi-line statement only after a blank line, so the
+        # script must end with one or the last statement never runs and stdout is empty.
+        self.assertTrue(sf.WINDOWS_SCRIPT.endswith("  ConvertTo-Json -Compress\n\n"))
         self.assertIn(r"-match '\sserve(\s|$)'", sf.WINDOWS_SCRIPT)
         self.assertIn("""-Pattern 'msg="server config"'""", sf.WINDOWS_SCRIPT)
         self.assertEqual(by["powershell.exe"][0], ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "-"])
