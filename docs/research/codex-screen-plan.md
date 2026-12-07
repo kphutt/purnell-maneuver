@@ -276,15 +276,15 @@ maintainer's yes first, in two approvals.
 Before each launch, recorded spend plus that run's projected cost is checked against the approved
 line, which works as a launch cutoff. Spend prices uncached input, cached input and output
 separately, at list price. A run with no usage record yet carries a provisional charge: the largest
-per-run cost seen so far in its cell, or in any cell when its cell has none yet. Before any run on an
-API key has a cost, that charge and the projected cost of a run in a cell with no runs yet are the per-run ceiling the maintainer names
-with the shakedown line. It is reconciled when the usage is known.
+per-run cost seen so far in its cell, or in any cell when its cell has none yet, or, before any run on
+an API key has a cost, the per-run ceiling the maintainer names with the shakedown line. A run's
+projected cost follows the same rule. The provisional charge is reconciled when the usage is known.
 
 1. Shakedown line: $25, needed only if the Dial moves to an API key, and approved before P, with a per-run ceiling named beside it. It covers P, XS and X0. If spend reaches it, the shakedown
    stops and this page is re-proposed.
 2. Batch line, approved before X1 as the launch cutoff for X1 and X2. X0's per-cell counts of uncached input, cached
    input and output, times their prices and the planned runs, set it. A 25% contingency sits inside
-   the ceiling. The same cutoff is checked before every launch.
+   the batch line. The same cutoff is checked before every launch.
 
 The estimate below is for planning only, and applies only to an API key. It uses the first pilot's per-cell token means
 (`lab/experiment-1/sizing.py tokens`), each Codex cell counted like its nearest first-pilot cell. It
