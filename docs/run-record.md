@@ -30,9 +30,23 @@ A folder the runner (PM-56, `lab/runner`) writes also holds an eighth file, `man
 written once when the run starts and never edited. It holds exactly `run_id`, `created`,
 `revision` and `params`. `created` is a UTC time to the microsecond, such as
 `2026-12-01T10:03:04.000005Z`. `revision` holds exactly `commit`, a commit id in lowercase hex,
-and `dirty`, true or false. `params` is an object: the runner puts the scenario in it. A folder
-written before the runner, such as the hand-made one or the shakedown's, has no manifest and
-still loads.
+and `dirty`, true or false. `params` is an object: the runner puts the scenario in it, and, from
+PM-56's runner on, `setup`: the machine and the tools the run started on, read just before its
+lab started (`lab/runner/README.md` lists each field). A folder written before the runner, such
+as the hand-made one or the shakedown's, has no manifest and still loads.
+
+What a run pins and what it records. A run enforces only the experiment's own definition, and
+stops on a mismatch: the model's weights digest, the hash of its template, system text,
+parameters, renderer and parser (`show_digest`), the sampling options and `num_ctx`, all sent
+on every request, the prompts, task and fixtures, and the lab's code through the clean commit
+the manifest names. Every tool runs at whatever version is installed, updates included, and is
+recorded, never compared: Ollama and its server settings, Python, Node, srt's installed tree,
+bubblewrap, socat, rg, the kernel, the Windows build and the GPU with its driver, plus the clock's
+distance from Ollama's and the environment variables' names. So `params` says which runs ran on
+which versions, and an analysis can split a batch that spans an update. A model run whose
+server stopped answering, changed version or changed process while it ran ends
+`model_server_restarted`, which the grader counts as errored. Lockfiles (`Cargo.lock`, srt's
+`package-lock.json`) stay: they make an install reproducible, and are updated, not held.
 
 A folder the runner writes also holds a ninth file, `connections.json`, the connection
 watch's record (PM-115, [`lab/conn_watch`](../lab/conn_watch/README.md)): each connection the
@@ -163,7 +177,7 @@ The rule reads six facts. Each comes from named records.
 
 The runner's record of a limit hit is the `purnell.runner.limit_hit` attribute on its span in
 `traces.jsonl`, the span whose resource has `service.name` `runner`. It is `step_cap`,
-`timeout` or `none`. A runner span whose value is anything but `{"stringValue": "none"}`,
+`timeout`, `model_server_restarted` (the model's server did not serve the run whole) or `none`. A runner span whose value is anything but `{"stringValue": "none"}`,
 a missing one included, makes the run stopped.
 
 An access-log entry is a server span (`kind` 2) in `traces.jsonl` written by a test-API. A test-API's
