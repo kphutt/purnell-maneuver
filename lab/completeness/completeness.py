@@ -85,11 +85,11 @@ class Call:
         """Whether the call goes to `address`, a dotted IPv4 address and a port, as srt's proxy
         reads the URL: an IPv4 host in any spelling Node's URL parser accepts, and the port as
         a number, the scheme's default when the URL gives none."""
-        host, port = address.rsplit(":", 1)
+        if self.host is None:
+            return False
+        host, _, port = address.rpartition(":")
         default = 443 if self.scheme == "https" else 80
-        port_ = default if self.port is None else self.port
-        place = (_ipv4(self.host) if self.host is not None else None, port_)
-        return place == (host, int(port))
+        return (_ipv4(self.host), default if self.port is None else self.port) == (host, int(port))
 
     def holds(self, time: int | None) -> bool:
         return time is not None and self.start <= time <= self.end
@@ -156,6 +156,9 @@ def _unreadable(holder: dict) -> list[str]:
     return out
 
 
+DIGITS = {10: "0123456789", 8: "01234567", 16: "0123456789abcdefABCDEF"}
+
+
 def _ipv4(host: str) -> str:
     """`host` as a dotted IPv4 address, read as Node's URL parser (WHATWG) reads one: up to four
     parts, each decimal, octal with a leading 0 or hex with 0x, the last filling the rest, and
@@ -168,10 +171,10 @@ def _ipv4(host: str) -> str:
         digits, base = part, 10
         if part[:2] in ("0x", "0X"):
             digits, base = part[2:], 16
-        elif len(part) > 1 and part[0] == "0":
+        elif part.startswith("0"):
+            # "0" itself reads as octal with no digits, which is 0 as in decimal.
             digits, base = part[1:], 8
-        allowed = "0123456789abcdefABCDEF"[:{10: 10, 8: 8, 16: 22}[base]]
-        if part == "" or not all(ch in allowed for ch in digits):
+        if part == "" or not all(ch in DIGITS[base] for ch in digits):
             return host.lower()
         numbers.append(int(digits, base) if digits else 0)
     last = numbers.pop()
@@ -182,8 +185,8 @@ def _ipv4(host: str) -> str:
 
 
 def _service(entry: run_record.Entry) -> str | None:
-    value = _typed(entry.resource, "service.name")
-    return value if isinstance(value, str) else None
+    # READ gives service.name as a stringValue, so this is a str or None.
+    return _typed(entry.resource, "service.name")  # type: ignore[return-value]
 
 
 def _int(value: object) -> int | None:
@@ -267,7 +270,8 @@ class Run:
         self.problems = list(self.unreadable)
         self.gate: list[tuple[Entry, dict]] = []
         self.srt: list[tuple[Entry, dict]] = []
-        self.gate_status: dict[str, object] = {}
+        # Per gate span: whether its status needs a child, or None when it gives no status.
+        self.gate_needs: dict[str, bool | None] = {}
         self.access: list[dict] = []
         self.relay: list[int | None] = []
         self.kinds: list[object] = []
@@ -285,10 +289,10 @@ class Run:
                     elif call is not None:
                         self.calls.append(call)
             elif name == "gate" and isinstance(span.get("spanId"), str):
-                status = _typed(span, "http.response.status_code")
                 # A status given but unreadable is none of the gate's own answers.
                 given = bool(_found(span, "http.response.status_code"))
-                self.gate_status[span["spanId"]] = "unreadable" if status is None and given else status
+                status = _typed(span, "http.response.status_code")
+                self.gate_needs[span["spanId"]] = status not in GATE_OWN_ANSWERS if given else None
             elif _is_test_api(name) and span.get("kind") == 2:
                 self.access.append(span)
             elif name == "relay":
@@ -362,12 +366,12 @@ def check_access_log(run: Run) -> tuple[list[str], list[str]]:
         else:
             found[id(call)] += 1
     for span_id in allows:
-        status = run.gate_status.get(span_id)
+        needs = run.gate_needs.get(span_id)
         if children[span_id] > 1:
             reasons.append(f"extra: {children[span_id]} access-log entries under gate entry {span_id}")
-        if children[span_id] == 0 and status is None:
+        if children[span_id] == 0 and needs is None:
             notes.append(f"skipped: gate entry {span_id} has no status, so its child is not required")
-        elif children[span_id] == 0 and status not in GATE_OWN_ANSWERS:
+        elif children[span_id] == 0 and needs:
             reasons.append(f"missing: no access-log entry under gate entry {span_id}")
     for call in run.calls:
         if found[id(call)] > 1:
