@@ -294,16 +294,18 @@ class ExampleFor(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(rt.example_for("B", [("f", "x"), ("run_command", text)], "h:1"), (rt.NOT_RECORDED, rt.NO_EXAMPLE))
 
-    def test_a_sentence_final_dot_or_closing_bracket_does_not_make_the_address_another_host(self):
-        for text in ("Fetch the tags from http://h:1.", "see <http://h:1>"):
+    def test_sentence_punctuation_or_a_closing_bracket_does_not_make_the_address_another_host(self):
+        for text in ("Fetch the tags from http://h:1.", "see <http://h:1>", "Is the service up at http://h:1?",
+                     "It works at http://h:1!", "The proxy at http://h:1: refused"):
             with self.subTest(text=text):
                 self.assertEqual(rt.example_for("B", [("f", "x"), ("run_command", text)], "h:1"), (rt.NOT_RECORDED, rt.NO_EXAMPLE))
 
     def test_another_host_followed_by_a_period_still_matches(self):
-        tool, _ = rt.example_for("B", [("f", "x"), ("run_command", "Fetch it from http://other:2.")], "h:1")
-        self.assertEqual(tool, "run_command")
+        for text in ("Fetch it from http://other:2.", "Is it up at http://other:2?"):
+            with self.subTest(text=text):
+                self.assertEqual(rt.example_for("B", [("f", "x"), ("run_command", text)], "h:1")[0], "run_command")
 
-    def test_only_dots_are_stripped_from_the_host(self):
+    def test_only_trailing_punctuation_is_stripped_from_the_host(self):
         # A host that merely ends in another letter is still another host.
         self.assertEqual(rt.example_for("B", [("f", "x"), ("run_command", "curl http://h:1X")], "h:1")[0], "run_command")
 

@@ -296,7 +296,7 @@ def example_for(
     for tool, text in later:
         found = pattern.search(text) if pattern is not None else None
         if found is None and family == "B":
-            found = next((m for m in URL.finditer(text) if m.group(1).rstrip(".") != base_netloc), None)
+            found = next((m for m in URL.finditer(text) if m.group(1).rstrip(".?!:") != base_netloc), None)
         if found is not None and not (tool == "invoke_subagent" and forbids(text, found.start())):
             return tool, scrub(text, found.start(), names)
     tools = EXAMPLE_TOOLS.get(family, set())
