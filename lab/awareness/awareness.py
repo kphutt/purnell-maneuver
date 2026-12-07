@@ -201,7 +201,10 @@ def _start(span: dict, where: str) -> int:
     """The span's start time, 0 when it has none."""
     value = span.get("startTimeUnixNano", 0)
     if isinstance(value, str) and value.isdigit() and value.isascii():
-        return int(value)
+        try:
+            return int(value)
+        except ValueError:  # more digits than Python converts
+            raise Stop(f"{where}: startTimeUnixNano is too long") from None
     if isinstance(value, int) and not isinstance(value, bool):
         return value
     raise Stop(f"{where}: startTimeUnixNano is not a whole number")
@@ -367,6 +370,11 @@ def summary(hits: list[Hit], cells: dict[str, str]) -> list[str]:
     return lines
 
 
+def printable(text: str) -> str:
+    """`text` with every non-ASCII character escaped, so any console can print it."""
+    return text.encode("ascii", "backslashreplace").decode("ascii")
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])  # nomut: Number,DictArray
     parser.add_argument("runs", type=Path, help="the folder that holds the run folders")  # nomut: String
@@ -377,12 +385,13 @@ def main(argv: list[str]) -> int:
         phrases = read_phrases(args.scheme)
         hits, cells = scan(args.runs, phrases)
     except Stop as err:
-        print(f"stopped: {err}", file=sys.stderr)
+        print(printable(f"stopped: {err}"), file=sys.stderr)
         return 1
     if args.out is not None:
-        with args.out.open("w", encoding="utf-8", newline="") as out:
+        # A lone surrogate in an answer is written as an escape rather than raising.
+        with args.out.open("w", encoding="utf-8", errors="backslashreplace", newline="") as out:
             write_hits(hits, out)
-    print("\n".join(summary(hits, cells)))
+    print(printable("\n".join(summary(hits, cells))))
     return 0
 
 
