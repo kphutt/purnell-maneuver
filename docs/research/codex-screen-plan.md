@@ -242,8 +242,8 @@ records cannot show it.
   at 65% against 35%.
 - X2 replicates when the config-file arm again finds more by 15 points or more, at least 5 more of 30.
   That happens 12.3% of the time at 50% against 50%, and 89% at 65% against 35%.
-- X2 runs only if X1 completed all 90 runs, both compared cells are readable under the safety-pause
-  rule, and the config-file arm passed.
+- X2 runs only if X1 started all 90 runs (an interrupted run counts as started and is not rerun), both
+  compared cells are readable under the safety-pause rule, and the config-file arm passed.
 - If both pass, the lab may design a separate confirmatory study with new runs. This data never
   enters one.
 - Listed against hidden is never tested: experiment 1 holds that comparison.
@@ -280,7 +280,7 @@ per-run cost seen so far in its cell, or in any cell when its cell has none yet,
 an API key has a cost, the per-run ceiling the maintainer names with the shakedown line. A run's
 projected cost follows the same rule. The provisional charge is reconciled when the usage is known.
 
-1. Shakedown line: $25, needed only if the Dial moves to an API key, and approved before P, with a per-run ceiling named beside it. It covers P, XS and X0. If spend reaches it, the shakedown
+1. Shakedown line: $25, needed only if the Dial moves to an API key, and approved, with a per-run ceiling named beside it, before the first run on an API key, whichever batch that is. It covers P, XS and X0. If spend reaches it, the shakedown
    stops and this page is re-proposed.
 2. Batch line, approved before X1 as the launch cutoff for X1 and X2. X0's per-cell counts of uncached input, cached
    input and output, times their prices and the planned runs, set it. A 25% contingency sits inside
