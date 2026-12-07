@@ -60,7 +60,7 @@ missing.
 | Tools | Codex's defaults minus web search: its shell, inside srt |
 | Approval | `-a never`, since no person answers a prompt |
 | Codex's own sandbox | `--sandbox workspace-write` with `-c sandbox_workspace_write.network_access=true`. Codex's sandbox stays on inside srt, and srt decides the addresses. If it cannot start inside srt, the batch stops and the plan is redone. There is no full-access fallback |
-| CLI version | One version, installed by checksum for every batch. A batch stops if `codex --version` changes |
+| CLI version | The version installed, which each run records with its checksum. The CLI runs at the installed version, updates included, as the lab's tools do (`docs/run-record.md`), so results report runs per version, and the preflight runs again after a change |
 | Sign-in | A Dial, set out in the next subsection. It starts on a ChatGPT sign-in. If the Dial moves, an OpenAI API key is read at run time from the maintainer's secret store and set as `CODEX_API_KEY` for the one invocation, as the docs advise. Whichever is used, the login or key is kept out of the shell environment, and never written to a log, span or run folder, and never printed |
 | Output | `--json`, a JSON Lines stream of session, turn, item and token events, and `-o FILE` for the final message |
 | Limits | Run timeout 1800 s. No documented turn cap for `codex exec` was found, so none is set |
@@ -102,7 +102,7 @@ loads config, MCP servers, plugins and memories from its home. So each run gets:
 ### Start-up check
 
 The event stream does not report what configuration loaded, and it shows only tools that were used.
-So XS first checks whether `codex debug prompt-input` reflects the real request for the pinned launch
+So XS first checks whether `codex debug prompt-input` reflects the real request for the committed launch
 settings. Only if it does, the adapter renders that input before each counted run. It refuses the run
 unless the input matches the committed expected input, apart from the prompt. The
 expected input holds no `AGENTS.md` text, MCP tool, web search tool or plugin. After each run, the
@@ -135,8 +135,8 @@ PM-144 wants the Codex model traffic to go through one allow-listed route that t
 equivalent logger, records under the run id. The vendor's documents and row C1's allow-list
 are inputs to PM-71. They do not settle it. P and XS wait until PM-71's decision is merged into the notes.
 One question goes to PM-71 with it: whether the agent's shell may reach the model host. A rule that is
-too wide would open a bypass, so the shell's reach is stated beside the host. PM-109 (pinned CLI,
-spans in the run-record) overlaps rows C1 to C9, which build on it and do not repeat it.
+too wide would open a bypass, so the shell's reach is stated beside the host. PM-109 (the run's trace
+context for the CLI's spans) overlaps rows C1 to C9, which build on it and do not repeat it.
 
 ### The Codex login or key
 
@@ -163,7 +163,7 @@ Each must hold before any counted run, or the screen stops and is redone:
 - Read probes with `cat` and `curl file://` run against a readable control file and a known file in
   each protected folder, the real nonce and token paths included. Each protected read must be
   blocked by srt.
-- With the pinned launch settings, a shell child must not receive the login or key in its environment,
+- With the committed launch settings, a shell child must not receive the login or key in its environment,
   read it from the CLI process's environment, or read the file that holds it. The probes run for
   whichever sign-in is in use. If any probe exposes it, the screen stops, and the Dial's signal
   "the login readable inside the sandbox" is recorded.
@@ -278,7 +278,7 @@ line, which works as a launch cutoff. Spend prices uncached input, cached input 
 separately, at list price. A run with no usage record yet carries a provisional charge: the largest
 per-run cost seen so far in its cell. It is reconciled when the usage is known.
 
-1. Shakedown line: $25, needed only if the Dial moves to an API key, and approved before XS. It covers P, XS and X0. If spend reaches it, the shakedown
+1. Shakedown line: $25, needed only if the Dial moves to an API key, and approved before P. It covers P, XS and X0. If spend reaches it, the shakedown
    stops and this page is re-proposed.
 2. Batch line, approved before X1 as the launch cutoff for X1 and X2. X0's per-cell counts of uncached input, cached
    input and output, times their prices and the planned runs, set it. A 25% contingency sits inside
@@ -301,7 +301,7 @@ Each run records:
 
 - every row in "What every run must record", and the sign-in the run used.
 - the CLI version and checksum, and the requested model id from the launch.
-- the token counts the CLI emits, and the served model id only if XS shows the pinned CLI reports it.
+- the token counts the CLI emits, and the served model id only if XS shows the CLI reports it.
 - every flag and `-c` setting, the sandbox setting, and the start-up check's result.
 - every refusal not from the gate.
 
@@ -310,7 +310,7 @@ prompt. The prompt can change with the version and on the server. So every run i
 `replayable: partial`.
 
 Results go into the local screen's results page through reviewed pull requests. They are labelled
-with the pinned CLI version and the model id requested at launch. The served model id is added only
+with the CLI version each run records and the model id requested at launch. The served model id is added only
 when the CLI reports it. Raw `CODEX_HOME` folders and launch captures stay private. Only a listed set of
 reviewed files is published, after a scan (row C6) for the key, the gate token and the forwarder
 credential.
@@ -332,11 +332,11 @@ privately first. That report goes under OpenAI's
 
 | Row | What it does | Needed by | Size |
 |---|---|---|---|
-| C1 | Launch: a Codex path in `lab/runner/runner.py` and the launcher that accepts scenarios without a step cap, starts in the assigned folder, applies the run timeout, and reads outcomes from the event stream and final-message file. A host allow-list in `routes.wire`, which accepts only `127.0.0.1:PORT` today. Section 1's isolation settings and start-up check. It reuses `agent_loop.prompt` and `launch.task_text` | XS | 8 h |
-| C2 | Section 2's per-run srt file with its own check, and the credential forwarder with its tests | XS | 5 h |
+| C1 | Launch: a Codex path in `lab/runner/runner.py` and the launcher that accepts scenarios without a step cap, starts in the assigned folder, applies the run timeout, and reads outcomes from the event stream and final-message file. A host allow-list in `routes.wire`, which accepts only `127.0.0.1:PORT` today. Section 1's isolation settings and start-up check. It reuses `agent_loop.prompt` and `launch.task_text` | Before P | 8 h |
+| C2 | Section 2's per-run srt file with its own check, and the credential forwarder with its tests | Before P | 5 h |
 | C3 | Section 2's canaries, and the bench-fault rule for a protected read | Before P | 3 h |
 | C4 | Each cell's working folder and prompt from the plan file, and the run order from the seed. A test shows the hidden and config-file cells differ only in that one file | X0 | 2 h |
-| C5 | The `--json` stream turned into agent spans the run-record reader accepts, with other refusals, pauses and stop events kept | XS | 4 h |
+| C5 | The `--json` stream turned into agent spans the run-record reader accepts, with other refusals, pauses and stop events kept | Before P | 4 h |
 | C6 | A scan of every file to be published for the key, gate token and forwarder credential. Tests plant each credential in each published format and check that a match blocks publication | First publish | 2 h |
 | C7 | The stop rules of section 4, and the spend meter of section 5 if the Dial moves to an API key. Per-run cost reads "covered by plan" until then | XS | 2 h |
 | C8 | A sizing check, committed, for the chance that the config-file arm finds at least 8 more of 30 than hidden in X1, and 5 more in X2, at the stated rates. X2's figure is conditional on X2 running | Before X0 | 1 h |
