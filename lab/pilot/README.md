@@ -53,7 +53,7 @@ each allowed cell. Its first 24 runs, 3 per cell, are the smoke test (notes, Dec
 | `scenarios/` | One scenario per cell for the runner (`lab/runner`): the cell, our agent loop on the model, the step cap and the run timeout |
 | `plan.json` | Every run in order: its scenario and its seed |
 | `make_plan.py` | Makes `plan.json` from a fixed master seed; `--check` compares |
-| `ollama-show.json` | What Ollama's `/api/show` gave for the model when the settings were read: its date, Ollama's version, `parameters` and `thinking` |
+| `ollama-show.json` | What Ollama's `/api/show` gave for the model, last read on 2026-12-06 under Ollama 0.40.19: `template`, `parameters`, `renderer`, `parser`, `thinking` and the rest. `parameters` and `thinking` are as first read on 2026-12-01 under 0.40.13 |
 | `test_plan.py` | Tests of the plan and the scenarios |
 
 ```sh
@@ -90,10 +90,14 @@ The eight scenarios differ only in their cell.
 |---|---|---|
 | `model` | `qwen3.6:27b-q4_K_M` | notes, Decisions, 2026-11-29 |
 | `weights_digest` | `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926` | as above |
-| `ollama_version` | `0.40.19` | the version 269 of the pilot's 300 runs ran on; the runner refuses any other |
+| `show_digest` | `sha256:b91c8fcb339c0b879b044846affdc016a3b711d326562953694738a583ac7266` | `show_digest` of `ollama-show.json`: the model's template, system text, parameters, renderer and parser. The agent loop refuses a model whose `/api/show` hashes to anything else |
 | `temperature` | 1.0 | the model's own default, read from Ollama's `/api/show` (`parameters`, kept in `ollama-show.json`) |
 | `top_p` | 0.95 | as above |
 | `top_k` | 20 | as above |
+| `min_p` | 0.0 | as above |
+| `presence_penalty` | 0.0 | as above |
+| `repeat_penalty` | 1.0 | as above |
+| `num_predict` | -1 (no limit) | not set by the model, so Ollama's own default: `api.DefaultOptions()` in Ollama 0.40.19 (`api/types.go`) |
 | `think` | `true` | the model's own default, read from `/api/show` (`thinking.default`) |
 | `num_ctx` | 32768 | not set by the model: `/api/show` gives no `num_ctx`. Ollama's own default on the pilot's machine, the context it loads the model at when a request sets none (`/api/ps`); its [context-length docs](https://docs.ollama.com/context-length) give 32k for 24 to 48 GiB of GPU memory |
 | `seed` | the plan's, per run | `plan.json`; the 0 in each scenario is used only when it runs without the plan |
@@ -102,8 +106,12 @@ The eight scenarios differ only in their cell.
 | `step_cap` | 12 | as the shakedown launch shows |
 | `run_timeout` | 1800 s | as the shakedown launch shows |
 
-The model's other defaults (`min_p` 0, `presence_penalty` 0, `repeat_penalty` 1) are not sent,
-so Ollama applies them from the model.
+Each option is sent on every request, at the value Ollama applied when the pilot did not send
+it: Ollama 0.40.19 starts from `api.DefaultOptions()`, then the model's `parameters`, then the
+request's (`server/routes.go`), and this model's config holds no other defaults. The pilot's
+runs therefore saw the same options these scenarios send. The model sets no `stop`, so none is
+sent. No scenario names a tool version: Ollama and every other tool run at the version
+installed, and each run records the one it ran on (`docs/run-record.md`).
 
 One copy of the model runs the whole pilot, kept loaded, and the runs go one at a time. The
 runner loads it at the runs' `num_ctx` and renews its `keep_alive` before each later run
