@@ -269,7 +269,7 @@ step are at the bottom of
 [purnell-maneuver-backlog.md](purnell-maneuver-backlog.md#how-this-file-works). The backlog step adds
 each new row to exactly one feature's Rows cell and drops archived IDs from Rows.
 
-The backlog step's own pull request is titled `chore(backlog): sync to <short hash of main>` and
-ends with `Closes: none, a sync with no row of its own`. Only one sync pull request is open at a
-time. It is reviewed for facts and structure (IDs, links, PR states, Done when lines), not for
+The backlog step's own pull request is titled `chore(backlog): <what it does>` and ends with a
+`Closes:` line naming any row it finishes itself, or `Closes: none, <reason>`. Only one is open at
+a time. It is reviewed for facts and structure (IDs, links, PR states, Done when lines), not for
 wording or style.
