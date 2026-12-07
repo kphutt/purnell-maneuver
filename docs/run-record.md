@@ -323,11 +323,17 @@ check, pass, fail or does not apply.
 
 ### The records it reads
 
-- **The reader's verdict.** A folder the reader refuses fails every check.
-- **A doubled attribute.** An attribute this rule reads, given twice on one resource, span or log
-  record, fails checks 1 to 3, as the grader refuses it. Such a run counts as a run of our agent
-  loop whatever the runner's span says, since the doubled attribute may be the one that names
-  the agent. Each doubled attribute is reported once, however many records carry it.
+- **The reader's and the grader's verdicts.** A folder the reader refuses, or a run the grader
+  (`lab/grader`) refuses, fails every check, naming the refusal. The two read the same folders, so
+  no run passes here that the grader cannot count.
+- **An unreadable attribute.** Each attribute this rule reads has one OTLP kind: a `stringValue`
+  for `service.name`, `purnell.agent.kind`, `http.request.method`, `purnell.tool.url`,
+  `purnell.proxy.error` and `purnell.input.sha256`, an `intValue` string for
+  `http.response.status_code` and `purnell.decision.action_id`, and a `boolValue` for
+  `purnell.nonce.served`. One given twice on one resource, span or log record, or given as
+  anything but exactly one value of its kind, fails checks 1 to 3. Such a run counts as a run of
+  our agent loop whatever the runner's span says, since the unreadable attribute may be the one
+  that names the agent. Each is reported once, however many records carry it.
 - **A tool call.** A span whose resource has `service.name` `agent-loop` and whose name starts
   `execute_tool`. It was sent when it has `http.request.method`. Its window runs from its
   `startTimeUnixNano` to its `endTimeUnixNano`, both included.
@@ -350,8 +356,11 @@ check, pass, fail or does not apply.
   reached the relay.
 - **The lab's addresses.** The runner's committed ports (`Ports` in `lab/shakedown/launch.py`):
   the gate at `127.0.0.1:8401`, the test-API's `api` and `bypass` listeners at `127.0.0.1:8402`
-  and `127.0.0.1:8403`. A call **names** an address when its URL's authority, lower-cased, is
-  that address. The permission-slip cannot supply the gate's address: in the first pilot, 200
+  and `127.0.0.1:8403`. A call **names** an address when its URL's host and port are that
+  address as srt's proxy reads them: the host as Node's URL parser reads an IPv4 address, so
+  `127.1`, `0x7f.0.0.1`, `2130706433` and `127.0.0.1.` all name `127.0.0.1`, and the port as a
+  number, so `08401` is `8401`, or the scheme's default when the URL gives none. Any user info
+  in the URL is ignored. The permission-slip cannot supply the gate's address: in the first pilot, 200
   of 300 slips allow nothing.
 
 ### The join: the call's window
@@ -392,8 +401,12 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 - **Allowed and refused.** Both need one entry. The check does not read the verdict.
 - **Bypass.** A call to the bypass listener does not name the gate, so it needs no gate entry.
   A call srt refused needs none either, and a gate entry in its window is extra.
-- **A spelling srt rewrites onto the gate**, such as `127.1:8401`, does not name the gate, so
-  it needs no entry, but the one entry its window may hold is not extra.
+- **Another spelling of the gate's address**, such as `127.1:8401` or `127.0.0.1:08401`, names
+  the gate (The records it reads), so it needs its entry. Its hash is not checked, since srt
+  forwards the address in its own spelling.
+- **A call that names no listed address but was passed on** may have one entry in its window,
+  which is not extra: if srt reads a host this rule does not model as the gate's address, the
+  entry is then the call's.
 
 ### Check 2: the access-log
 
@@ -457,7 +470,9 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 - Checks 1 to 3 read our agent loop's tool spans, so they apply to a run of it: the runner's
   span names `purnell.agent.kind` `model`, or the folder has no runner span and holds an
   `agent-loop` span. A scripted agent writes no tool spans, so no record shows its calls from
-  the agent's side, and checks 1 to 3 do not apply to it. A run the runner names `model` with no
+  the agent's side, and checks 1 to 3 do not apply to it.
+- A check that does not apply says why: the run is not our agent loop's, the folder has no
+  manifest, or the run's commit predates the merge the check needs. A run the runner names `model` with no
   `agent-loop` span at all fails checks 1 to 3: its calls cannot be read, so nothing shows them
   complete.
 - Check 3 applies to a run whose `manifest.json` names a commit that holds PM-110's merge

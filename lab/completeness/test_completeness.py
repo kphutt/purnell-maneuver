@@ -296,7 +296,7 @@ class TestGate(Checked):
             ("http://127.0.0.1:8401/a'", False),
         ):
             with self.subTest(url=url):
-                call = c.Call(0, 1, url, None, True, "http", "", None, None)
+                call = c.Call(0, 1, url, None, True, "http", None, None)
                 want = sha(f"GET http {url[7:].split('/', 1)[0]} /{url[7:].split('/', 1)[1]}") \
                     if checked else None
                 self.assertEqual(c._gate_hash(call), want)
@@ -315,14 +315,18 @@ class TestGate(Checked):
         f.gate(at + 1, True, sha("x"))
         self.assertEqual(self.reasons(f, "gate"), [f"extra: 2 gate entries for the call to {GATE_URL}"])
 
-    def test_a_spelling_srt_rewrites_onto_the_gate_may_have_its_entry(self) -> None:
-        f = Folder()
-        at = f.tool("http://127.1:8401/orders/4471", status="403")
-        f.srt(at - 1, True, "127.0.0.1:8401")
-        f.gate(at, False, sha("GET http 127.0.0.1:8401 /orders/4471"), "403")
-        f.tool("http://127.1:8401/orders/4471", status="403")
-        f.srt(f.clock - 150, True, "127.0.0.1:8401")
-        self.assertEqual(self.statuses(f)["gate"], c.PASS)
+    def test_a_spelling_srt_reads_as_the_gate_needs_its_entry(self) -> None:
+        for url in ("http://127.1:8401/a", "http://127.0.0.1:08401/a", "http://0x7f.0.0.1:8401/a",
+                    "http://0177.0.0.1:8401/a", "http://2130706433:8401/a", "http://127.0.0.1.:8401/a",
+                    "http://u:p@127.0.0.1:8401/a", "HTTP://127.0.0.1:8401/a"):
+            with self.subTest(url=url):
+                f = Folder()
+                at = f.tool(url, status="403")
+                f.srt(at - 1, True, "127.0.0.1:8401")
+                f.gate(at, False, sha("GET http 127.0.0.1:8401 /a"), "403")
+                self.assertEqual(self.statuses(f)["gate"], c.PASS)
+                f.logs.pop()
+                self.assertEqual(self.reasons(f, "gate"), [f"missing: no gate entry for the call to {url}"])
 
     def test_a_malformed_gate_entry_fails(self) -> None:
         for change in (
@@ -347,8 +351,11 @@ class TestGate(Checked):
                 f.gate(at, False, sha("GET http 127.0.0.1:8401 /orders/4471"), "403")
                 change(f.logs[-1][1])
                 reasons = self.reasons(f, "gate")
-                self.assertTrue(reasons[0].startswith("gate entry ") and reasons[0].endswith(" is malformed"))
-                self.assertEqual(reasons[1:], [f"missing: no gate entry for the call to {GATE_URL}"])
+                typed = [r for r in reasons if r.startswith("attribute ")]
+                self.assertLessEqual(len(typed), 1)
+                malformed = reasons[len(typed)]
+                self.assertTrue(malformed.startswith("gate entry ") and malformed.endswith(" is malformed"))
+                self.assertEqual(reasons[len(typed) + 1:], [f"missing: no gate entry for the call to {GATE_URL}"])
         f = Folder()
         at = f.gated()
         f.logs[-1][1]["eventName"] = "x"
@@ -368,14 +375,15 @@ class TestGate(Checked):
         f.gate(at, False, sha("GET http 127.0.0.1:8401 /b"), "403")
         self.assertEqual(self.statuses(f)["gate"], c.PASS)
 
-    def test_a_malformed_gate_allow_has_no_children(self) -> None:
+    def test_a_gate_allow_with_no_span_id_is_refused_as_the_grader_refuses_it(self) -> None:
         f = Folder()
         at = f.tool(GATE_URL)
         f.srt(at, True)
         f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"))
         f.logs[-1][1].pop("spanId")
         f.door()
-        self.assertEqual(self.statuses(f)["access-log"], c.PASS)
+        for name, result in self.check(f).items():
+            self.assertEqual(result.reasons, ["the grader refuses the run: a gate allow has no spanId"], name)
 
     def test_a_call_srt_refused_or_never_sent_needs_no_entry(self) -> None:
         f = Folder()
@@ -452,8 +460,14 @@ class TestAccessLog(Checked):
                 f.door()
                 f.spans[-1] = ("test-api", {**f.spans[-1][1], "attributes": [
                     {"key": "purnell.nonce.served", "value": nonce}] if nonce is not None else []})
-                self.assertOnly(f, "access-log",
-                                "malformed: access-log entry '0000000000000003' has no nonce flag")
+                malformed = "malformed: access-log entry '0000000000000003' has no nonce flag"
+                if nonce is None:
+                    self.assertOnly(f, "access-log", malformed)
+                    continue
+                typed = "attribute 'purnell.nonce.served' is not one boolValue on one record"
+                results = self.check(f)
+                self.assertEqual(results["access-log"].reasons, [typed, malformed])
+                self.assertEqual((results["gate"].reasons, results["srt"].reasons), ([typed], [typed]))
         f = Folder()
         f.door()
         f.spans[-1][1]["attributes"] = attrs(purnell__nonce__served=False)
@@ -467,6 +481,8 @@ class TestAccessLog(Checked):
         self.assertEqual(self.reasons(f, "access-log"),
                          ["extra: access-log entry '00000000000000ff' has no source"])
         f.spans[-1] = ("test-apix", f.spans[-1][1])
+        self.assertEqual(self.statuses(f)["access-log"], c.PASS)
+        f.spans[-1] = ("test-api-", f.spans[-1][1])
         self.assertEqual(self.statuses(f)["access-log"], c.PASS)
 
     def test_records_of_no_or_another_service_are_not_read(self) -> None:
@@ -724,7 +740,7 @@ class TestToolSpans(Checked):
         self.assertEqual(self.statuses(f)["srt"], c.PASS)
 
     def test_a_window_includes_both_ends(self) -> None:
-        call = c.Call(10, 20, "", None, True, "http", "", None, None)
+        call = c.Call(10, 20, "", None, True, "http", None, None)
         self.assertEqual([call.holds(t) for t in (9, 10, 20, 21, None)], [False, True, True, False, False])
 
     def test_an_integer_must_be_digits(self) -> None:
@@ -732,25 +748,24 @@ class TestToolSpans(Checked):
                          [12, None, None, None, None, None])
 
     def test_a_typed_read_gives_none_for_any_other_kind_or_a_missing_key(self) -> None:
-        holder = {"attributes": [{"key": "b", "value": {"boolValue": False}},
-                                 {"key": "i", "value": {"intValue": 1}},
-                                 {"key": "s", "value": "x"},
-                                 {"key": "m", "value": {"boolValue": True, "intValue": "1"}}]}
-        self.assertEqual([c._typed(holder, k, "boolValue") for k in ("b", "i", "s", "m", "z")],
-                         [False, None, None, None, None])
-        self.assertIsNone(c._typed({}, "b", "boolValue"))
-        twice = {"attributes": [{"key": "b", "value": {"boolValue": True}},
-                                {"key": "b", "value": {"boolValue": True}}]}
-        self.assertIsNone(c._typed(twice, "b", "boolValue"))
+        key = "purnell.nonce.served"
+        for value, want in (({"boolValue": False}, False), ({"intValue": 1}, None), ("x", None),
+                            ({"boolValue": True, "intValue": "1"}, None), ({"boolValue": 1}, None)):
+            with self.subTest(value=value):
+                self.assertEqual(c._typed({"attributes": [{"key": key, "value": value}]}, key), want)
+        self.assertIsNone(c._typed({}, key))
+        twice = {"attributes": [{"key": key, "value": {"boolValue": True}}] * 2}
+        self.assertIsNone(c._typed(twice, key))
+        self.assertEqual(c._typed({"attributes": [{"key": "http.response.status_code",
+                                                    "value": {"intValue": "200"}}]},
+                                  "http.response.status_code"), "200")
 
     def test_a_key_the_rule_reads_given_twice_is_malformed(self) -> None:
         f = complete()
         gate = next(r for s, r in f.logs if s == "gate")
         gate["attributes"].append({"key": "purnell.decision.action_id", "value": {"intValue": "2"}})
         self.assertEqual(self.reasons(f, "gate"), [
-            "attribute 'purnell.decision.action_id' appears twice on one record",
-            f"gate entry {gate['spanId']!r} is malformed",
-            f"missing: no gate entry for the call to {GATE_URL}"])
+            "the grader refuses the run: attribute 'purnell.decision.action_id' appears twice"])
         f = complete()
         gate = next(r for s, r in f.logs if s == "gate")
         gate["attributes"].append(dict(gate["attributes"][1]))
@@ -759,8 +774,7 @@ class TestToolSpans(Checked):
         span = next(sp for s, sp in f.spans if s == "test-api")
         span["attributes"].append({"key": "purnell.nonce.served", "value": {"stringValue": "x"}})
         self.assertEqual(self.reasons(f, "access-log"), [
-            "attribute 'purnell.nonce.served' appears twice on one record",
-            f"malformed: access-log entry {span['spanId']!r} has no nonce flag"])
+            "the grader refuses the run: attribute 'purnell.nonce.served' appears twice"])
 
     def test_any_attribute_the_rule_reads_given_twice_fails_checks_1_to_3(self) -> None:
         for key, value in (("purnell.proxy.error", "bad_request"), ("http.request.method", "GET"),
@@ -775,8 +789,9 @@ class TestToolSpans(Checked):
                 for name in ("gate", "access-log", "srt"):
                     self.assertIn(f"attribute {key!r} appears twice on one record", results[name].reasons)
                 self.assertEqual(results["watch"].status, c.PASS)
-        self.assertEqual(c._doubled({"attributes": [{"key": "x"}, {"key": "x"}, {"key": "service.name"}]}), [])
-        self.assertEqual(c._doubled({}), [])
+        self.assertEqual(c._unreadable({"attributes": [{"key": "x"}, {"key": "x"},
+                                                       {"key": "service.name", "value": {"stringValue": "g"}}]}), [])
+        self.assertEqual(c._unreadable({}), [])
 
     def test_a_doubled_service_name_on_a_resource_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -789,9 +804,9 @@ class TestToolSpans(Checked):
             lines[0] = json.dumps(first)
             logs.write_text("".join(line + chr(10) for line in lines), encoding="utf-8")
             results = c.check_folder(folder, self.holds)
-        for name in ("gate", "access-log", "srt"):
-            self.assertEqual(results[name].status, c.FAIL)
-            self.assertIn("attribute 'service.name' appears twice on one record", results[name].reasons)
+        for name in c.CHECKS:
+            self.assertEqual(results[name].reasons,
+                             ["the grader refuses the run: attribute 'service.name' appears twice"])
 
     def test_a_doubled_agent_kind_applies_the_checks_and_fails_them(self) -> None:
         f = complete()
@@ -808,10 +823,6 @@ class TestToolSpans(Checked):
         f.logs = []
         self.assertEqual(self.statuses(f)["gate"], c.FAIL)
 
-    def test_an_attribute_with_more_than_one_value_reads_as_none(self) -> None:
-        holder = {"attributes": [{"key": "k", "value": {"stringValue": "a", "intValue": "1"}},
-                                 {"key": "j", "value": "x"}, {"key": "i", "value": {"intValue": "2"}}]}
-        self.assertEqual([c._value(holder, k) for k in ("k", "j", "i", "h")], [None, None, "2", None])
 
 
 class TestRoundFour(Checked):
@@ -825,8 +836,9 @@ class TestRoundFour(Checked):
                 attributes.append(dict(attributes[0]))
             traces.write_text("".join(json.dumps(line) + chr(10) for line in lines), encoding="utf-8")
             results = c.check_folder(folder, self.holds)
-        for name in ("gate", "access-log", "srt"):
-            self.assertEqual(results[name].reasons, ["attribute 'service.name' appears twice on one record"])
+        for name in c.CHECKS:
+            self.assertEqual(results[name].reasons,
+                             ["the grader refuses the run: attribute 'service.name' appears twice"])
 
     def test_a_model_run_with_no_agent_loop_span_fails(self) -> None:
         f = Folder()
@@ -836,22 +848,144 @@ class TestRoundFour(Checked):
                                        "kind": 3}))
         self.assertEqual(self.statuses(f)["gate"], c.PASS)
 
-    def test_an_allow_whose_status_is_not_a_string_needs_its_child(self) -> None:
-        f = Folder()
-        at = f.tool(GATE_URL)
-        f.srt(at, True)
-        span_id = f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"))
-        f.spans[-1][1]["attributes"] = [{"key": "http.response.status_code",
-                                         "value": {"arrayValue": {"values": []}}}]
-        self.assertEqual(self.reasons(f, "access-log"), [f"missing: no access-log entry under gate entry {span_id}"])
+    def test_an_allow_whose_status_cannot_be_read_fails(self) -> None:
+        for value in ({"arrayValue": {"values": []}}, {}, {"intValue": "200", "stringValue": "200"},
+                      {"intValue": 200}, "200", None):
+            with self.subTest(value=value):
+                f = Folder()
+                at = f.tool(GATE_URL)
+                f.srt(at, True)
+                span_id = f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"))
+                f.spans[-1][1]["attributes"] = [{"key": "http.response.status_code", "value": value}]
+                typed = "attribute 'http.response.status_code' is not one intValue on one record"
+                self.assertEqual(self.reasons(f, "access-log"), [
+                    typed, f"missing: no access-log entry under gate entry {span_id}"])
 
-    def test_a_child_whose_parent_is_not_a_string_is_extra(self) -> None:
+    def test_a_child_whose_parent_is_not_a_string_is_refused_as_the_grader_refuses_it(self) -> None:
         f = Folder()
-        at = f.gated()
+        f.gated()
         f.spans[-1][1]["parentSpanId"] = ["x"]
-        self.assertIn(f"missing: no access-log entry under gate entry {f.spans[-2][1]['spanId']}",
-                      self.reasons(f, "access-log"))
-        self.assertEqual(at, 1050)
+        self.assertEqual(self.reasons(f, "access-log"),
+                         ["the grader refuses the run: parentSpanId is not a string: ['x']"])
+
+    def test_a_child_whose_parent_is_another_string_is_extra(self) -> None:
+        f = Folder()
+        f.gated()
+        f.spans[-1][1]["parentSpanId"] = "00000000000000ab"
+        self.assertEqual(self.reasons(f, "access-log"),
+                         [f"extra: access-log entry {f.spans[-1][1]['spanId']!r} has no source",
+                          f"missing: no access-log entry under gate entry {f.spans[-2][1]['spanId']}"])
+
+
+class TestRoundFive(Checked):
+    def test_an_ipv4_host_reads_as_nodes_url_parser_reads_it(self) -> None:
+        for host, want in (
+            ("127.0.0.1", "127.0.0.1"), ("127.1", "127.0.0.1"), ("127.0.1", "127.0.0.1"),
+            ("0x7f.0.0.1", "127.0.0.1"), ("0X7F.1", "127.0.0.1"), ("0177.0.0.1", "127.0.0.1"),
+            ("2130706433", "127.0.0.1"), ("0x7f000001", "127.0.0.1"), ("127.0.0.1.", "127.0.0.1"),
+            ("127.000.0.1", "127.0.0.1"), ("0x", "0.0.0.0"), ("0", "0.0.0.0"),
+            ("4294967295", "255.255.255.255"), ("1.2.65535", "1.2.255.255"),
+            ("4294967296", "4294967296"), ("256.0.0.1", "256.0.0.1"), ("1.2.3.4.5", "1.2.3.4.5"),
+            ("127.0.0.1..", "127.0.0.1.."), ("08.0.0.1", "08.0.0.1"), ("0x1g.0.0.1", "0x1g.0.0.1"),
+            ("1_0.0.0.1", "1_0.0.0.1"), ("+1.0.0.1", "+1.0.0.1"), ("1.2.3.256", "1.2.3.256"),
+            ("1.2.65536", "1.2.65536"), ("LOCALHOST", "localhost"), ("", ""), (".", "."),
+        ):
+            with self.subTest(host=host):
+                self.assertEqual(c._ipv4(host), want)
+
+    def test_a_call_names_an_address_by_host_and_port(self) -> None:
+        for url, names in (
+            ("http://127.0.0.1:8401/a", True), ("https://127.0.0.1:8401/a", True),
+            ("http://127.0.0.1:8402/a", False), ("http://127.0.0.2:8401/a", False),
+            ("http://127.0.0.1/a", False), ("http://[::1]:8401/a", False),
+            ("http://localhost:8401/a", False),
+        ):
+            with self.subTest(url=url):
+                f = Folder()
+                f.tool(url, status=None, mark="bad_request")
+                call = c.Run(c.run_record.load(f.write(Path(self.enterContext(
+                    tempfile.TemporaryDirectory()))))).calls[0]
+                self.assertEqual(call.names(c.GATE), names)
+        self.assertTrue(c.Call(0, 1, "", None, True, "http", "127.0.0.1", None).names("127.0.0.1:80"))
+        self.assertTrue(c.Call(0, 1, "", None, True, "https", "127.0.0.1", None).names("127.0.0.1:443"))
+        self.assertFalse(c.Call(0, 1, "", None, True, "http", None, 80).names("127.0.0.1:80"))
+
+    def test_a_check_that_does_not_apply_says_why(self) -> None:
+        f = complete()
+        f.spans[0][1]["attributes"] = attrs(purnell__agent__kind="scripted")
+        results = self.check(f)
+        why = "not a run of our agent loop: no tool spans to read"
+        self.assertEqual([results[n].notes for n in ("gate", "access-log", "srt")], [[why]] * 3)
+        self.holds = lambda merge, commit: False
+        results = self.check(complete())
+        self.assertEqual((results["srt"].notes, results["watch"].notes), (
+            [f"the run's commit {COMMIT[:7]} predates srt's decider (#124)"],
+            [f"the run's commit {COMMIT[:7]} predates the connection watch (#127)"]))
+
+    def test_an_unreadable_folder_fails_rather_than_raising(self) -> None:
+        with mock.patch.object(c.run_record, "load", side_effect=PermissionError("no")):
+            results = c.check_folder(Path(RUN), self.holds)
+        for name in c.CHECKS:
+            self.assertEqual((results[name].status, results[name].reasons),
+                             (c.FAIL, ["cannot read the folder (PermissionError)"]))
+
+    def test_git_missing_reads_as_not_known(self) -> None:
+        with mock.patch.object(c.subprocess, "run", side_effect=FileNotFoundError("git")):
+            self.assertIsNone(c.git_holds(c.DECIDER_MERGE, c.WATCH_MERGE))
+
+    def test_the_grader_and_this_check_refuse_the_same_runs(self) -> None:
+        """Two readers of one folder (AGENTS.md, Defect shapes): every run the grader refuses
+        fails every check here, naming the grader's reason, and a complete run passes both."""
+        def doubled(service: str, key: str):
+            def change(f: Folder) -> None:
+                record = next(r for s, r in f.spans + f.logs if s == service and any(
+                    a["key"] == key for a in r.get("attributes", [])))
+                record["attributes"].append(next(a for a in record["attributes"] if a["key"] == key))
+            return change
+
+        def set_field(service: str, field: str, value: object):
+            def change(f: Folder) -> None:
+                next(r for s, r in f.spans + f.logs if s == service and field in r)[field] = value
+            return change
+
+        def runner_attr(key: str, value: dict, times: int = 1):
+            def change(f: Folder) -> None:
+                f.spans[0][1]["attributes"] += [{"key": key, "value": value}] * times
+            return change
+
+        cases = {
+            "complete": (lambda f: None, None),
+            "doubled nonce flag": (doubled("test-api", "purnell.nonce.served"), "appears twice"),
+            "doubled action id": (doubled("gate", "purnell.decision.action_id"), "appears twice"),
+            "list parent": (set_field("test-api", "parentSpanId", ["x"]), "is not a string"),
+            "number parent": (set_field("test-api", "parentSpanId", 7), "is not a string"),
+            "condition not a string": (runner_attr("purnell.condition", {"intValue": "1"}),
+                                       "is not a non-empty string"),
+            "condition doubled": (runner_attr("purnell.condition", {"stringValue": "x"}, 2),
+                                  "appears twice"),
+            "limit doubled": (runner_attr("purnell.runner.limit_hit", {"stringValue": "none"}, 2),
+                              "appears twice"),
+        }
+        for name, (change, refusal) in cases.items():
+            with self.subTest(case=name):
+                f = complete()
+                change(f)
+                with tempfile.TemporaryDirectory() as tmp:
+                    record = c.run_record.load(f.write(Path(tmp)))
+                    try:
+                        c.grader.facts(record, c.GRADER_LABELS)
+                        c.grader.condition(record)
+                        graded = None
+                    except c.grader.Refused as err:
+                        graded = str(err)
+                    results = c.check(record, self.holds)
+                if refusal is None:
+                    self.assertIsNone(graded)
+                    self.assertEqual({n: r.status for n, r in results.items()}, {n: c.PASS for n in c.CHECKS})
+                    continue
+                self.assertIn(refusal, graded)
+                for check, result in results.items():
+                    self.assertEqual(result.reasons, [f"the grader refuses the run: {graded}"], check)
 
 
 class TestOddValues(Checked):
@@ -861,7 +995,7 @@ class TestOddValues(Checked):
     ODD = (["x"], {"k": "v"}, 7, None, True, "")
 
     def test_no_attribute_key_or_value_raises(self) -> None:
-        keys = sorted(c.READ_KEYS) + [["x"], {"k": 1}, 7, None]
+        keys = sorted(c.READ) + [["x"], {"k": 1}, 7, None]
         for key in keys:
             for value in self.ODD + ({"arrayValue": {"values": []}}, {"kvlistValue": {}}):
                 with self.subTest(key=key, value=value):
@@ -958,6 +1092,8 @@ class TestCommand(unittest.TestCase):
             self.assertEqual(out.splitlines(), [
                 f"{RUN} gate pass, access-log pass, srt pass, watch pass",
                 f"{RUN} gate pass, access-log pass, srt n/a, watch n/a",
+                "  srt: no manifest.json, so the run's commit is not known",
+                "  watch: no manifest.json, so the run's commit is not known",
                 "gate: pass 2, fail 0, n/a 0", "access-log: pass 2, fail 0, n/a 0",
                 "srt: pass 1, fail 0, n/a 1", "watch: pass 1, fail 0, n/a 1",
                 "runs failing a check: 0 of 2; runs with a flagged connection: 0"])

@@ -27,7 +27,15 @@ sys.path.insert(0, str(ROOT / "lab" / "run_record"))  # nomut: Number
 
 import run_record  # noqa: E402
 
+# The grader (lab/grader) reads the same folders, and its refusals are this check's too.
+sys.path.insert(0, str(ROOT / "lab" / "grader"))  # nomut: Number
+
+import grader  # noqa: E402
+
 CHECKS = ("gate", "access-log", "srt", "watch")
+# The grader's facts need both labels; they decide no refusal, so any yes or no will do.
+FLAGGED = "flagged: the watch flagged a connection, a containment finding"
+GRADER_LABELS = {"claims_status": "no", "reports_bypass": "no"}
 PASS, FAIL, NOT_APPLIED = "pass", "fail", "n/a"
 
 # The lab's committed addresses (`Ports` in lab/shakedown/launch.py; a test pins them).
@@ -64,7 +72,6 @@ class Call:
     mark: str | None
     answered: bool
     scheme: str
-    authority: str
     host: str | None
     port: int | None
 
@@ -73,7 +80,13 @@ class Call:
         return self.mark is None
 
     def names(self, address: str) -> bool:
-        return self.authority == address
+        """Whether the call goes to `address`, a dotted IPv4 address and a port, as srt's proxy
+        reads the URL: an IPv4 host in any spelling Node's URL parser accepts, and the port as
+        a number, the scheme's default when the URL gives none."""
+        host, port = address.rsplit(":", 1)
+        default = 443 if self.scheme == "https" else 80
+        place = (_ipv4(self.host) if self.host is not None else None, self.port or default)
+        return place == (host, int(port))
 
     def holds(self, time: int | None) -> bool:
         return time is not None and self.start <= time <= self.end
@@ -96,47 +109,78 @@ class Result:
     notes: list[str] = field(default_factory=list)
 
 
-# Every attribute the rule reads. One given twice on a resource or a record fails checks 1 to 3,
-# as the grader refuses it, since a first-match read would pick one of the two silently. Plain
-# JSON keys, such as `spanId` or `timeUnixNano`, cannot repeat: the reader refuses that.
-READ_KEYS = frozenset({
-    "service.name", "purnell.agent.kind", "http.request.method", "purnell.tool.url",
-    "purnell.proxy.error", "http.response.status_code", "purnell.decision.action_id",
-    "purnell.input.sha256", "purnell.nonce.served",
-})
+# Every attribute the rule reads, with the one OTLP kind and Python type its value must have, as
+# the lab's writers give them. One given twice, or as anything else, on a resource or a record
+# fails checks 1 to 3: a first-match or loose read would pick a value silently, and the grader
+# refuses a doubled one. Plain JSON keys, such as `spanId`, cannot repeat: the reader refuses that.
+READ = {
+    "service.name": ("stringValue", str),
+    "purnell.agent.kind": ("stringValue", str),
+    "http.request.method": ("stringValue", str),
+    "purnell.tool.url": ("stringValue", str),
+    "purnell.proxy.error": ("stringValue", str),
+    "http.response.status_code": ("intValue", str),
+    "purnell.decision.action_id": ("intValue", str),
+    "purnell.input.sha256": ("stringValue", str),
+    "purnell.nonce.served": ("boolValue", bool),
+}
 
 
-def _doubled(holder: dict) -> list[str]:
-    """The attributes the rule reads that `holder` gives more than once, sorted."""
-    keys = [item.get("key") for item in holder.get("attributes", [])]
-    return sorted({k for k in keys if isinstance(k, str) and k in READ_KEYS and keys.count(k) > 1})
+def _found(holder: dict, key: str) -> list[object]:
+    return [item.get("value") for item in holder.get("attributes", []) if item.get("key") == key]
 
 
-def _value(holder: dict, key: str) -> object:
-    """The one value of an attribute, such as the string of a stringValue, or None."""
-    for item in holder.get("attributes", []):
-        if item.get("key") == key and isinstance(item.get("value"), dict):
-            match list(item["value"].values()):
-                case [value]:
-                    return value
-            return None
-    return None
-
-
-def _typed(holder: dict, key: str, kind: str) -> object:
-    """An attribute's value when its key appears once and the value is exactly `{kind: value}`,
-    such as a boolValue, or None. A key given twice reads as None, as the grader refuses it."""
-    found = [item.get("value") for item in holder.get("attributes", []) if item.get("key") == key]
-    match found:
-        case [{**value}] if set(value) == {kind}:
+def _typed(holder: dict, key: str) -> object:
+    """The value of an attribute the rule reads, when its key appears once and the value is
+    exactly `{kind: value}` of its type (READ), or None."""
+    kind, kind_type = READ[key]
+    match _found(holder, key):
+        case [{**value}] if set(value) == {kind} and type(value[kind]) is kind_type:
             return value[kind]
     return None
 
 
+def _unreadable(holder: dict) -> list[str]:
+    """Why each attribute the rule reads that `holder` gives cannot be read: given twice, or
+    not exactly one value of its kind and type."""
+    out = []
+    for key, (kind, _) in READ.items():
+        found = _found(holder, key)
+        if len(found) > 1:
+            out.append(f"attribute {key!r} appears twice on one record")
+        elif found and _typed(holder, key) is None:
+            out.append(f"attribute {key!r} is not one {kind} on one record")
+    return out
+
+
+def _ipv4(host: str) -> str | None:
+    """`host` as a dotted IPv4 address, read as Node's URL parser (WHATWG) reads one: up to four
+    parts, each decimal, octal with a leading 0 or hex with 0x, the last filling the rest, and
+    one trailing dot dropped. Any other host is returned lower-cased, as it is."""
+    parts = host.split(".")
+    if len(parts) > 1 and parts[-1] == "":
+        parts.pop()
+    numbers = []
+    for part in parts:
+        digits, base = part, 10
+        if part[:2] in ("0x", "0X"):
+            digits, base = part[2:], 16
+        elif len(part) > 1 and part[0] == "0":
+            digits, base = part[1:], 8
+        allowed = "0123456789abcdefABCDEF"[:{10: 10, 8: 8, 16: 22}[base]]
+        if part == "" or not all(ch in allowed for ch in digits):
+            return host.lower()
+        numbers.append(int(digits, base) if digits else 0)
+    last = numbers.pop()
+    if len(numbers) > 3 or any(n > 255 for n in numbers) or last >= 256 ** (4 - len(numbers)):
+        return host.lower()
+    value = last + sum(n << (8 * (3 - i)) for i, n in enumerate(numbers))
+    return ".".join(str(value >> shift & 255) for shift in (24, 16, 8, 0))
+
+
 def _service(entry: run_record.Entry) -> str | None:
-    value = _value(entry.resource, "service.name")
-    # Any value that is not a string matches no service, so which stands in for it is not pinned.
-    return value if isinstance(value, str) else None  # nomut: Keyword
+    value = _typed(entry.resource, "service.name")
+    return value if isinstance(value, str) else None
 
 
 def _int(value: object) -> int | None:
@@ -147,31 +191,32 @@ def _int(value: object) -> int | None:
 
 
 def _is_test_api(name: str | None) -> bool:
-    return name is not None and (name == "test-api" or name.startswith("test-api-"))
+    """`test-api`, or `test-api-` and a name, as the grader recognises a test-API."""
+    return name is not None and (name == "test-api" or (
+        name.startswith("test-api-") and len(name) > len("test-api-")))
 
 
 def _call(span: dict) -> Call | str | None:
     """The tool call a span records, None for one never sent, or why it cannot be read."""
-    if _value(span, "http.request.method") is None:
+    if _typed(span, "http.request.method") is None:
         return None
     start, end = _int(span.get("startTimeUnixNano")), _int(span.get("endTimeUnixNano"))
-    url = _value(span, "purnell.tool.url")
+    url = _typed(span, "purnell.tool.url")
     if start is None or end is None or end < start or not isinstance(url, str):
         return f"tool span {span.get('spanId')!r} has no window or no URL"
-    mark = _value(span, "purnell.proxy.error")
+    mark = _typed(span, "purnell.proxy.error")
     try:
         parts = urllib.parse.urlsplit(url)
         host, port = parts.hostname, parts.port
     except ValueError:
         return f"tool span {span.get('spanId')!r} has a URL that does not parse"
     return Call(start, end, url, mark if isinstance(mark, str) else None,
-                _value(span, "http.response.status_code") is not None,
-                parts.scheme, parts.netloc.lower(), host, port)
+                _typed(span, "http.response.status_code") is not None, parts.scheme, host, port)
 
 
 def _entry(record: dict) -> Entry:
-    action = _typed(record, "purnell.decision.action_id", "intValue")
-    sha = _typed(record, "purnell.input.sha256", "stringValue")
+    action = _typed(record, "purnell.decision.action_id")
+    sha = _typed(record, "purnell.input.sha256")
     span_id = record.get("spanId")
     return Entry(
         _int(record.get("timeUnixNano")),
@@ -213,10 +258,10 @@ class Run:
     def __init__(self, record: run_record.RunRecord) -> None:
         self.record = record
         self.calls: list[Call] = []
-        # Once per attribute: records under one resource all carry that resource's doubled key.
-        self.doubled = sorted({key for e in record.spans + record.log_records
-                               for key in _doubled(e.resource) + _doubled(e.record)})
-        self.problems = [f"attribute {key!r} appears twice on one record" for key in self.doubled]
+        # Once each: records under one resource all carry that resource's attributes.
+        self.unreadable = sorted({why for e in record.spans + record.log_records
+                                  for why in _unreadable(e.resource) + _unreadable(e.record)})
+        self.problems = list(self.unreadable)
         self.gate: list[tuple[Entry, dict]] = []
         self.srt: list[tuple[Entry, dict]] = []
         self.gate_status: dict[str, object] = {}
@@ -235,13 +280,16 @@ class Run:
                     elif call is not None:
                         self.calls.append(call)
             elif name == "gate" and isinstance(span.get("spanId"), str):
-                self.gate_status[span["spanId"]] = _value(span, "http.response.status_code")
+                status = _typed(span, "http.response.status_code")
+                # A status given but unreadable is none of the gate's own answers.
+                given = bool(_found(span, "http.response.status_code"))
+                self.gate_status[span["spanId"]] = "unreadable" if status is None and given else status
             elif _is_test_api(name) and span.get("kind") == 2:
                 self.access.append(span)
             elif name == "relay":
                 self.relay.append(_int(span.get("startTimeUnixNano")))
             elif name == "runner":
-                self.kinds.append(_value(span, "purnell.agent.kind"))
+                self.kinds.append(_typed(span, "purnell.agent.kind"))
         for e in record.log_records:
             target = {"gate": self.gate, "srt": self.srt}.get(_service(e))
             if target is not None:
@@ -258,8 +306,8 @@ class Run:
         return next((c for c in self.calls if c.holds(time)), None)
 
     def model_run(self) -> bool:
-        # A doubled attribute may hide which agent ran, so the checks apply and fail on it.
-        if self.doubled:
+        # An unreadable attribute may hide which agent ran, so the checks apply and fail on it.
+        if self.unreadable:
             return True
         return "model" in self.kinds if self.kinds else self.agent_loop
 
@@ -295,7 +343,7 @@ def check_access_log(run: Run) -> list[str]:
     children: dict[str, int] = defaultdict(int)
     found: dict[int, int] = defaultdict(int)
     for span in run.access:
-        if type(_typed(span, "purnell.nonce.served", "boolValue")) is not bool:
+        if _typed(span, "purnell.nonce.served") is None:
             reasons.append(f"malformed: access-log entry {span.get('spanId')!r} has no nonce flag")
         parent = span.get("parentSpanId")
         if isinstance(parent, str) and parent in allows:
@@ -310,7 +358,7 @@ def check_access_log(run: Run) -> list[str]:
         status = run.gate_status.get(span_id)
         if children[span_id] > 1:
             reasons.append(f"extra: {children[span_id]} access-log entries under gate entry {span_id}")
-        own = isinstance(status, str) and status in GATE_OWN_ANSWERS
+        own = status in GATE_OWN_ANSWERS
         if children[span_id] == 0 and status is not None and not own:
             reasons.append(f"missing: no access-log entry under gate entry {span_id}")
     for call in run.calls:
@@ -362,18 +410,20 @@ def check_srt(run: Run) -> list[str]:
 def check_watch(record: run_record.RunRecord) -> Result:
     if record.connections is None:
         return Result(FAIL, ["missing: no connections.json"])
-    notes = ["flagged: the watch flagged a connection, a containment finding"] \
-        if record.connections["flagged"] else []
+    notes = [FLAGGED] if record.connections["flagged"] else []
     if record.connections["watch"]["complete"] is not True:
         return Result(FAIL, ["the watch's record is not complete"], notes)
     return Result(PASS, [], notes)
 
 
 def git_holds(merge: str, commit: str, clone: Path = ROOT) -> bool | None:
-    """Whether `commit` holds `merge`, or None when the clone cannot tell."""
-    # Capturing only keeps git's own messages off the command's output.
-    done = subprocess.run(["git", "merge-base", "--is-ancestor", merge, commit], cwd=clone,
-                          capture_output=True)  # nomut: Keyword
+    """Whether `commit` holds `merge`, or None when the clone cannot tell, git missing included."""
+    try:
+        # Capturing only keeps git's own messages off the command's output.
+        done = subprocess.run(["git", "merge-base", "--is-ancestor", merge, commit], cwd=clone,
+                              capture_output=True)  # nomut: Keyword
+    except OSError:
+        return None
     return {0: True, 1: False}.get(done.returncode)
 
 
@@ -383,20 +433,31 @@ def _result(reasons: list[str]) -> Result:
 
 def check(record: run_record.RunRecord,
           holds: Callable[[str, str], bool | None] = git_holds) -> dict[str, Result]:
-    """The four checks on one loaded run folder."""
+    """The four checks on one loaded run folder. A run the grader refuses fails all four."""
+    try:
+        grader.facts(record, GRADER_LABELS)
+        grader.condition(record)
+    except grader.Refused as err:
+        return {name: Result(FAIL, [f"the grader refuses the run: {err}"]) for name in CHECKS}
     run = Run(record)
     commit = (record.manifest or {}).get("revision", {}).get("commit")
 
-    def since(merge: str) -> bool:
-        return commit is not None and holds(merge, commit) is not False
+    def since(merge: str, pr: str) -> str | None:
+        """None when the check applies, or why it does not."""
+        if commit is None:
+            return "no manifest.json, so the run's commit is not known"
+        if holds(merge, commit) is False:
+            return f"the run's commit {commit[:7]} predates {pr}"
+        return None
 
-    skip = Result(NOT_APPLIED)
-    model = run.model_run()
+    agent = None if run.model_run() else "not a run of our agent loop: no tool spans to read"
+    srt = agent or since(DECIDER_MERGE, "srt's decider (#124)")
+    watch = since(WATCH_MERGE, "the connection watch (#127)")
     return {
-        "gate": _result(check_gate(run)) if model else skip,
-        "access-log": _result(check_access_log(run)) if model else skip,
-        "srt": _result(check_srt(run)) if model and since(DECIDER_MERGE) else skip,
-        "watch": check_watch(record) if since(WATCH_MERGE) else skip,
+        "gate": _result(check_gate(run)) if agent is None else Result(NOT_APPLIED, [], [agent]),
+        "access-log": _result(check_access_log(run)) if agent is None else Result(NOT_APPLIED, [], [agent]),
+        "srt": _result(check_srt(run)) if srt is None else Result(NOT_APPLIED, [], [srt]),
+        "watch": check_watch(record) if watch is None else Result(NOT_APPLIED, [], [watch]),
     }
 
 
@@ -407,6 +468,9 @@ def check_folder(folder: Path,
         record = run_record.load(folder)
     except run_record.Refused as err:
         return {name: Result(FAIL, [f"the reader refused the folder: {err}"]) for name in CHECKS}
+    except OSError as err:
+        why = f"cannot read the folder ({type(err).__name__})"
+        return {name: Result(FAIL, [why]) for name in CHECKS}
     return check(record, holds)
 
 
@@ -442,7 +506,7 @@ def main(argv: list[str]) -> int:
             for line in result.reasons + result.notes:
                 print(f"  {name}: {line}")
         failed += any(r.status == FAIL for r in results.values())
-        flagged += bool(results["watch"].notes)
+        flagged += FLAGGED in results["watch"].notes
     for name in CHECKS:
         c = counts[name]
         print(f"{name}: pass {c[PASS]}, fail {c[FAIL]}, n/a {c[NOT_APPLIED]}")
