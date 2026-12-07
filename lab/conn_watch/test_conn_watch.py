@@ -934,6 +934,7 @@ class Watching(unittest.TestCase):
                      "the watch reads Linux's /proc")
 class RealProc(unittest.TestCase):
     """ProcFS on this machine's own /proc, without srt."""
+    integration = True
 
     def test_it_reads_a_childs_namespace_sockets_and_tables(self) -> None:
         import socket
@@ -1013,6 +1014,7 @@ print(how, opener.open(f"http://127.0.0.1:{port}/{how}", timeout=10).read().deco
 class RealSandbox(unittest.TestCase):
     """srt in WSL, watched from outside. Named after the stand-in tests, so a mutation run
     reaches the cheap tests first."""
+    integration = True
 
     @classmethod
     def setUpClass(cls) -> None:

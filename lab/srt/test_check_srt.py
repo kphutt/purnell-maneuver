@@ -128,7 +128,7 @@ class ErrorsAreSortedByCause(unittest.TestCase):
         self.assertFalse(check_srt.failed(OSError(errno.EBADF, "bad fd"))["checked"])
         self.assertFalse(check_srt.failed(OSError("no errno"))["checked"])
 
-    def test_a_dial_error_through_the_proxy_is_not_conclusive(self):
+    def test_integration_a_dial_error_through_the_proxy_is_not_conclusive(self):
         # Nothing listens on 127.0.0.1 port 1, so the dial is refused. Through a proxy
         # that refusal means the proxy was never asked; dialled directly it is the answer.
         clean = {k: v for k, v in os.environ.items() if "proxy" not in k.lower()}

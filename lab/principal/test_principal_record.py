@@ -66,6 +66,7 @@ def add_runner_records(folder: Path, run_id: str) -> None:
     "the principal reads /dev/urandom and is built with cargo",
 )
 class PrincipalRecords(unittest.TestCase):
+    integration = True
     def setUp(self) -> None:
         self.runs = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.runs)

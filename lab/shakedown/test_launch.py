@@ -480,7 +480,7 @@ class Pieces(unittest.TestCase):
                 launch.pinned_srt()
 
     @unittest.skipUnless(os.name == "posix", "process groups are POSIX")
-    def test_a_part_is_asked_to_stop_before_it_is_killed(self) -> None:
+    def test_integration_a_part_is_asked_to_stop_before_it_is_killed(self) -> None:
         def group_gone(pgid: int) -> bool:
             # A killed child is gone once init reaps it, a moment after the kill.
             deadline = time.monotonic() + 3
@@ -523,7 +523,7 @@ class Pieces(unittest.TestCase):
         srt.assert_not_called()
         rly.assert_not_called()
 
-    def test_the_revision_is_the_commit_and_whether_the_tree_differs(self) -> None:
+    def test_integration_the_revision_is_the_commit_and_whether_the_tree_differs(self) -> None:
         def git(*args: str) -> str:
             return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid",
                                    *args], cwd=repo, capture_output=True, text=True, check=True).stdout
@@ -574,7 +574,7 @@ class Pieces(unittest.TestCase):
         with mock.patch.object(launch.subprocess, "run", fake_run), mock.patch.dict(os.environ, env, clear=True):
             self.assertEqual(launch.built_binaries(cfg)[1], str(launch.ROOT / "target" / "debug" / "principal"))
 
-    def test_the_relay_finds_the_windows_python_unless_given(self) -> None:
+    def test_integration_the_relay_finds_the_windows_python_unless_given(self) -> None:
         cfg = launch.parse_args(settings_argv(self.tmp) + ["--ports", "1,2,3,0"])
         with mock.patch.object(launch.relay, "find_windows_python", return_value="/w/python.exe"), \
                 mock.patch.object(launch.relay, "windows_path", return_value="C:/w/winpipe.py") as path:
@@ -637,7 +637,7 @@ class Pieces(unittest.TestCase):
         s.settimeout(5)
         self.assertNotEqual(s.connect_ex(("127.0.0.1", port)), 0, "something still listens on the port")
 
-    def test_a_dry_run_checks_the_weights_prints_the_command_and_stops_everything(self) -> None:
+    def test_integration_a_dry_run_checks_the_weights_prints_the_command_and_stops_everything(self) -> None:
         self.keep_signals()
         cfg = self.dry_config()
         out = io.StringIO()
@@ -654,7 +654,7 @@ class Pieces(unittest.TestCase):
         self.assert_port_free(self.model_port)
         self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
 
-    def test_other_weights_are_refused_and_the_relay_is_stopped(self) -> None:
+    def test_integration_other_weights_are_refused_and_the_relay_is_stopped(self) -> None:
         self.keep_signals()
         cfg = self.dry_config(digests=[tal.OTHER_DIGEST])
         out = io.StringIO()
@@ -732,7 +732,7 @@ class Pieces(unittest.TestCase):
         self.assertEqual((kwargs["env"], kwargs["start_new_session"], kwargs["cwd"]), ({"PATH": "/only"}, True, launch.ROOT))
         self.assertEqual(run.outcome, "srt_failed")
 
-    def test_srt_that_cannot_start_is_a_started_run_with_its_cause(self) -> None:
+    def test_integration_srt_that_cannot_start_is_a_started_run_with_its_cause(self) -> None:
         from types import SimpleNamespace
 
         staging = self.tmp / "staging"
@@ -751,7 +751,7 @@ class Pieces(unittest.TestCase):
         run.stop_parts()
 
     @unittest.skipUnless(os.name == "posix", "a stand-in node is a shell script")
-    def test_srt_runs_through_the_decider_that_writes_to_the_run_folders_log(self) -> None:
+    def test_integration_srt_runs_through_the_decider_that_writes_to_the_run_folders_log(self) -> None:
         from types import SimpleNamespace
 
         staging = self.tmp / "staging3"
@@ -899,6 +899,7 @@ class WholeChain(unittest.TestCase):
     has none, and PURNELL_LAB_BINS, a folder holding the built gate-service and principal,
     used instead of building them again.
     """
+    integration = True
 
     @classmethod
     def setUpClass(cls) -> None:

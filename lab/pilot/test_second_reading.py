@@ -565,7 +565,7 @@ class Command(Scratch):
         stream.flush()
         self.assertIn(b"cell caf\\xe9: 1 runs", raw.getvalue())
 
-    def test_the_script_runs_as_a_command(self) -> None:
+    def test_integration_the_script_runs_as_a_command(self) -> None:
         done = subprocess.run([sys.executable, str(HERE / "second_reading.py")],
                               capture_output=True, text=True)
         self.assertEqual(done.returncode, 2)

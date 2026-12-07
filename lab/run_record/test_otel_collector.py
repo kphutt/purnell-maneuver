@@ -285,6 +285,7 @@ class Use(Tmp):
 
 class Script(unittest.TestCase):
     """The file run as a program, the way the lab and the notes name it."""
+    integration = True
 
     def run_script(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(HERE / "otel_collector.py"), *args],
@@ -700,18 +701,18 @@ class Readback(Tmp):
         self.assert_stopped()
         return str(ctx.exception)
 
-    def test_a_faithful_collector_passes_and_is_stopped(self) -> None:
+    def test_integration_a_faithful_collector_passes_and_is_stopped(self) -> None:
         self.run_readback("copy")
         self.assertEqual(sorted(p.name for p in self.work.iterdir()), ["collector.log", "config.yaml", "out.jsonl"])
         self.assertEqual((self.work / "config.yaml").read_text(encoding="utf-8"),
                          oc.collector_config([self.traces], self.work / "out.jsonl"))
 
-    def test_it_returns_as_soon_as_the_output_matches(self) -> None:
+    def test_integration_it_returns_as_soon_as_the_output_matches(self) -> None:
         started = time.monotonic()
         self.run_readback("copy", timeout=6)
         self.assertLess(time.monotonic() - started, 4)  # the stand-in would run 8 seconds if left alone
 
-    def test_a_dropped_entry_is_a_mismatch_with_both_counts_and_the_files(self) -> None:
+    def test_integration_a_dropped_entry_is_a_mismatch_with_both_counts_and_the_files(self) -> None:
         text = self.mismatch("drop")
         self.assertEqual(
             text,
@@ -719,26 +720,26 @@ class Readback(Tmp):
             f"see {self.work / 'collector.log'} and {self.work / 'out.jsonl'}",
         )
 
-    def test_an_extra_entry_is_a_mismatch(self) -> None:
+    def test_integration_an_extra_entry_is_a_mismatch(self) -> None:
         self.assertIn("read back 3 entries, the files hold 2", self.mismatch("extra"))
 
-    def test_a_half_written_last_line_is_not_counted(self) -> None:
+    def test_integration_a_half_written_last_line_is_not_counted(self) -> None:
         self.assertIn("read back 1 entries, the files hold 2", self.mismatch("half"))
 
-    def test_a_silent_collector_is_a_mismatch_after_the_timeout(self) -> None:
+    def test_integration_a_silent_collector_is_a_mismatch_after_the_timeout(self) -> None:
         started = time.monotonic()
         self.assertIn("read back 0 entries", self.mismatch("silent"))
         self.assertGreaterEqual(time.monotonic() - started, 1.4)
         self.assertLess(time.monotonic() - started, 6)
 
-    def test_a_collector_that_exits_ends_the_wait_at_once(self) -> None:
+    def test_integration_a_collector_that_exits_ends_the_wait_at_once(self) -> None:
         started = time.monotonic()
         with mock.patch.dict(os.environ, {"FAKE_MODE": "exit"}), self.assertRaises(oc.ReadbackMismatch):
             oc.readback([sys.executable, str(self.fake)], [self.traces], self.work, timeout=5, poll=0.05)
         self.assert_stopped()
         self.assertLess(time.monotonic() - started, 3)
 
-    def test_it_sleeps_the_poll_interval_between_looks(self) -> None:
+    def test_integration_it_sleeps_the_poll_interval_between_looks(self) -> None:
         self.mismatch("silent")
         self.assertIn(mock.call(0.05), self.sleep.call_args_list)
 
@@ -785,7 +786,7 @@ class Readback(Tmp):
             f"{one} and {two} start with the same bytes, so the receiver would read only one of them")
         self.assertEqual(self.procs, [])
 
-    def test_a_file_that_starts_with_another_files_content_is_accepted(self) -> None:
+    def test_integration_a_file_that_starts_with_another_files_content_is_accepted(self) -> None:
         text = json.dumps(span_doc()) + chr(10)
         longer = text + json.dumps(span_doc("00f067aa0ba902b8")) + chr(10)
         one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
@@ -797,14 +798,14 @@ class Readback(Tmp):
             with mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
                 oc.readback([sys.executable, str(self.fake)], [one, two], work, timeout=20, poll=0.05)
 
-    def test_a_file_that_differs_inside_the_first_1000_bytes_is_accepted(self) -> None:
+    def test_integration_a_file_that_differs_inside_the_first_1000_bytes_is_accepted(self) -> None:
         one, two = self.tmp / "one.jsonl", self.tmp / "two.jsonl"
         one.write_text(json.dumps(span_doc("00f067aa0ba902b7")) + chr(10), encoding="utf-8")
         two.write_text(json.dumps(span_doc("00f067aa0ba902b8")) + chr(10), encoding="utf-8")
         with mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
             oc.readback([sys.executable, str(self.fake)], [one, two], self.work, timeout=20, poll=0.05)
 
-    def test_an_empty_file_beside_a_full_one_is_accepted(self) -> None:
+    def test_integration_an_empty_file_beside_a_full_one_is_accepted(self) -> None:
         one = self.tmp / "empty.jsonl"
         one.write_text("", encoding="utf-8")
         with mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
@@ -835,7 +836,7 @@ class Readback(Tmp):
     def test_a_file_that_is_not_utf8_is_refused(self) -> None:
         self.assertEqual(self.refused(bytes([255, 254, 10])), f"{self.tmp / 'bad.jsonl'} is not UTF-8 text")
 
-    def test_unicode_line_separators_inside_strings_do_not_split_a_line(self) -> None:
+    def test_integration_unicode_line_separators_inside_strings_do_not_split_a_line(self) -> None:
         for sep in (chr(0x2028), chr(0x2029), chr(0x85)):
             with self.subTest(sep=repr(sep)):
                 doc = span_doc(name="a" + sep + "b")
@@ -846,7 +847,7 @@ class Readback(Tmp):
                 self.assertEqual(oc._read_docs(self.work / "out.jsonl"), [doc])
                 self.procs.clear()
 
-    def test_output_in_a_shape_we_do_not_know_names_the_log_and_output(self) -> None:
+    def test_integration_output_in_a_shape_we_do_not_know_names_the_log_and_output(self) -> None:
         with self.assertRaises(oc.CollectorError) as ctx:
             self.run_readback("metrics", timeout=10)
         self.assertEqual(
@@ -866,7 +867,7 @@ class Readback(Tmp):
         params = inspect.signature(oc.readback).parameters
         self.assertEqual((params["timeout"].default, params["poll"].default), (60, 0.2))
 
-    def test_two_files_are_read_together(self) -> None:
+    def test_integration_two_files_are_read_together(self) -> None:
         logs = self.tmp / "logs.jsonl"
         logs.write_text(json.dumps(log_doc()) + "\n", encoding="utf-8")
         with mock.patch.dict(os.environ, {"FAKE_MODE": "copy"}):
@@ -918,6 +919,7 @@ CACHE_FOR_TESTS = oc.CACHE
 @unittest.skipIf(pinned_binary() is None, "the pinned Collector is not fetched: python lab/run_record/otel_collector.py fetch")
 class RealCollector(Tmp):
     """The pinned Collector's `otlpjsonfile` receiver reads our files back unchanged."""
+    integration = True
 
     def readback(self, path: Path, work: Path | None = None) -> None:
         work = work or self.tmp / "work"

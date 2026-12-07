@@ -87,6 +87,7 @@ def attribute(holder: dict, key: str) -> dict | None:
 
 
 class OneOfEachUnderSrt(unittest.TestCase):
+    integration = True
     @classmethod
     def setUpClass(cls) -> None:
         if not sys.platform.startswith("linux") or not Path("/dev/urandom").exists():

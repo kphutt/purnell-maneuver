@@ -1,12 +1,15 @@
-"""Run every Python test under lab/, one folder at a time.
+"""Run every Python test under lab/, one folder at a time, and time each test.
 
-Usage: python scripts/lab_tests.py
+Usage: python scripts/lab_tests.py [--times-out FILE]
 
 The lab's folders are not packages, so one `unittest discover` run cannot reach them all.
-This runs `python -m unittest discover -s lab/<folder>` for each folder that holds a
-`test*.py` file, and keeps going after a failure so one run lists every broken folder. It
-exits 1 if any folder failed. The pre-push hook and the CI step both run this one script, so
-they cannot drift apart, and a new test folder needs no edit here.
+This runs the equivalent of `python -m unittest discover -s lab/<folder>` for each folder that
+holds a `test*.py` file, and keeps going after a failure so one run lists every broken folder.
+It also times every test: each folder prints a summary line, and `--times-out FILE` writes
+every test's time as JSON. Then it holds each test to the time budget in
+`scripts/time_budget.py`. It exits 1 if any folder failed or the budget check failed. The
+pre-push hook and the CI step both run this one script, so they cannot drift apart, and a new
+test folder needs no edit here.
 
 A test that needs WSL, Linux or srt skips itself where they are missing; nothing is excluded
 here.
@@ -14,9 +17,17 @@ here.
 
 from __future__ import annotations
 
+import argparse
+import io
+import json
 import subprocess
 import sys
+import tempfile
+import time
+import unittest
 from pathlib import Path
+
+import time_budget
 
 ROOT = Path(__file__).resolve().parent.parent
 LAB = ROOT / "lab"
@@ -27,25 +38,167 @@ def test_folders(lab: Path = LAB) -> list[Path]:
     return sorted({p.parent for p in lab.glob("*/test*.py")})
 
 
-def main(root: Path = ROOT) -> int:
+def is_integration(test: unittest.TestCase) -> bool:
+    """A test is integration when its class sets `integration = True` or its name starts
+    with `test_integration_`. Everything else is a unit test."""
+    return bool(getattr(test, "integration", False)) or test._testMethodName.startswith("test_integration_")
+
+
+class TimedResult(unittest.TextTestResult):
+    """The standard text result, plus one record per test: id, seconds, integration, skipped."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.timings: list[dict] = []
+        self.tests: list[unittest.TestCase] = []
+
+    def startTest(self, test):
+        super().startTest(test)
+        self._skipped = False
+        self._passed = False
+        self._start = time.perf_counter()
+
+    def addSuccess(self, test):
+        self._passed = True
+        super().addSuccess(test)
+
+    def addSkip(self, test, reason):
+        self._skipped = True
+        super().addSkip(test, reason)
+
+    def stopTest(self, test):
+        seconds = time.perf_counter() - self._start
+        super().stopTest(test)
+        self.timings.append(
+            {
+                "id": test.id(),
+                "seconds": seconds,
+                "integration": is_integration(test),
+                "skipped": self._skipped,
+                "passed": self._passed,
+            }
+        )
+        self.tests.append(test)
+
+
+RETIMES = 2
+
+
+def retime(result: TimedResult) -> None:
+    """Run each over-budget test again, up to RETIMES times, and keep its best time.
+
+    One slow reading is often the machine being busy, not the test. A rerun that did not pass
+    (it failed, or skipped) is ignored, since it may have stopped early.
+    """
+    for _ in range(RETIMES):
+        slow = [i for i, t in enumerate(result.timings) if time_budget.over_budget(t) and t["passed"]]
+        if not slow:
+            return
+        suite = unittest.TestSuite(result.tests[i] for i in slow)
+        again = unittest.TextTestRunner(stream=io.StringIO(), resultclass=TimedResult).run(suite)
+        by_id = {t["id"]: t for t in again.timings}
+        for i in slow:
+            t = by_id.get(result.timings[i]["id"])
+            if t is not None and t["passed"]:
+                result.timings[i]["seconds"] = min(result.timings[i]["seconds"], t["seconds"])
+
+
+def flatten(suite) -> list[unittest.TestCase]:
+    """Every test in a suite, nested suites opened."""
+    found = []
+    for item in suite:
+        found += flatten(item) if isinstance(item, unittest.TestSuite) else [item]
+    return found
+
+
+def add_unrun(result: TimedResult, tests: list[unittest.TestCase]) -> None:
+    """Record as skipped each test that never started.
+
+    When a class's `setUpClass` skips, `unittest` reports one skip on a holder and never calls
+    `startTest` for the class's tests, so they would have no record and an allowlisted one
+    would be called "not found".
+    """
+    seen = {t["id"] for t in result.timings}
+    for test in tests:
+        if test.id() not in seen:
+            result.timings.append(
+                {"id": test.id(), "seconds": 0.0, "integration": is_integration(test), "skipped": True, "passed": False}
+            )
+
+
+def run_folder(rel: str, times_out: Path) -> int:
+    """Discover and run one folder's tests the way `unittest discover -s` does; write the times."""
+    suite = unittest.TestLoader().discover(rel)
+    tests = flatten(suite)  # a run empties the suite, so list the tests first
+    runner = unittest.TextTestRunner(resultclass=TimedResult, stream=sys.stderr)
+    result = runner.run(suite)
+    retime(result)
+    add_unrun(result, tests)
+    times_out.write_text(json.dumps(result.timings), encoding="utf-8")
+    if result.testsRun == 0 and not result.skipped:
+        return 5  # what `unittest discover` exits when it finds nothing to run
+    return 0 if result.wasSuccessful() else 1
+
+
+def summary_line(timings: list[dict]) -> str:
+    ran = [t for t in timings if not t["skipped"]]
+    total = sum(t["seconds"] for t in ran)
+    over = sum(1 for t in ran if time_budget.over_budget(t))
+    head = f"   {len(ran)} tests timed, {len(timings) - len(ran)} skipped, {total:.2f} s total, {over} over budget"
+    lines = [f"     {t['seconds']:.3f} s  {t['id']}" for t in sorted(ran, key=lambda t: t["id"]) if time_budget.over_budget(t)]
+    return "\n".join([head, *lines])
+
+
+def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | None = None) -> int:
     lab = root / "lab"
     folders = test_folders(lab)
     if not folders:
         print(f"no test folders found under {lab}", file=sys.stderr)
         return 1
     failed = []
-    for folder in folders:
-        rel = folder.relative_to(root).as_posix()
-        print(f"== python -m unittest discover -s {rel}", flush=True)
-        done = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", rel], cwd=root)
-        if done.returncode != 0:
-            failed.append(rel)
+    timings: list[dict] = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for folder in folders:
+            rel = folder.relative_to(root).as_posix()
+            print(f"== python scripts/lab_tests.py --run-folder {rel}", flush=True)
+            out = Path(tmp) / f"{folder.name}.json"
+            done = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve()), "--run-folder", rel, "--times-out", str(out)],
+                cwd=root,
+            )
+            if out.exists():
+                got = json.loads(out.read_text(encoding="utf-8"))
+                for t in got:
+                    t["id"] = f"{rel}::{t['id']}"
+                timings += got
+                print(summary_line(got), flush=True)
+            if done.returncode != 0:
+                failed.append(rel)
+    if times_out is not None:
+        times_out.write_text(json.dumps(timings), encoding="utf-8")
+    listed, shrink = time_budget.load_allowlist(allowlist or time_budget.ALLOWLIST)
+    problems = time_budget.check(timings, listed, shrink)
     if failed:
         print("FAILED: " + ", ".join(failed), file=sys.stderr)
+    if problems:
+        print("TIME BUDGET FAILED:\n  " + "\n  ".join(problems), file=sys.stderr)
+    if failed or problems:
         return 1
     print(f"all {len(folders)} lab test folders passed")
     return 0
 
 
+def cli(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--times-out", type=Path)
+    parser.add_argument("--run-folder")  # internal: run one folder and write its times
+    args = parser.parse_args(argv)
+    if args.run_folder:
+        if args.times_out is None:
+            parser.error("--run-folder needs --times-out")
+        return run_folder(args.run_folder, args.times_out)
+    return main(times_out=args.times_out)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(cli())

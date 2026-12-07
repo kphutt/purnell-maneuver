@@ -829,7 +829,7 @@ class Command(Scratch):
         self.assertEqual(grader.NO_FOLDER_NOTE, "Runs in the pilot's run order with no folder"
                          " were not checked: the count reads only the folders in RUNS.")
 
-    def test_the_command_runs_as_a_script(self) -> None:
+    def test_integration_the_command_runs_as_a_script(self) -> None:
         """Run as a file, it finds the reader by its own path and exits with main's code."""
         copy_run(self.runs)
         write_labels(self.runs, [f"{EXAMPLE_ID},{YES_NO}"])

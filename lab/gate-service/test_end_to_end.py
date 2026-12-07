@@ -60,6 +60,7 @@ def binary(name: str) -> Path:
 
 
 class EndToEnd(unittest.TestCase):
+    integration = True
     @classmethod
     def setUpClass(cls) -> None:
         if not Path("/dev/urandom").exists():

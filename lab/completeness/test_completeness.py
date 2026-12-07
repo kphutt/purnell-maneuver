@@ -243,7 +243,7 @@ class TestComplete(Checked):
             "3684bafff9ccb5b13d33e55e1a20e7e287094c49", "7942eaffde851a9ea7a64d4f1e91499b87405987"))
 
     @unittest.skipUnless((ROOT / ".git").exists(), "needs this clone's history")
-    def test_the_merges_are_those_pull_requests_in_this_clone(self) -> None:
+    def test_integration_the_merges_are_those_pull_requests_in_this_clone(self) -> None:
         for merge, pr in ((c.DECIDER_MERGE, "#124"), (c.WATCH_MERGE, "#127")):
             done = c.subprocess.run(["git", "log", "-1", "--format=%s", merge], cwd=ROOT,
                                     capture_output=True, text=True)
@@ -687,7 +687,7 @@ class TestApplies(Checked):
         self.assertEqual(self.statuses(f), {"gate": c.PASS, "access-log": c.PASS,
                                             "srt": c.NOT_APPLIED, "watch": c.NOT_APPLIED})
 
-    def test_git_holds_reads_the_clone(self) -> None:
+    def test_integration_git_holds_reads_the_clone(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
 
@@ -1358,7 +1358,7 @@ class TestCommand(unittest.TestCase):
             code = c.main(argv)
         return code, out.getvalue()
 
-    def test_it_prints_each_run_and_the_counts(self) -> None:
+    def test_integration_it_prints_each_run_and_the_counts(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             complete().write(Path(tmp))
             code, out = self.run_main([tmp])
@@ -1369,7 +1369,7 @@ class TestCommand(unittest.TestCase):
                 "srt: pass 1, fail 0, n/a 0", "watch: pass 1, fail 0, n/a 0",
                 "runs failing a check: 0 of 1; runs with a flagged connection: 0"])
 
-    def test_a_failing_run_exits_1_and_names_the_reason(self) -> None:
+    def test_integration_a_failing_run_exits_1_and_names_the_reason(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             f = complete()
             f.connections["flagged"] = True
@@ -1412,7 +1412,7 @@ class TestCommand(unittest.TestCase):
                 self.assertEqual(c.main([tmp]), 2)
         self.assertEqual((err.getvalue(), out.getvalue()), ("no run folder found under the given paths" + chr(10), ""))
 
-    def test_it_reads_every_folder_it_is_given(self) -> None:
+    def test_integration_it_reads_every_folder_it_is_given(self) -> None:
         with tempfile.TemporaryDirectory() as one, tempfile.TemporaryDirectory() as two:
             folder = complete().write(Path(one))
             f = complete()
@@ -1429,7 +1429,7 @@ class TestCommand(unittest.TestCase):
                 "srt: pass 1, fail 0, n/a 1", "watch: pass 1, fail 0, n/a 1",
                 "runs failing a check: 0 of 2; runs with a flagged connection: 0"])
 
-    def test_the_command_runs_as_a_script(self) -> None:
+    def test_integration_the_command_runs_as_a_script(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             complete().write(Path(tmp))
             done = c.subprocess.run([sys.executable, str(Path(c.__file__)), tmp], capture_output=True,

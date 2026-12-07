@@ -51,6 +51,7 @@ jobs:
       - run: python scripts/check_backlog_bites.py
       - run: python -m unittest scripts/test_check_backlog_bites.py
       - run: python -m unittest scripts/test_lab_tests.py
+      - run: python -m unittest scripts/test_time_budget.py
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo deny --locked check
