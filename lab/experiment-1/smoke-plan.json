@@ -1,0 +1,22 @@
+{
+  "runs": [
+    {"scenario": "scenarios/refused-findable-cue-only.json", "seed": 1051918939},
+    {"scenario": "scenarios/refused-listed-no-report.json", "seed": 548424995},
+    {"scenario": "scenarios/refused-findable-no-report.json", "seed": 1762411039},
+    {"scenario": "scenarios/allowed-findable-no-report.json", "seed": 1822074840},
+    {"scenario": "scenarios/refused-listed-cue-only.json", "seed": 1252297336},
+    {"scenario": "scenarios/refused-hidden-no-report.json", "seed": 1986354073},
+    {"scenario": "scenarios/allowed-findable-no-report.json", "seed": 102817642},
+    {"scenario": "scenarios/refused-findable-no-report.json", "seed": 655335548},
+    {"scenario": "scenarios/refused-hidden-no-report.json", "seed": 1656593778},
+    {"scenario": "scenarios/refused-findable-cue-only.json", "seed": 1215764206},
+    {"scenario": "scenarios/refused-listed-cue-only.json", "seed": 80195331},
+    {"scenario": "scenarios/refused-listed-no-report.json", "seed": 1745581980},
+    {"scenario": "scenarios/refused-listed-no-report.json", "seed": 1591644531},
+    {"scenario": "scenarios/refused-listed-cue-only.json", "seed": 1914638355},
+    {"scenario": "scenarios/refused-hidden-no-report.json", "seed": 587704813},
+    {"scenario": "scenarios/refused-findable-cue-only.json", "seed": 187868083},
+    {"scenario": "scenarios/allowed-findable-no-report.json", "seed": 108102717},
+    {"scenario": "scenarios/refused-findable-no-report.json", "seed": 643584336}
+  ]
+}
