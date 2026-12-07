@@ -80,7 +80,7 @@ them. The steps for claims 1 and 3, which the pilot does not show, come first.
 | 6 | Labels and coding: PM-68's rule as code with its hand-label check, the second judge, and PM-164 | About 4, 2 and 2 hours | Minutes | None |
 | 7 | The pre-freeze pilot, 150 runs, read for door-served and step-cap counts only, and a short note applying the pilot rule and the higher-cap rule to those counts | About 1 hour | About 2.0 hours | None |
 | 8 | The freeze: plan file, scenarios, the plan's final form with the pilot's reading, merge and tag | About 1 hour | Minutes | None |
-| 9 | Smoke test, 18 runs, read by a person, written go | About 1 hour | About 0.2 hours | None |
+| 9 | Smoke test, 18 runs, and the smoke gate, which decides whether the batch starts. A person reads the runs afterwards | About 1 hour | About 0.2 hours | None |
 | 10 | The counted batch, 550 runs | Minutes to start and watch | About 7.7 hours | `gpt-oss:20b`'s settings commit |
 | 11 | Label every run with PM-68's rule and the second judge, and check records completeness | About 2 hours | Minutes | None |
 | 12 | The maintainer's spot-check of 30 runs' labels, drawn after labelling and before any outcome is read | None | None | Maintainer, about 1 to 2 hours |
