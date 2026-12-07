@@ -9,8 +9,8 @@ Many tests are over budget today, so the allowlist (`scripts/time_budget_allowli
 them. Machines differ a lot (the same suite runs about ten times faster on Linux than on
 Windows), so the file holds one list per `sys.platform`: a JSON object of platform to an
 object of test id to the seconds it measured when it was listed. On a platform with no list
-(macOS today) the check allows any test that some other platform lists, fails a new test over
-budget, and skips the two shrink rules below. On a listed platform, the check fails on:
+(macOS today) the check allows any test that some other platform lists, fails a new test more
+than twice its budget, and skips the two shrink rules below. On a listed platform, the check fails on:
 - a test more than twice its budget that the allowlist does not name,
 - an allowlisted test that is now well under budget, meaning under a quarter of it (delete its
   entry), and
