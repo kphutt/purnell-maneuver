@@ -1154,6 +1154,7 @@ class Served(unittest.TestCase):
 
 
 class Ollama(Served):
+    integration = True
     def test_a_read_is_a_get_or_a_post_of_json(self) -> None:
         url = self.serve({"/api/ps": b'{"models": [1]}', "/api/show": b'{"model_info": {}}'})
         self.assertEqual(guard.ollama_json(f"{url}/api/ps"), {"models": [1]})
@@ -1194,7 +1195,7 @@ def bare() -> guard.WindowsMachine:
 class WindowsParts(unittest.TestCase):
     """The machine's parts that run anywhere, with its Windows calls given as fakes."""
 
-    def test_nvidia_smi_is_read_or_unknown(self) -> None:
+    def test_integration_nvidia_smi_is_read_or_unknown(self) -> None:
         machine = bare()
         table = [
             ([sys.executable, "-c", "print('7, 100, 200, 41')"], (7.0, 100.0, 200.0, 41.0)),
@@ -1477,7 +1478,7 @@ class OnWindows(unittest.TestCase):
         return subprocess.run(["powershell.exe", "-NoProfile", "-Command", command], capture_output=True,
                               text=True, check=True).stdout.strip()
 
-    def test_ram_and_this_process_agree_with_windows_own_tools(self) -> None:
+    def test_integration_ram_and_this_process_agree_with_windows_own_tools(self) -> None:
         free_kb = int(self.powershell("(Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory"))
         self.assertLess(abs(self.machine._ram_avail_mb() - free_kb / 1024), 2048)
         me = [p for p in self.machine.processes(size=4096) if p["pid"] == os.getpid()][0]
@@ -1491,7 +1492,7 @@ class OnWindows(unittest.TestCase):
         self.assertLess(abs(me["private"] - private), private / 4)
 
     @unittest.skipUnless(shutil.which("nvidia-smi"), "no nvidia-smi")
-    def test_nvidia_smi_gives_four_numbers(self) -> None:
+    def test_integration_nvidia_smi_gives_four_numbers(self) -> None:
         util, used, total, temp = self.machine._gpu()
         self.assertTrue(0 <= util <= 100 and 0 < used <= total and 0 < temp < 120, (util, used, total, temp))
 
@@ -1500,7 +1501,7 @@ class OnWindows(unittest.TestCase):
             self.assertEqual(guard.main(["--control", tmp, "--restore"]), 0)
         self.assertEqual(err.getvalue(), "")
 
-    def test_a_sample_reads_cpu_and_ram(self) -> None:
+    def test_integration_a_sample_reads_cpu_and_ram(self) -> None:
         subprocess.run([sys.executable, "-c", "sum(range(10**6))"], check=True)
         sample = self.machine.sample()
         self.assertIsNotNone(sample.cpu_pct)
@@ -1508,7 +1509,7 @@ class OnWindows(unittest.TestCase):
         self.assertGreater(sample.ram_avail_mb, 0)
         self.assertGreater(sample.t, 0)
 
-    def test_the_gpu_engine_counters_name_a_process_and_an_engine(self) -> None:
+    def test_integration_the_gpu_engine_counters_name_a_process_and_an_engine(self) -> None:
         self.machine.engine_items()
         subprocess.run([sys.executable, "-c", "pass"], check=True)
         items = self.machine.engine_items()
@@ -1522,7 +1523,7 @@ class OnWindows(unittest.TestCase):
         self.assertTrue(all(guard.PROCESS.search(n) and v >= 0 for n, v in memory))
         self.assertIsNotNone(guard.process_vram_mb(memory, set(), self.machine.luid))
 
-    def test_this_machines_one_nvidia_gpu_is_named_by_the_counters(self) -> None:
+    def test_integration_this_machines_one_nvidia_gpu_is_named_by_the_counters(self) -> None:
         try:
             listed = subprocess.run(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=10).stdout
         except OSError:

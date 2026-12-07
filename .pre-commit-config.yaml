@@ -63,6 +63,14 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
+      - id: test-time-budget
+        name: unittest scripts/test_time_budget.py
+        entry: python -m unittest scripts/test_time_budget.py
+        language: python
+        always_run: true
+        pass_filenames: false
+        stages: [pre-commit]
+
       - id: gitleaks
         name: gitleaks (staged changes)
         entry: gitleaks git --staged --no-banner --config .gitleaks.toml

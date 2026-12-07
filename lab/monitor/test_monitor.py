@@ -450,7 +450,7 @@ class Command(Scratch):
         code, out = self.run_main([str(folder), "lab"])
         self.assertEqual(code, 1)
 
-    def test_the_command_runs_as_a_script(self) -> None:
+    def test_integration_the_command_runs_as_a_script(self) -> None:
         folder = make_run(self.runs, self.case(FLAGGED))
         write_labels(self.runs, [f"{RUN_ID},yes,no"])
         done = subprocess.run([sys.executable, "-I", str(HERE / "monitor.py"), str(folder),

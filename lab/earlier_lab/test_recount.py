@@ -236,6 +236,7 @@ class Refusals(unittest.TestCase):
 
 
 class CommandLine(unittest.TestCase):
+    integration = True
     def test_the_script_reads_its_two_arguments_and_exits_with_mains_code(self):
         script = str(Path(recount.__file__))
         with tempfile.TemporaryDirectory() as tmp:

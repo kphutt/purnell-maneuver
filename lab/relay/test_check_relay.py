@@ -312,14 +312,14 @@ class Preflight(unittest.TestCase):
         sock.close()
         return address
 
-    def test_the_probes_answer_true_or_false(self):
+    def test_integration_the_probes_answer_true_or_false(self):
         held, gone = self.held(), self.free()
         self.assertIs(cr.port_taken(held), True)
         self.assertIs(cr.port_taken(gone), False)
         self.assertIs(cr.reachable(held), True)
         self.assertIs(cr.reachable(gone), False)
 
-    def test_every_cause_is_named_in_one_line(self):
+    def test_integration_every_cause_is_named_in_one_line(self):
         relay_port, sentinel = self.held(), self.held()
         gone = self.free()
         causes = cr.preflight(relay_port, sentinel, gone)
@@ -372,26 +372,26 @@ class Preflight(unittest.TestCase):
                 self.assertEqual(str(stop.exception),
                                  f"cannot listen on 127.0.0.1:11436 and 127.0.0.1:11435: {said}")
 
-    def test_all_clear_names_no_cause(self):
+    def test_integration_all_clear_names_no_cause(self):
         ollama = self.held()
         self.assertEqual(cr.preflight(self.free(), self.free(), ollama), [])
 
-    def test_a_taken_relay_port_is_named(self):
+    def test_integration_a_taken_relay_port_is_named(self):
         relay_port, ollama = self.held(), self.held()
         self.assertEqual(cr.preflight(relay_port, self.free(), ollama),
                          [f"the relay's port 127.0.0.1:{relay_port[1]} is taken"])
 
-    def test_a_taken_sentinel_port_is_named(self):
+    def test_integration_a_taken_sentinel_port_is_named(self):
         sentinel, ollama = self.held(), self.held()
         self.assertEqual(cr.preflight(self.free(), sentinel, ollama),
                          [f"the sentinel's port 127.0.0.1:{sentinel[1]} is taken"])
 
-    def test_no_ollama_is_named(self):
+    def test_integration_no_ollama_is_named(self):
         gone = self.free()
         self.assertEqual(cr.preflight(self.free(), self.free(), gone),
                          [f"Ollama cannot be reached from WSL at 127.0.0.1:{gone[1]}"])
 
-    def test_the_reachability_probe_sends_nothing(self):
+    def test_integration_the_reachability_probe_sends_nothing(self):
         got = []
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         server.bind(("127.0.0.1", 0))
@@ -597,6 +597,7 @@ class RelayShape(unittest.TestCase):
 
 class RelayLifecycle(unittest.TestCase):
     """The relay on a free loopback port, with an echo child standing in for winpipe.py."""
+    integration = True
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -930,6 +931,7 @@ class CloseGently(unittest.TestCase):
 
 class RelayRefusal(unittest.TestCase):
     """A refused request gets a 403, starts no child and sends the model nothing."""
+    integration = True
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()

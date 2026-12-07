@@ -618,7 +618,7 @@ class Command(Scratch):
         lines, _ = reads.report([run(), run(commit="c" * 40), run(commit=None)], Counter())
         self.assertIn(f"3 runs at revision {COMMIT}, {'c' * 40}, none", lines)
 
-    def test_it_runs_as_a_command(self) -> None:
+    def test_integration_it_runs_as_a_command(self) -> None:
         make_run(self.runs, 0, CELLS[0])
         script = str(HERE / "reads.py")
         done = subprocess.run([sys.executable, script, str(self.runs)],

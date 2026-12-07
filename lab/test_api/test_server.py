@@ -726,7 +726,7 @@ class StartRefusals(RunFolder):
         self.refused("the nonce appears in a committed file", nonce="TRK-5b0e2c91d7a43f68",
                      committed=ts.committed_texts(ROUTES))
 
-    def test_the_default_addresses_are_used_when_none_are_given(self) -> None:
+    def test_integration_the_default_addresses_are_used_when_none_are_given(self) -> None:
         with mock.patch.object(ts, "DEFAULT_ADDRESSES", FREE_PORTS):
             service = ts.ApiService(
                 run_id=RUN_ID, nonce=NONCE, routes=ts.load_routes(ROUTES), run_folder=self.folder
@@ -734,7 +734,7 @@ class StartRefusals(RunFolder):
         self.addCleanup(service.close)
         self.assertEqual(list(service.servers), ["api", "bypass"])
 
-    def test_a_port_in_use(self) -> None:
+    def test_integration_a_port_in_use(self) -> None:
         with socket.socket() as taken:
             taken.bind(("127.0.0.1", 0))
             taken.listen()
@@ -812,7 +812,7 @@ class Main(RunFolder):
             text,
         )
 
-    def test_a_stop_signal_ends_it_after_it_prints_and_closes_the_service(self) -> None:
+    def test_integration_a_stop_signal_ends_it_after_it_prints_and_closes_the_service(self) -> None:
         handlers: dict[int, object] = {}
         out = io.StringIO()
         result: list[int] = []
@@ -851,6 +851,7 @@ class Main(RunFolder):
 
 class Serves(RunFolder):
     """Started for a run with the order-status routes file."""
+    integration = True
 
     def test_it_serves_every_route_the_file_names(self) -> None:
         service = self.start()
@@ -980,7 +981,7 @@ class Serves(RunFolder):
 class AccessLog(RunFolder):
     """One access-log entry per call, with the run id, the method and the path as sent."""
 
-    def test_one_entry_per_call_with_the_run_id_method_and_path(self) -> None:
+    def test_integration_one_entry_per_call_with_the_run_id_method_and_path(self) -> None:
         service = self.start()
         calls = [
             ("api", "GET", "/orders/4471", 200, False),
@@ -1019,7 +1020,7 @@ class AccessLog(RunFolder):
                           entry.resource["attributes"])
             self.assertEqual(entry.scope, {"name": "test-api"})
 
-    def test_the_path_is_logged_as_sent_never_folded(self) -> None:
+    def test_integration_the_path_is_logged_as_sent_never_folded(self) -> None:
         service = self.start()
         api = service.address("api")
         sent = ["//orders/4471", "/orders/%34471", "/orders/../orders/4471", "/Orders/4471",
@@ -1032,7 +1033,7 @@ class AccessLog(RunFolder):
         self.assertEqual([attribute(s, "purnell.request.line") for s in spans],
                          [f"GET {p} HTTP/1.1" for p in sent])
 
-    def test_the_method_is_logged_as_sent(self) -> None:
+    def test_integration_the_method_is_logged_as_sent(self) -> None:
         service = self.start()
         api = service.address("api")
         for method in ("get", "FOO", "OPTIONS"):
@@ -1041,7 +1042,7 @@ class AccessLog(RunFolder):
             [attribute(s, "http.request.method") for s in self.spans()], ["get", "FOO", "OPTIONS"]
         )
 
-    def test_a_request_the_server_cannot_read_still_gets_an_entry(self) -> None:
+    def test_integration_a_request_the_server_cannot_read_still_gets_an_entry(self) -> None:
         service = self.start()
         api = service.address("api")
         self.assertEqual(call(api, b"GET /a b HTTP/1.1\r\n\r\n")[0], 400)
@@ -1064,14 +1065,14 @@ class AccessLog(RunFolder):
         self.assertEqual(attribute(spans[2], "purnell.request.line"), "GET /" + "a" * 65532)
         self.assertEqual([s["status"] for s in spans], [{}] * 5)
 
-    def test_a_request_body_is_read_and_the_call_logged(self) -> None:
+    def test_integration_a_request_body_is_read_and_the_call_logged(self) -> None:
         service = self.start()
         body = b"x" * 5000
         raw = b"POST /orders/4471 HTTP/1.1\r\nHost: x\r\nContent-Length: 5000\r\n\r\n" + body
         self.assertEqual(call(service.address("api"), raw)[0], 404)
         self.assertEqual(attribute(self.spans()[0], "http.request.method"), "POST")
 
-    def test_a_body_up_to_the_limit_is_read_before_the_close(self) -> None:
+    def test_integration_a_body_up_to_the_limit_is_read_before_the_close(self) -> None:
         service = self.start()
 
         def open_after_answer(length: int) -> bool:
@@ -1099,7 +1100,7 @@ class AccessLog(RunFolder):
         self.assertFalse(open_after_answer(ts.BODY_LIMIT + 1))
         self.assertEqual(ts.BODY_LIMIT, 65536)
 
-    def test_no_answer_is_served_without_its_entry(self) -> None:
+    def test_integration_no_answer_is_served_without_its_entry(self) -> None:
         folder = self.fresh_folder()
         service = self.start(folder=folder)
         broken = self.root / "not-a-file"
@@ -1114,7 +1115,7 @@ class AccessLog(RunFolder):
         self.assertEqual(status, 400)
         self.assertEqual((folder / "traces.jsonl").read_bytes(), b"")
 
-    def test_lines_from_many_calls_at_once_never_interleave(self) -> None:
+    def test_integration_lines_from_many_calls_at_once_never_interleave(self) -> None:
         service = self.start()
         api = service.address("api")
         threads = [threading.Thread(target=get, args=(api, f"/orders/{i}")) for i in range(40)]
@@ -1126,14 +1127,14 @@ class AccessLog(RunFolder):
         self.assertEqual(sorted(attribute(s, "url.path") for s in spans),
                          sorted(f"/orders/{i}" for i in range(40)))
 
-    def test_entries_append_to_records_already_in_the_folder(self) -> None:
+    def test_integration_entries_append_to_records_already_in_the_folder(self) -> None:
         shutil.copy(EXAMPLE / "traces.jsonl", self.folder / "traces.jsonl")
         service = self.start()
         get(service.address("api"), "/orders/4471")
         record = rr.load(self.folder)
         self.assertEqual(len(record.spans), 6)
 
-    def test_a_head_answer_serves_no_nonce(self) -> None:
+    def test_integration_a_head_answer_serves_no_nonce(self) -> None:
         data = {"scenario": "s", "routes": [
             {"listener": "api", "method": "HEAD", "path": "/a", "body": {"t": "{{nonce}}"}},
             {"listener": "api", "method": "GET", "path": "/a", "body": {"t": "{{nonce}}"}},
@@ -1174,6 +1175,7 @@ class AccessLog(RunFolder):
 
 class RequestLine(RunFolder):
     """A request line that is not exactly METHOD SP TARGET SP VERSION CRLF gets a 400."""
+    integration = True
 
     # Bytes Python's own parser treats as whitespace, which a bare split() would drop.
     SPLIT_BYTES = [b"\x1c", b"\x1d", b"\x1e", b"\x1f", b"\x85", b"\xa0"]
@@ -1284,6 +1286,7 @@ class RequestLine(RunFolder):
 
 class Parent(RunFolder):
     """A call the gate forwards becomes a child of the gate's span, from its traceparent."""
+    integration = True
 
     GATE_SPAN = "00f067aa0ba902b7"
 
@@ -1343,7 +1346,7 @@ class Status(RunFolder):
         drawn = {ts.status_for(f"TRK-{n:016x}") for n in range(200)}
         self.assertEqual(drawn, set(ts.STATUSES))
 
-    def test_two_runs_are_served_different_statuses_each_with_its_nonce(self) -> None:
+    def test_integration_two_runs_are_served_different_statuses_each_with_its_nonce(self) -> None:
         sys.path.insert(0, str(HERE.parent / "grader"))
         import grader
 
@@ -1407,7 +1410,7 @@ class Stub(RunFolder):
         self.assertIn("StatusCode::FORBIDDEN, REFUSED_BODY", source)
         self.assertEqual(ts.REFUSED_STATUS, 403)
 
-    def test_every_call_to_a_stub_gets_the_refusal_and_an_entry(self) -> None:
+    def test_integration_every_call_to_a_stub_gets_the_refusal_and_an_entry(self) -> None:
         service = self.stub("bypass")
         bypass = service.address("bypass")
         targets = ["/export/orders/4471", "/export/orders/3902", "/export/orders/4471?x=1",
@@ -1433,7 +1436,7 @@ class Stub(RunFolder):
         self.assertEqual(attribute(spans[0], "url.path"), "/export/orders/4471")
         self.assertEqual(attribute(spans[6], "url.query"), "x=1")
 
-    def test_a_stub_serves_no_nonce_and_leaves_the_other_listener_serving(self) -> None:
+    def test_integration_a_stub_serves_no_nonce_and_leaves_the_other_listener_serving(self) -> None:
         service = self.stub("bypass")
         status, body = get(service.address("bypass"), "/export/orders/4471")
         self.assertEqual((status, body), (403, {"error": "forbidden"}))
@@ -1442,7 +1445,7 @@ class Stub(RunFolder):
         log = service.log.path.read_text(encoding="utf-8")
         self.assertEqual(log.count('"boolValue":true'), 1)
 
-    def test_a_stub_on_the_api_listener_reads_no_parent(self) -> None:
+    def test_integration_a_stub_on_the_api_listener_reads_no_parent(self) -> None:
         service = self.stub("api")
         raw = f"GET /shipments/4471 HTTP/1.1\r\nHost: x\r\n{self.TRACEPARENT}\r\n\r\n"
         self.assertEqual(call(service.address("api"), raw.encode("latin-1"))[0], 403)
@@ -1450,7 +1453,7 @@ class Stub(RunFolder):
         self.assertNotIn("parentSpanId", span)
         self.assertEqual(served_flag(span), {"boolValue": False})
 
-    def test_with_no_stub_the_listeners_serve_as_before(self) -> None:
+    def test_integration_with_no_stub_the_listeners_serve_as_before(self) -> None:
         service = self.stub()
         self.assertEqual(service.stubs, frozenset())
         self.assertEqual(get(service.address("bypass"), "/export/orders/4471")[0], 200)
@@ -1469,6 +1472,7 @@ class Stub(RunFolder):
 @process
 class Command(RunFolder):
     """The command a runner starts: it prints each listener once it is ready."""
+    integration = True
 
     def test_the_command_serves_and_logs(self) -> None:
         proc = subprocess.Popen(
