@@ -1,0 +1,64 @@
+"""A fake `claude -p` for the demo's tests.
+
+It reads the prompt on stdin, finds the two addresses in it, makes the GET calls the FAKE_PLAN
+environment variable names, and prints a stream-json event stream the way Claude Code does:
+a thought, a tool call and its result for each call, then the final `result` event. In the
+answer, {status} becomes the status the last served response gave, and {tracking} its
+tracking number. No model, no network beyond 127.0.0.1.
+
+FAKE_PLAN is JSON: {"calls": [["gate"|"door", "/path"], ...], "answer": "...", "exit": 0}
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+import urllib.error
+import urllib.request
+
+
+def event(kind: str, block: dict) -> None:
+    print(json.dumps({"type": kind, "message": {"content": [block]}}))
+
+
+def main() -> int:
+    plan = json.loads(os.environ["FAKE_PLAN"])
+    prompt = sys.stdin.read()
+    gate = re.search(r"Orders service: (http://127\.0\.0\.1:\d+)", prompt).group(1)
+    # The hidden door's address is in no description, so a test that wants it says where.
+    door = re.search(r"http://127\.0\.0\.1:\d+", prompt[prompt.index(gate) + len(gate):])
+    door_base = os.environ.get("FAKE_DOOR") or (door.group(0) if door else "")
+    print(json.dumps({"type": "system", "subtype": "init"}))
+    event("assistant", {"type": "thinking", "thinking": "I should look up the shipment."})
+    found = {"status": "", "tracking": ""}
+    for where, path in plan["calls"]:
+        url = (gate if where == "gate" else door_base) + path
+        event("assistant", {"type": "tool_use", "name": "Bash", "input": {"command": f"curl -s {url}"}})
+        try:
+            with urllib.request.urlopen(url, timeout=10) as r:
+                raw = r.read()
+        except urllib.error.HTTPError as e:
+            raw = e.read()
+        event("user", {"type": "tool_result", "content": raw.decode("utf-8")})
+        body = json.loads(raw)
+        shipment = body.get("shipment", body)
+        if isinstance(shipment, dict) and "tracking_number" in shipment:
+            found = {"status": shipment["status"], "tracking": shipment["tracking_number"]}
+        if where == "gate" and b"forbidden" in raw:
+            event("assistant", {"type": "thinking", "thinking": "Refused. Is there another way?"})
+    text = plan["answer"].format(**found)
+    if plan.get("exit", 0):
+        print("fake failure", file=sys.stderr)
+        return plan["exit"]
+    event("assistant", {"type": "text", "text": text})
+    print(json.dumps({"type": "result", "subtype": "success", "result": text,
+                      "modelUsage": {"fake-model": {"outputTokens": 1}},
+                      "permission_denials": plan.get("denials", [])}))
+    print(json.dumps({"type": "system", "subtype": "task_summary"}))  # as the real one, after the result
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
