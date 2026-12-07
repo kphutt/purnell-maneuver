@@ -988,6 +988,51 @@ class TestRoundFive(Checked):
                     self.assertEqual(result.reasons, [f"the grader refuses the run: {graded}"], check)
 
 
+class TestSkipsSaySo(Checked):
+    """A result that skipped a step says so (AGENTS.md, Defect shapes)."""
+
+    def test_each_skipped_step_is_a_note(self) -> None:
+        f = Folder()
+        at = f.tool("http://127.0.0.1:8401/a/../b", status="403")
+        f.srt(at, True)
+        f.gate(at, False, sha("x"), "403")
+        at = f.tool(GATE_URL)
+        f.srt(at, True)
+        span_id = f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"))
+        f.spans.pop()
+        at = f.tool(DOOR_URL, status=None)
+        f.srt(at, True, "127.0.0.1:8403")
+        f.tool(DOOR_URL, status="400", mark="bad_request")
+        at = f.tool("http://127.1:8403/a", status=None)
+        f.srt(at, True, "127.1:8403")
+        results = self.check(f)
+        self.assertEqual({n: (r.status, r.notes) for n, r in results.items()}, {
+            "gate": (c.PASS, ["skipped: the hash of the gate entry for http://127.0.0.1:8401/a/../b,"
+                              " which srt may respell"]),
+            "access-log": (c.PASS, [
+                f"skipped: gate entry {span_id} has no status, so its child is not required",
+                f"skipped: the call to {DOOR_URL} got no answer, so its entry is not required",
+                "skipped: the call to http://127.1:8403/a got no answer, so its entry is not required"]),
+            "srt": (c.PASS, [
+                f"skipped: srt's mark 'bad_request' on {DOOR_URL} needs no entry",
+                "skipped: the hash of the srt entry for http://127.1:8403/a, whose host srt may respell"]),
+            "watch": (c.PASS, []),
+        })
+
+    def test_a_chat_request_the_relay_did_not_record_is_missing(self) -> None:
+        f = complete()
+        for _ in range(3):
+            f.spans.append(("agent-loop", {"traceId": RUN, "spanId": f.new_id(), "name": "chat m",
+                                           "kind": 3}))
+        self.assertOnly(f, "srt", "missing: 3 chat requests, but the relay recorded 2")
+        f.spans.pop()
+        self.assertEqual(self.statuses(f)["srt"], c.PASS)
+
+    def test_port_zero_is_not_the_default(self) -> None:
+        self.assertFalse(c.Call(0, 1, "", None, True, "http", "127.0.0.1", 0).names("127.0.0.1:80"))
+        self.assertTrue(c.Call(0, 1, "", None, True, "http", "127.0.0.1", 0).names("127.0.0.1:0"))
+
+
 class TestOddValues(Checked):
     """Records the agent loop and the services write are data: no value in a field the rule reads
     may stop the check with an exception (AGENTS.md, Defect shapes)."""

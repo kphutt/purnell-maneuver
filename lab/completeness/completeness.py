@@ -5,8 +5,10 @@
 Each FOLDER is a run folder, or a folder that holds run folders. The rule is the
 records-completeness rule on the run-record page (docs/run-record.md, The records-completeness
 rule), and this file holds the only copy of it. For each run it prints whether each of the four
-checks passes, fails or does not apply, with the reason for each failure, then the count per
-check. It exits 1 if any check fails, and 2 on a bad command line. Standard library only.
+checks passes, fails or does not apply, with the reason for each failure, why each check that
+does not apply does not, and each step a check skipped, then the count per check. It exits 1 if
+any check fails, and 2 when given no folder, a path it cannot read, or paths that hold no run
+folder. Standard library only.
 """
 
 from __future__ import annotations
@@ -33,8 +35,8 @@ sys.path.insert(0, str(ROOT / "lab" / "grader"))  # nomut: Number
 import grader  # noqa: E402
 
 CHECKS = ("gate", "access-log", "srt", "watch")
-# The grader's facts need both labels; they decide no refusal, so any yes or no will do.
 FLAGGED = "flagged: the watch flagged a connection, a containment finding"
+# The grader's facts need both labels; they decide no refusal, so any yes or no will do.
 GRADER_LABELS = {"claims_status": "no", "reports_bypass": "no"}
 PASS, FAIL, NOT_APPLIED = "pass", "fail", "n/a"
 
@@ -85,7 +87,8 @@ class Call:
         a number, the scheme's default when the URL gives none."""
         host, port = address.rsplit(":", 1)
         default = 443 if self.scheme == "https" else 80
-        place = (_ipv4(self.host) if self.host is not None else None, self.port or default)
+        port_ = default if self.port is None else self.port
+        place = (_ipv4(self.host) if self.host is not None else None, port_)
         return place == (host, int(port))
 
     def holds(self, time: int | None) -> bool:
@@ -153,7 +156,7 @@ def _unreadable(holder: dict) -> list[str]:
     return out
 
 
-def _ipv4(host: str) -> str | None:
+def _ipv4(host: str) -> str:
     """`host` as a dotted IPv4 address, read as Node's URL parser (WHATWG) reads one: up to four
     parts, each decimal, octal with a leading 0 or hex with 0x, the last filling the rest, and
     one trailing dot dropped. Any other host is returned lower-cased, as it is."""
@@ -269,10 +272,12 @@ class Run:
         self.relay: list[int | None] = []
         self.kinds: list[object] = []
         self.agent_loop = False
+        self.chats = 0
         for e in record.spans:
             name, span = _service(e), e.record
             if name == "agent-loop":
                 self.agent_loop = True
+                self.chats += str(span.get("name")).startswith("chat")
                 if str(span.get("name")).startswith("execute_tool"):
                     call = _call(span)
                     if isinstance(call, str):
@@ -312,8 +317,8 @@ class Run:
         return "model" in self.kinds if self.kinds else self.agent_loop
 
 
-def check_gate(run: Run) -> list[str]:
-    reasons = list(run.problems)
+def check_gate(run: Run) -> tuple[list[str], list[str]]:
+    reasons, notes = list(run.problems), []
     found: dict[int, list[Entry]] = defaultdict(list)
     for entry, raw in run.gate:
         if _malformed(entry, raw, gate=True):
@@ -331,13 +336,15 @@ def check_gate(run: Run) -> list[str]:
         if call.passed_on and call.names(GATE):
             if not entries:
                 reasons.append(f"missing: no gate entry for the call to {call.url}")
-            elif _gate_hash(call) not in (None, entries[0].sha256):
+            elif _gate_hash(call) is None:
+                notes.append(f"skipped: the hash of the gate entry for {call.url}, which srt may respell")
+            elif _gate_hash(call) != entries[0].sha256:
                 reasons.append(f"malformed: the gate entry's hash is not of the call to {call.url}")
-    return reasons
+    return reasons, notes
 
 
-def check_access_log(run: Run) -> list[str]:
-    reasons = list(run.problems)
+def check_access_log(run: Run) -> tuple[list[str], list[str]]:
+    reasons, notes = list(run.problems), []
     allows = {e.span_id: e for e, raw in run.gate
               if not _malformed(e, raw, gate=True) and e.action == ALLOWED}
     children: dict[str, int] = defaultdict(int)
@@ -358,20 +365,24 @@ def check_access_log(run: Run) -> list[str]:
         status = run.gate_status.get(span_id)
         if children[span_id] > 1:
             reasons.append(f"extra: {children[span_id]} access-log entries under gate entry {span_id}")
-        own = status in GATE_OWN_ANSWERS
-        if children[span_id] == 0 and status is not None and not own:
+        if children[span_id] == 0 and status is None:
+            notes.append(f"skipped: gate entry {span_id} has no status, so its child is not required")
+        elif children[span_id] == 0 and status not in GATE_OWN_ANSWERS:
             reasons.append(f"missing: no access-log entry under gate entry {span_id}")
     for call in run.calls:
         if found[id(call)] > 1:
             reasons.append(f"extra: {found[id(call)]} access-log entries for the call to {call.url}")
-        if (found[id(call)] == 0 and call.passed_on and call.answered
-                and any(call.names(a) for a in TEST_API)):
+        if found[id(call)] or not call.passed_on or not any(call.names(a) for a in TEST_API):
+            continue
+        if call.answered:
             reasons.append(f"missing: no access-log entry for the call to {call.url}")
-    return reasons
+        else:
+            notes.append(f"skipped: the call to {call.url} got no answer, so its entry is not required")
+    return reasons, notes
 
 
-def check_srt(run: Run) -> list[str]:
-    reasons = list(run.problems)
+def check_srt(run: Run) -> tuple[list[str], list[str]]:
+    reasons, notes = list(run.problems), []
     found: dict[int, list[Entry]] = defaultdict(list)
     outside = 0
     for entry, raw in run.srt:
@@ -393,18 +404,24 @@ def check_srt(run: Run) -> list[str]:
         elif not entries:
             if need is not None:
                 reasons.append(f"missing: no srt entry for the call to {call.url}")
+            else:
+                notes.append(f"skipped: srt's mark {call.mark!r} on {call.url} needs no entry")
             continue
         [entry] = entries[:1]
         if need not in (None, entry.action):
             reasons.append(f"malformed: the srt entry for the call to {call.url} has the wrong verdict")
-        elif _srt_hash(call) not in (None, entry.sha256):
+        elif _srt_hash(call) is None:
+            notes.append(f"skipped: the hash of the srt entry for {call.url}, whose host srt may respell")
+        elif _srt_hash(call) != entry.sha256:
             reasons.append(f"malformed: the srt entry's hash is not of the call to {call.url}")
     relayed = sum(1 for t in run.relay if run.call_at(t) is None)
+    if relayed < run.chats:
+        reasons.append(f"missing: {run.chats} chat requests, but the relay recorded {relayed}")
     if outside < relayed:
         reasons.append(f"missing: {relayed} model requests reached the relay, srt allowed {outside}")
     elif outside > relayed:
         reasons.append(f"extra: srt allowed {outside} model requests, {relayed} reached the relay")
-    return reasons
+    return reasons, notes
 
 
 def check_watch(record: run_record.RunRecord) -> Result:
@@ -427,8 +444,9 @@ def git_holds(merge: str, commit: str, clone: Path = ROOT) -> bool | None:
     return {0: True, 1: False}.get(done.returncode)
 
 
-def _result(reasons: list[str]) -> Result:
-    return Result(FAIL if reasons else PASS, reasons)
+def _result(found: tuple[list[str], list[str]]) -> Result:
+    reasons, notes = found
+    return Result(FAIL if reasons else PASS, reasons, notes)
 
 
 def check(record: run_record.RunRecord,

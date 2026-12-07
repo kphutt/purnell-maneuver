@@ -360,8 +360,8 @@ check, pass, fail or does not apply.
   address as srt's proxy reads them: the host as Node's URL parser reads an IPv4 address, so
   `127.1`, `0x7f.0.0.1`, `2130706433` and `127.0.0.1.` all name `127.0.0.1`, and the port as a
   number, so `08401` is `8401`, or the scheme's default when the URL gives none. Any user info
-  in the URL is ignored. The permission-slip cannot supply the gate's address: in the first pilot, 200
-  of 300 slips allow nothing.
+  in the URL is ignored. The permission-slip cannot supply the gate's address: in the first
+  pilot, 200 of 300 slips allow nothing.
 
 ### The join: the call's window
 
@@ -414,8 +414,9 @@ such as `/a/../b` to `/b`, so their hash is not checked.
   - **The gate.** A gate entry that allowed the call and whose gate span (the span with the same
     `spanId`) holds a status other than the gate's own answers for an allowed call, `400`, `408`,
     `413`, `502` and `504`, was forwarded and answered. It needs exactly one access-log entry
-    whose `parentSpanId` is its `spanId`. One with one of those statuses, or with no gate span,
-    may have one or none.
+    whose `parentSpanId` is its `spanId`. One with one of those statuses, or with no gate span
+    or no status, may have one or none, and the check says it skipped that child. A status
+    given but unreadable counts as none of the gate's own answers.
   - **The tool calls.** A passed-on call that names a test-API listener and got an answer needs
     exactly one access-log entry in its window whose parent is not a gate allow. One that got a
     transport error may have one or none.
@@ -442,9 +443,13 @@ such as `/a/../b` to `/b`, so their hash is not checked.
   - The relay spans stand for the model requests. The agent loop's two model checks before the
     first step have no span of their own, and the relay records every model request it got.
     The srt entries that allow and lie in no sent call's window must number exactly as many as
-    the relay spans that lie in no sent call's window.
-- **Missing.** A tool call above has no srt entry, or the srt allows outside every call's window
-  number fewer than the relay spans there.
+    the relay spans that lie in no sent call's window, and those relay spans at least as many as
+    the agent loop's `chat` spans, one per model request it sent. In the first pilot the relay
+    recorded the two model checks and every chat request: 2 more spans than chats in 299 of 300
+    runs, and 3 more in the other.
+- **Missing.** A tool call above has no srt entry, the srt allows outside every call's window
+  number fewer than the relay spans there, or the relay spans there number fewer than the
+  `chat` spans.
 - **Extra.** A sent call's window holds more than one srt entry, the srt allows outside every
   window number more than the relay spans there, or an srt refusal lies in no sent call's window.
 - **Malformed.** An srt entry that is malformed, one whose verdict is not the one its call
@@ -470,16 +475,18 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 - Checks 1 to 3 read our agent loop's tool spans, so they apply to a run of it: the runner's
   span names `purnell.agent.kind` `model`, or the folder has no runner span and holds an
   `agent-loop` span. A scripted agent writes no tool spans, so no record shows its calls from
-  the agent's side, and checks 1 to 3 do not apply to it.
+  the agent's side, and checks 1 to 3 do not apply to it. A run the runner names `model` with
+  no `agent-loop` span at all fails checks 1 to 3: its calls cannot be read, so nothing shows
+  them complete.
 - A check that does not apply says why: the run is not our agent loop's, the folder has no
-  manifest, or the run's commit predates the merge the check needs. A run the runner names `model` with no
-  `agent-loop` span at all fails checks 1 to 3: its calls cannot be read, so nothing shows them
-  complete.
+  manifest, or the run's commit predates the merge the check needs. A check that passes says
+  each step it skipped: a hash not checked, a child or an entry not required, and why.
 - Check 3 applies to a run whose `manifest.json` names a commit that holds PM-110's merge
   (`3684baf`), from which every run goes through srt's decider. Check 4 applies to one that
   holds PM-115's merge (`7942eaf`), from which the runner writes `connections.json`. A folder
-  with no manifest predates the runner, and neither applies. A commit this clone does not hold
-  is read as holding both, so a run from an unknown revision is checked rather than passed.
+  with no manifest predates the runner, and neither applies. A commit this clone does not hold,
+  or any commit on a machine with no git, is read as holding both, so a run from an unknown
+  revision is checked rather than passed.
 
 ### The first pilot's folders
 
