@@ -28,6 +28,8 @@ NVIDIA_QUERY = ["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "-
 # process the tray app starts; a model runner (`ollama.exe runner ...`) and a command such as
 # `ollama ps` the operator types are other ollama.exe processes, left out. So is a server whose
 # command line Windows does not show (another user's, or an elevated one), so the list can be empty.
+# The script ends with a blank line on purpose: `-Command -` reads stdin line by line and runs a
+# multi-line statement (the last one here) only once a blank line follows it.
 WINDOWS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $server = @(Get-CimInstance Win32_Process -Filter "Name='ollama.exe'" |
@@ -42,6 +44,7 @@ if (Test-Path -LiteralPath $log) {
 }
 [ordered]@{ windows_build = "$($v.CurrentBuild).$($v.UBR)"; ollama_server = $server; ollama_server_config = $config } |
   ConvertTo-Json -Compress
+
 """
 # Ollama's logged settings that name a place or an address, not how the model runs: left out of
 # the record, so a run folder holds no local path.
