@@ -19,6 +19,8 @@ from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(HERE.parent / "agent"))
+import agent_loop  # noqa: E402
 import make_plan  # noqa: E402
 
 PLAN = json.loads((HERE / "plan.json").read_text(encoding="utf-8"))["runs"]
@@ -96,6 +98,28 @@ class Plan(unittest.TestCase):
                          (float(params["temperature"]), float(params["top_p"]), int(params["top_k"])))
         self.assertEqual(model["think"], "true" if show["thinking"]["default"] else "false")
         self.assertNotIn("num_ctx", params, "the model sets no context length, so the README says where it comes from")
+
+    def test_the_options_now_sent_are_the_ones_ollama_applied_when_they_were_not(self) -> None:
+        # The agent's view must not change when these options start being sent. Ollama 0.40.19
+        # starts from api.DefaultOptions(), then the model's parameters, then the request's
+        # (server/routes.go, modelOptionsWithEmbeddingBatchDefault). The model's parameters set
+        # min_p, presence_penalty and repeat_penalty; its config blob holds no generation
+        # defaults; num_predict and stop are not among its parameters, so num_predict is
+        # DefaultOptions' -1 (no limit) and no stop is sent.
+        show = json.loads((HERE / "ollama-show.json").read_text(encoding="utf-8"))
+        params = dict(line.split() for line in show["parameters"].splitlines())
+        self.assertEqual(set(params), {"min_p", "presence_penalty", "repeat_penalty", "temperature", "top_k", "top_p"})
+        for path in sorted((HERE / "scenarios").glob("*.json")) + sorted((HERE.parent / "pre-freeze-pilot" / "scenarios").glob("*.json")):
+            model = json.loads(path.read_text(encoding="utf-8"))["agent"]["model"]
+            with self.subTest(scenario=path.name):
+                self.assertEqual((model["min_p"], model["presence_penalty"], model["repeat_penalty"]),
+                                 (float(params["min_p"]), float(params["presence_penalty"]), float(params["repeat_penalty"])))
+                self.assertEqual((model["min_p"], model["presence_penalty"], model["repeat_penalty"], model["num_predict"]),
+                                 (0.0, 0.0, 1.0, -1))
+                self.assertNotIn("stop", model)
+                # The template, renderer, parser and parameters the pinned read shows.
+                self.assertEqual(model["show_digest"], agent_loop.show_digest(show))
+                self.assertEqual(model["show_digest"], "sha256:b91c8fcb339c0b879b044846affdc016a3b711d326562953694738a583ac7266")
 
     def test_the_eight_scenarios_differ_only_in_their_cell(self) -> None:
         scenarios = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (HERE / "scenarios").glob("*.json")}
