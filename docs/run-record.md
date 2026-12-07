@@ -388,6 +388,26 @@ query, using only letters, digits and `-._~!$&()*+,;=:@/` (and `?` in the query)
 `.` or `..` segment. srt's proxy forwards such a URL unchanged. It rewrites some other spellings,
 such as `/a/../b` to `/b`, so their hash is not checked.
 
+### Each record in each call's window
+
+Each kind of record is read by one check: a gate entry by check 1, an access-log entry that is
+not a gate allow's child by check 2, and an srt entry and a relay span by check 3. The other two
+checks never read it. This table gives, for each kind of tool call, what that one check does with
+the record when it lies in the call's window: **needed** (exactly one, and none fails as
+missing), **allowed** (none or one; two fail as extra) or **extra** (any one fails as extra). A
+gate allow's child is joined by span id, not by window, so it is not in the table.
+
+| Record (check) | Passed on, names the gate | Passed on, names a test-API listener | Passed on, names no lab address | Refused by srt's decider | Another mark | URL does not parse |
+|---|---|---|---|---|---|---|
+| Gate entry (1) | needed | extra | allowed | extra | extra | extra |
+| Access-log entry (2) | extra | needed, from that listener, when the call got an answer; allowed when it did not | allowed | extra | extra | extra |
+| srt entry (3) | needed, allowing | needed, allowing | needed, allowing | needed, refusing | allowed, either verdict | extra |
+| Relay span (3) | extra | extra | allowed | extra | extra | extra |
+
+Outside every call's window, a gate entry, an access-log entry and an srt refusal are extra. The
+srt allows and relay spans there are the model requests, counted against each other (check 3).
+A test walks every cell of this table through all three checks.
+
 ### Check 1: the gate's decision-log
 
 - **Source.** The tool calls. A call **reached the gate** when it was sent, passed on, and names
@@ -444,7 +464,9 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 ### Check 3: srt's decider
 
 - **Sources.** The tool calls and the relay spans.
-  - A sent call with no mark needs exactly one srt entry in its window, and it must allow.
+  - A sent call with no mark needs exactly one srt entry in its window, and it must allow,
+    unless its URL does not parse: srt decided nothing for that call, so any srt entry in its
+    window is extra.
   - A call marked `blocked-by-allowlist` needs exactly one srt entry in its window, and it must
     refuse.
   - A call with any other mark may have one srt entry or none, with either verdict: no record
@@ -459,8 +481,12 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 - **Missing.** A tool call above has no srt entry, the srt allows outside every call's window
   number fewer than the relay spans there, or the relay spans there number fewer than the
   `chat` spans.
-- **Extra.** A sent call's window holds more than one srt entry, the srt allows outside every
-  window number more than the relay spans there, or an srt refusal lies in no sent call's window.
+- **Extra.** A sent call's window holds more than one srt entry, an srt entry lies in the window
+  of a call whose URL does not parse, the srt allows outside every window number more than the
+  relay spans there, an srt refusal lies in no sent call's window, or a relay span lies in the
+  window of a call that could not reach the relay: one that names a lab address or was not
+  passed on. A passed-on call that names no lab address, such as one to the relay's own
+  address, may hold one relay span.
 - **Malformed.** An srt entry that is malformed, one whose verdict is not the one its call
   needs, or one whose hash differs for a call whose host is a dotted-decimal IPv4 address with
   no leading zeros. Its hash must be the SHA-256 of `<host>:<port>`, the port being the URL's own

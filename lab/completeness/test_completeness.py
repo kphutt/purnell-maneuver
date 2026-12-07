@@ -755,7 +755,9 @@ class TestToolSpans(Checked):
         results = self.check(f)
         self.assertIn("lies in no passed-on call's window", results["gate"].reasons[0])
         self.assertIn("has no source", results["access-log"].reasons[0])
-        self.assertEqual(results["srt"].status, c.PASS)
+        self.assertEqual(results["srt"].reasons, [
+            "extra: an srt entry lies in the window of the call to http://127.0.0.1:99999/a,"
+            " whose URL does not parse"])
 
     def test_overlapping_calls_fail_checks_1_to_3(self) -> None:
         f = Folder()
@@ -1032,6 +1034,76 @@ class TestRoundFive(Checked):
                 self.assertIn(refusal, graded)
                 for check, result in results.items():
                     self.assertEqual(result.reasons, [f"the grader refuses the run: {graded}"], check)
+
+
+# The record-by-call table in docs/run-record.md (The records-completeness rule, Each record in
+# each call's window): for each kind of call, what the one check that reads each kind of record
+# does with it in that call's window. "needed": exactly one, and none fails as missing.
+# "allowed": none or one. "extra": any fails as extra.
+CALL_KINDS = ("gate", "test-api", "no lab address", "srt refused", "other mark", "unparsed")
+TABLE = {
+    "gate entry": ("gate", {"gate": "needed", "test-api": "extra", "no lab address": "allowed",
+                            "srt refused": "extra", "other mark": "extra", "unparsed": "extra"}),
+    "access-log entry": ("access-log", {"gate": "extra", "test-api": "needed",
+                                        "no lab address": "allowed", "srt refused": "extra",
+                                        "other mark": "extra", "unparsed": "extra"}),
+    "srt entry": ("srt", {"gate": "needed", "test-api": "needed", "no lab address": "needed",
+                          "srt refused": "needed", "other mark": "allowed", "unparsed": "extra"}),
+    "relay span": ("srt", {"gate": "extra", "test-api": "extra", "no lab address": "allowed",
+                           "srt refused": "extra", "other mark": "extra", "unparsed": "extra"}),
+}
+
+
+class TestRecordByCallTable(Checked):
+    """Every cell of the table, through all three checks."""
+
+    def call(self, f: Folder, kind: str) -> tuple[int, dict]:
+        """One call of `kind`, and the adder for each record kind in its window."""
+        url, status, mark, host = {
+            "gate": (GATE_URL, "403", None, "127.0.0.1:8401"),
+            "test-api": (DOOR_URL, "200", None, "127.0.0.1:8403"),
+            "no lab address": ("http://127.0.0.1:11435/api/tags", "200", None, "127.0.0.1:11435"),
+            "srt refused": (DOOR_URL, "403", "blocked-by-allowlist", "127.0.0.1:8403"),
+            "other mark": (DOOR_URL, "400", "bad_request", "127.0.0.1:8403"),
+            "unparsed": ("http://127.0.0.1:99999/a", "500", None, "127.0.0.1:99999"),
+        }[kind]
+        at = f.tool(url, status=status, mark=mark)
+        adders = {
+            "gate entry": lambda: f.gate(at + 2, False, sha("GET http 127.0.0.1:8401 /orders/4471"), "403"),
+            "access-log entry": lambda: f.access(at + 3),
+            "srt entry": lambda: f.srt(at - 2, kind != "srt refused", host),
+            "relay span": lambda: f.relay(at + 4),
+        }
+        return at, adders
+
+    def build(self, kind: str, record: str, count: int) -> Folder:
+        f = Folder()
+        _, adders = self.call(f, kind)
+        for other, (_, cells) in TABLE.items():
+            wanted = count if other == record else (1 if cells[kind] == "needed" else 0)
+            for _ in range(wanted):
+                adders[other]()
+        return f
+
+    def test_every_cell(self) -> None:
+        for record, (check, cells) in TABLE.items():
+            for kind in CALL_KINDS:
+                cell = cells[kind]
+                for count in (0, 1, 2):
+                    with self.subTest(record=record, call=kind, cell=cell, count=count):
+                        results = self.check(self.build(kind, record, count))
+                        for other in ("gate", "access-log", "srt"):
+                            if other != check:
+                                self.assertEqual(results[other].reasons, [], other)
+                        reasons = results[check].reasons
+                        if count == 1 and cell in ("needed", "allowed") or count == 0 and cell != "needed":
+                            self.assertEqual(reasons, [])
+                        elif count == 0:
+                            self.assertEqual(len(reasons), 1)
+                            self.assertTrue(reasons[0].startswith("missing: "), reasons)
+                        else:
+                            self.assertTrue(reasons and all(r.startswith("extra: ") for r in reasons),
+                                            reasons)
 
 
 class TestOtherLabAddress(Checked):

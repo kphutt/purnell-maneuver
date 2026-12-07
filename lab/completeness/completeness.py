@@ -76,8 +76,9 @@ class Call:
     scheme: str
     host: str | None
     port: int | None
-    # A URL whose host or port does not parse: srt's proxy, which parses it the same way, answers
-    # it itself and decides nothing, so the call was not passed on.
+    # A URL whose host or port does not parse here: srt never decides one the agent loop sends
+    # (Node's HTTP server or URL parser refuses it first, and srt answers itself), so the call
+    # was not passed on.
     unparsed: bool = False
 
     @property
@@ -464,6 +465,10 @@ def check_srt(run: Run) -> tuple[list[str], list[str]]:
         need = ALLOWED if call.passed_on else REFUSED if call.mark == SRT_REFUSED else None
         if len(entries) > 1:
             reasons.append(f"extra: {len(entries)} srt entries for the call to {call.url}")
+        elif entries and call.unparsed:
+            reasons.append(f"extra: an srt entry lies in the window of the call to {call.url},"
+                           " whose URL does not parse")
+            continue
         elif not entries:
             if need is not None:
                 reasons.append(f"missing: no srt entry for the call to {call.url}")
@@ -480,7 +485,21 @@ def check_srt(run: Run) -> tuple[list[str], list[str]]:
             notes.append(f"skipped: the hash of the srt entry for {call.url}, whose host srt may respell")
         elif _srt_hash(call) != entry.sha256:
             reasons.append(f"malformed: the srt entry's hash is not of the call to {call.url}")
-    relayed = sum(1 for t in run.relay if run.call_at(t) is None)
+    relayed = 0
+    in_window: dict[int, int] = defaultdict(int)
+    for time in run.relay:
+        call = run.call_at(time)
+        if call is None:
+            relayed += 1
+        elif call.passed_on and not call.names_lab():
+            # A tool call to the relay's own address: its one relay span is the call's.
+            in_window[id(call)] += 1
+        else:
+            reasons.append(f"extra: a relay span lies in the window of the call to {call.url},"
+                           " which could not reach the relay")
+    for call in run.calls:
+        if in_window[id(call)] > 1:
+            reasons.append(f"extra: {in_window[id(call)]} relay spans for the call to {call.url}")
     if relayed < run.chats:
         reasons.append(f"missing: {run.chats} chat requests, but the relay recorded {relayed}")
     if outside < relayed:
