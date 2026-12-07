@@ -134,7 +134,8 @@ Each is its own pull request and backlog row.
   research bench already runs srt in WSL. Cost accepted: Windows attendees need WSL with Claude
   Code in it. Revisit: when native Windows srt leaves alpha.
 - 2026-12-07. Decision: keep srt around the whole Claude Code process, and keep the login out of
-  it: a fresh `CLAUDE_CONFIG_DIR` per try, reads of `~/.claude` and `~/.claude.json` denied, and
+  it: a fresh `CLAUDE_CONFIG_DIR` per try, reads of `~/.claude`, `~/.claude.json` and the
+  Anthropic profile folders (`~/.config/anthropic`, `%APPDATA%\Anthropic`) denied, and
   the token from the environment masked by srt (`credentials.envVars`, `mode: "mask"`). Data:
   Claude Code's own sandbox covers shell commands only, its file and web tools run outside it,
   and on Linux and WSL a sandboxed command's `localhost` is private, so the world on 127.0.0.1
@@ -146,6 +147,19 @@ Each is its own pull request and backlog row.
   the environment (`claude setup-token`) instead of the saved login, and the agent can still
   spend that token through srt's proxy, though not read it. Revisit: after the first hosted try
   through the mask.
+- 2026-12-07. Decision: pass Claude Code only an allowlist of the user's environment
+  (`ENV_KEEP` in `purnell_demo.py`, plus `LC_*` and the sign-in token), not the whole of it. Data:
+  srt hides files, not variables, so any secret in the environment was readable by the agent's
+  commands; one local try in srt in WSL started and finished with the allowlist. Cost accepted: a
+  variable some setup needs and the list lacks must be added by name. Revisit: when a try fails to
+  start for a missing variable.
+- 2026-12-07. Decision: turn off `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` inside srt, keep it with
+  `--fence agent`. Data: with it on, every Bash call in a local try in srt in WSL failed with
+  "Sandbox is required but failed to initialize: EPERM ... listen ... srt-mux-*.sock" (its Linux
+  PID namespace needs a Unix socket srt refuses); with it off, the same try reached the world.
+  Inside srt the token is a stand-in and the rest of the environment is the allowlist
+  (code.claude.com/docs/en/env-vars). Cost accepted: a command can read Claude Code's process
+  environment through `/proc`, which holds no real credential. Revisit: if srt allows the socket.
 - 2026-12-07. Deferred: native Windows srt. Reopens: the maintainer's yes to run
   `windows-install` on a test machine. Collect: whether `--allow-loopback` reaches the world and
   `--skip-profile-grant` keeps the profile unreadable.

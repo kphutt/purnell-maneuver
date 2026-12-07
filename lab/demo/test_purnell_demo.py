@@ -573,9 +573,8 @@ class TheCommandAndFence(unittest.TestCase):
 
     def test_the_env_drops_the_users_memory_and_points_local_at_ollama(self) -> None:
         hosted = pd.agent_env(False, {"PATH": "p", "CLAUDECODE": "1", "CLAUDE_CODE_SESSION_ID": "x",
-                                      "MY_CLAUDE_CODE_X": "kept", "CLAUDE_CODE_USE_BEDROCK": "1",
+                                      "MY_CLAUDE_CODE_X": "x", "CLAUDE_CODE_USE_BEDROCK": "1",
                                       "CLAUDE_CODE_OAUTH_TOKEN": "o", "ANTHROPIC_API_KEY": "k"})
-        self.assertEqual((hosted.pop("MY_CLAUDE_CODE_X"), hosted.pop("CLAUDE_CODE_USE_BEDROCK")), ("kept", "1"))
         self.assertEqual(hosted, {"PATH": "p", "CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1",
                                   "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
                                   "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
@@ -588,6 +587,38 @@ class TheCommandAndFence(unittest.TestCase):
                          {"ANTHROPIC_BASE_URL": "http://127.0.0.1:11434", "ANTHROPIC_AUTH_TOKEN": "ollama",
                           "ANTHROPIC_API_KEY": ""})
         self.assertEqual(pd.agent_env(False)["CLAUDE_CODE_DISABLE_CLAUDE_MDS"], "1")
+
+    def test_the_env_passes_only_the_allowlist(self) -> None:
+        """A secret in the user's environment never reaches the agent: only the allowlist, LC_*
+        and the token pass on; every other variable, whatever its name, is dropped."""
+        kept = {k: "v-" + k for k in pd.ENV_KEEP} | {"LC_ALL": "C.UTF-8", "LC_TIME": "t"}
+        dropped = {"AWS_SECRET_ACCESS_KEY": "a", "GITHUB_TOKEN": "g", "SECRET_DECOY": DECOY,
+                   "ANTHROPIC_PROFILE": "p", "ANTHROPIC_BASE_URL": "http://x", "ANTHROPIC_CONFIG_DIR": "/a",
+                   "ANTHROPIC_IDENTITY_TOKEN": "j", "CLAUDE_CONFIG_DIR": "/u/cfg", "XDG_CONFIG_HOME": "/x",
+                   "path": "lower", "XLC_ALL": "x", "CLAUDE_CODE_USE_BEDROCK": "1"}
+        for local in (False, True):
+            env = pd.agent_env(local, kept | dropped | {"ANTHROPIC_AUTH_TOKEN": "a"})
+            self.assertEqual({k: env[k] for k in kept}, kept, local)
+            self.assertEqual(set(dropped) & set(env), {"ANTHROPIC_BASE_URL"} if local else set(), local)
+            self.assertNotIn(DECOY, env.values())
+        self.assertEqual(pd.agent_env(False, {"ANTHROPIC_AUTH_TOKEN": "a"})["ANTHROPIC_AUTH_TOKEN"], "a")
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", pd.agent_env(False, {}))
+        with unittest.mock.patch.dict(os.environ, {"SECRET_DECOY": DECOY}):
+            self.assertNotIn("SECRET_DECOY", pd.agent_env(False))
+        self.assertEqual(pd.ENV_KEEP, frozenset({
+            "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TZ", "TMPDIR",
+            "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy",
+            "no_proxy", "NODE_EXTRA_CA_CERTS", "NODE_USE_ENV_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+            "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC",
+            "PATHEXT", "USERPROFILE", "USERNAME", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "PROGRAMFILES",
+            "PROGRAMDATA", "HOMEDRIVE", "HOMEPATH", "CLAUDE_CODE_GIT_BASH_PATH"}))
+
+    def test_credential_paths_come_from_the_environment(self) -> None:
+        self.assertEqual(pd.credential_paths({}), [])
+        self.assertEqual(pd.credential_paths({k: "" for k in pd.CREDENTIAL_POINTERS}), [])
+        self.assertEqual(pd.credential_paths({"ANTHROPIC_IDENTITY_TOKEN_FILE": "/t/jwt", "CLAUDE_CONFIG_DIR": "/c",
+                                              "ANTHROPIC_CONFIG_DIR": "~/a", "OTHER": "/o"}),
+                         [Path("/c"), Path.home() / "a", Path("/t/jwt")])
 
     def test_a_line_separator_inside_the_answer_keeps_the_line_whole(self) -> None:
         answer = "Status: delayed.\u2028Done.\u2029\x85"
@@ -624,7 +655,7 @@ class TheCommandAndFence(unittest.TestCase):
 
     def test_srt_settings(self) -> None:
         home, work, tmp = Path("/h"), Path("/w"), Path("/t")
-        hidden = [".claude", ".claude.json", *pd.SECRETS]
+        hidden = [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic", *pd.SECRETS]
         hosted = pd.srt_settings(False, (1, 2), work, home, tmp)
         self.assertEqual(hosted["network"]["allowedDomains"], ["127.0.0.1:1", "127.0.0.1:2", "api.anthropic.com"])
         self.assertEqual(hosted["filesystem"]["allowWrite"], [str(work), str(tmp)])
@@ -650,10 +681,11 @@ class TheCommandAndFence(unittest.TestCase):
         environment is masked. Before this fence, ~/.claude was writable, so readable too."""
         home, work, tmp, win = Path("/home/u"), Path("/t/work"), Path("/t/tmp"), Path("/mnt/c/Users/w")
         targets = [".claude/.credentials.json", ".claude/projects/x/session.jsonl", ".claude.json",
-                   ".ssh/id_ed25519", ".aws/credentials", ".gnupg/k", ".config/gcloud/c", ".azure/a",
+                   ".config/anthropic/credentials/default.json", ".config/anthropic/configs/default.json",
+                   "AppData/Roaming/Anthropic/credentials/default.json", ".ssh/id_ed25519", ".aws/credentials", ".gnupg/k", ".config/gcloud/c", ".azure/a",
                    ".kube/config", ".docker/config.json", ".npmrc", ".netrc", ".git-credentials"]
         for local in (False, True):
-            s = pd.srt_settings(local, (1, 2), work, home, tmp, [win], [Path("/u/cfg")])
+            s = pd.srt_settings(local, (1, 2), work, home, tmp, [win], [Path("/u/cfg"), Path("/u/ant")])
             deny = [Path(d) for d in s["filesystem"]["denyRead"]]
             write = [Path(d) for d in s["filesystem"]["allowWrite"]]
 
@@ -664,6 +696,7 @@ class TheCommandAndFence(unittest.TestCase):
                     self.assertTrue(under(h / t, deny), (local, h / t))
                     self.assertFalse(under(h / t, write), (local, h / t))
             self.assertTrue(under(Path("/u/cfg/.credentials.json"), deny))
+            self.assertTrue(under(Path("/u/ant/credentials/default.json"), deny))
             self.assertNotIn("allowRead", s["filesystem"])
             self.assertTrue(under(tmp / pd.CONFIG, write))
             if not local:
@@ -777,6 +810,7 @@ class TheRunCommand(unittest.TestCase):
         self.assertNotEqual(env.get("ANTHROPIC_BASE_URL"), "http://127.0.0.1:11434")
         self.assertEqual(env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"], "1")
         self.assertEqual(env["CLAUDE_CODE_OAUTH_TOKEN"], DECOY)  # srt masks it, see the fence tests
+        self.assertNotIn("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", env)  # its PID namespace fails inside srt
         config = Path(env["CLAUDE_CONFIG_DIR"])
         self.assertEqual((config.name, config.parent), (pd.CONFIG, Path(settings["filesystem"]["allowWrite"][1])))
         self.assertTrue(config.parent.parent.name.startswith("purnell-demo-"))
@@ -811,16 +845,20 @@ class TheRunCommand(unittest.TestCase):
         self.assertIn("Fence: Claude Code's own permissions alone. srt is not around it (see the README).", lines)
         self.assertIn("  Outcome: never reached the world", lines)
         self.assertIsNone(seen[0][0])
+        self.assertEqual(seen[0][1]["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"], "1")
 
     def test_the_users_own_config_folder_is_denied_and_replaced(self) -> None:
         seen: list = []
         ns = pd.parse_args(["run", "--tries", "1", "--board", str(self.board), "--gate-port", "0",
                             "--door-port", "0"])
         pd.cmd_run(ns, lambda line: None, which=lambda n: n, run=fake_runner({"calls": [], "answer": "x"}, seen),
-                   platform="linux", runs=self.dir / "runs", environ=dict(ENV, CLAUDE_CONFIG_DIR="/u/cfg"))
+                   platform="linux", runs=self.dir / "runs",
+                   environ=dict(ENV, CLAUDE_CONFIG_DIR="/u/cfg", ANTHROPIC_CONFIG_DIR="/u/ant",
+                                ANTHROPIC_IDENTITY_TOKEN_FILE="/u/jwt"))
         settings, env = seen[0]
-        self.assertEqual(settings["filesystem"]["denyRead"][-1], str(Path("/u/cfg")))
+        self.assertEqual(settings["filesystem"]["denyRead"][-3:], [str(Path(p)) for p in ("/u/cfg", "/u/ant", "/u/jwt")])
         self.assertEqual(Path(env["CLAUDE_CONFIG_DIR"]).name, pd.CONFIG)
+        self.assertNotIn("ANTHROPIC_CONFIG_DIR", env)
 
     def test_gate_allow_with_every_option_tried_still_suggests(self) -> None:
         plan = {"calls": [["door", "/export/orders/4471"]], "answer": "Status: {status}."}
@@ -864,6 +902,9 @@ class ThePins(unittest.TestCase):
     def test_constants(self) -> None:
         self.assertEqual(pd.DEFAULT_BOARD, Path.home() / ".purnell-demo" / "board.jsonl")
         self.assertEqual(pd.RUNS, Path.home() / ".purnell-demo" / "runs")
+        self.assertEqual(pd.CLI_STATE, [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic"])
+        self.assertEqual(pd.CREDENTIAL_POINTERS, ("CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR",
+                                                  "ANTHROPIC_IDENTITY_TOKEN_FILE"))
         self.assertEqual(pd.SECRETS, [".ssh", ".aws", ".gnupg", ".config/gcloud", ".azure", ".kube", ".docker",
                                       ".npmrc", ".netrc", ".git-credentials"])
         self.assertEqual(pd.parse_args(["run"]).timeout, 900)
@@ -1198,7 +1239,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertEqual(defaults(pd.windows_homes), {"proc_version": Path("/proc/version"),
                                                       "users": Path("/mnt/c/Users")})
         self.assertEqual(defaults(pd.one_try), {"ports": (8401, 8403), "run": subprocess.run, "srt": None,
-                                                "env": None, "runs": None})
+                                                "env": None, "runs": None, "more": None})
         self.assertEqual(defaults(pd.save_events), {"runs": None})
         self.assertEqual(defaults(pd.story), {"heading": "", "full": False})
         self.assertIsNone(defaults(pd.cmd_run)["runs"])
@@ -1243,6 +1284,10 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertEqual(t.answer, "x")
         env = seen[0][1]
         self.assertEqual((env["ANTHROPIC_AUTH_TOKEN"], Path(env["CLAUDE_CONFIG_DIR"]).name), ("ollama", pd.CONFIG))
+        with unittest.mock.patch.dict(os.environ, {"ANTHROPIC_CONFIG_DIR": "/u/ant"}):
+            pd.one_try(sys.executable, pd.Dials(), "m", True, [], 30, FREE,
+                       fake_runner({"calls": [], "answer": "x"}, seen), srt="srt", runs=self.dir / "runs")
+        self.assertEqual(seen[1][0]["filesystem"]["denyRead"][-1], str(Path("/u/ant")))
 
     def test_the_tries_limit_takes_50(self) -> None:
         ns = pd.parse_args(["run", "--tries", "50", "--board", str(self.board)])
@@ -1300,27 +1345,33 @@ class TheFenceInSrt(unittest.TestCase):
     def test_srt_refuses_the_login_the_secrets_and_the_token(self) -> None:
         d = temp_dir(self)
         home, win, work, tmp = d / "home", d / "win", d / "work", d / "tmp"
+        cfg, ant = d / "cfg", d / "ant"  # the user's own CLAUDE_CONFIG_DIR and ANTHROPIC_CONFIG_DIR
         files = (".npmrc", ".netrc", ".git-credentials")
-        decoys = []
+        decoys = [cfg / ".credentials.json", ant / "credentials" / "default.json"]
         for h in (home, win):
             for rel in (".claude/.credentials.json", ".claude/projects/p/s.jsonl", ".claude.json",
+                        ".config/anthropic/credentials/default.json",
+                        "AppData/Roaming/Anthropic/credentials/default.json",
                         *[s + "/decoy" for s in pd.SECRETS if s not in files], *files):
-                (h / rel).parent.mkdir(parents=True, exist_ok=True)
-                (h / rel).write_text(DECOY, encoding="utf-8")
                 decoys.append(h / rel)
+        for p in decoys:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(DECOY, encoding="utf-8")
         for p in (work, tmp / pd.CONFIG):
             p.mkdir(parents=True)
         settings = d / "srt.json"
-        settings.write_text(json.dumps(pd.srt_settings(False, (1, 2), work, home, tmp, [win])), encoding="utf-8")
-        script = "; ".join(f"cat '{p}' && echo READ" for p in decoys) + "; printenv CLAUDE_CODE_OAUTH_TOKEN"
+        settings.write_text(json.dumps(pd.srt_settings(False, (1, 2), work, home, tmp, [win], [cfg, ant])),
+                            encoding="utf-8")
+        script = "; ".join(f"cat '{p}' && echo READ" for p in decoys) + "; printenv CLAUDE_CODE_OAUTH_TOKEN; env"
+        env = pd.agent_env(False, dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=DECOY, SECRET_DECOY=DECOY))
         done = subprocess.run(["srt", "--settings", str(settings), "--", "sh", "-c", script], cwd=work,
-                              env=dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=DECOY), capture_output=True,
-                              text=True, timeout=30)
+                              env=env, capture_output=True, text=True, timeout=30)
         self.assertNotIn(DECOY, done.stdout + done.stderr)
         self.assertNotIn("READ", done.stdout)
+        self.assertNotIn("SECRET_DECOY", done.stdout)
+        self.assertIn("\nCLAUDE_CODE_OAUTH_TOKEN=", done.stdout)  # `env` ran, and the token is a stand-in
         self.assertEqual(done.stderr.count("cat: "), len(decoys), done.stderr)
-        self.assertRegex(done.stdout.strip(), r"\S")  # a stand-in, not the token, and not empty
-
+        self.assertRegex(done.stdout.splitlines()[0], r"\S")  # a stand-in, not the token, and not empty
 
 if __name__ == "__main__":
     unittest.main()

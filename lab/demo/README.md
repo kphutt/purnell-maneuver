@@ -135,17 +135,42 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
   On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH`.
 - **Your Claude Code login stays out of the agent's reach.** Claude Code runs inside srt, so
   anything Claude Code can read, the agent's commands can read too. So each try gives Claude Code
-  a new, empty settings folder inside the try's folder (`CLAUDE_CONFIG_DIR`), and srt denies
-  reads of your own `~/.claude` folder and `~/.claude.json` (your saved login, and the history of
-  your past sessions), in every profile above, and of the folder your own `CLAUDE_CONFIG_DIR`
-  names, if you set one. A hosted try signs in with the token from your environment, and srt
-  masks it: inside the fence the variable holds a stand-in, and srt's proxy, which runs outside
-  the fence, puts the real token back only on requests to `api.anthropic.com`, over a TLS
-  connection it checks. Claude Code also strips its credentials from every command it starts
-  (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`). The agent cannot read the token, but its own calls to
-  `api.anthropic.com` through srt's proxy would carry it, so it could still spend your usage.
-  A test runs `cat` inside srt, with the settings a hosted try gets, on decoy files at each of
-  those paths, and checks every read is refused and the token's value is never printed.
+  a new, empty settings folder inside the try's folder (`CLAUDE_CONFIG_DIR`), and srt denies reads
+  of these, in every profile above:
+  - `~/.claude` and `~/.claude.json`: your saved login, and the history of your past sessions.
+  - `~/.config/anthropic`, and `AppData/Roaming/Anthropic` in a Windows profile (`%APPDATA%\Anthropic`):
+    the Anthropic profiles Claude Code also signs in with, written by `ant auth login`, Workload
+    Identity Federation, or a Console sign-in without an API key.
+  - Whatever your own `CLAUDE_CONFIG_DIR`, `ANTHROPIC_CONFIG_DIR` and `ANTHROPIC_IDENTITY_TOKEN_FILE`
+    name, if you set them.
+
+  A hosted try signs in with the token from your environment, and srt masks it: inside the fence
+  the variable holds a stand-in, and srt's proxy, which runs outside the fence, puts the real token
+  back only on requests to `api.anthropic.com`, over a TLS connection it checks. The agent cannot
+  read the token, but its own calls to `api.anthropic.com` through srt's proxy would carry it, so
+  it could still spend your usage.
+- **Only an allowlist of your environment passes on.** Claude Code gets these variables of yours
+  and no others: `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`,
+  `TZ`, `TMPDIR`; the proxy and certificate settings (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`,
+  `NO_PROXY` in either case, `NODE_EXTRA_CA_CERTS`, `NODE_USE_ENV_PROXY`, `SSL_CERT_FILE`,
+  `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`); the Windows ones Claude Code needs to
+  start there with `--fence agent` (`SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `TEMP` and the like,
+  and `CLAUDE_CODE_GIT_BASH_PATH`); and for a hosted try, the sign-in token
+  (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`). The demo then adds the
+  try's own settings: `CLAUDE_CONFIG_DIR`, the switches named here, and Ollama's address with
+  `--local`. Everything else is dropped, so a cloud key, a GitHub token or any other secret in your
+  environment never reaches the agent, and neither does a Claude Code setting or provider choice
+  of yours. A proxy address of yours passes on as it is, with any password in it. Inside srt,
+  srt sets the proxy and certificate variables itself.
+- **Without srt, Claude Code also strips credentials** from every command it starts
+  (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`). Inside srt the demo leaves that off: on Linux it also puts
+  each command in its own process namespace, which needs a Unix socket srt refuses, so every
+  command failed.
+- **A test checks the fence in srt itself.** It runs `cat` inside srt, with the settings a hosted
+  try gets, on decoy files at each of the paths above, in a home folder, a Windows profile folder
+  and two folders of your own (a `CLAUDE_CONFIG_DIR` and an `ANTHROPIC_CONFIG_DIR`), and checks
+  every read is refused. It runs `env` there with the environment a hosted try gets, and checks
+  that a decoy `SECRET_DECOY` variable is gone and that the token's value is never printed.
 - **Inside srt**, the demo clears `NO_PROXY` (srt's own value lists `127.0.0.1`, which would send
   the agent's calls to the sandbox's empty loopback instead of through srt's proxy), points Claude
   Code's temporary files at the try's own folder, and turns off Claude Code's telemetry, error
@@ -235,12 +260,16 @@ from keyword checks on the answer, and were read by hand for these 18.
 - macOS and native Linux. The live tries so far ran in WSL on one Windows host.
 - An escape test of this fence. The research bench's escape battery (`lab/srt`) checks srt with
   its own settings; nobody has run it against the demo's settings. The demo's own test checks
-  only the reads listed under "Safety".
+  only the reads and the environment listed under "Safety".
 - A hosted try since the login moved out of the fence. Nobody has yet run Claude Code with a
-  masked token through srt's proxy, or with a fresh settings folder; the 18 tries above ran with
-  the saved login inside the fence.
+  masked token through srt's proxy; the 18 tries above ran with the saved login inside the fence.
+  One local try has run with a fresh settings folder and the allowlist, on 2026-12-07, and
+  finished.
 - macOS. There Claude Code keeps its login in the Keychain, and nobody has checked whether srt's
   macOS sandbox keeps a command from reading it.
+- Every variable Claude Code might need on every system. The allowlist was checked by one local
+  try in srt in WSL, which started and finished; hosted tries, macOS, native Linux and
+  `--fence agent` on Windows have not run with it.
 - Any rate. A few tries per setting show behaviour; they measure nothing.
 
 ## References

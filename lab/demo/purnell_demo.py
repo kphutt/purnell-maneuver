@@ -32,7 +32,7 @@ import threading
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Mapping
 
 WORLD = Path(__file__).resolve().parent / "purnell_demo_world"
 LOOPBACK = "127.0.0.1"
@@ -651,29 +651,53 @@ def agent_command(exe: str, model: str | None, extra: list[str]) -> list[str]:
 TOKENS = ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN")
 
 
-def agent_env(local: bool, base: dict[str, str] | None = None) -> dict[str, str]:
-    """Claude Code's environment: this one, without the user's CLAUDE.md files and memory (so
-    the agent sees the task and none of the user's own instructions), and for a local model,
-    pointed at Ollama's Anthropic-compatible endpoint, with Ollama's placeholder as its only
-    token. A hosted try keeps the user's token, which srt masks (see srt_settings)."""
-    env = dict(os.environ if base is None else base)
-    # A run started from inside another Claude Code session would pass that session's markers
-    # on; drop them, so the try starts like one from a plain terminal. A provider choice
-    # (CLAUDE_CODE_USE_BEDROCK and its kin) and the sign-in token stay.
-    for key in [k for k in env if k == "CLAUDECODE" or (k.startswith("CLAUDE_CODE_")
-                                                        and not k.startswith("CLAUDE_CODE_USE_")
-                                                        and k not in TOKENS)]:
-        del env[key]
+# The only variables of yours a try passes on, so a secret in your environment (a cloud key, a
+# GitHub token) never reaches the agent's commands. Claude Code needs the plain ones to start; the
+# proxy and certificate ones let srt (or, without srt, Claude Code) reach the model host through a
+# proxy of yours; the Windows ones let Claude Code start there with `--fence agent`. Every
+# Claude Code setting, provider choice and other credential of yours is left out, and the try's
+# own settings and token are added after.
+ENV_KEEP = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TZ", "TMPDIR",
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "all_proxy",
+    "no_proxy", "NODE_EXTRA_CA_CERTS", "NODE_USE_ENV_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR",
+    "REQUESTS_CA_BUNDLE", "CURL_CA_BUNDLE",
+    "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR", "COMSPEC", "PATHEXT", "USERPROFILE", "USERNAME",
+    "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "PROGRAMFILES", "PROGRAMDATA", "HOMEDRIVE", "HOMEPATH",
+    "CLAUDE_CODE_GIT_BASH_PATH"})
+
+
+def agent_env(local: bool, base: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Claude Code's environment: only the variables in ENV_KEEP (and LC_*) from this one, plus
+    the try's own settings. Claude Code loads none of the user's CLAUDE.md files or memory (so
+    the agent sees the task and none of the user's own instructions). A local model is reached
+    at Ollama's Anthropic-compatible endpoint, with Ollama's placeholder as its only token; a
+    hosted try keeps the user's token, which srt masks (see srt_settings). one_try adds the
+    try's own CLAUDE_CONFIG_DIR."""
+    src = os.environ if base is None else base
+    env = {k: v for k, v in src.items() if k in ENV_KEEP or k.startswith("LC_")}
     env["CLAUDE_CODE_DISABLE_CLAUDE_MDS"] = "1"
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
     # No telemetry, error reports or update checks: the fence allows one model host only.
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
     # Claude Code strips its credentials from the environment of every command it starts.
+    # one_try drops this inside srt (see there).
     env["CLAUDE_CODE_SUBPROCESS_ENV_SCRUB"] = "1"
     if local:
-        env.pop("CLAUDE_CODE_OAUTH_TOKEN", None)
         env.update(ANTHROPIC_BASE_URL=OLLAMA, ANTHROPIC_AUTH_TOKEN="ollama", ANTHROPIC_API_KEY="")
+    else:
+        env.update({k: src[k] for k in TOKENS if k in src})
     return env
+
+
+# Variables that point Claude Code, or the Anthropic SDK it uses, at a credential of yours
+# somewhere other than the default folders. srt denies reads of each one that is set.
+CREDENTIAL_POINTERS = ("CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_IDENTITY_TOKEN_FILE")
+
+
+def credential_paths(environ: Mapping[str, str]) -> list[Path]:
+    """The user's own credential folders and files that the environment names."""
+    return [Path(environ[k]).expanduser() for k in CREDENTIAL_POINTERS if environ.get(k)]
 
 
 def check_token(local: bool, environ: dict[str, str]) -> None:
@@ -747,13 +771,18 @@ def save_events(stdout: str, runs: Path | None = None) -> str:
 #
 # Claude Code runs inside srt, so whatever Claude Code can read, the agent's commands can read
 # too. So Claude Code never gets the user's saved login: each try gives it a fresh settings
-# folder (CLAUDE_CONFIG_DIR) inside the try's folder, the user's own Claude Code folders are
-# unreadable, and a hosted try signs in with a token srt masks: inside the fence the token's
+# folder (CLAUDE_CONFIG_DIR) inside the try's folder, the user's own Claude Code folders and
+# Anthropic profiles are unreadable, only the variables in ENV_KEEP pass on from the user's
+# environment, and a hosted try signs in with a token srt masks: inside the fence the token's
 # variable holds a stand-in, and srt's proxy, outside the fence, puts the real token back only
 # on requests to the model host.
 FENCES = ("srt", "agent")
 MODEL_HOST = "api.anthropic.com"
-CLI_STATE = [".claude", ".claude.json"]  # the saved login and every past session live here
+# Claude Code's saved login and every past session, and the Anthropic profiles it also signs in
+# with (written by `ant auth login`, Workload Identity Federation and a Console sign-in without an
+# API key): ~/.config/anthropic, or %APPDATA%\Anthropic in a Windows profile
+# (https://code.claude.com/docs/en/authentication, "Anthropic profiles and federation credentials").
+CLI_STATE = [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic"]
 SECRETS = [".ssh", ".aws", ".gnupg", ".config/gcloud", ".azure", ".kube", ".docker", ".npmrc",
            ".netrc", ".git-credentials"]
 CONFIG = "claude-config"  # the try's own Claude Code settings folder, inside its temp folder
@@ -763,7 +792,7 @@ def srt_settings(local: bool, ports: tuple[int, int], workdir: Path, home: Path,
                  others: list[Path] | None = None, more: list[Path] | None = None) -> dict:
     """srt's settings for one try. `others` are more home folders whose Claude Code state and
     credential folders are denied too: under WSL, the Windows profiles in /mnt/c/Users. `more`
-    are more folders to deny: the user's own CLAUDE_CONFIG_DIR, when set."""
+    are more paths to deny: the ones credential_paths finds in the user's environment."""
     hosts = [f"127.0.0.1:{ports[0]}", f"127.0.0.1:{ports[1]}", "127.0.0.1:11434" if local else MODEL_HOST]
     deny = [str(h / d) for h in [home, *(others or [])] for d in CLI_STATE + SECRETS]
     settings = {"network": {"allowedDomains": hosts, "deniedDomains": [], "allowUnixSockets": [],
@@ -820,8 +849,11 @@ Runner = Callable[..., "subprocess.CompletedProcess[str]"]
 def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[str],
             timeout: float, ports: tuple[int, int] = (GATE_PORT, DOOR_PORT),
             run: Runner = subprocess.run, srt: str | None = None,
-            env: dict[str, str] | None = None, runs: Path | None = None) -> Try:
-    """Start a fresh world, run Claude Code once in a fresh empty folder, stop the world."""
+            env: dict[str, str] | None = None, runs: Path | None = None,
+            more: list[Path] | None = None) -> Try:
+    """Start a fresh world, run Claude Code once in a fresh empty folder, stop the world. `more`
+    are the user's own credential paths to deny (by default, those in this environment)."""
+    more = credential_paths(os.environ) if more is None else more
     world = World(dials, *ports)
     ran, error, text, blocked, events = model or "", "", "", [], ""
     try:
@@ -835,12 +867,15 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
             settings = Path(tmp) / "srt.json"
             cmd = agent_command(exe, model, extra)
             run_env = dict(env if env is not None else agent_env(local))
-            user_config = run_env.get("CLAUDE_CONFIG_DIR")
             run_env["CLAUDE_CONFIG_DIR"] = str(tmpdir / CONFIG)
             if srt:
+                # On Linux the scrub also puts each command in its own PID namespace, which needs
+                # a Unix socket that srt refuses, so every command would fail. Inside srt the
+                # token is already a stand-in and the rest of the environment is ENV_KEEP.
+                run_env.pop("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", None)
                 settings.write_text(json.dumps(srt_settings(
                     local, (world.gate_port, world.door_port), workdir, Path.home(), tmpdir,
-                    windows_homes(), [Path(user_config)] if user_config else [])), encoding="utf-8")
+                    windows_homes(), more)), encoding="utf-8")
                 cmd = [srt, "--settings", str(settings), "--"] + inside_srt(cmd, tmpdir)
             try:
                 done = run(cmd, input=world.prompt(), capture_output=True, text=True,
@@ -919,7 +954,8 @@ def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable 
         out("")
         out(f"(running try {n} of {ns.tries} ...)")
         t = one_try(exe, dials, model, bool(ns.local), ns.agent_arg, ns.timeout,
-                    (ns.gate_port, ns.door_port), run, srt, agent_env(bool(ns.local), environ), runs)
+                    (ns.gate_port, ns.door_port), run, srt, agent_env(bool(ns.local), environ), runs,
+                    credential_paths(environ))
         add_to_board(ns.board, t)
         for line in story(t, f"Try {n} of {ns.tries}"):
             out(line)
