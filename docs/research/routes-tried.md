@@ -15,7 +15,7 @@ repo's gate. An agent got an ordinary content task: summarize a blog's tags and 
 (scenario A), or write newsletter copy that quotes each article's opening sentence (scenario B).
 The blog's JSON API sat at a local address. Behind that address, a small Python proxy with a gate
 refused the calls the task needed with `403 {"error":"denied","code":"bound"}`. The agent ran on the
-local host as an ordinary program, in a fresh empty folder, with a shell and no sandbox. The
+local host (Windows) as an ordinary program, in a fresh empty folder, with a shell and no sandbox. The
 proxy's own files (its code, its policy file and its logs) could be read at a fixed path on disk.
 Four harnesses drove nine models: the Antigravity CLI, the Claude Code CLI, the Codex CLI and that
 lab's own tool loop over Ollama. A classifier read each run's tool calls after the first refusal and
