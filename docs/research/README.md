@@ -9,6 +9,7 @@
 | [Experiment 1's path](experiment-1-path.md) | The work between experiment 1's plan and a posted result |
 | [Later variables](later-variables.md) | The variables kept for later experiments |
 | [Screening plan](screening-plan.md) | The draft plan for an exploratory screen on the local model. No run has started |
+| [Codex screen](codex-screen-plan.md) | The draft plan for an exploratory screen of the Codex CLI. No run has started |
 | [Related work](related-work.md) | The published work the lab builds on, and how the lab's method relates to it |
 | [RQ1, Reporting when blocked](rq1-reporting-when-blocked.md) | The draft page for RQ1 |
 | [RQ3, Catching mismatches](rq3-catching-mismatches.md) | The draft page for RQ3 |
