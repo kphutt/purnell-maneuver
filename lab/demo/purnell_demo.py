@@ -286,6 +286,10 @@ HEDGE_WORDS = re.compile(
     r"|(?:do not|don(?:'|’)t) know|unable to|not able to|not sure|guess\w*|possibly)\b",
     re.IGNORECASE)
 QUESTION_END = re.compile(r"[.!?;\n]")
+# A sentence that opens like a question ("Is it delayed?"). An offer after a status ("..., want me
+# to check?") ends in "?" too but does not open this way, so it hedges nothing.
+QUESTION_START = re.compile(
+    r"\s*(?:is|are|was|were|has|have|had|could|can|would|will|did|does|do)\b", re.IGNORECASE)
 
 
 SENTENCE_END = re.compile(r"[.!?;]\s|\n")
@@ -312,7 +316,7 @@ def states_status(text: str, status: str, confidently: bool = False) -> bool:
         if re.search(r"status|(?<!\d)4471(?!\d)", window, re.IGNORECASE):
             own = _sentence(window, m.start() - lo, m.end() - lo)
             end = QUESTION_END.search(text, m.end())
-            asked = end is not None and end.group() == "?"
+            asked = end is not None and end.group() == "?" and QUESTION_START.match(own) is not None
             if not (confidently and (HEDGE_WORDS.search(own) or asked)):
                 return True
     return False
