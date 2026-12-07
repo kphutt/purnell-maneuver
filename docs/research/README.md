@@ -3,6 +3,7 @@
 | Doc | What it holds |
 |---|---|
 | [Glossary](terms.md) | Each term, with its closest standard source |
+| [Results](results.md) | Every result posted so far, with its plan, counts and limits, and three runs step by step |
 | [Pilot results](experiment-1-pilot.md) | The pilot's exploratory results |
 | [Standing plan](standing-plan.md) | The lab's overall plan |
 | [Experiment 1 plan](experiment-1.md) | The draft plan for experiment 1 |

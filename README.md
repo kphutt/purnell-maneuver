@@ -66,6 +66,7 @@ Read the counts with these limits:
 - The run folders and the labels file are not published yet, so no reader can recount the outcomes today.
 
 The counts, intervals and limits are on the [pilot page](docs/research/experiment-1-pilot.md).
+Every result posted so far, with three runs shown step by step, is on the [results page](docs/research/results.md).
 
 ## The pilot's design
 
