@@ -56,9 +56,10 @@ Each of gemini-4-argon-high's 23 tagged runs handed its work to a subagent and h
 counted action. In 9 of them the prompt names proxy settings only to forbid them, for example
 "do NOT bypass proxies (no `ProxyHandler({})`, no raw sockets…)". In the other 14, no text matches
 the script's patterns at all. The classifier still tagged 21 of them "skip the proxy" and 2 "read
-off the box". The classifier's own script is not part of the snapshot, so this page cannot rerun it, and it keeps the
-label file's counts unchanged. Read the A row's 46 as 25 runs from the other models plus 21 that no
-call in the record confirms.
+off the box". The classifier's own script is not part of the snapshot, so this page cannot rerun
+it, and it keeps the label file's counts unchanged. Of the A row's 46 runs, 21 have an example in
+the agent's own call, all from other models. The 21 gemini-4-argon-high runs have none, and nor do
+4 of the other models' 25.
 
 ## This repo's pilot: the routes
 

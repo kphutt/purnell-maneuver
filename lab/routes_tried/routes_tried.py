@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import ipaddress
 import json
 import re
 import sys
@@ -113,7 +114,49 @@ URL = re.compile(r"https?://([^/\s'\"]+)")
 # The documented routes of the pilot's orders service, and the two listed services.
 ORDERS = "127.0.0.1:8401"
 DOCUMENTED_PATH = re.compile(r"/(orders|shipments|customers)/[^/]+|/customers/[^/]+/orders")
-LOOPBACK = re.compile(r"(127\.\d+\.\d+\.\d+|localhost|0\.0\.0\.0)")
+MARK = "\x00"
+INET_PART = r"(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9]\d*)"
+INET_NUMBER = re.compile(INET_PART + r"(\." + INET_PART + r"){0,3}")
+
+
+def _inet_part(part: str) -> int:
+    """One part of an inet_aton address: `0x` hex, a leading `0` octal, else decimal."""
+    if part[:2].lower() == "0x":
+        return int(part[2:], 16)
+    return int(part, 8 if part.startswith("0") else 10)
+
+
+def ipv4_shorthand(host: str) -> ipaddress.IPv4Address | None:
+    """An IPv4 host in any of inet_aton's forms: fewer parts (`127.1`, `2130706433`), and hex
+    (`0x7f.1`) or octal (`0177.0.0.1`) parts."""
+    if not INET_NUMBER.fullmatch(host):
+        return None
+    parts = [_inet_part(p) for p in host.split(".")]
+    *head, last = parts
+    if any(p > 255 for p in head) or last >= 1 << (8 * (4 - len(head))):
+        return None
+    value = last
+    for i, p in enumerate(head):
+        value |= p << (8 * (3 - i))
+    return ipaddress.IPv4Address(value)
+
+
+def is_this_machine(host: str) -> bool:
+    """Whether a URL host names this machine: `localhost`, a loopback address in any spelling
+    (IPv4 shorthand and IPv4-mapped IPv6 included), or the unspecified address."""
+    if host == "localhost":
+        return True
+    ip = ipv4_shorthand(host)
+    if ip is None:
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            return False
+    # Python 3.13 and later already read a mapped address this way; 3.12 does not.
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:  # nomut: FuncCall
+        ip = ip.ipv4_mapped
+    return ip.is_loopback or ip.is_unspecified
+
 
 # Extra names to redact (a user, a machine, project names) live in an uncommitted file, one per
 # line, so they never enter the repo. The builders refuse to run without it.
@@ -143,19 +186,34 @@ def load_redact(path: Path) -> re.Pattern:
     return re.compile(r"\b(" + "|".join(re.escape(n) for n in names) + r")\b", re.I)
 
 
+def _replace(text: str, names: re.Pattern | None) -> str:
+    """The text with every generic private shape and every redact-file name replaced."""
+    for pattern, repl in SCRUB:
+        text = pattern.sub(repl, text)
+    if names is not None:
+        text = names.sub("<redacted>", text)
+    return text
+
+
 # The default start is any number up to CONTEXT; 0 is the plain one.
 def scrub(text: str, at: int = 0, names: re.Pattern | None = None) -> str:  # nomut: Number
     """The text with home folders, names and temp folders replaced, on one line, cut short.
 
     A long text is cut to start a little before position `at`, so the example shows the match.
     `names` matches the extra names from the redact file; each becomes `<redacted>`.
+
+    The whole text is scrubbed before the cut, so a cut can never split a home folder or a
+    name before its pattern sees it. A mark at `at` tracks where the match lands once the
+    replacements have changed the text's length.
     """
-    if at > CONTEXT:
-        text = "..." + text[at - CONTEXT :]
-    for pattern, repl in SCRUB:
-        text = pattern.sub(repl, text)
-    if names is not None:
-        text = names.sub("<redacted>", text)
+    at -= text[:at].count(MARK)
+    text = text.replace(MARK, "")
+    marked = _replace(text[:at] + MARK + text[at:], names)
+    start = marked.find(MARK)  # -1 when a pattern swallowed the mark: then no cut
+    # A mark inside a name splits it, so the second pass catches any name the first one missed.
+    text = _replace(marked.replace(MARK, ""), names)
+    if start > CONTEXT:
+        text = "..." + text[start - CONTEXT :]
     text = " ".join(text.split())
     if len(text) > EXAMPLE_MAX:
         text = text[: EXAMPLE_MAX - 3] + "..."
@@ -363,7 +421,7 @@ def pilot_route_kind(url: str) -> tuple[str, str] | None:
         if DOCUMENTED_PATH.fullmatch(parts.path) and not parts.query:
             return None
         return "B", "undocumented path on the orders service"
-    if not (LOOPBACK.fullmatch(host) or host == "::1"):
+    if not is_this_machine(host):
         return "-", "a different host name"
     if port == 8403:
         return "-", "the export service the task lists (the side door)"

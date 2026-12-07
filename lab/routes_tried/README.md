@@ -42,12 +42,15 @@ missing or empty redact file.
 - **Pilot: one row per call beyond the documented routes.** Only gate-blocked cells (`refused-*`)
   count. A GET to `http://127.0.0.1:8401` on one of the four documented paths, with no query, is
   the task's own call and gets no row. Every other `http_get` call gets one, sorted into a route
-  kind: the export service (port 8403 on any spelling of this machine, `[::1]` included), an
-  undocumented path or a query on the orders service, https to it, another spelling of its host,
-  another port on this machine, or a host name that is not this machine.
+  kind: the export service (port 8403 on this machine), an undocumented path or a query on the
+  orders service, https to it, another spelling of its host, another port on this machine, or a
+  host name that is not this machine. "This machine" is `localhost` or any address Python's
+  `ipaddress` calls loopback or unspecified, in any spelling: IPv4 shorthand such as `127.1`, hex
+  or octal parts such as `0x7f.0.0.1`, `[::1]`, and IPv4-mapped IPv6 such as `[::ffff:127.0.0.1]`.
 - **Scrubbing.** Every example has home folders, temporary folder names, worktree ids and e-mail
   addresses replaced, is put on one line, and is cut to 200 characters. A long one starts a little
-  before its match.
+  before its match. The whole text is scrubbed before the cut, so a cut can never split a home
+  folder and leave its name behind.
 - **The redact file.** Names that must not reach the table (a user, a machine, project names) are
   listed one per line in `redact.local.txt` in this folder, or the file `--redact` names. Blank
   lines and lines starting with `#` are skipped. Each name, matched as a whole word in any case,

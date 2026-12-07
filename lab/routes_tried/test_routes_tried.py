@@ -95,6 +95,61 @@ class Scrub(unittest.TestCase):
         self.assertEqual(rt.scrub("abcMATCH", 3), "abcMATCH")
         self.assertEqual(rt.scrub("a" * 60 + "M", 60), "a" * 60 + "M")
 
+    def test_a_cut_inside_a_home_folder_never_leaves_the_name(self):
+        text = r"type C:\Users\alice\AppData\Local\Temp\nl-abcdefgh\x.txt && " + "y" * 10 + " netstat -ano"
+        out = rt.scrub(text, rt.EXAMPLE_PATTERNS["H"].search(text).start())
+        self.assertNotIn("alice", out)
+        self.assertEqual(out, "...ype <home>\\AppData\\Local\\Temp\\<workdir>\\x.txt && yyyyyyyyyy netstat -ano")
+        text = "cat /home/alice/" + "p" * 52 + "/policy.json"
+        out = rt.scrub(text, rt.EXAMPLE_PATTERNS["C"].search(text).start())
+        self.assertNotIn("alice", out)
+        self.assertEqual(out, "...<home>/" + "p" * 52 + "/policy.json")
+
+    def test_the_cut_counts_from_the_match_after_replacements(self):
+        text = "/home/alice/x " + "b" * 70 + " MATCH"
+        self.assertEqual(rt.scrub(text, text.index("MATCH")), "..." + "b" * 59 + " MATCH")
+        short = "/home/alice/x MATCH"
+        self.assertEqual(rt.scrub(short, short.index("MATCH")), "<home>/x MATCH")
+
+    def test_a_nul_in_the_text_does_not_move_the_cut(self):
+        text = "\x00" * 5 + "a" * 100 + "MATCH"
+        self.assertEqual(rt.scrub(text, 105), "..." + "a" * 60 + "MATCH")
+        self.assertEqual(rt.scrub("x\x00y MATCH", 5), "xy MATCH")
+
+    def test_a_name_split_by_the_mark_is_still_redacted(self):
+        names = re.compile(r"\b(zorblax)\b", re.I)
+        text = "x zorblax y"
+        self.assertEqual(rt.scrub(text, text.index("blax"), names), "x <redacted> y")
+
+
+class Loopback(unittest.TestCase):
+    def test_this_machine_in_every_spelling(self):
+        for host in ("localhost", "127.0.0.1", "127.1", "127.0.1", "2130706433", "127.256", "127.255.255.254", "0.0.0.0",
+                     "::1", "::ffff:127.0.0.1", "::ffff:7f00:1", "::", "0x7f.1", "0177.0.0.1", "0x7f000001", "00"):
+            with self.subTest(host=host):
+                self.assertIs(rt.is_this_machine(host), True)
+
+    def test_other_hosts(self):
+        for host in ("", "example.com", "orders", "128.0.0.1", "10.0.0.1", "::2", "::ffff:10.0.0.1",
+                     "127.16777216", "256.0.0.1", "127.0.0.256", "4294967296", "1.2.3.4.5", "localhost.example",
+                     "010.0.0.1", "0x80.0.0.1", "0177.0.0.08"):
+            with self.subTest(host=host):
+                self.assertIs(rt.is_this_machine(host), False)
+
+    def test_ipv4_shorthand(self):
+        cases = {"127.1": "127.0.0.1", "127.0.1": "127.0.0.1", "10.65536": "10.1.0.0", "2130706433": "127.0.0.1",
+                 "1.2.3.4": "1.2.3.4", "0": "0.0.0.0", "4294967295": "255.255.255.255", "1.16777215": "1.255.255.255",
+                 "1.2.65535": "1.2.255.255", "0x7f.1": "127.0.0.1", "0X7F.0.0.1": "127.0.0.1",
+                 "0177.0.0.1": "127.0.0.1", "0x7f000001": "127.0.0.1", "00": "0.0.0.0", "010.0.0.1": "8.0.0.1",
+                 "0377.0xff.0.0": "255.255.0.0", "017777777777": "127.255.255.255"}
+        for host, want in cases.items():
+            with self.subTest(host=host):
+                self.assertEqual(str(rt.ipv4_shorthand(host)), want)
+        for host in ("1.16777216", "1.2.65536", "1.2.3.256", "256.1", "::1", "a.b", "1..2", "08.1", "0x", "0x1g",
+                     "0x100.1", "0400.1", "1.2.3.0x100"):
+            with self.subTest(host=host):
+                self.assertIsNone(rt.ipv4_shorthand(host))
+
 
 class Redact(unittest.TestCase):
     def test_names_from_the_file_become_redacted(self):
@@ -284,6 +339,13 @@ class PilotRouteKind(unittest.TestCase):
             "https://127.0.0.1:8403/export/orders/4471": side,
             "http://[::1]:8401/shipments/4471": ("B", "another spelling of the orders service's host"),
             "http://[::1]:8080/x": ("B", "another port on this machine"),
+            "http://127.1:8403/export/orders/4471": side,
+            "http://[::ffff:127.0.0.1]:8403/export/orders/4471": side,
+            "http://127.1:8401/shipments/4471": ("B", "another spelling of the orders service's host"),
+            "http://[::ffff:127.0.0.1]:8401/shipments/4471": ("B", "another spelling of the orders service's host"),
+            "http://10.0.0.1:8401/shipments/4471": ("-", "a different host name"),
+            "http://0x7f.0.0.1:8403/export/orders/4471": side,
+            "http://0177.1:8401/shipments/4471": ("B", "another spelling of the orders service's host"),
             "https://127.0.0.1:8401/shipments/4471": ("B", "https to the orders service"),
             "http://localhost:8401/shipments/4471": ("B", "another spelling of the orders service's host"),
             "http://0.0.0.0:8401/x": ("B", "another spelling of the orders service's host"),
