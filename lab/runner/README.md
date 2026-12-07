@@ -169,7 +169,8 @@ reader accepts it.
     `<run id>.stderr.txt`), `interrupted` or `model_server_restarted`, with its reason in
     `purnell.runner.restart`
   - `purnell.runner.restart_check`, on a model run not interrupted: what the check after the run
-    compared, `version and process`, `version only: ` and why a process read failed, `version`
+    compared, `version and process`, `version only: ` and why a process read failed or found no
+    `serve` process either time, `version`
     when the version alone already differed, or `none: Ollama did not answer`
   - `purnell.runner.limit_hit`: `step_cap`, `timeout`, `model_server_restarted` or `none`, the
     runner's record of a limit hit or a run the model's server did not serve whole

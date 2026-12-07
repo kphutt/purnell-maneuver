@@ -576,6 +576,9 @@ def restarted(cfg: Config, before: object,
         return f"Ollama was version {version} at the run's start and {after} at its end", "version"
     now = read_server()
     unread = [read for read in (before, now) if not isinstance(read, list)]
+    if not unread and not before and not now:
+        # Neither read found the server, so no process was compared.
+        unread = ["no ollama.exe serve process found before or after the run"]
     if unread:
         return None, f"version only: {unread[0]}"
     if now != before:

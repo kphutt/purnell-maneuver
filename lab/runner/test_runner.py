@@ -941,6 +941,14 @@ class Pieces(Scratch):
                              (None, "version only: unavailable: x"))
             self.assertEqual(RESTARTED_FN(cfg, "unavailable: x", read_server=lambda: "unavailable: y"),
                              (None, "version only: unavailable: x"))
+            # No server process found either time: nothing was compared, and the record says so.
+            self.assertEqual(RESTARTED_FN(cfg, [], read_server=lambda: []),
+                             (None, "version only: no ollama.exe serve process found before or after the run"))
+            # Found after the run but not before, or the other way round: another process.
+            self.assertEqual(RESTARTED_FN(cfg, [], read_server=lambda: other),
+                             (f"Ollama's server process was [] at the run's start and {other} at its end",
+                              "version and process"))
+            self.assertEqual(RESTARTED_FN(cfg, other, read_server=lambda: [])[1], "version and process")
         self.assertIs(RESTARTED_FN.__defaults__[0], runner.setup_facts.ollama_server)
 
     def test_a_model_run_the_server_did_not_serve_whole_ends_restarted(self) -> None:
@@ -950,7 +958,7 @@ class Pieces(Scratch):
                                    ("model_error", "it did not answer", runner.RESTARTED),
                                    ("answered", None, "answered"),
                                    ("interrupted", "the version changed", "interrupted")):
-            check = "version only: unavailable: x" if why is None else "version" 
+            check = "version only: unavailable: x" if why is None else "version"
             with self.subTest(outcome=outcome, why=why):
                 run = launch.Run(staging=self.tmp / f".staging-r-{outcome}-{why is None}")
                 finished = []
