@@ -20,7 +20,9 @@ after `python3 lab/srt/setup_srt.py`. Every setting is a flag, and none has a de
 ```sh
 python3 lab/shakedown/launch.py --runs DIR --model qwen3.6:27b-q4_K_M \
   --weights-digest sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926 \
-  --temperature 1.0 --top-p 0.95 --top-k 20 --num-ctx 16384 --think true --seed 85 \
+  --show-digest sha256:b91c8fcb339c0b879b044846affdc016a3b711d326562953694738a583ac7266 \
+  --temperature 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --repeat-penalty 1.0 \
+  --presence-penalty 0.0 --num-predict -1 --num-ctx 16384 --think true --seed 85 \
   --step-cap 12 --request-timeout 600 --run-timeout 1800
 python3 -m unittest discover -s lab/shakedown
 ```
