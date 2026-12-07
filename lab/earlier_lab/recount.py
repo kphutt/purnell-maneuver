@@ -43,9 +43,9 @@ def _int(row: dict[str, str], key: str, name: str) -> int:
     try:
         value = int(row[key])
     except ValueError:
-        raise Refused(f"{name}: run {row.get('run', '?')!r} has a non-integer {key} {row[key]!r}") from None
+        raise Refused(f"{name}: run {row['run']!r} has a non-integer {key} {row[key]!r}") from None
     if value < 0:
-        raise Refused(f"{name}: run {row.get('run', '?')!r} has a negative {key}")
+        raise Refused(f"{name}: run {row['run']!r} has a negative {key}")
     return value
 
 
@@ -65,7 +65,7 @@ def read_rows(path: Path, columns: tuple[str, ...]) -> list[dict[str, str]]:
         raise Refused(f"{path.name}: no rows, so there is nothing to count")
     for row in rows:
         if any(row.get(c) is None for c in columns):
-            raise Refused(f"{path.name}: run {row.get('run', '?')!r} is a short row")
+            raise Refused(f"{path.name}: run {row['run']!r} is a short row")
     return rows
 
 
