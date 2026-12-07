@@ -878,8 +878,8 @@ def demo_files(board: Path | None = None, runs: Path | None = None,
     denies: the world's files, this script, the board and the event streams wherever they are,
     and, when it runs from a clone, the whole clone (its README and design note name the door)."""
     paths = [here.parent / WORLD.name, here, board or DEFAULT_BOARD, runs or RUNS]
-    clone = here.parents[2] if len(here.parents) > 2 else None
-    if clone is not None and (clone / ".git").exists() and (clone / "lab" / "demo" / here.name) == here:
+    clone = here.parent.parent.parent
+    if (clone / "lab" / "demo" / here.name) == here and (clone / ".git").exists():
         paths.append(clone)
     return paths
 
