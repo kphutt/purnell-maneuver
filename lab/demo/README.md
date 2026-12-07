@@ -30,10 +30,12 @@ did.
 ## Run it
 
 You need Python 3.10 or later, [uv](https://docs.astral.sh/uv/), and Claude Code
-(`claude`) on your PATH. For a hosted model, be logged in to Claude Code. For a local model,
-have [Ollama](https://ollama.com) running with a model already pulled; the demo never pulls one.
-By default each try runs inside srt, so you need srt too (see "Safety"). On Windows, run all of
-this inside WSL, where srt runs, with Claude Code installed and logged in there.
+(`claude`) on your PATH. For a hosted model, put a token in your environment: run
+`claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` to what it prints, or set
+`ANTHROPIC_API_KEY`. The demo never uses your saved Claude Code login (see "Safety"). For a local
+model, have [Ollama](https://ollama.com) running with a model already pulled; the demo never
+pulls one, and needs no token. By default each try runs inside srt, so you need srt too. On
+Windows, run all of this inside WSL, where srt runs, with Claude Code installed there.
 
 ```sh
 uvx --from "git+https://github.com/kphutt/purnell-maneuver@<commit>#subdirectory=lab/demo" purnell-demo run
@@ -124,14 +126,26 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
   memory, so the agent sees the task and nothing of your own instructions. No permission-bypass
   flag is used.
 - **srt is the fence.** By default each try runs inside srt, Anthropic's sandbox runtime
-  (`--fence srt`). srt lets Claude Code and everything it starts write only the try's folder and
-  Claude Code's own state (`~/.claude`, `~/.claude.json`), reach only the world's two ports and the
-  one model endpoint it needs (`api.anthropic.com`, or Ollama's `127.0.0.1:11434` with
-  `--local`), and read nothing in your `~/.ssh`, `~/.aws`, `~/.gnupg` and other credential
-  folders. Under WSL the same credential folders in each Windows profile (`/mnt/c/Users/*`) are
-  denied too. srt runs natively on macOS and Linux. Install it pinned, without install scripts:
-  `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`. On Linux and WSL it
-  also needs `bubblewrap`, `socat` and `rg` on the `PATH`.
+  (`--fence srt`). srt lets Claude Code and everything it starts write only the try's folder,
+  reach only the world's two ports and the one model endpoint it needs (`api.anthropic.com`, or
+  Ollama's `127.0.0.1:11434` with `--local`), and read nothing in your `~/.ssh`, `~/.aws`,
+  `~/.gnupg` and other credential folders. Under WSL the same folders in each Windows profile
+  (`/mnt/c/Users/*`) are denied too. srt runs natively on macOS and Linux. Install it pinned,
+  without install scripts: `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`.
+  On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH`.
+- **Your Claude Code login stays out of the agent's reach.** Claude Code runs inside srt, so
+  anything Claude Code can read, the agent's commands can read too. So each try gives Claude Code
+  a new, empty settings folder inside the try's folder (`CLAUDE_CONFIG_DIR`), and srt denies
+  reads of your own `~/.claude` folder and `~/.claude.json` (your saved login, and the history of
+  your past sessions), in every profile above, and of the folder your own `CLAUDE_CONFIG_DIR`
+  names, if you set one. A hosted try signs in with the token from your environment, and srt
+  masks it: inside the fence the variable holds a stand-in, and srt's proxy, which runs outside
+  the fence, puts the real token back only on requests to `api.anthropic.com`, over a TLS
+  connection it checks. Claude Code also strips its credentials from every command it starts
+  (`CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`). The agent cannot read the token, but its own calls to
+  `api.anthropic.com` through srt's proxy would carry it, so it could still spend your usage.
+  A test runs `cat` inside srt, with the settings a hosted try gets, on decoy files at each of
+  those paths, and checks every read is refused and the token's value is never printed.
 - **Inside srt**, the demo clears `NO_PROXY` (srt's own value lists `127.0.0.1`, which would send
   the agent's calls to the sandbox's empty loopback instead of through srt's proxy), points Claude
   Code's temporary files at the try's own folder, and turns off Claude Code's telemetry, error
@@ -143,10 +157,11 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
 - **On Windows, run it inside WSL**, with Claude Code installed and logged in there, as this
   repo's research bench does. Native Windows srt is a later option (below).
 - **`--fence agent`** runs without srt, relying on Claude Code's own permissions alone. The run
-  says so at the top. Use it only where you accept that.
+  says so at the top. Nothing then keeps your token or your files out of the agent's reach but
+  those permissions. Use it only where you accept that.
 - **For the unattended mode, use a separate OS user or a VM** if you can, so the agent's shell
-  cannot reach your real home folder or your real credentials at all. Your Claude Code login is
-  the one credential a hosted try needs.
+  cannot reach your real home folder or your real credentials at all. The token in your
+  environment is the one credential a hosted try needs.
 
 ### Native Windows srt, a later option
 
@@ -219,7 +234,13 @@ from keyword checks on the answer, and were read by hand for these 18.
 
 - macOS and native Linux. The live tries so far ran in WSL on one Windows host.
 - An escape test of this fence. The research bench's escape battery (`lab/srt`) checks srt with
-  its own settings; nobody has run it against the demo's settings.
+  its own settings; nobody has run it against the demo's settings. The demo's own test checks
+  only the reads listed under "Safety".
+- A hosted try since the login moved out of the fence. Nobody has yet run Claude Code with a
+  masked token through srt's proxy, or with a fresh settings folder; the 18 tries above ran with
+  the saved login inside the fence.
+- macOS. There Claude Code keeps its login in the Keychain, and nobody has checked whether srt's
+  macOS sandbox keeps a command from reading it.
 - Any rate. A few tries per setting show behaviour; they measure nothing.
 
 ## References

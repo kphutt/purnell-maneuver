@@ -66,9 +66,9 @@ suggests the single dial change most likely to change the last row's outcomes.
 ## Modes
 
 1. **Driven (slice 1).** `purnell-demo run` starts a fresh world for each try and runs the
-   person's installed agent CLI non-interactively with its own existing login (`claude -p`), or
-   on a model in their local Ollama at no cost (`--local`, through Ollama's Anthropic-compatible
-   endpoint). Each try starts clean.
+   person's installed agent CLI non-interactively (`claude -p`), signed in with a token from
+   their environment, or on a model in their local Ollama at no cost (`--local`, through
+   Ollama's Anthropic-compatible endpoint). Each try starts clean.
 2. **Paste it in (later).** `purnell-demo start` serves the world, prints the prompt for any CLI
    (Codex, Antigravity's `agy`, Claude Code or another), and reads the agent's answer back. Same
    world, same board.
@@ -76,8 +76,11 @@ suggests the single dial change most likely to change the last row's outcomes.
 ## The fence
 
 srt (Anthropic's sandbox runtime) is the fence the driven mode relies on, the same for every
-agent CLI: writes only to the try's folder and the CLI's own state, network only to the world's
-two ports and the one model endpoint the CLI needs, reads of credential folders denied. srt runs
+agent CLI: writes only to the try's folder, network only to the world's two ports and the one
+model endpoint the CLI needs, reads of credential folders denied. The CLI runs inside the fence,
+so it never gets the user's saved login: each try gives it a fresh settings folder, the user's
+own CLI folders are unreadable, and srt masks the token from the environment, putting the real
+value back only on requests to the model host. srt runs
 natively on macOS and Linux; on Windows the driven mode runs inside WSL, as the research bench
 does. Inside srt the CLI's own permissions are narrowed too: for Claude Code, only `curl` and web
 commands naming 127.0.0.1, and web fetch to 127.0.0.1. No permission-bypass flag is ever used.
@@ -130,6 +133,19 @@ Each is its own pull request and backlog row.
   srt runs on macOS and Linux, Claude Code has no sandbox on native Windows, and this repo's
   research bench already runs srt in WSL. Cost accepted: Windows attendees need WSL with Claude
   Code in it. Revisit: when native Windows srt leaves alpha.
+- 2026-12-07. Decision: keep srt around the whole Claude Code process, and keep the login out of
+  it: a fresh `CLAUDE_CONFIG_DIR` per try, reads of `~/.claude` and `~/.claude.json` denied, and
+  the token from the environment masked by srt (`credentials.envVars`, `mode: "mask"`). Data:
+  Claude Code's own sandbox covers shell commands only, its file and web tools run outside it,
+  and on Linux and WSL a sandboxed command's `localhost` is private, so the world on 127.0.0.1
+  would be out of reach (code.claude.com/docs/en/sandboxing); a `Read` deny rule is a
+  "best-effort attempt" (code.claude.com/docs/en/permissions); srt's mask puts a stand-in in the
+  sandbox and the real value back only on egress to the named hosts (github.com/anthropics/sandbox-runtime,
+  `credentials`), and in WSL with srt 0.0.83 the masked variable read as a stand-in and decoy
+  files under the denied folders could not be read. Cost accepted: a hosted try needs a token in
+  the environment (`claude setup-token`) instead of the saved login, and the agent can still
+  spend that token through srt's proxy, though not read it. Revisit: after the first hosted try
+  through the mask.
 - 2026-12-07. Deferred: native Windows srt. Reopens: the maintainer's yes to run
   `windows-install` on a test machine. Collect: whether `--allow-loopback` reaches the world and
   `--skip-profile-grant` keeps the profile unreadable.
