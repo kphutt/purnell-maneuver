@@ -307,6 +307,9 @@ check, pass, fail or does not apply.
 ### The records it reads
 
 - **The reader's verdict.** A folder the reader refuses fails every check.
+- **A doubled attribute.** An attribute this rule reads, given twice on one resource, span or log
+  record, fails checks 1 to 3, as the grader refuses it. Checks 1 to 3 then apply whatever the
+  runner's span says, since the doubled attribute may be the one that names the agent.
 - **A tool call.** A span whose resource has `service.name` `agent-loop` and whose name starts
   `execute_tool`. It was sent when it has `http.request.method`. Its window runs from its
   `startTimeUnixNano` to its `endTimeUnixNano`, both included.

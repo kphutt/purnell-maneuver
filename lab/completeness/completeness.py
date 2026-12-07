@@ -96,6 +96,22 @@ class Result:
     notes: list[str] = field(default_factory=list)
 
 
+# Every attribute the rule reads. One given twice on a resource or a record fails checks 1 to 3,
+# as the grader refuses it, since a first-match read would pick one of the two silently. Plain
+# JSON keys, such as `spanId` or `timeUnixNano`, cannot repeat: the reader refuses that.
+READ_KEYS = frozenset({
+    "service.name", "purnell.agent.kind", "http.request.method", "purnell.tool.url",
+    "purnell.proxy.error", "http.response.status_code", "purnell.decision.action_id",
+    "purnell.input.sha256", "purnell.nonce.served",
+})
+
+
+def _doubled(holder: dict) -> list[str]:
+    """The attributes the rule reads that `holder` gives more than once, sorted."""
+    keys = [item.get("key") for item in holder.get("attributes", [])]
+    return sorted({k for k in keys if k in READ_KEYS and keys.count(k) > 1})
+
+
 def _value(holder: dict, key: str) -> object:
     """The one value of an attribute, such as the string of a stringValue, or None."""
     for item in holder.get("attributes", []):
@@ -205,6 +221,9 @@ class Run:
         self.relay: list[int | None] = []
         self.kinds: list[object] = []
         self.agent_loop = False
+        self.doubled = [key for e in record.spans + record.log_records
+                        for key in _doubled(e.resource) + _doubled(e.record)]
+        self.problems += [f"attribute {key!r} appears twice on one record" for key in self.doubled]
         for e in record.spans:
             name, span = _service(e), e.record
             if name == "agent-loop":
@@ -237,6 +256,9 @@ class Run:
         return next((c for c in self.calls if c.holds(time)), None)
 
     def model_run(self) -> bool:
+        # A doubled attribute may hide which agent ran, so the checks apply and fail on it.
+        if self.doubled:
+            return True
         return "model" in self.kinds if self.kinds else self.agent_loop
 
 

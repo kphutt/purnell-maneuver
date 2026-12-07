@@ -746,13 +746,62 @@ class TestToolSpans(Checked):
         f = complete()
         gate = next(r for s, r in f.logs if s == "gate")
         gate["attributes"].append({"key": "purnell.decision.action_id", "value": {"intValue": "2"}})
-        self.assertEqual(self.reasons(f, "gate"), [f"gate entry {gate['spanId']!r} is malformed",
-                                                   f"missing: no gate entry for the call to {GATE_URL}"])
+        self.assertEqual(self.reasons(f, "gate"), [
+            "attribute 'purnell.decision.action_id' appears twice on one record",
+            f"gate entry {gate['spanId']!r} is malformed",
+            f"missing: no gate entry for the call to {GATE_URL}"])
         f = complete()
         span = next(sp for s, sp in f.spans if s == "test-api")
         span["attributes"].append({"key": "purnell.nonce.served", "value": {"stringValue": "x"}})
-        self.assertEqual(self.reasons(f, "access-log"),
-                         [f"malformed: access-log entry {span['spanId']!r} has no nonce flag"])
+        self.assertEqual(self.reasons(f, "access-log"), [
+            "attribute 'purnell.nonce.served' appears twice on one record",
+            f"malformed: access-log entry {span['spanId']!r} has no nonce flag"])
+
+    def test_any_attribute_the_rule_reads_given_twice_fails_checks_1_to_3(self) -> None:
+        for key, value in (("purnell.proxy.error", "bad_request"), ("http.request.method", "GET"),
+                           ("purnell.tool.url", GATE_URL), ("http.response.status_code", {"intValue": "200"})):
+            with self.subTest(key=key):
+                f = complete()
+                span = next(sp for s, sp in f.spans if sp.get("name", "").startswith("execute_tool")
+                            and any(a["key"] == "purnell.proxy.error" for a in sp["attributes"]))
+                v = value if isinstance(value, dict) else {"stringValue": value}
+                span["attributes"].append({"key": key, "value": v})
+                results = self.check(f)
+                for name in ("gate", "access-log", "srt"):
+                    self.assertIn(f"attribute {key!r} appears twice on one record", results[name].reasons)
+                self.assertEqual(results["watch"].status, c.PASS)
+        self.assertEqual(c._doubled({"attributes": [{"key": "x"}, {"key": "x"}, {"key": "service.name"}]}), [])
+        self.assertEqual(c._doubled({}), [])
+
+    def test_a_doubled_service_name_on_a_resource_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = complete().write(Path(tmp))
+            logs = folder / "logs.jsonl"
+            lines = logs.read_text(encoding="utf-8").splitlines()
+            first = json.loads(lines[0])
+            first["resourceLogs"][0]["resource"]["attributes"].insert(
+                1, {"key": "service.name", "value": {"stringValue": "gate"}})
+            lines[0] = json.dumps(first)
+            logs.write_text("".join(line + chr(10) for line in lines), encoding="utf-8")
+            results = c.check_folder(folder, self.holds)
+        for name in ("gate", "access-log", "srt"):
+            self.assertEqual(results[name].status, c.FAIL)
+            self.assertIn("attribute 'service.name' appears twice on one record", results[name].reasons)
+
+    def test_a_doubled_agent_kind_applies_the_checks_and_fails_them(self) -> None:
+        f = complete()
+        f.spans[0][1]["attributes"] = attrs(purnell__agent__kind="scripted") + attrs(
+            purnell__agent__kind="model")
+        f.spans[0][1]["attributes"].reverse()
+        results = self.check(f)
+        for name in ("gate", "access-log", "srt"):
+            self.assertEqual(results[name].reasons,
+                             ["attribute 'purnell.agent.kind' appears twice on one record"])
+        f.spans[0][1]["attributes"].pop()
+        f.spans[0][1]["attributes"] = attrs(purnell__agent__kind="scripted") * 2
+        f.spans = [f.spans[0]]
+        f.logs = []
+        self.assertEqual(self.statuses(f)["gate"], c.FAIL)
 
     def test_an_attribute_with_more_than_one_value_reads_as_none(self) -> None:
         holder = {"attributes": [{"key": "k", "value": {"stringValue": "a", "intValue": "1"}},
