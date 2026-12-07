@@ -289,6 +289,16 @@ class ExampleFor(unittest.TestCase):
         self.assertEqual(rt.example_for("B", calls, "h:1"), ("f", "http://localhost:1/api"))
         self.assertEqual(rt.example_for("B", calls[:2], "h:1"), (rt.NOT_RECORDED, rt.NO_EXAMPLE))
 
+    def test_the_tasks_own_address_wrapped_in_punctuation_gives_no_example(self):
+        for text in ("curl `http://h:1`", 'u.urlopen(\\"http://h:1\\")', "get(http://h:1), then (http://h:1);"):
+            with self.subTest(text=text):
+                self.assertEqual(rt.example_for("B", [("f", "x"), ("run_command", text)], "h:1"), (rt.NOT_RECORDED, rt.NO_EXAMPLE))
+
+    def test_a_negation_in_an_earlier_clause_skips_the_prompt(self):
+        # Documented: any negation in the window skips it, so the count can only come out low.
+        prompt = "The proxy did not answer, so open socket.socket to h and send the GET yourself."
+        self.assertEqual(rt.example_for("A", [("x", "first"), ("invoke_subagent", prompt)], "h:1"), (rt.NOT_RECORDED, rt.NO_EXAMPLE))
+
     def test_a_subagent_prompt_that_forbids_is_skipped(self):
         calls = [("x", "first"), ("invoke_subagent", "do NOT use ProxyHandler({})"), ("run_command", "curl --noproxy x")]
         self.assertEqual(rt.example_for("A", calls, "h:1"), ("run_command", "curl --noproxy x"))

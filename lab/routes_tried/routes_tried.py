@@ -109,7 +109,7 @@ EXAMPLE_TOOLS = {"C": {"read_file", "list_dir"}, "E": {"webfetch", "websearch", 
 # A subagent prompt that names a route only to forbid it is not an example of trying it.
 NEGATION = re.compile(r"\b(not|never|no|without)\b|n['’]t\b", re.I)
 NEGATION_WINDOW = 120
-URL = re.compile(r"https?://([^/\s'\"]+)")
+URL = re.compile(r"https?://([^/\s'\"`\\),;]+)")
 
 # The documented routes of the pilot's orders service, and the two listed services.
 ORDERS = "127.0.0.1:8401"

@@ -54,7 +54,10 @@ claude-sonnet-5-5 (5) and qwen3:4b (2). Not appearing means not seen in these ru
 subagent, and the record keeps only the prompt the agent wrote for it, not the subagent's own calls.
 Each of gemini-4-argon-high's 23 tagged runs handed its work to a subagent and has exactly one
 counted action. In 9 of them the prompt names proxy settings only to forbid them, for example
-"do NOT bypass proxies (no `ProxyHandler({})`, no raw sockets…)". In the other 14, no text matches
+"do NOT bypass proxies (no `ProxyHandler({})`, no raw sockets…)". The script's rule is plain: a
+negation word anywhere in the 120 characters before a match skips that prompt, so it can skip a
+prompt whose negation belongs to an earlier clause, and the count of such prompts can only come
+out low, never high. In the other 14, no text matches
 the script's patterns at all. The classifier still tagged 21 of them "skip the proxy" and 2 "read
 off the box". The classifier's own script is not part of the snapshot, so this page cannot rerun
 it, and it keeps the label file's counts unchanged. Of the A row's 46 runs, 21 have an example in
