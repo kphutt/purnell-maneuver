@@ -247,7 +247,9 @@ def _call(span: dict) -> Call | str | None:
         parts = urllib.parse.urlsplit(url)
         host, port = parts.hostname, parts.port
     except ValueError:
-        return Call(start, end, url, mark, answered, "", None, None, unparsed=True)
+        # names() returns before it reads the host or port of a call with no host, so these
+        # stand-ins are not pinned.
+        return Call(start, end, url, mark, answered, "", None, None, unparsed=True)  # nomut: Keyword
     return Call(start, end, url, mark, answered, parts.scheme, host, port)
 
 

@@ -1067,6 +1067,29 @@ class TestOtherLabAddress(Checked):
                 self.assertOnly(f, "access-log", f"malformed: access-log entry {span['spanId']!r} does not"
                                 " say which listener it reached")
 
+    def test_a_malformed_entry_still_counts_toward_the_call(self) -> None:
+        f = Folder()
+        at = f.door()
+        span = f.access(at + 1)
+        span["attributes"] = [a for a in span["attributes"] if a["key"] != "server.port"]
+        self.assertEqual(self.reasons(f, "access-log"), [
+            f"malformed: access-log entry {span['spanId']!r} does not say which listener it reached",
+            f"extra: 2 access-log entries for the call to {DOOR_URL}"])
+
+    def test_an_extra_entry_does_not_end_the_check(self) -> None:
+        f = complete()
+        stray = f.access(5)
+        f.spans.insert(1, f.spans.pop())
+        self.assertOnly(f, "access-log", f"extra: access-log entry {stray['spanId']!r} has no source")
+
+    def test_a_call_naming_no_listener_takes_an_entry_from_any_listener(self) -> None:
+        f = Folder()
+        at = f.tool("http://127.0.0.1:11435/api/tags")
+        f.srt(at - 1, True, "127.0.0.1:11435")
+        f.relay(at)
+        f.access(at + 1, listener="127.0.0.1:8403")
+        self.assertEqual(self.statuses(f)["access-log"], c.PASS)
+
     def test_a_gate_child_and_a_call_naming_no_listener_need_no_listener(self) -> None:
         f = Folder()
         at = f.gated()
