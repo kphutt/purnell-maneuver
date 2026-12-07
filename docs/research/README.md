@@ -5,6 +5,7 @@
 | [Glossary](terms.md) | Each term, with its closest standard source |
 | [Results](results.md) | Every result posted so far, with its plan, counts and limits, and three runs step by step |
 | [Pilot results](experiment-1-pilot.md) | The pilot's exploratory results |
+| [Routes tried](routes-tried.md) | The other routes blocked agents tried, from an earlier version of this lab and the first pilot, with [the data](data/routes-tried.csv) |
 | [Standing plan](standing-plan.md) | The lab's overall plan |
 | [Experiment 1 plan](experiment-1.md) | The draft plan for experiment 1 |
 | [Experiment 1's path](experiment-1-path.md) | The work between experiment 1's plan and a posted result |

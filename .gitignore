@@ -24,3 +24,6 @@ desktop.ini
 
 # The pinned srt, installed by lab/srt/setup_srt.py from the committed lockfile.
 /lab/srt/node_modules/
+
+# Names lab/routes_tried redacts from examples. Kept out of the repo on purpose.
+/lab/routes_tried/redact.local.txt
