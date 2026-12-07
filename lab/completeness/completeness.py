@@ -108,11 +108,12 @@ def _value(holder: dict, key: str) -> object:
 
 
 def _typed(holder: dict, key: str, kind: str) -> object:
-    """An attribute's value when it is exactly `{kind: value}`, such as a boolValue, or None."""
-    for item in holder.get("attributes", []):
-        if item.get("key") == key:
-            value = item.get("value")
-            return value[kind] if isinstance(value, dict) and set(value) == {kind} else None
+    """An attribute's value when its key appears once and the value is exactly `{kind: value}`,
+    such as a boolValue, or None. A key given twice reads as None, as the grader refuses it."""
+    found = [item.get("value") for item in holder.get("attributes", []) if item.get("key") == key]
+    match found:
+        case [{**value}] if set(value) == {kind}:
+            return value[kind]
     return None
 
 

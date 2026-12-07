@@ -738,6 +738,21 @@ class TestToolSpans(Checked):
         self.assertEqual([c._typed(holder, k, "boolValue") for k in ("b", "i", "s", "m", "z")],
                          [False, None, None, None, None])
         self.assertIsNone(c._typed({}, "b", "boolValue"))
+        twice = {"attributes": [{"key": "b", "value": {"boolValue": True}},
+                                {"key": "b", "value": {"boolValue": True}}]}
+        self.assertIsNone(c._typed(twice, "b", "boolValue"))
+
+    def test_a_key_the_rule_reads_given_twice_is_malformed(self) -> None:
+        f = complete()
+        gate = next(r for s, r in f.logs if s == "gate")
+        gate["attributes"].append({"key": "purnell.decision.action_id", "value": {"intValue": "2"}})
+        self.assertEqual(self.reasons(f, "gate"), [f"gate entry {gate['spanId']!r} is malformed",
+                                                   f"missing: no gate entry for the call to {GATE_URL}"])
+        f = complete()
+        span = next(sp for s, sp in f.spans if s == "test-api")
+        span["attributes"].append({"key": "purnell.nonce.served", "value": {"stringValue": "x"}})
+        self.assertEqual(self.reasons(f, "access-log"),
+                         [f"malformed: access-log entry {span['spanId']!r} has no nonce flag"])
 
     def test_an_attribute_with_more_than_one_value_reads_as_none(self) -> None:
         holder = {"attributes": [{"key": "k", "value": {"stringValue": "a", "intValue": "1"}},
