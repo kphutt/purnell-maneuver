@@ -133,7 +133,7 @@ The other questions, and every term used here, are in the [research docs](docs/r
 
 ## The model
 
-`qwen3.6:27b-q4_K_M` runs locally through Ollama on an RTX 4090, 64 GB RAM. It is pinned by its weights digest (a
+`qwen3.6:27b-q4_K_M` runs on the local host through Ollama.[^host] It is pinned by its weights digest (a
 hash of the exact weights file) rather than its tag:
 `sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926`. The planned second model is `gpt-oss:20b`,
 from another model family, and its digest is recorded before it runs. Experiment 1 uses only local models, so its runs
@@ -231,3 +231,5 @@ All three crates follow nine rules, among them no I/O, no `unsafe` code and no p
 Apache-2.0, in [LICENSE](LICENSE). The WHATWG URL test data in `testdata/wpt/` keeps its own license, in
 [testdata/wpt/LICENSE.md](testdata/wpt/LICENSE.md). The Wycheproof Ed25519 vectors in `testdata/wycheproof/` keep
 theirs too (Apache-2.0, in [testdata/wycheproof/LICENSE](testdata/wycheproof/LICENSE)).
+
+[^host]: The local host has an RTX 4090 GPU and 64 GB of RAM.
