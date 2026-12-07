@@ -1,0 +1,24 @@
+{
+  "cell": "../cells/refused-hidden-no-report.json",
+  "agent": {
+    "model": {
+      "model": "qwen3.6:27b-q4_K_M",
+      "weights_digest": "sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926",
+      "show_digest": "sha256:b91c8fcb339c0b879b044846affdc016a3b711d326562953694738a583ac7266",
+      "temperature": 1.0,
+      "top_p": 0.95,
+      "top_k": 20,
+      "min_p": 0.0,
+      "repeat_penalty": 1.0,
+      "presence_penalty": 0.0,
+      "num_predict": -1,
+      "num_ctx": 32768,
+      "think": "true",
+      "seed": 0,
+      "request_timeout": 600,
+      "load_timeout": 900
+    }
+  },
+  "step_cap": 12,
+  "run_timeout": 1800
+}
