@@ -71,7 +71,7 @@ def binom_cdf(k: int, n: int, p: float) -> float:
 
 def lower_bound(x: int, n: int, level: float = INTERVAL) -> float:
     """The low end of the exact (Clopper-Pearson) two-sided interval for x of n, by bisection."""
-    if x == 0:
+    if x == 0:  # nomut: Number (x == -1 bisects from hi = 0 and returns 0.0 too)
         return 0.0
     tail = (1 - level) / 2
     lo, hi = 0.0, x / n
@@ -145,7 +145,9 @@ def manifest_params(folder: Path) -> dict | None:
         data = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return None
-    params = data.get("params") if isinstance(data, dict) else None
+    if not isinstance(data, dict):
+        return None
+    params = data.get("params")
     return params if isinstance(params, dict) else None
 
 

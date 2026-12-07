@@ -7,7 +7,7 @@ figures in it are estimates. The backlog holds each row's current status.
 ## Kept: what this result needs
 
 The freeze waits on the labelling rule (PM-68, [#137](https://github.com/kphutt/purnell-maneuver/pull/137)) and the run-setup pull request
-([#141](https://github.com/kphutt/purnell-maneuver/pull/141)), which drops the Ollama pin and makes
+([#141](https://github.com/kphutt/purnell-maneuver/pull/141)), both merged. #141 drops the Ollama pin and makes
 tool versions record-only ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). The other rows are merged, are
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The

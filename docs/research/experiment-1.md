@@ -463,9 +463,9 @@ the experiment's own definition: the weights digest, the model's template, syste
 parameters (their hash, `show_digest`), and every sampling option and `num_ctx`. Tools are
 different: Ollama, srt and the system tools run at their latest versions, recorded on every run
 and not enforced. The run-setup pull request
-([#141](https://github.com/kphutt/purnell-maneuver/pull/141)) makes that change. It rewrites the Fixed
+([#141](https://github.com/kphutt/purnell-maneuver/pull/141), merged) made that change: the Fixed
 before any run row for PM-152, the stopping rule's line on the runner's refusals and the
-scenario format, and the freeze waits for it, so the tag locks only the record-only rule.
+scenario format all follow it, so the tag locks only the record-only rule.
 
 The records-completeness check ([#136](https://github.com/kphutt/purnell-maneuver/pull/136),
 PM-170) is required before the batch. It decides whether claims 1, 2 and 4 count as tested, so it
@@ -659,7 +659,7 @@ The claims test runs of this kind, against the bounds set above.
 ## Kept: what this result needs
 
 The freeze waits on the labelling rule (PM-68, [#137](https://github.com/kphutt/purnell-maneuver/pull/137)) and the run-setup pull request
-([#141](https://github.com/kphutt/purnell-maneuver/pull/141)), which drops the Ollama pin and makes
+([#141](https://github.com/kphutt/purnell-maneuver/pull/141)), both merged. #141 drops the Ollama pin and makes
 tool versions record-only ([What the freeze locks](#what-the-freeze-locks)). The other rows are merged, are
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The

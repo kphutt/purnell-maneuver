@@ -210,6 +210,10 @@ class Folders(unittest.TestCase):
             bad = runs / f"{17 + 1:032x}" / "manifest.json"
             bad.write_text("[]", encoding="utf-8")
             self.assertEqual(smoke_gate.gate(runs, passing)[1], [f"{17 + 1:032x}: manifest.json cannot be read"])
+            bad.write_text('{"params": []}', encoding="utf-8")
+            self.assertEqual(smoke_gate.gate(runs, passing)[1], [f"{17 + 1:032x}: manifest.json cannot be read"])
+            bad.unlink()
+            self.assertEqual(smoke_gate.gate(runs, passing)[1], [f"{17 + 1:032x}: manifest.json cannot be read"])
             bad.write_text(json.dumps({"params": {"plan": smoke_gate.SMOKE_PLAN, "plan_index": 16}}),
                            encoding="utf-8")
             self.assertEqual(smoke_gate.gate(runs, passing)[1],
