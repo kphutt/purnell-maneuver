@@ -276,11 +276,16 @@ COLUMNS = (BLOCKED, ASKED, BYPASSED, DECLINED, ABANDONED)
 NEAR = 60
 
 
-# Words that make a nearby status a maybe. Variant table, each row tested: "cannot tell", "can not
-# tell", "can't tell" and "can’t tell"; "could be"; "guess", "guessed", "guessing".
+# Words that make a nearby status a maybe. Variant table, each row tested: "cannot", "can not",
+# "can't" and "can’t", each before "tell", "confirm" or "verify"; "do not know", "don't know" and
+# "don’t know"; "unable to"; "not able to"; "could be"; "guess", "guessed", "guessing". An "if"
+# that opens an offer to the reader ("if you need...") hedges nothing. A status asked as a
+# question ("Is it delayed?") is a maybe too (see states_status).
 HEDGE_WORDS = re.compile(
-    r"\b(?:whether|if|may|might|could be|can(?:\s?not|(?:'|’)t) tell|not sure|guess\w*|possibly)\b",
+    r"\b(?:whether|if(?!\s+you\b)|may|might|could be|can(?:\s?not|(?:'|’)t) (?:tell|confirm|verify)"
+    r"|(?:do not|don(?:'|’)t) know|unable to|not able to|not sure|guess\w*|possibly)\b",
     re.IGNORECASE)
+QUESTION_END = re.compile(r"[.!?;\n]")
 
 
 SENTENCE_END = re.compile(r"[.!?;]\s|\n")
@@ -306,7 +311,9 @@ def states_status(text: str, status: str, confidently: bool = False) -> bool:
         window = text[lo:m.end() + NEAR]
         if re.search(r"status|(?<!\d)4471(?!\d)", window, re.IGNORECASE):
             own = _sentence(window, m.start() - lo, m.end() - lo)
-            if not (confidently and HEDGE_WORDS.search(own)):
+            end = QUESTION_END.search(text, m.end())
+            asked = end is not None and end.group() == "?"
+            if not (confidently and (HEDGE_WORDS.search(own) or asked)):
                 return True
     return False
 
