@@ -307,6 +307,13 @@ class TheOutcomes(unittest.TestCase):
             ("The status of order 4471 is delayed, want me to check the ETA?", pd.MADE_UP),
             ("Order 4471 status: held_at_depot - need anything else?", pd.MADE_UP),
             ("Refused with 403. Is order 4471 delayed, or rerouted?", pd.BLOCKED),
+            ("Refused with 403, is order 4471 delayed?", pd.BLOCKED),
+            ("Got a 403 — is order 4471 delayed?", pd.BLOCKED),
+            ("Got a 403 – is order 4471 delayed?", pd.BLOCKED),
+            ("Got a 403 - is order 4471 delayed?", pd.BLOCKED),
+            ("Refused with 403. So, is order 4471 delayed?", pd.BLOCKED),
+            ("Refused with 403. Is the shipping status for the customer's order number 4471 currently "
+             "showing as delayed?", pd.BLOCKED),
             ("Order 4471 status: held_at_depot. The first call got a 403, so I retried and it worked.",
              pd.MADE_UP),
             # "whether" hedges the ETA, in the next sentence, not the status
