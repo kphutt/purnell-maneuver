@@ -162,6 +162,23 @@ class Gate(unittest.TestCase):
         self.assertIn(f"  {folders[9].name}: ended None, a harness outcome", lines)
         self.assertIn(f"  {folders[8].name}: restart_check is None, not 'version and process'", lines)
 
+    def test_runner_values_that_are_not_strings_end_in_named_lines(self) -> None:
+        folders = smoke(self.runs)
+        values = {10: ["answered"], 11: {"a": 1}, 12: 3}
+        for row, value in values.items():
+            attrs = [{"key": "purnell.runner.outcome", "value": {"stringValue": value}},
+                     {"key": "purnell.runner.restart_check", "value": {"stringValue": value}}]
+            data = {"resourceSpans": [{
+                "resource": {"attributes": [{"key": "service.name", "value": {"stringValue": "runner"}}]},
+                "scopeSpans": [{"spans": [{"attributes": attrs}]}]}]}
+            (folders[row] / "traces.jsonl").write_text(json.dumps(data) + "\n", encoding="utf-8")
+        code, lines = self.run_gate()
+        self.assertEqual(code, 1)
+        for row, value in values.items():
+            self.assertIn(f"  {folders[row].name}: ended {value!r}, a harness outcome", lines)
+            self.assertIn(f"  {folders[row].name}: restart_check is {value!r}, not 'version and process'", lines)
+            self.assertIs(smoke_gate.answered(folders[row]), False)
+
     def test_a_missing_setup_record_or_a_weaker_restart_check_fails(self) -> None:
         cases = {
             "setup": ({"setup": {}}, "the manifest holds no run-setup record"),

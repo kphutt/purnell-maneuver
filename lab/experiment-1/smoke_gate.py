@@ -192,7 +192,7 @@ def check_harness(folders: list[Path]) -> list[str]:
             out.append(f"{folder.name}: the run-record reader refuses it ({err})")
             continue
         outcome = runner_attr(folder, OUTCOME)
-        if outcome not in AGENT_OUTCOMES:
+        if not isinstance(outcome, str) or outcome not in AGENT_OUTCOMES:
             out.append(f"{folder.name}: ended {outcome!r}, a harness outcome")
     return out
 

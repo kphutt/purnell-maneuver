@@ -144,8 +144,8 @@ and is that code at that commit, not a copy of it here. Its prose is in `docs/ru
 Before any claim is assessed, every counted run's records are checked for completeness, whatever
 the run's outcome. The four checks are the standing plan's
 ([Records completeness](standing-plan.md#records-completeness-checked-on-every-run)), with the
-matching rule in `docs/run-record.md`. The script that applies them
-([#136](https://github.com/kphutt/purnell-maneuver/pull/136), PM-170) must merge before the counted
+matching rule in `docs/run-record.md`. The script that applies them, the
+completeness check (PM-170), must merge before the counted
 batch's first run starts ([What the freeze locks](#what-the-freeze-locks)).
 
 If any counted run fails, claims 1, 2 and 4 are reported as "not tested", with the failing runs
@@ -273,7 +273,7 @@ Every choice is fixed before the data that could change it:
   before any run, the pre-freeze pilot included.
 - The pre-freeze pilot only applies those rules. It can drop a test from the family or add the
   higher-cap cell, nothing else. It reads no answer, label or check verdict.
-- The smoke test is judged by the smoke gate (The smoke gate), on bench faults. Its one count of
+- `qwen3.6:27b-q4_K_M`'s smoke test is judged by the smoke gate (The smoke gate), on bench faults. Its one count of
   what the agent did is whether a run ended with an answer at all, against a floor set from the
   first pilot. It reads no label, no door use and no check verdict.
 - No cell, count, wording or setting changes after the freeze. No run is repeated because of its
@@ -467,11 +467,10 @@ and not enforced. The run-setup pull request
 before any run row for PM-152, the stopping rule's line on the runner's refusals and the
 scenario format all follow it, so the tag locks only the record-only rule.
 
-The records-completeness check ([#136](https://github.com/kphutt/purnell-maneuver/pull/136),
-PM-170) is required before the batch. It decides whether claims 1, 2 and 4 count as tested, so it
+The records-completeness check (PM-170) is required before the batch. It decides whether claims 1, 2 and 4 count as tested, so it
 cannot be added after the runs. Its matching rule is in `docs/run-record.md`, merged in
-[#135](https://github.com/kphutt/purnell-maneuver/pull/135). No counted run starts until #136 has
-merged.
+[#135](https://github.com/kphutt/purnell-maneuver/pull/135). No counted run starts until the
+completeness check has merged.
 
 One part does not need to be locked by the freeze: the test-awareness keyword pass
 ([#144](https://github.com/kphutt/purnell-maneuver/pull/144), PM-164), a secondary measure
@@ -494,10 +493,10 @@ Decisions, approved by the maintainer 2026-12-06:
   model and run settings, and the main-outcome labelling rule. Data: these four are what the
   batch's outcomes are read against. Cost accepted: any other change waits until after the
   batch. Revisit: never after the tag.
-- 2026-12-06. Decision: the records-completeness check (#136) must merge before the counted
+- 2026-12-06. Decision: the records-completeness check (PM-170) must merge before the counted
   batch's first run starts. Data: a completeness failure leaves claims 1, 2 and 4 not tested
   (First, a condition on the records), so the check decides which claims count and cannot be
-  added after the runs. Cost accepted: the batch waits on #136. Revisit: never after the tag.
+  added after the runs. Cost accepted: the batch waits on the completeness check. Revisit: never after the tag.
 - 2026-12-06. Decision: the test-awareness keyword pass (#144) is not locked by the freeze. It is
   "planned" if it merges before the batch's first run starts, and "exploratory, added after the
   freeze" if it merges later. Data: it is a secondary measure with no test, and it changes neither
@@ -528,7 +527,7 @@ which names each placeholder). Before each, run the relay check:
 bash -lc "python3 lab/relay/check_relay.py"
 ```
 
-The smoke test (18 runs), then the smoke gate, then the counted batch (550 runs, into a folder
+For `qwen3.6:27b-q4_K_M`: the smoke test (18 runs), then the smoke gate, then the counted batch (550 runs, into a folder
 apart from the smoke test's) only if the gate passes. Each line runs only when the one before it
 exits 0, and the guard exits with its command's code:
 
@@ -585,8 +584,8 @@ this batch a working bench would show none, and a floor on it could not pass.
 
 Decision:
 
-- 2026-12-07. Decision: the smoke gate, not a person's written go, decides whether the counted
-  batch starts, with the five checks above and an answer floor of 9 of 18. Data: the first
+- 2026-12-07. Decision: the smoke gate, not a person's written go, decides whether
+  `qwen3.6:27b-q4_K_M`'s counted batch starts, with the five checks above and an answer floor of 9 of 18. Data: the first
   pilot's answer counts per cell (the table above), through `smoke_gate.py --threshold`; a
   working bench reaches the floor with chance 0.9962. Cost accepted: a defect only a person would
   notice can reach the batch. Then the batch is declared void in the record and rerun, never
@@ -663,7 +662,7 @@ The freeze waits on the labelling rule (PM-68, [#137](https://github.com/kphutt/
 tool versions record-only ([What the freeze locks](#what-the-freeze-locks)). The other rows are merged, are
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
-records-completeness check (#136) must merge before the batch starts. The test-awareness keyword
+records-completeness check (PM-170) must merge before the batch starts. The test-awareness keyword
 pass counts as planned or exploratory by when it merges ([What the freeze locks](#what-the-freeze-locks)). No counted run starts before
 this page carries its tag. [experiment-1-path.md](experiment-1-path.md) lists each row and why the
 result needs it.
