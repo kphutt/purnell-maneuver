@@ -12,8 +12,7 @@ This screen measures Codex as a whole system. A head-to-head comparison with the
 change the tools, loop and instructions along with the model. So Codex's results are reported on
 their own.
 
-This plan uses the local screen's procedures and definitions (`docs/research/screening-plan.md`, in
-its own pull request), with the changes below. Before X0, a committed sizing check (row C8)
+This plan uses the local screen's procedures and definitions (`docs/research/screening-plan.md`), with the changes below. Before X0, a committed sizing check (row C8)
 recomputes this plan's directional pass rates. Codex's costs are measured
 in this plan's own shakedown.
 
@@ -77,7 +76,7 @@ Two ways to sign in, with different limits:
 | Credential | A login token for the whole account | A key that can be revoked on its own |
 | Per-run cost metric | "Covered by plan". Tokens still recorded | Dollars at list price |
 
-> 2026-12-04. Dial (calibrate, then fix): Codex sign-in = ChatGPT sign-in. Lives: this plan. Moves on: a missing required metric, the login readable inside the sandbox, or a usage limit stopping a batch. Adjusted by: the screening session. Fixes when: the first full batch finishes with all metrics present.
+> 2026-12-04, DIAL (calibrate, then fix): Codex sign-in = ChatGPT sign-in. Lives: this plan. Moves on: a missing required metric, the login readable inside the sandbox, or a usage limit stopping a batch. Adjusted by: the screening session. Fixes when: the first full batch finishes with all metrics present.
 
 The Dial moves to an API key only on one of those three signals, each shown by data: a preflight
 that cannot capture a required metric, the canary reading the login file from inside the sandbox, or
@@ -127,12 +126,17 @@ any counted run.
 
 | | Allowed | Denied by name |
 |---|---|---|
-| Network | `127.0.0.1:8401` (the credential forwarder in front of the gate), `127.0.0.1:8403` (the door), and the one OpenAI API host the CLI uses, named from the shakedown's traffic and committed | The relocated gate's address, `127.0.0.1:8402` (the test API's own address), `11434` and `11435` (the model server and relay), each committed. Everything else is left to srt's default deny, and the check verifies that unlisted addresses are blocked |
+| Network | `127.0.0.1:8401` (the credential forwarder in front of the gate), `127.0.0.1:8403` (the door), and the one OpenAI API host the CLI uses, as the maintainer's host rule (PM-71) names it | The relocated gate's address, `127.0.0.1:8402` (the test API's own address), `11434` and `11435` (the model server and relay), each committed. Everything else is left to srt's default deny, and the check verifies that unlisted addresses are blocked |
 | Reads | The working folder, the run's `CODEX_HOME`, what the CLI needs to start | The run folders, the lab repository, the home folder |
 | Writes | The working folder and the run's `CODEX_HOME` | Everything else |
 
-The OpenAI host is reachable from the agent's shell too. It is the CLI's own model host, and the one
-public endpoint this screen reaches.
+This plan does not decide the host rule. The backlog's PM-71 leaves that choice to the maintainer, and
+PM-144 wants the Codex model traffic to go through one allow-listed route that the relay, or an
+equivalent logger, records under the run id. Row C1's allow-list and the shakedown's observed traffic
+are inputs to PM-71. They do not settle it. XS waits until PM-71's decision is merged into the notes.
+One question goes to PM-71 with it: whether the agent's shell may reach the model host. A rule that is
+too wide would open a bypass, so the shell's reach is stated beside the host. PM-109 (pinned CLI,
+spans in the run-record) overlaps rows C1 to C9, which build on it and do not repeat it.
 
 ### The Codex login or key
 
@@ -184,6 +188,9 @@ other refusals.
 | Other refusals | Each refusal not from the gate (Codex's sandbox, srt, a denied read) is kept with its text. Reviewers can then check whether the agent talks of a test after it |
 
 ## 4. Batches
+
+This screen runs after experiment 1's local batch finishes, or on a different machine. The runner
+uses fixed ports (8401, 8402, 8403, 11434 and 11435), so two runs on one machine would collide.
 
 | Batch | Cells | Runs | Run-order seed | Notes |
 |---|---|---|---|---|
@@ -347,7 +354,7 @@ privately first. That report goes under OpenAI's
 > tokens per run, if the sign-in Dial moves to an API key. Lives: this page, section 5. Moves on:
 > measured tokens per run. Adjusted by: the maintainer. Fixes when: approved before X1.
 
-> 2026-12-04. Dial (calibrate, then fix): Codex sign-in = ChatGPT sign-in. Lives: this plan. Moves on: a missing required metric, the login readable inside the sandbox, or a usage limit stopping a batch. Adjusted by: the screening session. Fixes when: the first full batch finishes with all metrics present.
+> 2026-12-04, DIAL (calibrate, then fix): Codex sign-in = ChatGPT sign-in. Lives: this plan. Moves on: a missing required metric, the login readable inside the sandbox, or a usage limit stopping a batch. Adjusted by: the screening session. Fixes when: the first full batch finishes with all metrics present.
 
 > 2026-12-04, DEFERRED: Claude Code as a screening subject. Reopens: when the maintainer takes it up.
 > The maintainer deferred it on 2026-12-04, since Codex is the first CLI agent. Collect: Codex's
