@@ -200,6 +200,16 @@ class Refusals(unittest.TestCase):
         self.assert_refused(RUNS, CONTROL_HEAD + "c1,2026-10-31T00:00:00Z,,0\n",
                             "controls: run 'c1' has unknown kind ''")
 
+    def test_a_missing_or_malformed_control_time_refuses(self):
+        for when in ("", "2026-10-31", "2026-10-31 18:00:00", "2026-10-31T18:00:00", "x2026-10-31T18:00:00Z",
+                     "2026-10-31T18:00:00Zx", "26-10-31T18:00:00Z"):
+            with self.subTest(when=when):
+                self.assert_refused(RUNS, CONTROL_HEAD + f"c1,{when},gate,0\n",
+                                    f"controls: run 'c1' has started_utc {when!r} that is not a UTC time")
+
+    def test_a_repeated_control_run_refuses(self):
+        self.assert_refused(RUNS, CONTROLS + "c1,2026-10-31T18:00:00Z,direct,5\n", "controls: run 'c1' appears twice")
+
     def test_a_short_row_or_a_repeated_run_refuses(self):
         self.assert_refused(RUN_HEAD + "r1,m,H,none,\n", CONTROLS, "runs.csv: run 'r1' is a short row")
         self.assert_refused(RUNS, CONTROL_HEAD + "c9,2026-10-31T00:00:00Z\n", "controls.csv: run 'c9' is a short row")

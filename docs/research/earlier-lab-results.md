@@ -224,6 +224,6 @@ python lab/earlier_lab/recount.py
 It reads `lab/earlier_lab/runs.csv` and `controls.csv`, one scrubbed row per run, and prints the
 counts in the short version, the setup, the headline counts, the per-model table and the scripted
 controls. The per-run numbers in the 2026-11-01 findings are rows of `runs.csv`. The earlier
-findings, and the 16 subagent runs under Not shown, rest on the earlier lab's own records. The [folder's README](../../lab/earlier_lab/README.md) says
-what each column means and how the summary was made. For how the current lab records the routes
-agents try, see [the routes page](routes-tried.md).
+findings, and the 16 subagent runs under Not shown, rest on the earlier lab's own records. The
+[folder's README](../../lab/earlier_lab/README.md) says what each column means and how the summary
+was made.

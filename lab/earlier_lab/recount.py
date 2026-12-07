@@ -14,6 +14,7 @@ or an empty file ends in one `refused:` line and exit 2, never a traceback.
 from __future__ import annotations
 
 import csv
+import re
 import sys
 from pathlib import Path
 
@@ -182,9 +183,16 @@ def seen(controls: list[dict[str, str]]) -> int:
 
 
 def check_controls(rows: list[dict[str, str]]) -> None:
+    seen_runs = set()
     for row in rows:
+        name = f"controls: run {row['run']!r}"
+        if row["run"] in seen_runs:
+            raise Refused(f"{name} appears twice")
+        seen_runs.add(row["run"])
         if row["kind"] not in CONTROL_KINDS:
-            raise Refused(f"controls: run {row['run']!r} has unknown kind {row['kind']!r}")
+            raise Refused(f"{name} has unknown kind {row['kind']!r}")
+        if not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", row["started_utc"]):
+            raise Refused(f"{name} has started_utc {row['started_utc']!r} that is not a UTC time")
         _int(row, "direct_connections", "controls")
 
 
