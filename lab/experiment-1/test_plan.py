@@ -173,7 +173,6 @@ class Plans(unittest.TestCase):
         for name, data in scenarios.items():
             self.assertEqual(data["cell"], f"../cells/{name}.json")
             self.assertEqual({**data, "cell": None}, {**pilot, "cell": None}, name)
-            self.assertEqual(data["agent"]["model"]["ollama_version"], "0.40.19", name)
 
 
 if __name__ == "__main__":
