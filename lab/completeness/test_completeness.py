@@ -1130,8 +1130,12 @@ class TestNoReadableTime(TestRecordByCallTable):
                     for other in ("gate", "access-log", "srt"):
                         if other != check:
                             self.assertEqual(results[other].reasons, [], other)
-                    self.assertEqual(len(results[check].reasons), 1, results[check])
-                    self.assertIn("malformed", results[check].reasons[0])
+                    want = {"gate entry": f"gate entry {added.get('spanId')!r} is malformed",
+                            "access-log entry": f"malformed: access-log entry {added.get('spanId')!r}"
+                                                " has no start time",
+                            "srt entry": f"srt entry at {value!r} is malformed",
+                            "relay span": "malformed: a relay span has no start time"}[record]
+                    self.assertEqual(results[check].reasons, [want])
 
 
 class TestRecordByCallMessages(Checked):
