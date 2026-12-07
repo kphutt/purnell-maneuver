@@ -91,7 +91,7 @@ class Scratch(unittest.TestCase):
         self.tmp = Path(tmp.name)
         # No unit test reads the real machine, or Ollama after a run; their own tests do.
         for name, value in ((runner.setup_facts, "collect"), (runner, "restarted")):
-            patcher = mock.patch.object(name, value, return_value=FACTS if value == "collect" else None)
+            patcher = mock.patch.object(name, value, return_value=FACTS if value == "collect" else (None, "stub"))
             patcher.start()
             self.addCleanup(patcher.stop)
 
@@ -414,8 +414,12 @@ class Pieces(Scratch):
         got = runner.span_attributes(cfg, run, 0, (COMMIT, False), 0, mock.Mock(count=3))
         self.assertEqual(got["purnell.model.ollama_version"], "0.40.19")
         self.assertNotIn("purnell.runner.restart", got)
+        self.assertNotIn("purnell.runner.restart_check", got)
         got = runner.span_attributes(cfg, run, 0, (COMMIT, False), 0, mock.Mock(count=3), "why")
         self.assertEqual(got["purnell.runner.restart"], "why")
+        got = runner.span_attributes(cfg, run, 0, (COMMIT, False), 0, mock.Mock(count=3), None, "version only: x")
+        self.assertEqual(got["purnell.runner.restart_check"], "version only: x")
+        self.assertNotIn("purnell.runner.restart", got)
         scripted_cfg = runner.parse_args([str(SCENARIOS / "past-timeout.json"), "--runs", "r", "--count", "1"])
         self.assertNotIn("purnell.model.ollama_version",
                          runner.span_attributes(scripted_cfg, run, 0, (COMMIT, False), 0, None))
@@ -911,12 +915,16 @@ class Pieces(Scratch):
         before = ["6216 2026-12-02T22:13:17.0551770Z"]
         other = ["7310 2026-12-06T18:00:00.0000000Z"]
         down = runner.Refused("cannot read Ollama's version: URLError")
+        unread = "unavailable: powershell.exe: TimeoutExpired"
         table = [
-            ("0.40.19", before, None),
-            ("0.40.19", "unavailable: powershell.exe: FileNotFoundError", None),
-            ("0.40.20", before, "Ollama was version 0.40.19 at the run's start and 0.40.20 at its end"),
-            ("0.40.19", other, f"Ollama's server process was {before} at the run's start and {other} at its end"),
-            (down, before, "Ollama did not answer after the run: cannot read Ollama's version: URLError"),
+            ("0.40.19", before, (None, "version and process")),
+            # A process read that fails after the run leaves the version check alone, and says so.
+            ("0.40.19", unread, (None, f"version only: {unread}")),
+            ("0.40.20", before, ("Ollama was version 0.40.19 at the run's start and 0.40.20 at its end", "version")),
+            ("0.40.19", other, (f"Ollama's server process was {before} at the run's start and {other} at its end",
+                                "version and process")),
+            (down, before, ("Ollama did not answer after the run: cannot read Ollama's version: URLError",
+                            "none: Ollama did not answer")),
         ]
         for version, now, want in table:
             with self.subTest(want=want):
@@ -927,9 +935,12 @@ class Pieces(Scratch):
 
                 with mock.patch.object(runner, "check_ollama_version", side_effect=read):
                     self.assertEqual(RESTARTED_FN(cfg, before, read_server=lambda now=now: now), want)
-        # A start that could not read the process compares versions only.
+        # A start that could not read the process compares versions only, and says so.
         with mock.patch.object(runner, "check_ollama_version", return_value="0.40.19"):
-            self.assertIsNone(RESTARTED_FN(cfg, "unavailable: x", read_server=lambda: other))
+            self.assertEqual(RESTARTED_FN(cfg, "unavailable: x", read_server=lambda: other),
+                             (None, "version only: unavailable: x"))
+            self.assertEqual(RESTARTED_FN(cfg, "unavailable: x", read_server=lambda: "unavailable: y"),
+                             (None, "version only: unavailable: x"))
         self.assertIs(RESTARTED_FN.__defaults__[0], runner.setup_facts.ollama_server)
 
     def test_a_model_run_the_server_did_not_serve_whole_ends_restarted(self) -> None:
@@ -939,6 +950,7 @@ class Pieces(Scratch):
                                    ("model_error", "it did not answer", runner.RESTARTED),
                                    ("answered", None, "answered"),
                                    ("interrupted", "the version changed", "interrupted")):
+            check = "version only: unavailable: x" if why is None else "version" 
             with self.subTest(outcome=outcome, why=why):
                 run = launch.Run(staging=self.tmp / f".staging-r-{outcome}-{why is None}")
                 finished = []
@@ -959,7 +971,7 @@ class Pieces(Scratch):
                         mock.patch.object(launch, "agent_command", return_value="cmd"), \
                         mock.patch.object(runner, "manifest", return_value={}), \
                         mock.patch.object(run, "stop_parts"), \
-                        mock.patch.object(runner, "restarted", return_value=why) as checked, \
+                        mock.patch.object(runner, "restarted", return_value=(why, check)) as checked, \
                         mock.patch.object(runner, "finish", side_effect=lambda *a: finished.append(a) or (Path("d"), None)):
                     runner.run_once(cfg, 0, ("n", "c"), ("g", "p"), (COMMIT, False), launch.ModelTraffic(),
                                     runner.Signals())
@@ -968,7 +980,7 @@ class Pieces(Scratch):
                     checked.assert_not_called()
                 else:
                     checked.assert_called_once_with(cfg, FACTS["ollama_server"])
-                self.assertEqual(finished[0][-1], why if outcome != "interrupted" else None)
+                self.assertEqual(finished[0][-2:], (why, check) if outcome != "interrupted" else (None, None))
         # A scripted run has no model server to check.
         scripted_cfg = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", str(self.tmp),
                                           "--count", "1"])

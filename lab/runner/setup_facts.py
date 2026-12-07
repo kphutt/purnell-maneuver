@@ -24,11 +24,13 @@ UNAVAILABLE = "unavailable: "
 PROBE_TIMEOUT = 30.0  # nomut: Number
 NVIDIA_QUERY = ["nvidia-smi", "--query-gpu=name,driver_version,memory.total", "--format=csv,noheader,nounits"]
 # One PowerShell call, through WSL's interop, for the Windows side: the build, Ollama's server
-# process (its runner processes left out) and the last settings line Ollama's server logged.
+# process and the last settings line Ollama's server logged. The server is the `ollama.exe serve`
+# process the tray app starts; a model runner (`ollama.exe runner ...`) and a command such as
+# `ollama ps` the operator types are other ollama.exe processes, left out.
 WINDOWS_SCRIPT = r"""
 $ErrorActionPreference = 'Stop'
 $server = @(Get-CimInstance Win32_Process -Filter "Name='ollama.exe'" |
-  Where-Object { $_.CommandLine -notmatch '\srunner(\s|$)' } |
+  Where-Object { $_.CommandLine -match '\sserve(\s|$)' } |
   ForEach-Object { "$($_.ProcessId) $($_.CreationDate.ToUniversalTime().ToString('o'))" } | Sort-Object)
 $v = Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion'
 $log = Join-Path $env:LOCALAPPDATA 'Ollama\server.log'

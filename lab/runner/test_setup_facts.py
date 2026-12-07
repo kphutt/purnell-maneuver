@@ -104,7 +104,7 @@ class Facts(unittest.TestCase):
         # The Windows script is the committed one, whole.
         self.assertTrue(sf.WINDOWS_SCRIPT.startswith("\n$ErrorActionPreference = 'Stop'\n"))
         self.assertTrue(sf.WINDOWS_SCRIPT.endswith("  ConvertTo-Json -Compress\n"))
-        self.assertIn(r"-notmatch '\srunner(\s|$)'", sf.WINDOWS_SCRIPT)
+        self.assertIn(r"-match '\sserve(\s|$)'", sf.WINDOWS_SCRIPT)
         self.assertIn("""-Pattern 'msg="server config"'""", sf.WINDOWS_SCRIPT)
         self.assertEqual(by["powershell.exe"][0], ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "-"])
         self.assertEqual(by["powershell.exe"][3], sf.WINDOWS_SCRIPT)
@@ -133,6 +133,23 @@ class Facts(unittest.TestCase):
         self.assertEqual(got["rg"], "unavailable: no output")
         self.assertEqual(got["ollama_server_config"], "unavailable: no server config line in Ollama's log")
         self.assertEqual(got["ollama_server"], WINDOWS["ollama_server"])
+
+    @unittest.skipUnless(sys.platform == "win32" or Path("/proc/sys/fs/binfmt_misc/WSLInterop").exists(),
+                         "PowerShell's own -match needs Windows")
+    def test_the_script_keeps_only_the_server_process(self) -> None:
+        # The filter in WINDOWS_SCRIPT, run by PowerShell itself on command lines as Windows
+        # shows them: the tray app's server, a model runner and the CLI the operator may type.
+        lines = [r"C:\Users\u\AppData\Local\Programs\Ollama\ollama.exe serve",
+                 r'"C:\Program Files\Ollama\ollama.exe" serve',
+                 r'"C:\Users\u\AppData\Local\Programs\Ollama\ollama.exe" runner --ollama-engine --port 5',
+                 "ollama  ps", "ollama.exe list", "ollama run qwen3.6:27b-q4_K_M", "ollama.exe serverless"]
+        start = sf.WINDOWS_SCRIPT.index("Where-Object")
+        test = sf.WINDOWS_SCRIPT[start:sf.WINDOWS_SCRIPT.index(" } |", start) + 2]
+        quoted = ", ".join("'" + line.replace("'", "''") + "'" for line in lines)
+        script = (f"@({quoted}) | ForEach-Object {{ [pscustomobject]@{{ CommandLine = $_ }} }} | {test} |"
+                  " ForEach-Object { $_.CommandLine }")
+        kept = sf.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "-"], stdin=script)
+        self.assertEqual(kept.splitlines(), lines[:2])
 
     def test_one_server_process_is_a_list_of_one(self) -> None:
         one = json.dumps({**WINDOWS, "ollama_server": "6216 2026-12-02T22:13:17Z"})

@@ -466,8 +466,9 @@ def check_ollama_version(cfg: Config, send: agent_loop.Sender | None = None, clo
 def load_model(cfg: Config, clock=time.monotonic) -> None:  # noqa: ANN001
     """Load the model, or renew its keep_alive, and refuse unless it is wholly on the GPU. It
     first reads Ollama's version again, so each run is recorded with the version that is
-    serving it, and an update that lands mid-command stops the next run. The seconds the load
-    took are kept in `model_load_seconds`, for the next run's manifest."""
+    serving it; a run an update lands in ends `model_server_restarted` (`restarted`), and the
+    next run loads and runs at the new version. The seconds the load took are kept in
+    `model_load_seconds`, for the next run's manifest."""
     cfg.ollama_running = check_ollama_version(cfg)
     started = clock()
     warm_up(cfg)
@@ -559,22 +560,28 @@ def params(cfg: Config, index: int, setup: dict | None = None) -> dict:
     return out
 
 
-def restarted(cfg: Config, before: object, read_server=setup_facts.ollama_server) -> str | None:  # noqa: ANN001
+def restarted(cfg: Config, before: object,
+              read_server=setup_facts.ollama_server) -> tuple[str | None, str]:  # noqa: ANN001
     """Why the model's server is not the one that served the run's start, or None: it no longer
     answers, its version changed, or its Windows process is another one. Read after the run,
-    against the version read before its load and the process `before` names."""
+    against the version read before its load and the process `before` names. Also what the check
+    could compare: `version and process`, or `version only: ` and why a process read failed, so a
+    run checked on its version alone is told apart from one checked on both."""
     version = cfg.ollama_running
     try:
         after = check_ollama_version(cfg)
     except Refused as err:
-        return f"Ollama did not answer after the run: {err}"
+        return f"Ollama did not answer after the run: {err}", "none: Ollama did not answer"
     if after != version:
-        return f"Ollama was version {version} at the run's start and {after} at its end"
+        return f"Ollama was version {version} at the run's start and {after} at its end", "version"
     now = read_server()
-    readable = isinstance(before, list) and isinstance(now, list)
-    if readable and now != before:
-        return f"Ollama's server process was {before} at the run's start and {now} at its end"
-    return None
+    unread = [read for read in (before, now) if not isinstance(read, list)]
+    if unread:
+        return None, f"version only: {unread[0]}"
+    if now != before:
+        return (f"Ollama's server process was {before} at the run's start and {now} at its end",
+                "version and process")
+    return None, "version and process"
 
 
 def limit_hit(outcome: str) -> str:
@@ -584,7 +591,7 @@ def limit_hit(outcome: str) -> str:
 
 def span_attributes(cfg: Config, run: launch.Run, index: int, revision: tuple[str, bool],
                     dropped: int, traffic: launch.ModelTraffic | None,
-                    restart: str | None = None) -> dict[str, object]:
+                    restart: str | None = None, restart_check: str | None = None) -> dict[str, object]:
     commit, dirty = revision
     agent = cfg.scenario.agent
     attrs: dict[str, object] = {
@@ -613,12 +620,15 @@ def span_attributes(cfg: Config, run: launch.Run, index: int, revision: tuple[st
         attrs["purnell.runner.srt_exit"] = run.srt_exit
     if restart is not None:
         attrs["purnell.runner.restart"] = restart
+    if restart_check is not None:
+        attrs["purnell.runner.restart_check"] = restart_check
     return attrs
 
 
 def finish(cfg: Config, run: launch.Run, index: int, span_id: str, started_ns: int,
            revision: tuple[str, bool], traffic: launch.ModelTraffic | None,
-           connections: dict | None, restart: str | None = None) -> Path:
+           connections: dict | None, restart: str | None = None,
+           restart_check: str | None = None) -> Path:
     """Complete the run folder from what the run left, with the connection watch's record
     when there is one, and move it into place."""
     if traffic is not None:
@@ -639,7 +649,7 @@ def finish(cfg: Config, run: launch.Run, index: int, span_id: str, started_ns: i
     agent_loop.Tracer(folder / "traces.jsonl", run.run_id, SERVICE).write(
         span_id=span_id, parent_span_id=None, name=f"run {cfg.scenario.path.stem}",
         kind=agent_loop.KIND_INTERNAL, start=started_ns, end=time.time_ns(),
-        attributes=span_attributes(cfg, run, index, revision, dropped, traffic, restart),
+        attributes=span_attributes(cfg, run, index, revision, dropped, traffic, restart, restart_check),
         error=run.outcome != "answered")
     if connections is not None:
         conn_watch.write_record(folder, run.run_id, connections)
@@ -741,14 +751,15 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
                 raise
             run.outcome = run.outcome or launch.INTERRUPTED
             run.stop_parts()  # pragma: no mutate
-        restart = None
+        restart = restart_check = None
         if cfg.is_model and run.outcome != launch.INTERRUPTED:
             # A run the model's server did not serve whole is stopped, whatever its answer.
-            restart = restarted(cfg, setup["ollama_server"])
+            restart, restart_check = restarted(cfg, setup["ollama_server"])
             if restart is not None:
                 run.outcome = RESTARTED
         # Every part has stopped, so the watch's last poll and counters see the whole run.
-        return finish(cfg, run, index, span_id, started_ns, revision, traffic, watch.stop(), restart), run
+        return finish(cfg, run, index, span_id, started_ns, revision, traffic, watch.stop(), restart,
+                      restart_check), run
     finally:
         # On a way out that completes no folder, this stops the watch's thread.
         watch.stop()

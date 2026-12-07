@@ -152,7 +152,8 @@ reader accepts it.
   read: `python` (the runner's), `inside_python` (the agent's `python3`), `node`, `srt`,
   `srt_packages` (every package of srt's installed tree, and npm's list of where it differs
   from the lockfile), `kernel`, `os_release`, `bwrap`, `socat`, `rg`, `rustc`, `gpu` (name,
-  driver, memory), `windows_build`, `ollama_server` (its Windows process id and start time),
+  driver, memory), `windows_build`, `ollama_server` (the `ollama.exe serve` process's Windows id and start time; a model runner or an
+  `ollama` command typed during a run is not counted),
   `ollama_server_config` (the settings Ollama's server last logged, such as flash attention,
   the KV-cache type and parallelism, less those naming a path or an address), `env_names` (the
   runner's environment variables, names only) and `srt_env_names` (the ones srt was started
@@ -167,6 +168,9 @@ reader accepts it.
     `srt_failed` (srt could not be started, such as when Node is gone; the cause is in
     `<run id>.stderr.txt`), `interrupted` or `model_server_restarted`, with its reason in
     `purnell.runner.restart`
+  - `purnell.runner.restart_check`, on a model run not interrupted: what the check after the run
+    compared, `version and process`, `version only: ` and why a process read failed, `version`
+    when the version alone already differed, or `none: Ollama did not answer`
   - `purnell.runner.limit_hit`: `step_cap`, `timeout`, `model_server_restarted` or `none`, the
     runner's record of a limit hit or a run the model's server did not serve whole
   - the step cap, the run timeout, the run's place in the command, the agent lines dropped,
