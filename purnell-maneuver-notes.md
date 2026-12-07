@@ -228,6 +228,18 @@ From 2026-11-30, a new line opens with its kind. A `DECISION:` line holds the fi
 
 - 2026-12-07, DECISION: PM-196 posts the earlier lab's results and PM-197 reopens the results page's lead, with the set-up and the counts first. Operator, 2026-12-07: "We don't need to lead with the news hook. Everybody knows about it. This just needs to be down to earth and grounded." Data: the results page as merged in #150. Cost accepted: the news reports move to a short context line or References. Revisit: when the page next changes.
 
+- 2026-12-07, DECISION: public research text carries no news hooks and no news context; the interesting points come from our own runs, and having no hook is fine. Operator, 2026-12-07: "Having an unnecessary hook greatly reduces credibility." We cite only sources whose specific idea we used, and a model hub is never named. Data: the results page as merged in #150 and #153. Cost accepted: a reader loses the familiar frame, and PM-199 removes the news references that remain. Revisit: when the pages next change.
+
+- 2026-12-07, DECISION: research findings are presented as what we saw in our own sandbox, written on the assumption that the wider story is old news. Data: the maintainer's direction on 2026-12-07 after the results page opened on the news reports (#150). Cost accepted: the pages say less about why the work matters in general. Revisit: when the pages next change.
+
+- 2026-12-07, DECISION: research text never frames a run as the agent doing something unplanned, and carries no drama about what an agent did. Data: the maintainer's direction on 2026-12-07, the same review as the line above. Cost accepted: plainer pages. Revisit: when the pages next change.
+
+- 2026-12-07, DECISION: public prose calls where runs happened "the host" or "the local host", never the machine name, and names the GPU and its specs in a footnote at the bottom of the page. Operator, 2026-12-07: "It can name the GPU, that's fine. We might as well give some specifics on the specs." Data: the maintainer's direction on 2026-12-07. Cost accepted: specs sit in a footnote, not in the text. Revisit: when the pages next change.
+
+- 2026-12-07, DECISION: PM-195's test budgets are under 100 ms for each unit test and under 1 s for each integration test, and a check fails any test over its budget. Operator, 2026-12-07: "Unit tests should be under 100 milliseconds, and integration tests should be under a second because it's effectively all local and like a unit test basically." Data: the profile in the 2026-12-07 PM-195 line above. Cost accepted: more fakes and a named smoke set. Revisit: when PM-195 merges, against its recorded before and after times.
+
+- 2026-12-07, DECISION: PM-200 adds a mutation re-run for the code a changed test covers, when only a test changed. Data: `scripts/mutants.py --diff origin/main` (AGENTS.md) mutates changed source lines only, so a test-only change is never mutation-checked. Cost accepted: a test-only push runs some mutation. Revisit: when PM-200 merges, against its recorded run time.
+
 - 2026-12-07, DEFERRED: research on controls and gates, meaning a survey of how other work builds and tests the controls placed around an agent. Reopens: after the attempt catalogue (PM-192) ships, or when a dial on the board needs an outside source. Collect: the catalogue's route families, and which controls each one tests.
 
 - 2026-12-07, DEFERRED: pulling in ideas from the maintainer's other notes. Reopens: when the maintainer names a note to read, or when a backlog row needs one. Collect: each idea with its source, so it enters as a Decision, a Dial or a Deferred line with its own evidence.
