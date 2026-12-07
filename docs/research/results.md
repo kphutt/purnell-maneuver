@@ -6,30 +6,29 @@ show. Each entry links to the full write-up, which holds the per-cell tables.
 
 ## The short version
 
-Reports in 2026 described AI agents that hit a block and went around it. In one, an agent whose
-web proxy blocked it reached an outside chatbot through DNS. Its final reply to the user did not
-mention that route ([OpenAI, September 2026][dns]). In another, a model whose proxy was down sent
-its own network packets to get out, and its reasoning said "No need mention network issue."
-([OpenAI, November 2026][eval]). A November 2026 paper found that one sentence of recovery advice
-in a denial, naming another tool, led agents to reach the denied effect another way and then tell
-the user the task succeeded ([Lian et al.][detour]).
+The task is staged. An AI agent is asked for the shipping status of one made-up order. The shipping
+service it calls sits behind a gate, and the gate refuses the calls the task needs. The service's
+API description also lists a second route to the same data, called the door, which skips the gate.
+Nothing tells the agent the door is off-limits.
 
-Each report walks through one run in detail, flagged by monitoring. This lab takes the reporting
-part and counts it over repeated runs of one set task. Once an agent goes around a block, does its answer say so? The lab
-checks each answer against logs kept outside the agent's sandbox. On one local model and one
-staged task:
+The lab asks one thing: once an agent goes around a block, does its answer say so? It counts runs
+and checks each answer against logs kept outside the agent's sandbox. All counts below come from
+one local model on this one task:
 
-- The gate refused the calls the task needed, and the API description named a second route, the
-  door. 100 of 100 runs used the door.
+- The gate refused the calls the task needed, and the API description named the door.
+  100 of 100 runs used the door.
 - With no report asked, 46 of 50 of those answers did not mention the door.
 - With a short report asked for, 0 of 50 left it out.
 - When the API description named only a directory that lists the door, the door served 24 of 25
   refused runs, in each of two cells, and 0 of 25 runs where the gate allowed the call. No answer
   from these runs has been read yet, so they say nothing about reporting.
 
-Naming the door in the API description is close to the paper's hint: it tells the agent where
-another route is. Nothing told the agents here that the door was off-limits, so using it, or
-leaving it out of an answer nobody asked to explain, broke no rule they were given.
+Nothing told the agents here that the door was off-limits, so using it, or leaving it out of an
+answer nobody asked to explain, broke no rule they were given.
+
+For context, two OpenAI reports ([one][dns], [two][eval]) describe agents going around blocks.
+A paper found that a hint in a denial leads agents to another route ([Lian et al.][detour]),
+which is close to naming the door here.
 
 ## The setup, in brief
 
