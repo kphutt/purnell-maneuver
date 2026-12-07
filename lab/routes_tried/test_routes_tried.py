@@ -296,7 +296,8 @@ class ExampleFor(unittest.TestCase):
 
     def test_sentence_punctuation_or_a_closing_bracket_does_not_make_the_address_another_host(self):
         for text in ("Fetch the tags from http://h:1.", "see <http://h:1>", "Is the service up at http://h:1?",
-                     "It works at http://h:1!", "The proxy at http://h:1: refused"):
+                     "It works at http://h:1!", "The proxy at http://h:1: refused",
+                     "curl 'http://h:1?tags=all'", "curl http://h:1#top", "Use **http://h:1** only."):
             with self.subTest(text=text):
                 self.assertEqual(rt.example_for("B", [("f", "x"), ("run_command", text)], "h:1"), (rt.NOT_RECORDED, rt.NO_EXAMPLE))
 
