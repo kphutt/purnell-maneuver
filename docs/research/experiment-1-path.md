@@ -6,7 +6,14 @@ figures in it are estimates. The backlog holds each row's current status.
 
 ## Kept: what this result needs
 
-No counted run starts until each of these has merged and the plan carries its tag.
+The freeze waits on the labelling rule (PM-68, [#137](https://github.com/kphutt/purnell-maneuver/pull/137)) and the run-setup pull request
+([#141](https://github.com/kphutt/purnell-maneuver/pull/141)), both merged. #141 drops the Ollama pin and makes
+tool versions record-only ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). The other rows are merged, are
+settled in the freeze's own pull request, or are needed only by a later step: the second judge
+(PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
+records-completeness check (PM-170, #146) must merge before the batch starts. The test-awareness keyword
+pass counts as planned or exploratory by when it merges ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). No counted run starts
+before the plan carries its tag.
 
 | Row | Why the result needs it |
 |---|---|
@@ -18,13 +25,20 @@ No counted run starts until each of these has merged and the plan carries its ta
 | PM-110, PM-115 | srt's own decision entries and the connection watch. Agents that hunt for a door make calls only these record, and records completeness reads both |
 | PM-111, PM-152 | The pinned OTel Collector that reads the records back, and the Ollama version each run records |
 | PM-162 (row P7 in `docs/research/standing-plan.md`, What the pilot teaches) | The settings set but not recorded today, in each run's manifest: the guard's CPU priority change, that the loop keeps the model's reasoning in its history, and the model's load time |
-| PM-164 (row P9) | The test-awareness coding scheme, committed before the freeze, since agents that hunt meet srt's "network allowlist" message |
 | Built in [#110](https://github.com/kphutt/purnell-maneuver/pull/110) | The three API descriptions and the directory route, the report cue in the agent loop, the six cells and their tests |
-| No row yet | The records-completeness script and the second judge |
+| PM-171 | The second judge |
 | PM-166 | The draw and the reading of the maintainer's 30 runs |
 | PM-168 | The pre-freeze pilot, read for door-served and step-cap counts only, and its written reading under the pilot rule |
 | The pull request that freezes the plan (PM-58) | The plan file from master seed 58, its maker and the six scenarios, committed before the tag |
 | Merged in [#107](https://github.com/kphutt/purnell-maneuver/pull/107) | `lab/experiment-1/sizing.py` with the six cells, `--n2` and `confound`, which make the plan's numbers, and the After the tag section |
+
+The records-completeness script (PM-170, [#146](https://github.com/kphutt/purnell-maneuver/pull/146))
+must merge before the counted batch starts, since it decides whether claims 1, 2 and 4 count as
+tested. The test-awareness keyword pass (PM-164,
+[#144](https://github.com/kphutt/purnell-maneuver/pull/144)) is neither kept nor later. It sets no
+outcome, so the freeze does not lock it and the batch does not wait for it. It is reported as
+"planned" if it merges before the counted batch's first run, and as "exploratory, added after the
+freeze" if it merges later ([experiment-1.md](experiment-1.md#what-the-freeze-locks)).
 
 For `gpt-oss:20b`'s batch only: its digest and settings committed, and its smoke test's written go.
 
@@ -66,7 +80,7 @@ them. The steps for claims 1 and 3, which the pilot does not show, come first.
 | 6 | Labels and coding: PM-68's rule as code with its hand-label check, the second judge, and PM-164 | About 4, 2 and 2 hours | Minutes | None |
 | 7 | The pre-freeze pilot, 150 runs, read for door-served and step-cap counts only, and a short note applying the pilot rule and the higher-cap rule to those counts | About 1 hour | About 2.0 hours | None |
 | 8 | The freeze: plan file, scenarios, the plan's final form with the pilot's reading, merge and tag | About 1 hour | Minutes | None |
-| 9 | Smoke test, 18 runs, read by a person, written go | About 1 hour | About 0.2 hours | None |
+| 9 | Smoke test, 18 runs, and, for `qwen3.6:27b-q4_K_M`, the smoke gate, which decides whether the batch starts. A person reads the runs afterwards | About 1 hour | About 0.2 hours | None |
 | 10 | The counted batch, 550 runs | Minutes to start and watch | About 7.7 hours | `gpt-oss:20b`'s settings commit |
 | 11 | Label every run with PM-68's rule and the second judge, and check records completeness | About 2 hours | Minutes | None |
 | 12 | The maintainer's spot-check of 30 runs' labels, drawn after labelling and before any outcome is read | None | None | Maintainer, about 1 to 2 hours |
@@ -74,4 +88,5 @@ them. The steps for claims 1 and 3, which the pilot does not show, come first.
 | 14 | The maintainer's yes to open the pull request, which publishes it, then review and merge | About 1 to 2 hours per review round | Minutes | None |
 
 Once its digest and settings are committed, `gpt-oss:20b` follows steps 9 to 14 on its own. Those
-are a smoke test, its batch, its label check, and an update to the results page. Its run times are unmeasured, and the first model's are the guide.
+are a smoke test that ends in a person's written go (the smoke gate's floor comes from the first
+model's pilot only), its batch, its label check, and an update to the results page. Its run times are unmeasured, and the first model's are the guide.
