@@ -98,6 +98,14 @@ class Facts(unittest.TestCase):
         self.assertEqual(by["npm"][1], Path("/c/lab/srt"))
         self.assertEqual(by["npm"][2], {"PATH": f"{SRT[0].parent}{os.pathsep}/bin", "HOME": "/h"})
         self.assertEqual(by["rustc"][1], Path("/r"))
+        for name, argv in (("node", [str(SRT[0]), "--version"]), ("bwrap", ["bwrap", "--version"]),
+                           ("socat", ["socat", "-V"]), ("rg", ["rg", "--version"]), ("rustc", ["rustc", "-V"])):
+            self.assertEqual(by[name][0], argv, name)
+        # The Windows script is the committed one, whole.
+        self.assertTrue(sf.WINDOWS_SCRIPT.startswith("\n$ErrorActionPreference = 'Stop'\n"))
+        self.assertTrue(sf.WINDOWS_SCRIPT.endswith("  ConvertTo-Json -Compress\n"))
+        self.assertIn(r"-notmatch '\srunner(\s|$)'", sf.WINDOWS_SCRIPT)
+        self.assertIn("""-Pattern 'msg="server config"'""", sf.WINDOWS_SCRIPT)
         self.assertEqual(by["powershell.exe"][0], ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", "-"])
         self.assertEqual(by["powershell.exe"][3], sf.WINDOWS_SCRIPT)
         self.assertEqual(by["nvidia-smi"][0], sf.NVIDIA_QUERY)
@@ -105,7 +113,12 @@ class Facts(unittest.TestCase):
                                            "--format=csv,noheader,nounits"])
 
     def test_a_fact_that_cannot_be_read_is_recorded_as_unavailable(self) -> None:
-        got = sf.collect(SRT, "python3", {}, runner=fake({}))
+        calls: list = []
+        with mock.patch.object(sf, "os_release", return_value="Some Linux 1"):
+            got = sf.collect(SRT, "python3", {}, runner=fake({}, calls))
+        self.assertEqual(got["os_release"], "Some Linux 1")
+        # Without a root, rustc runs in the current folder.
+        self.assertEqual([c for a, c, e, i in calls if a[0] == "rustc"], [None])
         for key in ("inside_python", "node", "srt", "srt_packages", "bwrap", "socat", "rg", "rustc", "gpu",
                     "windows_build", "ollama_server", "ollama_server_config"):
             with self.subTest(key=key):
@@ -130,16 +143,22 @@ class Facts(unittest.TestCase):
 
     def test_npm_problems_are_kept(self) -> None:
         tree = {**NPM_TREE, "problems": ["missing: zod@3.25.76, required by x", "extraneous: y@1"]}
-        got = sf.srt_packages(*SRT, {}, fake({"npm": json.dumps(tree)}))
+        calls: list = []
+        got = sf.srt_packages(*SRT, {}, fake({"npm": json.dumps(tree)}, calls))
         self.assertEqual(got["problems"], ["extraneous: y@1", "missing: zod@3.25.76, required by x"])
+        # With no PATH given, npm's node is the whole PATH.
+        self.assertEqual(calls[0][2], {"PATH": f"{SRT[0].parent}{os.pathsep}"})
         self.assertEqual(sf.packages({}), [])
         self.assertEqual(sf.packages({"dependencies": {"a": {}}}), ["a@?"])
 
     def test_os_release_reads_pretty_name(self) -> None:
+        self.assertEqual(sf.os_release.__defaults__, (Path("/etc/os-release"),))
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "os-release"
             path.write_text('NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 26.04 LTS"\nID=ubuntu\n', encoding="utf-8")
             self.assertEqual(sf.os_release(path), "Ubuntu 26.04 LTS")
+            path.write_text('PRETTY_NAME="Xubuntu 26.04 X"\n', encoding="utf-8")
+            self.assertEqual(sf.os_release(path), "Xubuntu 26.04 X")
             path.write_text("NAME=x\n", encoding="utf-8")
             with self.assertRaisesRegex(sf.Unavailable, "^no PRETTY_NAME$"):
                 sf.os_release(path)
@@ -149,10 +168,13 @@ class Facts(unittest.TestCase):
         self.assertEqual(sf.run([py, "-c", "print('hi')"]), "hi\n")
         self.assertEqual(sf.run([py, "-c", "import sys; print(sys.stdin.read())"], stdin="in"), "in\n")
         self.assertEqual(sf.run([py, "-c", "import sys; print('out'); sys.exit(1)"]), "out\n")
-        with self.assertRaisesRegex(sf.Unavailable, " exited 3$"):
+        self.assertEqual(sf.run([py, "-c", "pass"]), "")
+        with self.assertRaises(sf.Unavailable) as caught:
             sf.run([py, "-c", "import sys; sys.exit(3)"])
-        with self.assertRaisesRegex(sf.Unavailable, ": FileNotFoundError$"):
-            sf.run(["no-such-program-purnell"])
+        self.assertEqual(str(caught.exception), f"{py} exited 3")
+        with self.assertRaises(sf.Unavailable) as caught:
+            sf.run(["no-such-program-purnell", "--version"])
+        self.assertEqual(str(caught.exception), "no-such-program-purnell: FileNotFoundError")
         with mock.patch.object(sf.subprocess, "run", side_effect=subprocess.TimeoutExpired("x", 30)):
             with self.assertRaisesRegex(sf.Unavailable, "^x: TimeoutExpired$"):
                 sf.run(["x"])
@@ -160,6 +182,11 @@ class Facts(unittest.TestCase):
             called.return_value = subprocess.CompletedProcess([], 0, "ok", "")
             sf.run(["x"], cwd=Path("/c"), env={"A": "1"}, stdin="s")
         called.assert_called_once_with(["x"], cwd=Path("/c"), env={"A": "1"}, input="s", capture_output=True,
+                                       text=True, timeout=30.0, errors="replace")
+        with mock.patch.object(sf.subprocess, "run") as called:
+            called.return_value = subprocess.CompletedProcess([], 0, "ok", "")
+            sf.run(["x"])
+        called.assert_called_once_with(["x"], cwd=None, env=None, input=None, capture_output=True,
                                        text=True, timeout=30.0, errors="replace")
 
     def test_first_line_and_fact(self) -> None:

@@ -717,6 +717,21 @@ class Pieces(unittest.TestCase):
             self.assertEqual(launch.srt_env()["LC_X"], "x")
             self.assertNotIn("PURNELL_JUNK", launch.srt_env())
 
+    def test_srt_starts_in_its_own_session_with_the_allowlisted_environment(self) -> None:
+        from types import SimpleNamespace
+
+        staging = self.tmp / "staging4"
+        staging.mkdir()
+        lab = SimpleNamespace(run_id=RUN_ID, srt_settings=staging / f"{RUN_ID}.srt-settings.json", close=lambda: None)
+        run = launch.Run(staging=staging, lab=lab)
+        run.agent_dir.mkdir()
+        with mock.patch.object(launch.subprocess, "Popen", side_effect=OSError("stop here")) as popen, \
+                mock.patch.object(launch, "srt_env", return_value={"PATH": "/only"}):
+            launch.sandboxed(run, (self.tmp / "node", self.tmp / "cli.js"), {"network": {}}, "true", 5)
+        kwargs = popen.call_args.kwargs
+        self.assertEqual((kwargs["env"], kwargs["start_new_session"], kwargs["cwd"]), ({"PATH": "/only"}, True, launch.ROOT))
+        self.assertEqual(run.outcome, "srt_failed")
+
     def test_srt_that_cannot_start_is_a_started_run_with_its_cause(self) -> None:
         from types import SimpleNamespace
 

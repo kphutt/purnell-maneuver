@@ -50,7 +50,8 @@ SERVER_CONFIG = re.compile(r'env="map\[(.*)\]"')
 SETTING = re.compile(r"([A-Z][A-Z0-9_]*):(\[[^\]]*\]|\S*)")
 
 # run(argv, cwd, env, stdin) -> stdout, or raise Unavailable. The tests pass their own.
-Run = Callable[..., str]
+# A type alias for readers; nothing reads it at run time.
+Run = Callable[..., str]  # pragma: no mutate
 
 
 class Unavailable(Exception):

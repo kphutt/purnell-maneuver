@@ -436,7 +436,7 @@ def check_on_gpu(cfg: Config, send: agent_loop.Sender | None = None) -> None:
 def clock_skew(date: str | None, now: float) -> int | None:
     """Whole seconds this machine's clock is ahead of an HTTP Date header's, or None."""
     try:
-        then = email.utils.parsedate_to_datetime(date or "")
+        then = email.utils.parsedate_to_datetime(date)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
     return round(now - then.timestamp())

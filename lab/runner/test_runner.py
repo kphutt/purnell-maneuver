@@ -432,6 +432,7 @@ class Pieces(Scratch):
                           moved.windows_python, moved.winpipe),
                          (launch.Ports(1, 2, 3, 4), "g", "p", "py", "w", "x"))
         self.assertEqual(cfg.keep_alive, "40m")
+        self.assertEqual((cfg.ollama_running, cfg.model_load_seconds, cfg.clock_skew_seconds), ("", None, None))
         for keep in ("-1", "5s", "90m", "2h", "10m"):
             got = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "o", "--count", "1",
                                      "--keep-alive", keep])
@@ -546,6 +547,8 @@ class Pieces(Scratch):
             (timeout, "cannot read which models Ollama has loaded: TimeoutError"),
             (ps({**whole, "context_length": 4096}), "the model is loaded with a context of 4096, not the runs' num_ctx 8192"),
             (ps({**whole, "context_length": 8192.0}), None),
+            (ps({**whole, "context_length": 4096}, whole),
+             "the model is loaded with a context of 4096, not the runs' num_ctx 8192"),
             (ps({**whole, "context_length": "8192"}), "the model is loaded with a context of 8192, not the runs' num_ctx 8192"),
             (ps({k: v for k, v in whole.items() if k != "context_length"}),
              "the model is loaded with a context of None, not the runs' num_ctx 8192"),

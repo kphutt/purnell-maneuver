@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import random
+import re
 import shutil
 import socket
 import sys
@@ -280,6 +281,16 @@ class SettingsRules(unittest.TestCase):
             with self.subTest(name=name, value=value), self.assertRaises(al.SettingsError):
                 settings(**{name: value})
 
+    def test_the_new_settings_name_their_rule(self) -> None:
+        for name, value, text in (
+                ("min_p", 2.0, "min_p must be a finite number from 0 to 1"),
+                ("repeat_penalty", -1.0, "repeat_penalty must be a finite number, 0 or more"),
+                ("presence_penalty", None, "presence_penalty must be a finite number"),
+                ("num_predict", 0, "num_predict must be -1 (no limit) or an integer, 1 or more"),
+                ("show_digest", "x", "show_digest must be sha256: and 64 lowercase hex digits")):
+            with self.subTest(name=name), self.assertRaisesRegex(al.SettingsError, f"^{re.escape(text)}$"):
+                settings(**{name: value})
+
     def test_every_sampling_setting_is_required(self) -> None:
         for name in ("temperature", "top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty",
                      "num_predict", "show_digest", "num_ctx", "think", "seed", "step_cap"):
@@ -414,6 +425,9 @@ class ModelPin(Loop):
         self.assertNotEqual(al.show_digest({**SHOW, "system": ""}), SHOW_DIGEST)
         text = '{"parameters":null,"parser":null,"renderer":null,"system":null,"template":null}'
         self.assertEqual(al.show_digest({}), "sha256:" + hashlib.sha256(text.encode()).hexdigest())
+        # Non-ASCII text is hashed as JSON's \u escapes, so the bytes hashed are always ASCII.
+        text = r'{"parameters":null,"parser":null,"renderer":null,"system":"\u00e9","template":null}'
+        self.assertEqual(al.show_digest({"system": "\u00e9"}), "sha256:" + hashlib.sha256(text.encode()).hexdigest())
 
     def test_an_unreachable_model_server_is_a_model_check_failure(self) -> None:
         url = closed_port_url(self)
@@ -1155,8 +1169,9 @@ class Command(Loop):
             with self.subTest(flag=flag):
                 # A working stand-in, so a flag with a default would run and exit 0.
                 o = self.ollama([chat_reply("x")])
-                code, _, _ = self.main(self.argv(o.server.url, **{flag: None}), None)
+                code, _, err = self.main(self.argv(o.server.url, **{flag: None}), None)
                 self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {flag}", err)
                 self.assertEqual(o.server.requests, [])
 
     def test_no_answer_prints_null(self) -> None:
