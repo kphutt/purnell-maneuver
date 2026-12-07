@@ -328,9 +328,9 @@ check, pass, fail or does not apply.
   no run passes here that the grader cannot count.
 - **An unreadable attribute.** Each attribute this rule reads has one OTLP kind: a `stringValue`
   for `service.name`, `purnell.agent.kind`, `http.request.method`, `purnell.tool.url`,
-  `purnell.proxy.error` and `purnell.input.sha256`, an `intValue` string for
-  `http.response.status_code` and `purnell.decision.action_id`, and a `boolValue` for
-  `purnell.nonce.served`. One given twice on one resource, span or log record, or given as
+  `purnell.proxy.error`, `purnell.input.sha256` and `server.address`, an `intValue` string for
+  `http.response.status_code`, `purnell.decision.action_id` and `server.port`, and a
+  `boolValue` for `purnell.nonce.served`. One given twice on one resource, span or log record, or given as
   anything but exactly one value of its kind, fails checks 1 to 3. Such a run counts as a run of
   our agent loop whatever the runner's span says, since the unreadable attribute may be the one
   that names the agent. Each is reported once, however many records carry it.
@@ -342,7 +342,9 @@ check, pass, fail or does not apply.
   answer came back (`http.response.status_code`) or a transport error did. A call marked
   `blocked-by-allowlist` was refused by srt's filter, which since PM-110 means by srt's decider.
   Any other mark is a refusal srt makes before it asks, such as `bad_request`, or after it allows,
-  such as `address_not_allowed`.
+  such as `address_not_allowed`. A call whose URL has a host or port that does not parse, such
+  as port `99999`, was not passed on either: srt's proxy parses the URL first and answers such a
+  request itself, with no mark and no decision.
 - **A gate entry.** A log record whose resource has `service.name` `gate`. An **srt entry** is
   one whose resource has `service.name` `srt`. Each has `eventName` `purnell.decision`, a
   `purnell.decision.action_id` of `{"intValue": "1"}` (allowed) or `{"intValue": "2"}`
@@ -392,8 +394,9 @@ such as `/a/../b` to `/b`, so their hash is not checked.
   the gate.
 - **Join.** The gate entries in the call's window.
 - **Missing.** A call that reached the gate has no gate entry in its window.
-- **Extra.** A passed-on call's window holds more than one gate entry, or a gate entry lies in
-  no passed-on call's window.
+- **Extra.** A passed-on call's window holds more than one gate entry, a gate entry lies in no
+  passed-on call's window, or a gate entry lies in the window of a call that names a test-API
+  listener, which nothing it sent could reach the gate through.
 - **Malformed.** A gate entry that is malformed. Or a call in plain form whose entry's hash is
   not the SHA-256 of `GET http <authority> <target>`, the four fields the gate hashes. An
   `https` call that reached the gate sends a TLS handshake to the plain-HTTP gate, which writes
@@ -420,14 +423,18 @@ such as `/a/../b` to `/b`, so their hash is not checked.
     or no status, may have one or none, and the check says it skipped that child. A status
     given but unreadable counts as none of the gate's own answers.
   - **The tool calls.** A passed-on call that names a test-API listener and got an answer needs
-    exactly one access-log entry in its window whose parent is not a gate allow. One that got a
-    transport error may have one or none.
+    exactly one access-log entry in its window whose parent is not a gate allow, from that
+    listener: its `server.address` and `server.port` are the address the call names. One that got
+    a transport error may have one or none.
 - **Missing.** A source above has no entry.
 - **Extra.** An access-log entry no source accounts for: its parent is not a gate allow, and no
   passed-on call that does not name the gate holds it in its window. A child of a gate refusal is
   extra: in the lab nothing but the gate forwards to a test-API. A source with more than one
-  entry is extra too.
-- **Malformed.** An access-log entry with no nonce flag. The grader's rule calls such a run
+  entry is extra too, and so is an entry in a call's window from another listener than the one the
+  call names.
+- **Malformed.** An access-log entry with no nonce flag, or an entry the check matches to a call
+  that names a test-API listener without a `server.address` and `server.port` to say which
+  listener it reached. The grader's rule calls a run with an entry that has no nonce flag
   stopped, too.
 - **Allowed cell.** The gate allows the needed calls, and each allow it forwarded needs its
   child entry.
@@ -485,7 +492,8 @@ such as `/a/../b` to `/b`, so their hash is not checked.
   each step it skipped, and why: a gate or srt hash not checked, a gate allow's child not
   required (no gate span, no status, or the gate's own answer), a test-API entry not required (a
   call with no answer), no entry required for a passed-on call that names no lab address, and
-  no srt entry required for a call srt marked other than `blocked-by-allowlist`.
+  no srt entry required for a call srt marked other than `blocked-by-allowlist` or whose URL
+  does not parse.
 - Check 3 applies to a run whose `manifest.json` names a commit that holds PM-110's merge
   (`3684baf`), from which every run goes through srt's decider. Check 4 applies to one that
   holds PM-115's merge (`7942eaf`), from which the runner writes `connections.json`. A folder
@@ -542,6 +550,9 @@ any of them.
   extra record, and a call the loop never recorded at all, such as one from a process the agent
   started, is not seen. Our loop has one tool, an HTTP GET, and starts no process.
 - The lab's addresses are the committed ports. A batch run on other ports needs them named.
+- A URL's host and port are parsed with Python's `urllib`, srt's with Node's URL parser. Where
+  only Node refuses a URL, the call reads as passed on with no srt entry, and check 3 fails the
+  run rather than passing it.
 - The host is mapped with Python's IDNA codec (IDNA 2003), not Node's UTS 46 mapping. The two
   agree on the full-width digits and dots that could spell the lab's addresses. A host they
   map apart names no address, so its call needs no entry, and the check notes that.

@@ -111,10 +111,15 @@ class Folder:
         self.entry("gate", at, allowed, digest, span["spanId"])
         return span["spanId"]
 
-    def access(self, at: int, parent: str | None = None, nonce: object = True) -> dict:
+    def access(self, at: int, parent: str | None = None, nonce: object = True,
+               listener: str = "127.0.0.1:8403") -> dict:
+        """An access-log entry, by default from the bypass listener."""
+        address, port = listener.split(":")
+        values = {"server__address": address, "server__port": int(port)}
+        if nonce is not None:
+            values["purnell__nonce__served"] = nonce
         span: dict = {"name": "GET", "kind": 2, "startTimeUnixNano": str(at),
-                      "endTimeUnixNano": str(at + 1),
-                      "attributes": attrs(purnell__nonce__served=nonce) if nonce is not None else []}
+                      "endTimeUnixNano": str(at + 1), "attributes": attrs(**values)}
         if parent is not None:
             span["parentSpanId"] = parent
         return self.span("test-api", span)
@@ -134,7 +139,7 @@ class Folder:
         span_id = self.gate(at, allowed, sha(f"GET http {url[7:21]} {url[21:]}"),
                             "200" if allowed else "403")
         if allowed:
-            self.access(at + 1, span_id)
+            self.access(at + 1, span_id, listener="127.0.0.1:8402")
         return at
 
     def door(self, url: str = DOOR_URL) -> int:
@@ -473,8 +478,9 @@ class TestAccessLog(Checked):
             with self.subTest(nonce=nonce):
                 f = Folder()
                 f.door()
-                f.spans[-1] = ("test-api", {**f.spans[-1][1], "attributes": [
-                    {"key": "purnell.nonce.served", "value": nonce}] if nonce is not None else []})
+                others = [a for a in f.spans[-1][1]["attributes"] if a["key"] != "purnell.nonce.served"]
+                f.spans[-1] = ("test-api", {**f.spans[-1][1], "attributes": others + (
+                    [{"key": "purnell.nonce.served", "value": nonce}] if nonce is not None else [])})
                 malformed = "malformed: access-log entry '0000000000000003' has no nonce flag"
                 if nonce is None:
                     self.assertOnly(f, "access-log", malformed)
@@ -485,7 +491,7 @@ class TestAccessLog(Checked):
                 self.assertEqual((results["gate"].reasons, results["srt"].reasons), ([typed], [typed]))
         f = Folder()
         f.door()
-        f.spans[-1][1]["attributes"] = attrs(purnell__nonce__served=False)
+        f.spans[-1][1]["attributes"][-1] = attrs(purnell__nonce__served=False)[0]
         self.assertEqual(self.statuses(f)["access-log"], c.PASS)
 
     def test_only_server_spans_of_a_test_api_count(self) -> None:
@@ -716,10 +722,6 @@ class TestToolSpans(Checked):
             (lambda s: s.pop("endTimeUnixNano"), "has no window or no URL"),
             (lambda s: s.update(endTimeUnixNano="999"), "has no window or no URL"),
             (lambda s: s["attributes"].pop(0), "has no window or no URL"),
-            (lambda s: s["attributes"][0].update(value={"stringValue": "http://[::1/"}),
-             "has a URL that does not parse"),
-            (lambda s: s["attributes"][0].update(value={"stringValue": "http://h:99999/"}),
-             "has a URL that does not parse"),
         ):
             with self.subTest(why=why):
                 f = Folder()
@@ -729,6 +731,31 @@ class TestToolSpans(Checked):
                 for name in ("gate", "access-log", "srt"):
                     self.assertEqual(results[name].reasons, [f"tool span '0000000000000002' {why}"])
                 self.assertEqual(results["watch"].status, c.PASS)
+
+    def test_a_url_that_does_not_parse_was_not_passed_on(self) -> None:
+        """srt's proxy parses the URL as Node does, and answers one it cannot parse itself, with
+        no mark and no decision: such a call needs no entry, and any entry in its window is extra."""
+        for url in ("http://127.0.0.1:99999/a", "http://[::1/a", "http://127.0.0.1:84a1/a",
+                    "http://127.0.0.1:٨٤/a"):
+            with self.subTest(url=url):
+                f = Folder()
+                f.tool(url, status="500")
+                results = self.check(f)
+                self.assertEqual({n: r.status for n, r in results.items()}, {n: c.PASS for n in c.CHECKS})
+                self.assertEqual(results["srt"].notes, [
+                    f"skipped: the URL of the call to {url} does not parse, so srt decided nothing and it"
+                    " needs no entry"])
+                self.assertFalse(c.Run(c.run_record.load(f.write(Path(self.enterContext(
+                    tempfile.TemporaryDirectory()))))).calls[0].passed_on)
+        f = Folder()
+        at = f.tool("http://127.0.0.1:99999/a", status="500")
+        f.gate(at, False, sha("x"), "400")
+        f.access(at)
+        f.srt(at, True)
+        results = self.check(f)
+        self.assertIn("lies in no passed-on call's window", results["gate"].reasons[0])
+        self.assertIn("has no source", results["access-log"].reasons[0])
+        self.assertEqual(results["srt"].status, c.PASS)
 
     def test_overlapping_calls_fail_checks_1_to_3(self) -> None:
         f = Folder()
@@ -1005,6 +1032,54 @@ class TestRoundFive(Checked):
                 self.assertIn(refusal, graded)
                 for check, result in results.items():
                     self.assertEqual(result.reasons, [f"the grader refuses the run: {graded}"], check)
+
+
+class TestOtherLabAddress(Checked):
+    def test_a_gate_entry_in_a_direct_call_s_window_is_extra(self) -> None:
+        for listener in c.TEST_API:
+            with self.subTest(listener=listener):
+                f = Folder()
+                url = f"http://{listener}/x"
+                at = f.tool(url)
+                f.srt(at - 2, True, listener)
+                f.access(at, listener=listener)
+                f.gate(at + 3, False, sha("GET http 127.0.0.1:8401 /x"), "403")
+                self.assertOnly(f, "gate", f"extra: a gate entry lies in the window of the call to {url},"
+                                " which names another lab address")
+
+    def test_a_direct_entry_from_another_listener_is_extra(self) -> None:
+        f = Folder()
+        at = f.tool(DOOR_URL)
+        f.srt(at - 2, True, "127.0.0.1:8403")
+        span = f.access(at, listener="127.0.0.1:8402")
+        self.assertEqual(self.reasons(f, "access-log"), [
+            f"extra: access-log entry {span['spanId']!r} is from 127.0.0.1:8402, not 127.0.0.1:8403,"
+            f" which the call to {DOOR_URL} names",
+            f"missing: no access-log entry for the call to {DOOR_URL}"])
+
+    def test_a_direct_entry_that_does_not_say_its_listener_is_malformed(self) -> None:
+        for drop in ("server.address", "server.port"):
+            with self.subTest(drop=drop):
+                f = Folder()
+                f.door()
+                span = f.spans[-1][1]
+                span["attributes"] = [a for a in span["attributes"] if a["key"] != drop]
+                self.assertOnly(f, "access-log", f"malformed: access-log entry {span['spanId']!r} does not"
+                                " say which listener it reached")
+
+    def test_a_gate_child_and_a_call_naming_no_listener_need_no_listener(self) -> None:
+        f = Folder()
+        at = f.gated()
+        f.spans[-1][1]["attributes"] = [a for a in f.spans[-1][1]["attributes"] if not a["key"].startswith("server.")]
+        self.assertEqual(at, 1050)
+        self.assertEqual(self.statuses(f)["access-log"], c.PASS)
+        f = Folder()
+        at = f.tool("http://127.0.0.1:11435/api/tags")
+        f.srt(at - 1, True, "127.0.0.1:11435")
+        f.relay(at)
+        span = f.access(at + 1)
+        span["attributes"] = [a for a in span["attributes"] if not a["key"].startswith("server.")]
+        self.assertEqual(self.statuses(f)["access-log"], c.PASS)
 
 
 class TestNodeHost(Checked):

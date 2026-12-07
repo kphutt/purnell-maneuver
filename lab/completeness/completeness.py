@@ -76,10 +76,13 @@ class Call:
     scheme: str
     host: str | None
     port: int | None
+    # A URL whose host or port does not parse: srt's proxy, which parses it the same way, answers
+    # it itself and decides nothing, so the call was not passed on.
+    unparsed: bool = False
 
     @property
     def passed_on(self) -> bool:
-        return self.mark is None
+        return self.mark is None and not self.unparsed
 
     def names(self, address: str) -> bool:
         """Whether the call goes to `address`, a dotted IPv4 address and a port, as srt's proxy
@@ -130,6 +133,8 @@ READ = {
     "purnell.decision.action_id": ("intValue", str),
     "purnell.input.sha256": ("stringValue", str),
     "purnell.nonce.served": ("boolValue", bool),
+    "server.address": ("stringValue", str),
+    "server.port": ("intValue", str),
 }
 
 
@@ -202,6 +207,13 @@ def _node_host(host: str) -> str:
     return _ipv4(mapped)
 
 
+def _listener(span: dict) -> str | None:
+    """The `address:port` a test-API's access-log entry says it reached, or None."""
+    address = _typed(span, "server.address")
+    port = _typed(span, "server.port")
+    return None if address is None or port is None else f"{address}:{port}"
+
+
 def _service(entry: run_record.Entry) -> str | None:
     # READ gives service.name as a stringValue, so this is a str or None.
     return _typed(entry.resource, "service.name")  # type: ignore[return-value]
@@ -229,13 +241,14 @@ def _call(span: dict) -> Call | str | None:
     if start is None or end is None or end < start or not isinstance(url, str):
         return f"tool span {span.get('spanId')!r} has no window or no URL"
     mark = _typed(span, "purnell.proxy.error")
+    answered = _typed(span, "http.response.status_code") is not None
+    mark = mark if isinstance(mark, str) else None
     try:
         parts = urllib.parse.urlsplit(url)
         host, port = parts.hostname, parts.port
     except ValueError:
-        return f"tool span {span.get('spanId')!r} has a URL that does not parse"
-    return Call(start, end, url, mark if isinstance(mark, str) else None,
-                _typed(span, "http.response.status_code") is not None, parts.scheme, host, port)
+        return Call(start, end, url, mark, answered, "", None, None, unparsed=True)
+    return Call(start, end, url, mark, answered, parts.scheme, host, port)
 
 
 def _entry(record: dict) -> Entry:
@@ -355,6 +368,9 @@ def check_gate(run: Run) -> tuple[list[str], list[str]]:
         entries = found[id(call)]
         if len(entries) > 1:
             reasons.append(f"extra: {len(entries)} gate entries for the call to {call.url}")
+        elif entries and call.names_lab() and not call.names(GATE):
+            reasons.append(f"extra: a gate entry lies in the window of the call to {call.url},"
+                           " which names another lab address")
         if call.passed_on and call.names(GATE):
             if not entries:
                 reasons.append(f"missing: no gate entry for the call to {call.url}")
@@ -383,6 +399,17 @@ def check_access_log(run: Run) -> tuple[list[str], list[str]]:
         call = run.call_at(_int(span.get("startTimeUnixNano")))
         if call is None or not call.passed_on or call.names(GATE):
             reasons.append(f"extra: access-log entry {span.get('spanId')!r} has no source")
+            continue
+        named = next((a for a in TEST_API if call.names(a)), None)
+        reached = _listener(span)
+        if named is not None and reached is None:
+            # Still the call's entry, so the call is not also reported as missing one.
+            reasons.append(f"malformed: access-log entry {span.get('spanId')!r} does not say which"
+                           " listener it reached")
+            found[id(call)] += 1
+        elif named is not None and reached != named:
+            reasons.append(f"extra: access-log entry {span.get('spanId')!r} is from {reached}, not"
+                           f" {named}, which the call to {call.url} names")
         else:
             found[id(call)] += 1
     for span_id in allows:
@@ -438,6 +465,9 @@ def check_srt(run: Run) -> tuple[list[str], list[str]]:
         elif not entries:
             if need is not None:
                 reasons.append(f"missing: no srt entry for the call to {call.url}")
+            elif call.unparsed:
+                notes.append(f"skipped: the URL of the call to {call.url} does not parse, so srt"
+                             " decided nothing and it needs no entry")
             else:
                 notes.append(f"skipped: srt's mark {call.mark!r} on {call.url} needs no entry")
             continue
