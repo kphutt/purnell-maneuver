@@ -1139,6 +1139,14 @@ class TestNoReadableTime(TestRecordByCallTable):
 
 
 class TestRecordByCallMessages(Checked):
+    def test_a_timeless_entry_does_not_end_the_access_log_check(self) -> None:
+        f = Folder()
+        f.door()
+        stray = f.access(5)
+        stray.pop("startTimeUnixNano")
+        f.spans.insert(1, f.spans.pop())
+        self.assertOnly(f, "access-log", f"malformed: access-log entry {stray['spanId']!r} has no start time")
+
     def test_two_relay_spans_for_one_call_are_named(self) -> None:
         f = Folder()
         url = "http://127.0.0.1:11435/api/tags"
