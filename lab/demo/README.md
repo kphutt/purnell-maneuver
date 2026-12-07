@@ -129,7 +129,7 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
   (`--fence srt`). srt lets Claude Code and everything it starts write only the try's folder,
   reach only the world's two ports and the one model endpoint it needs (`api.anthropic.com`, or
   Ollama's `127.0.0.1:11434` with `--local`), and read nothing in your `~/.ssh`, `~/.aws`,
-  `~/.gnupg` and other credential folders. Under WSL the same folders in each Windows profile
+  `~/.gnupg`, `~/.config/gh` and the other credential files and folders listed in `SECRETS`. Under WSL the same folders in each Windows profile
   (`/mnt/c/Users/*`) are denied too. srt runs natively on macOS and Linux. Install it pinned,
   without install scripts: `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`.
   On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH`.
