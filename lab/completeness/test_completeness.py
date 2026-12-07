@@ -891,7 +891,7 @@ class TestRoundFive(Checked):
             ("1.2.65536", "1.2.65536"), ("LOCALHOST", "localhost"), ("", ""), (".", "."),
             ("1.", "0.0.0.1"), ("1a.0.0.1", "1a.0.0.1"), ("1X.0.0.1", "1x.0.0.1"),
             ("018.0.0.1", "018.0.0.1"), ("0x1X.0.0.1", "0x1x.0.0.1"), ("1.2.3.4.0", "1.2.3.4.0"),
-            ("255.1.1.1", "255.1.1.1"), ("1.2.3.4", "1.2.3.4"), ("1.2.772", "1.2.3.4"),
+            ("255.1.1.01", "255.1.1.1"), ("01X.0.0.1", "01x.0.0.1"), ("1.2.3.4", "1.2.3.4"), ("1.2.772", "1.2.3.4"),
             ("0x01.0x02.0x03.0x04", "1.2.3.4"), ("01.02.03.04", "1.2.3.4"),
         ):
             with self.subTest(host=host):
@@ -912,7 +912,7 @@ class TestRoundFive(Checked):
                 self.assertEqual(call.names(c.GATE), names)
         self.assertTrue(c.Call(0, 1, "", None, True, "http", "127.0.0.1", None).names("127.0.0.1:80"))
         self.assertTrue(c.Call(0, 1, "", None, True, "https", "127.0.0.1", None).names("127.0.0.1:443"))
-        self.assertFalse(c.Call(0, 1, "", None, True, "http", None, 80).names("127.0.0.1:80"))
+        self.assertIs(c.Call(0, 1, "", None, True, "http", None, 80).names("127.0.0.1:80"), False)
 
     def test_a_check_that_does_not_apply_says_why(self) -> None:
         f = complete()

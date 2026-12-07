@@ -173,7 +173,8 @@ def _ipv4(host: str) -> str:
             digits, base = part[2:], 16
         elif part.startswith("0"):
             # "0" itself reads as octal with no digits, which is 0 as in decimal.
-            digits, base = part[1:], 8
+            # Keeping the leading 0 reads the same number, so the slice is not pinned.
+            digits, base = part[1:], 8  # nomut: Number
         if part == "" or not all(ch in DIGITS[base] for ch in digits):
             return host.lower()
         numbers.append(int(digits, base) if digits else 0)
