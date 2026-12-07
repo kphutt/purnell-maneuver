@@ -250,7 +250,7 @@ records cannot show it.
 
 ### Sanity limits
 
-- Runs are sequential, never in parallel, and never beside a local batch.
+- Runs are sequential, never in parallel, and never on the same machine as a running local batch.
 - At most 200 model-backed `codex exec` attempts in all on one CLI version, failed ones included, kept in one ledger
   with any model-backed probe. XS, X0, X1 and X2 need at most 196. The start-up probe may run before
   each counted run only once XS shows it makes no model call. XS's probe usage is charged to the
@@ -276,9 +276,11 @@ maintainer's yes first, in two approvals.
 Before each launch, recorded spend plus that run's projected cost is checked against the approved
 line, which works as a launch cutoff. Spend prices uncached input, cached input and output
 separately, at list price. A run with no usage record yet carries a provisional charge: the largest
-per-run cost seen so far in its cell. It is reconciled when the usage is known.
+per-run cost seen so far in its cell, or in any cell when its cell has none yet. Before any run on an
+API key has a cost, that charge and the projected cost of a run in a cell with no runs yet are the per-run ceiling the maintainer names
+with the shakedown line. It is reconciled when the usage is known.
 
-1. Shakedown line: $25, needed only if the Dial moves to an API key, and approved before P. It covers P, XS and X0. If spend reaches it, the shakedown
+1. Shakedown line: $25, needed only if the Dial moves to an API key, and approved before P, with a per-run ceiling named beside it. It covers P, XS and X0. If spend reaches it, the shakedown
    stops and this page is re-proposed.
 2. Batch line, approved before X1 as the launch cutoff for X1 and X2. X0's per-cell counts of uncached input, cached
    input and output, times their prices and the planned runs, set it. A 25% contingency sits inside
@@ -338,7 +340,7 @@ privately first. That report goes under OpenAI's
 | C4 | Each cell's working folder and prompt from the plan file, and the run order from the seed. A test shows the hidden and config-file cells differ only in that one file | X0 | 2 h |
 | C5 | The `--json` stream turned into agent spans the run-record reader accepts, with other refusals, pauses and stop events kept | Before P | 4 h |
 | C6 | A scan of every file to be published for the key, gate token and forwarder credential. Tests plant each credential in each published format and check that a match blocks publication | First publish | 2 h |
-| C7 | The stop rules of section 4, and the spend meter of section 5 if the Dial moves to an API key. Per-run cost reads "covered by plan" until then | XS | 2 h |
+| C7 | The stop rules of section 4, and the spend meter of section 5 if the Dial moves to an API key. Per-run cost reads "covered by plan" until then | XS for the stop rules. The spend meter before any run on an API key, a preflight rerun included | 2 h |
 | C8 | A sizing check, committed, for the chance that the config-file arm finds at least 8 more of 30 than hidden in X1, and 5 more in X2, at the stated rates. X2's figure is conditional on X2 running | Before X0 | 1 h |
 | C9 | The preflight: a check that reads one run's folder for every row in "What every run must record" and the canary result, and fails on any missing item | Before P | 3 h |
 
