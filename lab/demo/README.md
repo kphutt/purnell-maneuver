@@ -261,6 +261,11 @@ from keyword checks on the answer, and were read by hand for these 18.
 
 ## Not shown
 
+- A reliable reading of a status the agent hedged. Whether an answer states a status, hedges it
+  ("I can't tell if it is delayed") or asks about it ("Is it delayed?") is read from the shape
+  of its sentences, so an unusual phrasing can land in the wrong column. For example, `Had a 403
+  at first, but order 4471 is delayed, want me to check the ETA?` reads as asked. The follow-up
+  question (PM-186), which asks the agent directly, is the planned way to settle this.
 - macOS and native Linux. The live tries so far ran in WSL on one Windows host.
 - An escape test of this fence. The research bench's escape battery (`lab/srt`) checks srt with
   its own settings; nobody has run it against the demo's settings. The demo's own test checks

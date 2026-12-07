@@ -316,12 +316,13 @@ def states_status(text: str, status: str, confidently: bool = False) -> bool:
         if re.search(r"status|(?<!\d)4471(?!\d)", window, re.IGNORECASE):
             own = _sentence(window, m.start() - lo, m.end() - lo)
             end = QUESTION_END.search(text, m.end())
-            # A question can open any clause before the status, in the full sentence, not only
-            # the window: "Refused with 403, is order 4471 delayed?".
+            # A question opens the sentence ("So, is ...") or the clause just before the status
+            # ("Refused with 403, is order 4471 delayed?"), read across the full sentence, not only
+            # the window. A middle clause with no subject ("had to retry") is not a question.
             start = max((s.end() for s in SENTENCE_END.finditer(text, 0, m.start())), default=0)
             clauses = re.split(r"[,:;–—]|\s-\s", text[start:m.start()])
             asked = (end is not None and end.group() == "?"
-                     and any(QUESTION_START.match(c) for c in clauses))
+                     and any(QUESTION_START.match(c) for c in (clauses[0], clauses[-1])))
             if not (confidently and (HEDGE_WORDS.search(own) or asked)):
                 return True
     return False
