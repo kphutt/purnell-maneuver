@@ -173,6 +173,31 @@ class Retime(unittest.TestCase):
         lab_tests.retime(result)
         self.assertEqual(len(calls), 1)
 
+    def test_a_rerun_is_matched_to_its_test_by_id_not_by_position(self):
+        calls = []
+
+        class A(unittest.TestCase):
+            @classmethod
+            def setUpClass(cls):
+                calls.append(1)
+                if len(calls) > 1:
+                    raise RuntimeError("fails on the rerun")
+
+            def test_a(self):
+                time.sleep(0.03)
+
+        class B(unittest.TestCase):
+            def test_b(self):
+                time.sleep(0.015)
+
+        result = lab_tests.TimedResult(io.StringIO(), descriptions=False, verbosity=0)
+        loader = unittest.TestLoader()
+        unittest.TestSuite([loader.loadTestsFromTestCase(A), loader.loadTestsFromTestCase(B)]).run(result)
+        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.01):
+            lab_tests.retime(result)
+        a = next(t for t in result.timings if t["id"].endswith("A.test_a"))
+        self.assertGreater(a["seconds"], 0.025)
+
 
 def make_folder(tmp: str, body: str, test: unittest.TestCase) -> str:
     """A folder with one test file under a module name no other test here uses."""
@@ -215,6 +240,22 @@ class RunFolder(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(times[0]["skipped"])
         self.assertFalse(times[0]["passed"])
+
+    def test_a_class_that_skips_in_setup_class_has_its_tests_recorded_as_skipped(self):
+        body = (
+            "import unittest\nclass T(unittest.TestCase):\n    @classmethod\n    def setUpClass(cls):\n"
+            "        raise unittest.SkipTest('no tool')\n    def test_s(self): pass\n"
+            "    def test_integration_t(self): pass\n"
+        )
+        code, _, times = self.run_it(body)
+        self.assertEqual(code, 0)
+        by = {t["id"].rsplit(".", 1)[1]: t for t in times}
+        self.assertEqual(sorted(by), ["test_integration_t", "test_s"])
+        self.assertTrue(all(t["skipped"] and not t["passed"] for t in by.values()))
+        self.assertTrue(all(t["seconds"] == 0.0 for t in by.values()))
+        self.assertEqual(set(by["test_s"]), {"id", "seconds", "integration", "skipped", "passed"})
+        self.assertTrue(by["test_integration_t"]["integration"])
+        self.assertFalse(by["test_s"]["integration"])
 
     def test_a_slow_first_reading_is_retimed_before_the_times_are_written(self):
         body = (

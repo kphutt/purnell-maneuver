@@ -96,17 +96,44 @@ def retime(result: TimedResult) -> None:
             return
         suite = unittest.TestSuite(result.tests[i] for i in slow)
         again = unittest.TextTestRunner(stream=io.StringIO(), resultclass=TimedResult).run(suite)
-        for i, t in zip(slow, again.timings):
-            if t["passed"]:
+        by_id = {t["id"]: t for t in again.timings}
+        for i in slow:
+            t = by_id.get(result.timings[i]["id"])
+            if t is not None and t["passed"]:
                 result.timings[i]["seconds"] = min(result.timings[i]["seconds"], t["seconds"])
+
+
+def flatten(suite) -> list[unittest.TestCase]:
+    """Every test in a suite, nested suites opened."""
+    found = []
+    for item in suite:
+        found += flatten(item) if isinstance(item, unittest.TestSuite) else [item]
+    return found
+
+
+def add_unrun(result: TimedResult, tests: list[unittest.TestCase]) -> None:
+    """Record as skipped each test that never started.
+
+    When a class's `setUpClass` skips, `unittest` reports one skip on a holder and never calls
+    `startTest` for the class's tests, so they would have no record and an allowlisted one
+    would be called "not found".
+    """
+    seen = {t["id"] for t in result.timings}
+    for test in tests:
+        if test.id() not in seen:
+            result.timings.append(
+                {"id": test.id(), "seconds": 0.0, "integration": is_integration(test), "skipped": True, "passed": False}
+            )
 
 
 def run_folder(rel: str, times_out: Path) -> int:
     """Discover and run one folder's tests the way `unittest discover -s` does; write the times."""
     suite = unittest.TestLoader().discover(rel)
+    tests = flatten(suite)  # a run empties the suite, so list the tests first
     runner = unittest.TextTestRunner(resultclass=TimedResult, stream=sys.stderr)
     result = runner.run(suite)
     retime(result)
+    add_unrun(result, tests)
     times_out.write_text(json.dumps(result.timings), encoding="utf-8")
     if result.testsRun == 0 and not result.skipped:
         return 5  # what `unittest discover` exits when it finds nothing to run

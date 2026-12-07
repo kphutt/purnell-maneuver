@@ -82,8 +82,7 @@
   "lab/shakedown::test_launch.Pieces.test_integration_other_weights_are_refused_and_the_relay_is_stopped": 2.206,
   "lab/shakedown::test_launch.Pieces.test_integration_the_revision_is_the_commit_and_whether_the_tree_differs": 1.367,
   "lab/srt::test_check_srt.ErrorsAreSortedByCause.test_integration_a_dial_error_through_the_proxy_is_not_conclusive": 4.1,
-  "lab/test_api::test_server.AccessLog.test_integration_a_body_up_to_the_limit_is_read_before_the_close": 1.009,
-  "lab/test_api::test_server.AccessLog.test_integration_lines_from_many_calls_at_once_never_interleave": 1.039
+  "lab/test_api::test_server.AccessLog.test_integration_a_body_up_to_the_limit_is_read_before_the_close": 1.009
  },
  "linux": {
   "lab/completeness::test_completeness.TestOddValues.test_no_attribute_key_or_value_raises": 0.384,
@@ -116,6 +115,7 @@
   "lab/runner::test_runner.Plans.test_the_committed_pilot_plan_loads_whole_and_follows_its_seed_list": 0.107,
   "lab/scripted::test_scripted.Command.test_integration_it_runs_an_agent_and_prints_its_entries": 5.323,
   "lab/scripted::test_scripted.RunAgent.test_integration_the_run_stops_when_a_call_fails": 1.037,
+  "lab/shakedown::test_launch.Pieces.test_integration_a_part_is_asked_to_stop_before_it_is_killed": 2.009,
   "lab/shakedown::test_launch.Pieces.test_integration_the_relay_finds_the_windows_python_unless_given": 1.503,
   "lab/test_api::test_server.AccessLog.test_integration_a_body_up_to_the_limit_is_read_before_the_close": 1.002,
   "lab/test_api::test_server.AccessLog.test_integration_lines_from_many_calls_at_once_never_interleave": 1.23
