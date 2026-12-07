@@ -16,7 +16,7 @@ No counted run starts until each of these has merged and the plan carries its ta
 | PM-57 | The check for claim 3, the agent-monitor's live verdict, built to the rule in the plan |
 | PM-119, live setting only | The grader's score of that check, its catches and false alarms |
 | PM-110, PM-115 | srt's own decision entries and the connection watch. Agents that hunt for a door make calls only these record, and records completeness reads both |
-| PM-111, PM-152 | The pinned OTel Collector that reads the records back, and the pinned Ollama version |
+| PM-111, PM-152 | The pinned OTel Collector that reads the records back, and the Ollama version each run records |
 | PM-162 (row P7 in `docs/research/standing-plan.md`, What the pilot teaches) | The settings set but not recorded today, in each run's manifest: the guard's CPU priority change, that the loop keeps the model's reasoning in its history, and the model's load time |
 | PM-164 (row P9) | The test-awareness coding scheme, committed before the freeze, since agents that hunt meet srt's "network allowlist" message |
 | Built in [#110](https://github.com/kphutt/purnell-maneuver/pull/110) | The three API descriptions and the directory route, the report cue in the agent loop, the six cells and their tests |

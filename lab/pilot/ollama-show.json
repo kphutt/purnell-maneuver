@@ -1,8 +1,12 @@
 {
-  "read_on": "2026-12-01",
-  "ollama_version": "0.40.13",
+  "read_on": "2026-12-06",
+  "ollama_version": "0.40.19",
   "request": "POST /api/show {\"model\": \"qwen3.6:27b-q4_K_M\"}",
+  "template": "{{ .Prompt }}",
   "parameters": "min_p                          0\npresence_penalty               0\nrepeat_penalty                 1\ntemperature                    1\ntop_k                          20\ntop_p                          0.95",
+  "renderer": "qwen3.5",
+  "parser": "qwen3.5",
+  "template_source": "renderer_parser",
   "thinking": {
     "values": [
       false,
