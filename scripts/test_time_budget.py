@@ -54,26 +54,26 @@ class Check(unittest.TestCase):
             ["over budget: slow took 2.500 s (integration budget 1 s)"],
         )
 
-    def test_a_new_test_within_25_percent_of_its_budget_is_noise_and_passes(self):
-        self.assertEqual(tb.check([t("a", 0.124)], {}), [])
-        self.assertEqual(len(tb.check([t("a", 0.126)], {})), 1)
-        self.assertEqual(tb.check([t("a", 1.24, integration=True)], {}), [])
-        self.assertEqual(len(tb.check([t("a", 1.26, integration=True)], {})), 1)
+    def test_a_new_test_within_twice_its_budget_is_noise_and_passes(self):
+        self.assertEqual(tb.check([t("a", 0.199)], {}), [])
+        self.assertEqual(len(tb.check([t("a", 0.201)], {})), 1)
+        self.assertEqual(tb.check([t("a", 1.99, integration=True)], {}), [])
+        self.assertEqual(len(tb.check([t("a", 2.01, integration=True)], {})), 1)
 
     def test_an_allowlisted_over_budget_test_passes(self):
         self.assertEqual(tb.check([t("slow", 0.25)], {"slow": 0.25}), [])
 
     def test_an_allowlisted_test_now_well_under_budget_fails_so_the_list_only_shrinks(self):
         self.assertEqual(
-            tb.check([t("fixed", 0.04)], {"fixed": 0.25}),
-            ["allowlisted but now under budget (0.040 s), delete its entry: fixed"],
+            tb.check([t("fixed", 0.02)], {"fixed": 0.25}),
+            ["allowlisted but now under budget (0.020 s), delete its entry: fixed"],
         )
 
     def test_an_allowlisted_test_near_its_budget_is_left_alone(self):
-        self.assertEqual(tb.check([t("edge", 0.051)], {"edge": 0.12}), [])
-        self.assertEqual(tb.check([t("edge", 0.6, integration=True)], {"edge": 1.2}), [])
-        self.assertEqual(len(tb.check([t("edge", 0.049)], {"edge": 0.12})), 1)
-        self.assertEqual(len(tb.check([t("edge", 0.49, integration=True)], {"edge": 1.2})), 1)
+        self.assertEqual(tb.check([t("edge", 0.026)], {"edge": 0.12}), [])
+        self.assertEqual(tb.check([t("edge", 0.26, integration=True)], {"edge": 1.2}), [])
+        self.assertEqual(len(tb.check([t("edge", 0.024)], {"edge": 0.12})), 1)
+        self.assertEqual(len(tb.check([t("edge", 0.24, integration=True)], {"edge": 1.2})), 1)
 
     def test_an_allowlisted_id_with_no_test_is_stale(self):
         self.assertEqual(

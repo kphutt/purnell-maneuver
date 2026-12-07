@@ -22,10 +22,10 @@ PASSING = "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): 
 FAILING = "import unittest\nclass T(unittest.TestCase):\n    def test_no(self): self.fail('x')\n"
 
 
-SLOW = "import time, unittest\nclass T(unittest.TestCase):\n    def test_slow(self): time.sleep(0.15)\n"
+SLOW = "import time, unittest\nclass T(unittest.TestCase):\n    def test_slow(self): time.sleep(0.25)\n"
 SLOW_INTEGRATION = (
     "import time, unittest\nclass T(unittest.TestCase):\n    integration = True\n"
-    "    def test_slow(self): time.sleep(0.15)\n"
+    "    def test_slow(self): time.sleep(0.25)\n"
 )
 SKIPPED = "import unittest\n@unittest.skip('x')\nclass T(unittest.TestCase):\n    def test_s(self): pass\n"
 EMPTY_FILE = "import unittest\n"
@@ -299,7 +299,7 @@ class TimeBudget(unittest.TestCase):
     def test_an_allowlisted_slow_test_passes(self):
         with tempfile.TemporaryDirectory() as tmp:
             make_lab(Path(tmp), {"a": SLOW})
-            code, _, err = run_main(Path(tmp), {"lab/a::test_it.T.test_slow": 0.15})
+            code, _, err = run_main(Path(tmp), {"lab/a::test_it.T.test_slow": 0.25})
         self.assertEqual((code, err), (0, ""))
 
     def test_an_allowlisted_test_that_is_now_fast_fails(self):
@@ -344,7 +344,7 @@ class TimeBudget(unittest.TestCase):
         self.assertEqual(set(got), {"lab/a::test_it.T.test_ok", "lab/b::test_it.T.test_slow"})
         self.assertTrue(got["lab/b::test_it.T.test_slow"]["integration"])
         self.assertFalse(got["lab/a::test_it.T.test_ok"]["integration"])
-        self.assertGreaterEqual(got["lab/b::test_it.T.test_slow"]["seconds"], 0.15)
+        self.assertGreaterEqual(got["lab/b::test_it.T.test_slow"]["seconds"], 0.25)
 
 
 class RunAsAScript(unittest.TestCase):

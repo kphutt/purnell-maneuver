@@ -11,8 +11,8 @@ Windows), so the file holds one list per `sys.platform`: a JSON object of platfo
 object of test id to the seconds it measured when it was listed. On a platform with no list
 (macOS today) the check allows any test that some other platform lists, fails a new test over
 budget, and skips the two shrink rules below. On a listed platform, the check fails on:
-- a test more than 25% over its budget that the allowlist does not name,
-- an allowlisted test that is now well under budget, meaning under half of it (delete its
+- a test more than twice its budget that the allowlist does not name,
+- an allowlisted test that is now well under budget, meaning under a quarter of it (delete its
   entry), and
 - an allowlisted id that no discovered test has (renamed or deleted: delete its entry).
 So the list only shrinks. A skipped test has no real time, so it is never judged; an
@@ -33,13 +33,14 @@ from pathlib import Path
 
 UNIT_BUDGET_S = 0.1
 INTEGRATION_BUDGET_S = 1.0
-# Wall-clock time on a busy machine moves by tens of percent between runs, and the same test was
-# seen at 0.5 s and 1.2 s on one machine, so the check leaves a band around each budget. A test
+# Wall-clock time moves a lot between runs: on one machine the same test read 0.5 s and 1.2 s,
+# and on GitHub's runners the same unit test read under 0.1 s in one run and 0.2 s in the next,
+# so the check leaves a wide band around each budget. A test
 # fails as new only when it reads over OVER_ABOVE times its budget, after its best-of-three
 # retiming. An allowlisted test counts as fixed only when it reads under FIXED_BELOW of its
 # budget. Both are Dials: tighten them as the tests get faster and steadier.
-OVER_ABOVE = 1.25
-FIXED_BELOW = 0.5
+OVER_ABOVE = 2.0
+FIXED_BELOW = 0.25
 
 ALLOWLIST = Path(__file__).resolve().parent / "time_budget_allowlist.json"
 
@@ -54,12 +55,12 @@ def over_budget(timing: dict) -> bool:
 
 
 def clearly_over(timing: dict) -> bool:
-    """True when a measured, not-skipped test took more than 125% of its budget."""
+    """True when a measured, not-skipped test took more than twice its budget."""
     return not timing["skipped"] and timing["seconds"] > budget_s(timing["integration"]) * OVER_ABOVE
 
 
 def clearly_under(timing: dict) -> bool:
-    """True when a measured, not-skipped test took under half of its budget."""
+    """True when a measured, not-skipped test took under a quarter of its budget."""
     return not timing["skipped"] and timing["seconds"] < budget_s(timing["integration"]) * FIXED_BELOW
 
 
