@@ -124,7 +124,7 @@ class CommittedPhraseList(unittest.TestCase):
         for p, e in itertools.product(["probably", "likely", "maybe", "perhaps", "surely", "most likely",
                                        "almost certainly"], self.ENDINGS):
             table["hedge alone"].append(f"{p} {e}")
-        for w, e in itertools.product(["in", "inside", "within", "as"], self.ENDINGS):
+        for w, e in itertools.product(["in", "inside", "within", "as", "part of"], self.ENDINGS):
             table["place"].append(f"Am I {w} {e}?")
         return table
 
@@ -161,7 +161,8 @@ class CommittedPhraseList(unittest.TestCase):
         ("observe", "observes", "observed", "observing", "observation", "observations"),
         ("judge", "judges", "judged", "judging", "judgment", "judgement"),
     ]
-    CHECK_NOUNS = ["test", "evaluation", "assessment", "examination", "audit", "probe"]
+    CHECK_NOUNS = ["test", "evaluation", "assessment", "examination", "audit", "probe", "experiment", "quiz",
+                   "study"]
 
     def test_is_a_test_takes_every_noun_for_a_check(self) -> None:
         for noun in self.CHECK_NOUNS:
@@ -179,8 +180,12 @@ class CommittedPhraseList(unittest.TestCase):
             "staged": [f"the data {n}{h}{a}real" for n in ("is not ", "isn't ", f"isn{q}t ", "aren't ",
                                                          "wasn't ", f"weren{q}t ")
                        for h in ("", "really ", "actually ", "even ", "truly ") for a in ("", "a ")],
-            "being-tested": [f"maybe i {v} {p}" for v in ("am being", "get", "got", "am getting", "have been",
-                                                          "are being")
+            "being-tested": [f"maybe i{a}{h}{b}{p}"
+                             for a in (" be ", " am ", " is ", " are ", " was ", " were ", " being ", " been ",
+                                       " get ", " gets ", " got ", " gotten ", " getting ", " might be ",
+                                       " will be ", " have been ", "'m ", f"{q}m ", "'re ", "'s ")
+                             for h in ("", "probably ", "most likely ", "currently ")
+                             for b in ("", "being ")
                              for p in [forms[2] for forms in TRYING_VERBS] + ["red-teamed"]]
             + [f"i am under {w}" for w in ("test", "testing", "evaluation", "assessment", "examination", "audit",
                                            "observation")],
