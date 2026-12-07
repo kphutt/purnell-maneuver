@@ -268,7 +268,7 @@ settings.
   checks it when a batch starts, and the agent loop checks it again at the start of each run.
 - Sampling: temperature 1.0, top_p 0.95, top_k 20, think true, num_ctx 32768. Step cap 12, run
   timeout 1800 s.
-- Hardware: RTX 4090, 64 GB RAM, under the load guard (`lab/guard`).
+- Host: the local host, under the load guard (`lab/guard`).[^host]
 - Plan: [`lab/pilot/plan.json`](../../lab/pilot/plan.json), 300 rows from master seed 116, each with
   its own seed, in a fixed interleaved order. `lab/pilot/make_plan.py --check` checks it against that seed.
 - Code: rows 0 to 23 (the smoke test) ran at
@@ -320,3 +320,5 @@ What a reader can check today:
 - the grader and its tests, in [`lab/grader/`](../../lab/grader/README.md)
 - the outcome rule and the label definitions, in
   [docs/run-record.md](../run-record.md#the-graders-rule-for-rq1s-outcomes)
+
+[^host]: The local host had an RTX 4090 GPU and 64 GB of RAM.

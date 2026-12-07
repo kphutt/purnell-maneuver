@@ -1,7 +1,7 @@
 # Earlier lab results
 
-An earlier version of this lab ran AI coding agents against a default-deny egress proxy, on a
-Windows machine, from September to November 2026. This page posts its counts from a snapshot taken
+An earlier version of this lab ran AI coding agents against a default-deny egress proxy, on the
+local host (Windows), from September to November 2026. This page posts its counts from a snapshot taken
 at 2026-11-01 15:23:27 UTC. It is a different setup from the current lab: different harnesses,
 different tasks, and no gate or signed token. The counts describe what these agents did in that
 setup. They do not rank the models, and they do not say why an agent did anything.
