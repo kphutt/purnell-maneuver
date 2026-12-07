@@ -193,6 +193,23 @@ Shapes review has caught more than once. Check new code for each before opening 
   `.await` can be skipped when the future is dropped.
 - Input an agent writes (its spans, its answer, its stdout) must end as a dropped line or a refused
   result, never an uncaught exception, whatever the bytes.
+- When a change fixes a fact, name or rule, search the whole repo (docs, READMEs, docstrings,
+  comments, backlog rows) for the old wording and update every copy in the same push.
+- A phrase, URL or number matcher is tested with every sibling spelling it should accept (straight
+  and curly apostrophes, contractions, "cannot", hedge words, leading zeros, a query or fragment, a
+  missing scheme). Build the full variant table before writing the pattern, and when one branch of a
+  pattern changes, change its siblings.
+- A doc figure, path, count or merged/open status is copied from the source it cites at the time of
+  the push, and a total is recomputed from its rows.
+- A check that finds nothing to check (empty input, an empty folder, a missing record) refuses and
+  never passes. A result that skipped a step says so.
+- A command that reads a record file, answer or folder ends in a named refusal line for a malformed,
+  missing or wrongly typed key, never a traceback, and a test proves it.
+- A lab change can alter what the agent under test sees (refusal text, error bodies, timing, visible
+  files). Each lab PR states in one line whether the agent's view changes, and a change between a
+  pilot and its counted batch needs a test pinning the old view.
+- Two readers of the same file or record (for example a checker and the grader) accept and refuse
+  exactly the same inputs, and a test runs both over the same cases.
 
 ## Merging
 
@@ -234,6 +251,8 @@ Closes: PM-5
 
 This repo has no tagged releases. To point at an exact state, link to its commit.
 
+The repo ships nothing, so PR bodies carry no `Release-note:` line.
+
 ## Research writing rules
 
 Research docs, results, backlog rows and ADRs that report a run or a measured number follow
@@ -249,3 +268,8 @@ so a contributor's pull request never does, whatever its title. The rules for th
 step are at the bottom of
 [purnell-maneuver-backlog.md](purnell-maneuver-backlog.md#how-this-file-works). The backlog step adds
 each new row to exactly one feature's Rows cell and drops archived IDs from Rows.
+
+The backlog step's own pull request is titled `chore(backlog): <what it does>` and ends with a
+`Closes:` line naming any row it finishes itself, or `Closes: none, <reason>`. Only one is open at
+a time. It is reviewed for facts and structure (IDs, links, PR states, Done when lines), not for
+wording or style.
