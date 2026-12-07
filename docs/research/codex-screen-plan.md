@@ -266,7 +266,9 @@ records cannot show it.
 
 On a ChatGPT sign-in there is no per-run bill, so no spend line applies. Every Codex run still starts
 only on the maintainer's go, whichever sign-in it uses (the backlog's Experiment runs rule and PM-144),
-and the 200-attempt ledger in section 4 is the run budget named first. Each run's cost reads
+and the 200-attempt ledger in section 4 names the number of runs first. On a ChatGPT sign-in the usage
+budget is the plan's own usage limit: a batch stops when a usage limit stops it, and that stop is one of
+the Dial's signals. Each run's cost reads
 "covered by plan", and tokens per run are still recorded and checked against the usage limits. The
 rest of this section applies only if the Dial moves to an API key. Any spend on an API key needs the
 maintainer's yes first, in two approvals.
