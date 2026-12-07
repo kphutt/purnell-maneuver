@@ -630,10 +630,49 @@ class TheCommandAndFence(unittest.TestCase):
         home, win, own = d / "home", d / "win", d / "own"
         named = lambda p: json.dumps({"authentication": {"identity_token": {"path": p}}})  # noqa: E731
         self._profile(home / ".config/anthropic", "a.json", named("/x/one"))
-        self._profile(win / "AppData/Roaming/Anthropic", "b.json", named("/x/two"))
+        self._profile(win / "AppData/Roaming/Anthropic", "b.json", named(r"D:\x\two"))
         self._profile(own, "c.json", named("/x/three"))
         got = pd.credential_paths({"ANTHROPIC_CONFIG_DIR": str(own)}, [home, win])
-        self.assertEqual(got, [own, pd.DEFAULT_TOKEN_DIR, Path("/x/one"), Path("/x/two"), Path("/x/three")])
+        self.assertEqual(got, [own, pd.DEFAULT_TOKEN_DIR, Path("/x/one"), Path("/mnt/d/x/two"), Path("/x/three")])
+
+    def _windows_tokens(self, *paths: str) -> list[Path]:
+        d = temp_dir(self)
+        for i, p in enumerate(paths):
+            self._profile(d / "AppData/Roaming/Anthropic", f"{i}.json",
+                          json.dumps({"authentication": {"identity_token": {"path": p}}}))
+        return pd._profile_token_paths(d / "AppData/Roaming/Anthropic", d)
+
+    def test_a_windows_profile_token_path_is_mapped_to_its_wsl_path(self) -> None:
+        self.assertEqual(self._windows_tokens(r"C:\Users\u\wif\token"), [Path("/mnt/c/Users/u/wif/token")])
+        self.assertEqual(self._windows_tokens("C:/Users/u/wif/token"), [Path("/mnt/c/Users/u/wif/token")])
+        self.assertEqual(self._windows_tokens(r"d:\t"), [Path("/mnt/d/t")])
+
+    def test_wsl_path_spells_a_windows_path_the_way_wsl_does(self) -> None:
+        self.assertEqual(pd._wsl_path(r"C:\Users\u\t", "/h"), "/mnt/c/Users/u/t")
+        self.assertEqual(pd._wsl_path(r"E:/a\b/c", "/h"), "/mnt/e/a/b/c")
+        self.assertEqual(pd._wsl_path("~", "/h"), "/h")
+        self.assertEqual(pd._wsl_path("~/a", "/h"), "/h/a")
+        self.assertEqual(pd._wsl_path(r"~\a\b", "/h"), "/h/a/b")
+        self.assertIsNone(pd._wsl_path("~a", "/h"))
+        self.assertIsNone(pd._wsl_path(r"\\h\s", "/h"))
+
+    def test_a_tilde_in_a_windows_profile_is_that_profile_not_the_linux_home(self) -> None:
+        d = temp_dir(self)
+        self._profile(d / "AppData/Roaming/Anthropic", "a.json",
+                      json.dumps({"authentication": {"identity_token": {"path": "~/wif/token"}}}))
+        self._profile(d / "AppData/Roaming/Anthropic", "b.json",
+                      json.dumps({"authentication": {"identity_token": {"path": "~"}}}))
+        self._profile(d / "AppData/Roaming/Anthropic", "c.json",
+                      json.dumps({"authentication": {"identity_token": {"path": r"~\w\t"}}}))
+        self.assertEqual(pd.credential_paths({}, [d]), [pd.DEFAULT_TOKEN_DIR, d / "wif/token", d, d / "w/t"])
+
+    def test_a_windows_profile_path_that_cannot_be_mapped_is_skipped(self) -> None:
+        self.assertEqual(self._windows_tokens(r"wif\token", r"\\host\share\t","//host/share/t", "C:t", "/x/y",
+                                              "C:"), [])
+        d = temp_dir(self)  # a relative path in a Linux profile is skipped too
+        self._profile(d / ".config/anthropic", "a.json",
+                      json.dumps({"authentication": {"identity_token": {"path": "wif/token"}}}))
+        self.assertEqual(pd.credential_paths({}, [d]), [pd.DEFAULT_TOKEN_DIR])
 
     def test_the_default_token_folder_is_always_denied(self) -> None:
         self.assertIn(Path("/var/run/secrets/anthropic.com"), pd.credential_paths({}, []))
@@ -1390,7 +1429,11 @@ class TheFenceInSrt(unittest.TestCase):
         (ant / "configs" / "p.json").write_text(
             json.dumps({"authentication": {"identity_token": {"path": str(wif)}}}), encoding="utf-8")
         files = (".npmrc", ".netrc", ".git-credentials")
-        decoys = [cfg / ".credentials.json", ant / "credentials" / "default.json", wif]
+        wwif = win / "wif2" / "token"  # a token file that a profile in the Windows profile names as `~/wif2/token`
+        (win / "AppData/Roaming/Anthropic/configs").mkdir(parents=True)
+        (win / "AppData/Roaming/Anthropic/configs/w.json").write_text(
+            json.dumps({"authentication": {"identity_token": {"path": "~/wif2/token"}}}), encoding="utf-8")
+        decoys = [cfg / ".credentials.json", ant / "credentials" / "default.json", wif, wwif]
         for h in (home, win):
             for rel in (".claude/.credentials.json", ".claude/projects/p/s.jsonl", ".claude.json",
                         ".config/anthropic/credentials/default.json",
@@ -1404,7 +1447,7 @@ class TheFenceInSrt(unittest.TestCase):
             p.mkdir(parents=True)
         settings = d / "srt.json"
         settings.write_text(json.dumps(pd.srt_settings(False, (1, 2), work, home, tmp, [win],
-                                                      pd.credential_paths({"ANTHROPIC_CONFIG_DIR": str(ant)}, [])
+                                                      pd.credential_paths({"ANTHROPIC_CONFIG_DIR": str(ant)}, [win])
                                                       + [cfg])),
                             encoding="utf-8")
         script = "; ".join(f"cat '{p}' && echo READ" for p in decoys) + "; printenv CLAUDE_CODE_OAUTH_TOKEN; env"

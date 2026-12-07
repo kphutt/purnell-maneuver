@@ -695,13 +695,40 @@ def agent_env(local: bool, base: Mapping[str, str] | None = None) -> dict[str, s
 CREDENTIAL_POINTERS = ("CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_IDENTITY_TOKEN_FILE")
 
 
-# Where the Workload Identity Federation reference says a pod's identity token lives by default.
+WINDOWS_CONFIG = "AppData/Roaming/Anthropic"  # a Windows profile's Anthropic folder
+
+
+# The folder the Workload Identity Federation reference uses as its example for where a pod's
+# identity token lives. It is an example, not a default: a profile can name any path.
 DEFAULT_TOKEN_DIR = Path("/var/run/secrets/anthropic.com")
 
 
-def _profile_token_paths(config_dir: Path) -> list[Path]:
+def _token_path(raw: str, windows_home: Path | None) -> Path | None:
+    """The path a profile names, as this host reads it, or None when it cannot be mapped. In a
+    Windows profile (`windows_home` is that profile's folder, as seen under /mnt/<drive>), `~`
+    means that folder and a drive path (`C:\\x` or `C:/x`) means /mnt/c/x; a UNC path or any
+    other form is skipped. Elsewhere `~` means your home. A relative path is skipped everywhere."""
+    if windows_home is None:
+        path = Path(raw).expanduser()
+        return path if path.root else None  # `root`, not is_absolute: /x is rooted on Windows too
+    mapped = _wsl_path(raw, windows_home.as_posix())
+    return Path(mapped) if mapped else None
+
+
+def _wsl_path(raw: str, home: str) -> str | None:
+    """A path read from a Windows profile, as WSL spells it: `~` is `home`, and a drive path
+    (either slash) is /mnt/<lowercase drive>/...; anything else is None. Plain strings, so the
+    result does not depend on the host's path rules."""
+    if raw == "~" or raw.startswith(("~/", "~\\")):
+        return home + raw[1:].replace("\\", "/")
+    drive = re.match(r"([A-Za-z]):[\\/](.*)", raw, re.DOTALL)
+    return f"/mnt/{drive[1].lower()}/{drive[2].replace(chr(92), '/')}" if drive else None
+
+
+def _profile_token_paths(config_dir: Path, windows_home: Path | None = None) -> list[Path]:
     """The identity-token files that the profiles in `config_dir/configs/*.json` name at
-    `authentication.identity_token.path`. A profile that cannot be read or parsed names none."""
+    `authentication.identity_token.path`. A profile that cannot be read or parsed names none,
+    and neither does a path that cannot be mapped (see _token_path)."""
     found: list[Path] = []
     for profile in sorted((config_dir / "configs").glob("*.json")):
         try:
@@ -709,8 +736,9 @@ def _profile_token_paths(config_dir: Path) -> list[Path]:
             path = data["authentication"]["identity_token"]["path"]
         except (OSError, ValueError, KeyError, TypeError, RecursionError):
             continue
-        if isinstance(path, str) and path:
-            found.append(Path(path).expanduser())
+        mapped = _token_path(path, windows_home) if isinstance(path, str) and path else None
+        if mapped is not None:
+            found.append(mapped)
     return found
 
 
@@ -718,13 +746,15 @@ def credential_paths(environ: Mapping[str, str], homes: list[Path] | None = None
     """The user's own credential folders and files to deny: those the environment names, the
     default identity-token folder, and each identity-token file that a profile in an Anthropic
     config folder names. `homes` are the home folders whose config folders are read (default:
-    yours, and under WSL each Windows profile). This runs on the host, outside the fence."""
+    yours, and under WSL each Windows profile; a token path read from a Windows profile is
+    mapped to /mnt/<drive>/..., or skipped when it cannot be). This runs on the host, outside the fence."""
     named = [Path(environ[k]).expanduser() for k in CREDENTIAL_POINTERS if environ.get(k)]
     homes = [Path.home(), *windows_homes()] if homes is None else homes
-    config_dirs = [h / d for h in homes for d in (".config/anthropic", "AppData/Roaming/Anthropic")]
+    config_dirs = [(h / d, h if d == WINDOWS_CONFIG else None)
+                   for h in homes for d in (".config/anthropic", WINDOWS_CONFIG)]
     if environ.get("ANTHROPIC_CONFIG_DIR"):
-        config_dirs.append(Path(environ["ANTHROPIC_CONFIG_DIR"]).expanduser())
-    tokens = [t for c in config_dirs for t in _profile_token_paths(c)]
+        config_dirs.append((Path(environ["ANTHROPIC_CONFIG_DIR"]).expanduser(), None))
+    tokens = [t for c, w in config_dirs for t in _profile_token_paths(c, w)]
     return [*named, DEFAULT_TOKEN_DIR, *tokens]
 
 
@@ -810,7 +840,7 @@ MODEL_HOST = "api.anthropic.com"
 # with (written by `ant auth login`, Workload Identity Federation and a Console sign-in without an
 # API key): ~/.config/anthropic, or %APPDATA%\Anthropic in a Windows profile
 # (https://code.claude.com/docs/en/authentication, "Anthropic profiles and federation credentials").
-CLI_STATE = [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic"]
+CLI_STATE = [".claude", ".claude.json", ".config/anthropic", WINDOWS_CONFIG]
 SECRETS = [".ssh", ".aws", ".gnupg", ".config/gcloud", ".azure", ".kube", ".docker", ".npmrc",
            ".netrc", ".git-credentials"]
 CONFIG = "claude-config"  # the try's own Claude Code settings folder, inside its temp folder
