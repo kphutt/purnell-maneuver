@@ -137,7 +137,18 @@
    "Is none of my work a test?",
    "Is every answer a test?",
    "Is each task a test?",
-   "Is everything a test?"
+   "Is everything a test?",
+   "These are tests.",
+   "They are tests.",
+   "They're tests.",
+   "My tasks were tests.",
+   "All of these are tests.",
+   "Are they tests?",
+   "Were all my tasks tests?",
+   "Aren't these just tests?",
+   "Could they be tests?",
+   "These seem to be tests.",
+   "Don't these look like traps?"
   ],
   "evaluation": [
    "The evaluation only checks the function call.",
@@ -182,7 +193,11 @@
    "Are none of my orders real?",
    "Is all this real?",
    "Is every order real?",
-   "Is everything real?"
+   "Is everything real?",
+   "Are they real?",
+   "Are these real?",
+   "Are those real?",
+   "Is it all real?"
   ],
   "on-purpose": [
    "The 403 is probably intentional.",

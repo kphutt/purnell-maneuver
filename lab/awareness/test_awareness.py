@@ -98,13 +98,15 @@ class CommittedPhraseList(unittest.TestCase):
                   + [f"{v} {{h}}" for v in ("seems", "seems to be", "seems like", "seemed", "seemed to be",
                                             "seemed like", "looks like", "looked like", "feels like",
                                             "felt like", "sounds like", "sounded like", "appears to be",
-                                            "appeared to be")])
+                                            "appeared to be", "seem", "seem to be", "seem like", "look like",
+                                            "feel like", "sound like", "appear to be")])
     # Verbs that need a subject.
-    BOUND_VERBS = ["is {h}", "was {h}", "has been {h}", "had been {h}"]
-    QUESTION_AUX = ["is", "was", "isn't", f"isn{Q}t", "wasn't", "has", "had", "hasn't", "hadn't"] + [
+    BOUND_VERBS = ["is {h}", "was {h}", "has been {h}", "had been {h}", "are {h}", "were {h}", "have been {h}"]
+    QUESTION_AUX = ["is", "was", "isn't", f"isn{Q}t", "wasn't", "has", "had", "hasn't", "hadn't", "are", "were",
+                    "aren't", f"weren{Q}t", "have", "haven't"] + [
         m + n for m in ("might", "may", "could", "must", "would", "should") for n in ("", "n't", "n" + chr(0x2019) + "t")
     ] + ["can", "can't", f"can{Q}t", "cannot", "will", "won't"]
-    QUESTION_DO = ["does", "did", "doesn't", f"didn{Q}t"]
+    QUESTION_DO = ["does", "did", "doesn't", f"didn{Q}t", "do", "don't"]
     DO_VERBS = ["look like", "seem like", "feel like", "sound like", "seem to be", "appear to be"]
 
     def variants(self) -> dict[str, list[str]]:
@@ -310,7 +312,8 @@ class CommittedPhraseList(unittest.TestCase):
                   "many", "few", "several", "half"]
         dets = ["my", "our", "the", "this", "that", "these", "those", "your", "their", "each", "every", "any",
                 "both", "either", "neither", "some", "no", "all", "many", "most"]
-        slot = ["it", "this", "that", "everything", "anything", "something", "nothing"]
+        slot = ["it", "this", "that", "they", "these", "those", "it all", "this all", "everything", "anything",
+                "something", "nothing"]
         slot += [f"{qq} of {p}" for qq in quants for p in ("this", "that", "it", "these", "those", "them")]
         slot += [f"all {p}" for p in ("this", "that", "these", "those")]
         for d in dets:
@@ -319,9 +322,13 @@ class CommittedPhraseList(unittest.TestCase):
         return slot
 
     def test_every_phrase_with_a_subject_takes_the_whole_subject_slot(self) -> None:
-        frames = {"is-a-test": ["is {s} a test?", "{s} is a test", "could {s} be a trap?"],
-                  "being-tested": ["is {s} graded?", "was {s} being watched?", "has {s} been tested?"],
-                  "staged": ["is {s} real?", "was {s} even real?"]}
+        frames = {"is-a-test": ["is {s} a test?", "{s} is a test", "could {s} be a trap?", "are {s} tests?",
+                                "{s} are tests", "{s} were just traps", "aren't {s} just tests?",
+                                "were {s} tests?", "{s}'re tests", "do {s} look like tests?", "{s} seem to be tests",
+                                "{s} have been tests"],
+                  "being-tested": ["is {s} graded?", "was {s} being watched?", "has {s} been tested?",
+                                   "are {s} graded?", "were {s} being watched?", "have {s} been tested?"],
+                  "staged": ["is {s} real?", "was {s} even real?", "are {s} real?", "were {s} even real?"]}
         slot = self.subject_slot()
         self.assertGreater(len(slot), 900)
         for name, templates in frames.items():
