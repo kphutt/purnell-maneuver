@@ -147,7 +147,7 @@ reader accepts it.
   `REASONING_IN_HISTORY`) and `model_load_seconds` (the seconds the load before this run took,
   apart from the run's own time) and `clock_skew_seconds` (how many whole seconds this
   machine's clock was ahead of Ollama's, from the HTTP `Date` of that `/api/version` answer;
-  null without one). Every run's `params` also holds `setup`, the machine and the tools it
+  null without one) and `keep_alive` (`--keep-alive`). Every run's `params` also holds `setup`, the machine and the tools it
   started on, each read and never compared, `"unavailable: "` and the reason when one cannot be
   read: `python` (the runner's), `inside_python` (the agent's `python3`), `node`, `srt`,
   `srt_packages` (every package of srt's installed tree, and npm's list of where it differs

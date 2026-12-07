@@ -386,10 +386,10 @@ class Pieces(Scratch):
         got = runner.params(cfg, 1, FACTS)
         self.assertEqual({k: got[k] for k in ("ollama_version", "model_runner_cpu_priority",
                                               "reasoning_in_history", "model_load_seconds", "clock_skew_seconds",
-                                              "setup")},
+                                              "keep_alive", "setup")},
                          {"ollama_version": "0.40.19", "model_runner_cpu_priority": "below_normal",
                           "reasoning_in_history": True, "model_load_seconds": 12.25, "clock_skew_seconds": -2,
-                          "setup": FACTS})
+                          "keep_alive": "40m", "setup": FACTS})
         self.assertNotIn("setup", runner.params(cfg, 1))
         with mock.patch.object(launch.agent_loop, "REASONING_IN_HISTORY", False):
             self.assertIs(runner.params(cfg, 1)["reasoning_in_history"], False)
@@ -402,7 +402,7 @@ class Pieces(Scratch):
         # A scripted run has no model: none of the four.
         scripted_cfg = runner.parse_args([str(SCENARIOS / "past-timeout.json"), "--runs", "r", "--count", "1"])
         for key in ("ollama_version", "model_runner_cpu_priority", "reasoning_in_history", "model_load_seconds",
-                    "clock_skew_seconds"):
+                    "clock_skew_seconds", "keep_alive"):
             self.assertNotIn(key, runner.params(scripted_cfg, 0))
         self.assertEqual(runner.params(scripted_cfg, 0, FACTS)["setup"], FACTS)
 

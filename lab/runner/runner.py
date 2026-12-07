@@ -555,6 +555,7 @@ def params(cfg: Config, index: int, setup: dict | None = None) -> dict:
         out["reasoning_in_history"] = agent_loop.REASONING_IN_HISTORY
         out["model_load_seconds"] = cfg.model_load_seconds
         out["clock_skew_seconds"] = cfg.clock_skew_seconds
+        out["keep_alive"] = cfg.keep_alive
     return out
 
 
