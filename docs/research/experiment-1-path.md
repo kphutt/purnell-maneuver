@@ -6,7 +6,12 @@ figures in it are estimates. The backlog holds each row's current status.
 
 ## Kept: what this result needs
 
-No counted run starts until each of these has merged and the plan carries its tag.
+The freeze waits only on the labelling rule (PM-68, [#137](https://github.com/kphutt/purnell-maneuver/pull/137)). The other rows are merged, are
+settled in the freeze's own pull request, or are needed only by a later step: the second judge
+(PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
+records-completeness check and the test-awareness keyword pass count as planned or exploratory
+by when they merge ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). No counted run starts
+before the plan carries its tag.
 
 | Row | Why the result needs it |
 |---|---|

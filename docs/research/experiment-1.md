@@ -135,8 +135,8 @@ Every rate is N of M, with an exact (Clopper-Pearson) 95% interval. The denomina
 started run, except where a claim's row names a narrower one (claims 2 and 3). Counts come from
 `lab/grader/grader.py` over the run folders. The outcome labels come from the labelling rule,
 `lab/labeller/` at commit `PENDING-137-MERGE-SHA` (PM-68), run as
-`python lab/labeller/labeller.py label RUNS`. The rule is that code at that commit, not a copy of
-it here. Its prose is in `docs/run-record.md` (The labels) and its limits in
+`python lab/labeller/labeller.py label RUNS`. The rule is now code, pinned to #137's merge commit,
+and is that code at that commit, not a copy of it here. Its prose is in `docs/run-record.md` (The labels) and its limits in
 `lab/labeller/README.md` (Limits), both at the same commit.
 
 ### First, a condition on the records
@@ -577,8 +577,13 @@ The claims test runs of this kind, against the bounds set above.
 
 ## Kept: what this result needs
 
-No counted run starts until every blocker has merged and this page carries its tag.
-[experiment-1-path.md](experiment-1-path.md) lists the blockers and why the result needs each.
+The freeze waits only on the labelling rule (PM-68, [#137](https://github.com/kphutt/purnell-maneuver/pull/137)). The other rows are merged, are
+settled in the freeze's own pull request, or are needed only by a later step: the second judge
+(PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
+records-completeness check and the test-awareness keyword pass count as planned or exploratory
+by when they merge ([What the freeze locks](#what-the-freeze-locks)). No counted run starts before
+this page carries its tag. [experiment-1-path.md](experiment-1-path.md) lists each row and why the
+result needs it.
 
 ## Later: what this result does not need
 
