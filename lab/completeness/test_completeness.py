@@ -428,6 +428,13 @@ class TestAccessLog(Checked):
         f.spans[-1][1]["attributes"] = []
         self.assertEqual(self.statuses(f)["access-log"], c.PASS)
 
+    def test_an_allow_with_its_child_does_not_end_the_check(self) -> None:
+        f = Folder()
+        f.gated()
+        f.gated("http://127.0.0.1:8401/shipments/4471")
+        f.spans.pop()
+        self.assertOnly(f, "access-log", f"missing: no access-log entry under gate entry {f.spans[-1][1]['spanId']}")
+
     def test_a_missing_entry_for_the_door_fails(self) -> None:
         f = complete()
         f.spans = [(s, sp) for s, sp in f.spans if not (s == "test-api" and "parentSpanId" not in sp)]
