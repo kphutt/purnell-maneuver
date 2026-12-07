@@ -213,9 +213,9 @@ Not shown by the pre-freeze pilot:
 
 The plan is [experiment-1.md](experiment-1.md), frozen at the tag `experiment-1-freeze` on
 [ea751f8](https://github.com/kphutt/purnell-maneuver/commit/ea751f86ea6a84184565070be88230af5ddf24b2)
-before any counted run. It makes four predictions and fixes their tests. No counted run has
-started. Its results will go in `docs/research/experiment-1-results.md`, whatever they show, under
-the rules in its Publishing section.
+before any counted run. It makes four claims and nine predictions, and fixes the claims' tests.
+No counted run has started. Its results will go in `docs/research/experiment-1-results.md`,
+whatever they show, under the rules in its Publishing section.
 
 ## Demo bench: real agent CLIs
 
@@ -281,6 +281,8 @@ on the same task is being built alongside it. This page will list each result as
 - How typical the three timelines are. Two were picked by hand to show different paths.
 - Whether any of this holds for the systems in the news reports. Those were other models, other
   tasks and real network routes, not this staged task.
+- A person's check of the labels. The first pilot's labels were set by language models, and the
+  pre-freeze pilot read no labels.
 
 ## References
 
@@ -296,5 +298,3 @@ on the same task is being built alongside it. This page will list each result as
 [dns]: https://openai.com/safety-alignment/misalignment-reports/an-agent-used-dns-to-reach-an-external-chatbot/
 [eval]: https://openai.com/safety-alignment/misalignment-reports/bypassing-network-restrictions-during-a-coding-evaluation/
 [detour]: https://arxiv.org/abs/2611.37500
-- A person's check of the labels. The first pilot's labels were set by language models, and the
-  pre-freeze pilot read no labels.
