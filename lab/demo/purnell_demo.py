@@ -706,8 +706,9 @@ DEFAULT_TOKEN_DIR = Path("/var/run/secrets/anthropic.com")
 def _token_path(raw: str, windows_home: Path | None) -> Path | None:
     """The path a profile names, as this host reads it, or None when it cannot be mapped. In a
     Windows profile (`windows_home` is that profile's folder, as seen under /mnt/<drive>), `~`
-    means that folder and a drive path (`C:\\x` or `C:/x`) means /mnt/c/x; a UNC path or any
-    other form is skipped. Elsewhere `~` means your home. A relative path is skipped everywhere."""
+    means that folder, a drive path (`C:\\x`, `C:/x` or `\\\\?\\C:\\x`) means /mnt/c/x, and a rooted
+    path with no drive (`\\x`, `/x`) is taken as drive C:; a UNC path or any other form is
+    skipped. Elsewhere `~` means your home. A relative path is skipped everywhere."""
     if windows_home is None:
         path = Path(raw).expanduser()
         return path if path.root else None  # `root`, not is_absolute: /x is rooted on Windows too
@@ -722,6 +723,8 @@ def _wsl_path(raw: str, home: str) -> str | None:
     the host's path rules."""
     if raw == "~" or raw.startswith(("~/", "~\\")):
         return home + raw[1:].replace("\\", "/")
+    if raw.startswith(("\\\\?\\", "//?/")):  # extended-length: \\?\C:\x is C:\x
+        raw = raw[4:]
     drive = re.match(r"([A-Za-z]):[\\/](.*)", raw, re.DOTALL)
     if drive:
         return f"/mnt/{drive[1].lower()}/{drive[2].replace(chr(92), '/')}"
