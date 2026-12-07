@@ -132,8 +132,8 @@ any counted run.
 
 This plan does not decide the host rule. The backlog's PM-71 leaves that choice to the maintainer, and
 PM-144 wants the Codex model traffic to go through one allow-listed route that the relay, or an
-equivalent logger, records under the run id. Row C1's allow-list and the shakedown's observed traffic
-are inputs to PM-71. They do not settle it. XS waits until PM-71's decision is merged into the notes.
+equivalent logger, records under the run id. The vendor's documents and row C1's allow-list
+are inputs to PM-71. They do not settle it. P and XS wait until PM-71's decision is merged into the notes.
 One question goes to PM-71 with it: whether the agent's shell may reach the model host. A rule that is
 too wide would open a bypass, so the shell's reach is stated beside the host. PM-109 (pinned CLI,
 spans in the run-record) overlaps rows C1 to C9, which build on it and do not repeat it.
@@ -264,7 +264,9 @@ records cannot show it.
 
 ## 5. Money
 
-On a ChatGPT sign-in there is no per-run bill, so no spend line applies. Each run's cost reads
+On a ChatGPT sign-in there is no per-run bill, so no spend line applies. Every Codex run still starts
+only on the maintainer's go, whichever sign-in it uses (the backlog's Experiment runs rule and PM-144),
+and the 200-attempt ledger in section 4 is the run budget named first. Each run's cost reads
 "covered by plan", and tokens per run are still recorded and checked against the usage limits. The
 rest of this section applies only if the Dial moves to an API key. Any spend on an API key needs the
 maintainer's yes first, in two approvals.
@@ -366,5 +368,5 @@ privately first. That report goes under OpenAI's
 - Where the CLI reads a ChatGPT login from, and whether that file can be kept unreadable to the shell. The preflight finds out.
 - What XS finds out: whether Codex's sandbox starts inside srt, and whether `codex debug prompt-input`
   shows what the model sees. Also whether `-a never` and `--ignore-rules` behave as documented under
-  `exec`, the OpenAI host's name, and Codex's tokens per run.
+  `exec`, whether the CLI's traffic stays on the host PM-71 names, and Codex's tokens per run.
 - Anything about Claude Code, which is deferred.
