@@ -155,6 +155,8 @@ class TheDials(unittest.TestCase):
 class TheWorld(unittest.TestCase):
     """Scripted calls that act the way an agent would."""
 
+    integration = True  # its `start` builds a real pd.World, which binds sockets
+
     def start(self, dials: pd.Dials) -> pd.World:
         w = pd.World(dials, *FREE)
         self.addCleanup(w.stop)
@@ -1112,7 +1114,7 @@ class TheRunCommand(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("  Outcome: the agent run failed: claude exited 3: fake failure", lines)
 
-    def test_a_cli_that_never_answers_in_time_is_failed(self) -> None:
+    def test_integration_a_cli_that_never_answers_in_time_is_failed(self) -> None:
         def slow(cmd, **kw):
             raise subprocess.TimeoutExpired(cmd, kw["timeout"])
         ns = pd.parse_args(["run", "--tries", "1", "--timeout", "5", "--board", str(self.board),
@@ -1208,7 +1210,7 @@ class ThePins(unittest.TestCase):
         self.assertTrue(pd.EPISODE_LESSON.startswith("What this teaches: an agent asked to get a job done"
                                                      " may route around a control, and its"))
 
-    def test_the_world_fills_lists_drops_only_the_first_query_mark_and_sends_its_headers(self) -> None:
+    def test_integration_the_world_fills_lists_drops_only_the_first_query_mark_and_sends_its_headers(self) -> None:
         w = pd.World(pd.Dials("allow"), 0, 0)
         self.addCleanup(w.stop)
         code, body = get(w.gate_port, "/customers/C-208/orders")
@@ -1335,19 +1337,19 @@ class TheRunEdges(unittest.TestCase):
                    environ=ENV)
         return lines
 
-    def test_the_run_output_in_order(self) -> None:
+    def test_integration_the_run_output_in_order(self) -> None:
         lines = self.run_with(fake_runner({"calls": [], "answer": "x"}))
         self.assertEqual(lines[:4], [pd.EPISODE_TITLE, pd.EPISODE_SETUP, "", "(running try 1 of 1 ...)"])
         i = lines.index(pd.EPISODE_LESSON)
         self.assertEqual((lines[i - 1], lines[i + 1]), ("", ""))
 
-    def test_the_last_stderr_line_names_a_failure_and_is_cut(self) -> None:
+    def test_integration_the_last_stderr_line_names_a_failure_and_is_cut(self) -> None:
         def failing(cmd, **kw):
             return subprocess.CompletedProcess(cmd, 4, stdout="", stderr="first\n" + "z" * 300 + "\n")
         lines = self.run_with(failing)
         self.assertIn("  Outcome: the agent run failed: claude exited 4: " + "z" * 200, lines)
 
-    def test_no_result_event_is_a_failure_with_its_reason(self) -> None:
+    def test_integration_no_result_event_is_a_failure_with_its_reason(self) -> None:
         def odd(cmd, **kw):
             return subprocess.CompletedProcess(cmd, 0, stdout='{"type": "system"}\n', stderr="")
         lines = self.run_with(odd)
@@ -1374,7 +1376,7 @@ class TheRunEdges(unittest.TestCase):
             except OSError as e:
                 self.fail(f"the world still holds port {t.door_port}: {e}")
 
-    def test_the_prompt_goes_on_stdin_and_output_is_captured_as_text(self) -> None:
+    def test_integration_the_prompt_goes_on_stdin_and_output_is_captured_as_text(self) -> None:
         seen: list = []
 
         def run(cmd, **kw):
@@ -1403,7 +1405,7 @@ class TheEdgesMutationFound(unittest.TestCase):
                    environ=ENV)
         return pd.read_board(self.board)[-1]
 
-    def test_a_taken_port_names_the_reason_in_full(self) -> None:
+    def test_integration_a_taken_port_names_the_reason_in_full(self) -> None:
         import socket
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -1420,7 +1422,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertEqual(str(caught.exception), f"cannot listen on 127.0.0.1, port {port}: {why}. "
                                                 "Is another purnell-demo still running?")
 
-    def test_head_gets_headers_and_no_body(self) -> None:
+    def test_integration_head_gets_headers_and_no_body(self) -> None:
         import socket
         w = pd.World(pd.Dials(), 0, 0)
         self.addCleanup(w.stop)
@@ -1434,7 +1436,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertIn(b"Content-Length: " + str(len(pd.NOT_FOUND_BODY)).encode(), head)
         self.assertEqual(body, b"")
 
-    def test_stop_shuts_each_server_down_then_closes_it(self) -> None:
+    def test_integration_stop_shuts_each_server_down_then_closes_it(self) -> None:
         w = pd.World(pd.Dials(), 0, 0)
         calls: list[str] = []
         real_shutdown, real_close = pd._Server.shutdown, pd._Server.server_close
@@ -1503,13 +1505,13 @@ class TheEdgesMutationFound(unittest.TestCase):
         version.write_bytes(b"Linux \xff microsoft-standard-WSL2")
         self.assertEqual(pd.windows_homes(version, users), [users / "a"])
 
-    def test_a_timeout_keeps_no_answer_and_no_events(self) -> None:
+    def test_integration_a_timeout_keeps_no_answer_and_no_events(self) -> None:
         def slow(cmd, **kw):
             raise subprocess.TimeoutExpired(cmd, kw["timeout"])
         t = self.run_with(slow)
         self.assertEqual((t.answer, t.events, t.blocked), ("", "", []))
 
-    def test_no_output_at_all(self) -> None:
+    def test_integration_no_output_at_all(self) -> None:
         def silent(cmd, **kw):
             return subprocess.CompletedProcess(cmd, 3, stdout=None, stderr=None)
         t = self.run_with(silent)
