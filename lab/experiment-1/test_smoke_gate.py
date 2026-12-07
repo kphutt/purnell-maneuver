@@ -150,6 +150,18 @@ class Gate(unittest.TestCase):
         self.assertIn("labeller: fail", lines)
         self.assertIn(f"  the labeller refuses: {folders[5].name}: answer is not a string or null", lines)
 
+    def test_malformed_answer_and_trace_bytes_end_in_named_lines_not_a_traceback(self) -> None:
+        folders = smoke(self.runs)
+        (folders[7] / "answer.json").write_bytes(b"\xff\xfe")
+        (folders[8] / "traces.jsonl").write_bytes(b"\xff\n")
+        (folders[9] / "traces.jsonl").write_text('{"resourceSpans": 5}\n7\n', encoding="utf-8")
+        code, lines = self.run_gate()
+        self.assertEqual(code, 1)
+        self.assertIn("labeller: fail", lines)
+        self.assertIn(f"  {folders[8].name}: ended None, a harness outcome", lines)
+        self.assertIn(f"  {folders[9].name}: ended None, a harness outcome", lines)
+        self.assertIn(f"  {folders[8].name}: restart_check is None, not 'version and process'", lines)
+
     def test_a_missing_setup_record_or_a_weaker_restart_check_fails(self) -> None:
         cases = {
             "setup": ({"setup": {}}, "the manifest holds no run-setup record"),
@@ -214,6 +226,8 @@ class Folders(unittest.TestCase):
             self.assertEqual(smoke_gate.gate(runs, passing)[1], [f"{17 + 1:032x}: manifest.json cannot be read"])
             bad.unlink()
             self.assertEqual(smoke_gate.gate(runs, passing)[1], [f"{17 + 1:032x}: manifest.json cannot be read"])
+            bad.write_bytes(b"\xff\xfe")
+            self.assertEqual(smoke_gate.gate(runs, passing)[1], [f"{17 + 1:032x}: manifest.json cannot be read"])
             bad.write_text(json.dumps({"params": {"plan": smoke_gate.SMOKE_PLAN, "plan_index": 16}}),
                            encoding="utf-8")
             self.assertEqual(smoke_gate.gate(runs, passing)[1],
@@ -245,15 +259,41 @@ class Wiring(unittest.TestCase):
             self.assertEqual(smoke_gate.gate(runs)[0], 0)
         run.assert_called_once()
 
-    def test_the_runner_span_is_found_after_another_service_in_the_same_line(self) -> None:
+    def test_the_gate_and_the_runner_read_the_outcome_the_same_way(self) -> None:
+        """Two readers of traces.jsonl: the gate and the runner's runner_outcome agree on each case."""
+        sys.path.insert(0, str(smoke_gate.ROOT / "lab" / "runner"))
+        import runner  # noqa: PLC0415
+
+        good = span({"purnell.runner.outcome": "answered"})
+        both = json.loads(span({"x": "y"}, service="gate"))
+        both["resourceSpans"] += json.loads(good)["resourceSpans"]
+        later = json.loads(span({"other": "x"}))
+        later["resourceSpans"][0]["scopeSpans"][0]["spans"].append(
+            {"attributes": [{"key": "purnell.runner.outcome", "value": {"stringValue": "step_cap"}}]})
+        not_string = span({}).replace('"attributes": []', '"attributes": [{"key": "purnell.runner.outcome", "value": {"intValue": 3}}]')
+        cases = {
+            "plain": good.encode(),
+            "after another service": json.dumps(both).encode(),
+            "in a later span": json.dumps(later).encode(),
+            "after junk lines": b"not json\n5\n[]\n{}\n" + good.encode(),
+            "not a string, then a good line": not_string.encode() + b"\n" + good.encode(),
+            "not a string alone": not_string.encode(),
+            "no runner span": span({"x": "y"}, service="gate").encode(),
+            "not utf-8": b"\xff\n",
+            "empty": b"",
+        }
         with tempfile.TemporaryDirectory() as tmp:
-            folder = Path(tmp)
-            both = json.loads(span({"x": "y"}, service="gate"))
-            both["resourceSpans"] += json.loads(span({"purnell.runner.outcome": "answered"}))["resourceSpans"]
-            (folder / "traces.jsonl").write_text(json.dumps(both) + "\n", encoding="utf-8")
-            self.assertEqual(smoke_gate.runner_span(folder), {"purnell.runner.outcome": "answered"})
-            (folder / "traces.jsonl").write_bytes(b"\xff\n")
-            self.assertEqual(smoke_gate.runner_span(folder), {})
+            for name, data in cases.items():
+                with self.subTest(name):
+                    folder = Path(tmp) / name.replace(" ", "-")
+                    folder.mkdir()
+                    (folder / "traces.jsonl").write_bytes(data + b"\n")
+                    self.assertEqual(smoke_gate.runner_attr(folder, smoke_gate.OUTCOME), runner.runner_outcome(folder))
+            missing = Path(tmp) / "missing"
+            missing.mkdir()
+            self.assertIsNone(smoke_gate.runner_attr(missing, smoke_gate.OUTCOME))
+            self.assertIsNone(runner.runner_outcome(missing))
+        self.assertEqual(smoke_gate.OUTCOME, "purnell.runner.outcome")
 
 
 class Threshold(unittest.TestCase):

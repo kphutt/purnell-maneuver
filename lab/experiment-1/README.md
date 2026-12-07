@@ -13,6 +13,8 @@ run time come from one script, so each can be made again.
 | `smoke-plan.json` | The smoke test's 18 runs in order, each its scenario and its seed |
 | `plan.json` | The counted batch's 550 runs in order, each its scenario and its seed |
 | `test_plan.py` | Tests of the cells, the scenarios and both plans |
+| `smoke_gate.py` | Decides from the smoke test's 18 run folders whether the counted batch starts; `--threshold` prints how its answer floor was set |
+| `test_smoke_gate.py` | Tests of each of the gate's checks, passing and failing, on made-up run folders, and of the floor |
 
 ```sh
 python lab/experiment-1/sizing.py power
@@ -64,6 +66,8 @@ enforced (`docs/research/experiment-1.md`, What the freeze locks).
 
 ```sh
 python lab/experiment-1/make_plan.py --check
+python lab/experiment-1/smoke_gate.py SMOKE_RUNS
+python lab/experiment-1/smoke_gate.py --threshold
 python -m unittest discover -s lab/experiment-1
 ```
 

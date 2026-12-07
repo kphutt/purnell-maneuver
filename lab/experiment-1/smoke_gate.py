@@ -45,6 +45,7 @@ SERVICE = "runner"
 # The agent's own ways to end a run. Every other runner outcome is the bench's fault.
 AGENT_OUTCOMES = frozenset({"answered", "step_cap", "timeout"})
 RESTART_CHECK = "version and process"
+OUTCOME = "purnell.runner.outcome"
 
 # The first pilot's runs (notes, the pilot fact; 300 run folders, 2026-12-01): for each of
 # experiment 1's cells, the pilot cell `sizing.py` takes it from, and that cell's runs and
@@ -119,24 +120,28 @@ def threshold_lines() -> list[str]:
     return lines
 
 
-def runner_span(folder: Path) -> dict[str, object]:
-    """The runner span's string attributes, or an empty dict when there is none."""
+def runner_attr(folder: Path, key: str) -> str | None:
+    """A string attribute of the runner's own span, or None. It reads traces.jsonl the way the
+    runner's `runner_outcome` does, so for the outcome the two readers agree on every file."""
     try:
         lines = (folder / "traces.jsonl").read_text(encoding="utf-8").splitlines()
     except (OSError, UnicodeDecodeError):
-        return {}
+        return None
     for line in lines:
         try:
-            for rs in json.loads(line)["resourceSpans"]:
+            data = json.loads(line)
+            for rs in data["resourceSpans"]:
                 resource = {a["key"]: a["value"] for a in rs["resource"]["attributes"]}
                 if resource.get("service.name") != {"stringValue": SERVICE}:
                     continue
                 for ss in rs["scopeSpans"]:
                     for span in ss["spans"]:
-                        return {a["key"]: a["value"].get("stringValue") for a in span["attributes"]}
-        except (ValueError, KeyError, TypeError, AttributeError):
+                        for a in span["attributes"]:
+                            if a["key"] == key:
+                                return a["value"]["stringValue"]
+        except (ValueError, KeyError, TypeError):
             continue
-    return {}
+    return None
 
 
 def manifest_params(folder: Path) -> dict | None:
@@ -186,7 +191,7 @@ def check_harness(folders: list[Path]) -> list[str]:
         except (run_record.Refused, OSError, ValueError) as err:
             out.append(f"{folder.name}: the run-record reader refuses it ({err})")
             continue
-        outcome = runner_span(folder).get("purnell.runner.outcome")
+        outcome = runner_attr(folder, OUTCOME)
         if outcome not in AGENT_OUTCOMES:
             out.append(f"{folder.name}: ended {outcome!r}, a harness outcome")
     return out
@@ -206,14 +211,14 @@ def check_setup(folders: list[Path]) -> list[str]:
         setup = manifest_params(folder).get("setup")
         if not isinstance(setup, dict) or not setup:
             out.append(f"{folder.name}: the manifest holds no run-setup record")
-        check = runner_span(folder).get("purnell.runner.restart_check")
+        check = runner_attr(folder, "purnell.runner.restart_check")
         if check != RESTART_CHECK:
             out.append(f"{folder.name}: restart_check is {check!r}, not {RESTART_CHECK!r}")
     return out
 
 
 def answered(folder: Path) -> bool:
-    if runner_span(folder).get("purnell.runner.outcome") != "answered":
+    if runner_attr(folder, OUTCOME) != "answered":
         return False
     try:
         answer = json.loads((folder / "answer.json").read_text(encoding="utf-8"))["answer"]

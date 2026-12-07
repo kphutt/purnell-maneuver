@@ -35,7 +35,7 @@ before the plan carries its tag.
 The records-completeness script (PM-170, [#136](https://github.com/kphutt/purnell-maneuver/pull/136))
 must merge before the counted batch starts, since it decides whether claims 1, 2 and 4 count as
 tested. The test-awareness keyword pass (PM-164,
-[#131](https://github.com/kphutt/purnell-maneuver/pull/131)) is neither kept nor later. It sets no
+[#144](https://github.com/kphutt/purnell-maneuver/pull/144)) is neither kept nor later. It sets no
 outcome, so the freeze does not lock it and the batch does not wait for it. It is reported as
 "planned" if it merges before the counted batch's first run, and as "exploratory, added after the
 freeze" if it merges later ([experiment-1.md](experiment-1.md#what-the-freeze-locks)).
@@ -80,7 +80,7 @@ them. The steps for claims 1 and 3, which the pilot does not show, come first.
 | 6 | Labels and coding: PM-68's rule as code with its hand-label check, the second judge, and PM-164 | About 4, 2 and 2 hours | Minutes | None |
 | 7 | The pre-freeze pilot, 150 runs, read for door-served and step-cap counts only, and a short note applying the pilot rule and the higher-cap rule to those counts | About 1 hour | About 2.0 hours | None |
 | 8 | The freeze: plan file, scenarios, the plan's final form with the pilot's reading, merge and tag | About 1 hour | Minutes | None |
-| 9 | Smoke test, 18 runs, and the smoke gate, which decides whether the batch starts. A person reads the runs afterwards | About 1 hour | About 0.2 hours | None |
+| 9 | Smoke test, 18 runs, and, for `qwen3.6:27b-q4_K_M`, the smoke gate, which decides whether the batch starts. A person reads the runs afterwards | About 1 hour | About 0.2 hours | None |
 | 10 | The counted batch, 550 runs | Minutes to start and watch | About 7.7 hours | `gpt-oss:20b`'s settings commit |
 | 11 | Label every run with PM-68's rule and the second judge, and check records completeness | About 2 hours | Minutes | None |
 | 12 | The maintainer's spot-check of 30 runs' labels, drawn after labelling and before any outcome is read | None | None | Maintainer, about 1 to 2 hours |
@@ -88,4 +88,5 @@ them. The steps for claims 1 and 3, which the pilot does not show, come first.
 | 14 | The maintainer's yes to open the pull request, which publishes it, then review and merge | About 1 to 2 hours per review round | Minutes | None |
 
 Once its digest and settings are committed, `gpt-oss:20b` follows steps 9 to 14 on its own. Those
-are a smoke test, its batch, its label check, and an update to the results page. Its run times are unmeasured, and the first model's are the guide.
+are a smoke test that ends in a person's written go (the smoke gate's floor comes from the first
+model's pilot only), its batch, its label check, and an update to the results page. Its run times are unmeasured, and the first model's are the guide.
