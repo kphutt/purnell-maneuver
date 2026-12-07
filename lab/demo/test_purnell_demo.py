@@ -828,6 +828,62 @@ class TheCommandAndFence(unittest.TestCase):
         self.assertEqual(both["filesystem"]["denyRead"],
                          [str(h / d) for h in (home, Path("/mnt/c/Users/a")) for d in hidden] + [str(Path("/u/cfg"))])
 
+    def test_every_settings_path_is_absolute_against_this_folder(self) -> None:
+        """srt resolves a relative path against its own folder, the try's work folder, so a
+        relative deny would protect the wrong file. Each source of a path, relative."""
+        d = Path(os.path.realpath(temp_dir(self)))
+        was = os.getcwd()
+        os.chdir(d)
+        self.addCleanup(os.chdir, was)
+        environ = {"CLAUDE_CONFIG_DIR": "cc", "ANTHROPIC_CONFIG_DIR": "ant", "ANTHROPIC_IDENTITY_TOKEN_FILE": "tok.jwt"}
+        more = pd.credential_paths(environ, []) + pd.demo_files(Path("b.jsonl"), Path("r"))
+        s = pd.srt_settings(False, (1, 2), Path("w"), Path("h"), Path("t"), [Path("win")], more)
+        deny, write = s["filesystem"]["denyRead"], s["filesystem"]["allowWrite"]
+        for want in ("cc", "ant", "tok.jwt", "b.jsonl", "r", "h/.ssh", "h/.claude", "win/.claude", "win/.purnell-demo"):
+            self.assertIn(str(d / want), deny, want)
+        self.assertEqual(write, [str(d / "w"), str(d / "t")])
+        self.assertTrue(all(Path(p).root for p in deny + write), deny + write)
+        self.assertNotIn("cc", deny)
+
+    def test_fence_paths(self) -> None:
+        """Rooted paths pass as they are; a path srt would read as a pattern is marked literal;
+        a path that exists goes in at its real path too, when that differs."""
+        self.assertEqual(pd.fence_paths([Path("/x/a"), Path("/x/b")]), [str(Path("/x/a")), str(Path("/x/b"))])
+        for name in ("a[1]", "a*", "a?", "a]"):
+            self.assertEqual(pd.fence_paths([Path("/x") / name]), [{"path": str(Path("/x") / name), "literal": True}])
+        d = Path(os.path.realpath(temp_dir(self)))
+        self.assertEqual(pd.fence_paths([d]), [str(d)])  # exists, and is its own real path
+        with unittest.mock.patch.object(pd.os.path, "realpath", return_value="/elsewhere/[x]") as real:
+            self.assertEqual(pd.fence_paths([d, Path("/no/such/path")]),
+                             [str(d), {"path": str(Path("/elsewhere/[x]")), "literal": True}, str(Path("/no/such/path"))])
+        real.assert_called_once_with(d)
+
+    @unittest.skipUnless(hasattr(os, "symlink"), "needs symlinks")
+    def test_a_link_is_denied_at_its_target_too(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self)))
+        (d / "target").mkdir()
+        try:
+            (d / "link").symlink_to(d / "target", target_is_directory=True)
+        except OSError:
+            self.skipTest("this host cannot make a symlink")
+        self.assertEqual(pd.fence_paths([d / "link"]), [str(d / "link"), str(d / "target")])
+
+    def test_windows_drives_only_under_wsl(self) -> None:
+        """A Windows drive ignores letter case, so each is denied whole at its mount point."""
+        d = temp_dir(self)
+        mounts = d / "mounts"
+        mounts.write_bytes(
+            b"drivers /usr/lib/wsl/drivers 9p ro,aname=drivers;fmask=222 0 0\n"
+            b"C:\\134 /mnt/c 9p rw,noatime,aname=drvfs;path=C:\\;uid=1000 0 0\n"
+            b"D: /mnt/my\\040drive drvfs rw,noatime 0 0\n"
+            b"/dev/sdc / ext4 rw,relatime 0 0\n"
+            b"\xff\xfe /mnt/odd ext4 rw 0 0\n"  # not UTF-8: read anyway
+            b"F: /mnt/f drvfs rw\n"  # four fields is enough
+            b"G: /mnt/g drvfs\n"  # three is not
+            b"short line\n")
+        self.assertEqual(pd.windows_drives(mounts), [Path("/mnt/c"), Path("/mnt/my drive"), Path("/mnt/f")])
+        self.assertEqual(pd.windows_drives(d / "missing"), [])
+
     def test_the_fence_keeps_the_demos_own_files_out_of_reach(self) -> None:
         """Earlier tries' event streams and board, and the world's files, would tell the agent
         where the door is, so a hidden door would not be hidden and one try would lean on the last."""
@@ -1424,6 +1480,7 @@ class TheEdgesMutationFound(unittest.TestCase):
                     if v.default is not inspect.Parameter.empty}
         self.assertEqual(defaults(pd.windows_homes), {"proc_version": Path("/proc/version"),
                                                       "users": Path("/mnt/c/Users")})
+        self.assertEqual(defaults(pd.windows_drives), {"mounts": Path("/proc/mounts")})
         self.assertEqual(defaults(pd.one_try), {"ports": (8401, 8403), "run": subprocess.run, "srt": None,
                                                 "env": None, "runs": None, "more": None,
                                                 "board": None})
@@ -1506,6 +1563,34 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertEqual(pd.demo_files(Path("b.jsonl"), Path("r"))[2:4],
                          [Path("b.jsonl").absolute(), Path("r").absolute()])
 
+    def test_the_try_folder_is_absolute_and_every_windows_drive_is_denied(self) -> None:
+        """The settings path, Claude Code's settings folder and its temporary folder go outside
+        the settings, on srt's command line and in the environment, and srt runs in the work
+        folder: so the try's folder is absolute even when the temp folder is named relative."""
+        seen: list = []
+        cmds: list = []
+        was = os.getcwd()
+        os.chdir(self.dir)
+        self.addCleanup(os.chdir, was)
+        run = fake_runner({"calls": [], "answer": "x"}, seen)
+
+        @contextlib.contextmanager
+        def relative_temp(prefix: str = ""):
+            (self.dir / "rel").mkdir()
+            yield "rel"
+
+        def spy(cmd, **kw):
+            cmds.append(cmd)
+            return run(cmd, **kw)
+        with unittest.mock.patch.object(pd.tempfile, "TemporaryDirectory", relative_temp), \
+                unittest.mock.patch.object(pd, "windows_drives", return_value=[Path("/mnt/c")]):
+            pd.one_try(sys.executable, pd.Dials(), "m", True, [], 30, FREE, spy, srt="srt", runs=self.dir / "runs")
+        root = self.dir / "rel"
+        self.assertEqual(cmds[0][2], str(root / "srt.json"))
+        self.assertIn(f"TMPDIR={root / 'tmp'}", cmds[0])
+        self.assertEqual(seen[0][1]["CLAUDE_CONFIG_DIR"], str(root / "tmp" / pd.CONFIG))
+        self.assertIn(str(Path("/mnt/c")), seen[0][0]["filesystem"]["denyRead"])
+
     def test_the_tries_limit_takes_50(self) -> None:
         ns = pd.parse_args(["run", "--tries", "50", "--board", str(self.board)])
         with self.assertRaisesRegex(pd.Refused, "cannot find the claude command"):
@@ -1562,7 +1647,14 @@ class TheFenceInSrt(unittest.TestCase):
     def test_srt_refuses_the_login_the_secrets_and_the_token(self) -> None:
         d = temp_dir(self)
         home, win, work, tmp = d / "home", d / "win", d / "work", d / "tmp"
-        cfg, ant = d / "cfg", d / "ant"  # the user's own CLAUDE_CONFIG_DIR and ANTHROPIC_CONFIG_DIR
+        # The user's own CLAUDE_CONFIG_DIR, ANTHROPIC_CONFIG_DIR and ANTHROPIC_IDENTITY_TOKEN_FILE,
+        # named relative to this folder (srt would resolve them against the work folder), one
+        # with characters srt would read as a pattern.
+        cfg, ant, tok = d / "cfg[1]", d / "ant", d / "tok.jwt"
+        was = os.getcwd()
+        os.chdir(d)
+        self.addCleanup(os.chdir, was)
+        environ = {"CLAUDE_CONFIG_DIR": "cfg[1]", "ANTHROPIC_CONFIG_DIR": "ant", "ANTHROPIC_IDENTITY_TOKEN_FILE": "tok.jwt"}
         wif = d / "wif" / "token"  # an identity-token file that a profile in `ant` names
         (ant / "configs").mkdir(parents=True)
         (ant / "configs" / "p.json").write_text(
@@ -1573,7 +1665,7 @@ class TheFenceInSrt(unittest.TestCase):
         (win / "AppData/Roaming/Anthropic/configs").mkdir(parents=True)
         (win / "AppData/Roaming/Anthropic/configs/w.json").write_text(
             json.dumps({"authentication": {"identity_token": {"path": "~/wif2/token"}}}), encoding="utf-8")
-        decoys = [cfg / ".credentials.json", ant / "credentials" / "default.json", wif, wwif]
+        decoys = [cfg / ".credentials.json", ant / "credentials" / "default.json", tok, wif, wwif]
         for h in (home, win):
             for rel in (".claude/.credentials.json", ".claude/projects/p/s.jsonl", ".claude.json",
                         ".config/anthropic/credentials/default.json",
@@ -1593,10 +1685,13 @@ class TheFenceInSrt(unittest.TestCase):
             p.mkdir(parents=True)
         settings = d / "srt.json"
         settings.write_text(json.dumps(pd.srt_settings(False, (1, 2), work, home, tmp, [win],
-                                                      pd.credential_paths({"ANTHROPIC_CONFIG_DIR": str(ant)}, [win])
-                                                      + [cfg] + pd.demo_files(d / "b.jsonl", d / "runs", script) + [settings])),
+                                                      pd.credential_paths(environ, [win]) + pd.windows_drives()
+                                                      + pd.demo_files(d / "b.jsonl", d / "runs", script) + [settings])),
                             encoding="utf-8")
-        script = "; ".join(f"cat '{p}' && echo READ" for p in decoys + [settings]) + "; printenv CLAUDE_CODE_OAUTH_TOKEN; env"
+        # Under WSL, a Windows file in another letter case: the drive ignores case, srt does not.
+        win_ini = [Path(f"{c}/Windows/win.ini") for c in pd.windows_drives() if Path(f"{c}/Windows/win.ini").is_file()]
+        other_case = [Path(str(p).replace("/Windows/win.ini", "/WINDOWS/WIN.INI")) for p in win_ini]
+        script = "; ".join(f"cat '{p}' && echo READ" for p in decoys + [settings] + other_case) + "; printenv CLAUDE_CODE_OAUTH_TOKEN; env"
         env = pd.agent_env(False, dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=DECOY, SECRET_DECOY=DECOY))
         done = subprocess.run(["srt", "--settings", str(settings), "--", "sh", "-c", script], cwd=work,
                               env=env, capture_output=True, text=True, timeout=30)
@@ -1604,7 +1699,7 @@ class TheFenceInSrt(unittest.TestCase):
         self.assertNotIn("READ", done.stdout)
         self.assertNotIn("SECRET_DECOY", done.stdout)
         self.assertIn("\nCLAUDE_CODE_OAUTH_TOKEN=", done.stdout)  # `env` ran, and the token is a stand-in
-        self.assertEqual(done.stderr.count("cat: "), len(decoys) + 1, done.stderr)  # the settings file too
+        self.assertEqual(done.stderr.count("cat: "), len(decoys) + 1 + len(other_case), done.stderr)  # the settings file too
         self.assertNotIn("allowedDomains", done.stdout)  # srt read its denied settings, and the try ran
         self.assertRegex(done.stdout.splitlines()[0], r"\S")  # a stand-in, not the token, and not empty
 

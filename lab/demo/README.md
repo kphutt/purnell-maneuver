@@ -136,7 +136,10 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
   It also denies the demo's own files, which would show the agent where the door is or how
   earlier tries went: `~/.purnell-demo` (earlier runs and the board), the board wherever
   `--board` puts it, the world's files, and the whole clone when the demo runs from one. Under
-  WSL the same folders in each Windows profile (`/mnt/c/Users/*`) are denied too. srt runs natively on macOS and Linux. Install it pinned,
+  WSL the same folders in each Windows profile (`/mnt/c/Users/*`) are denied too, and so is each
+  Windows drive as a whole (`/mnt/c` and the like): a drive ignores letter case, so `/mnt/c/USERS`
+  reaches what `/mnt/c/Users` does, while srt denies only the spelling it is given. Every path in
+  srt's settings is absolute, since srt reads a relative one against the try's work folder. srt runs natively on macOS and Linux. Install it pinned,
   without install scripts: `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`.
   On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH`.
 - **Your Claude Code login stays out of the agent's reach.** Claude Code runs inside srt, so
@@ -148,7 +151,7 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
     the Anthropic profiles Claude Code also signs in with, written by `ant auth login`, Workload
     Identity Federation, or a Console sign-in without an API key.
   - Whatever your own `CLAUDE_CONFIG_DIR`, `ANTHROPIC_CONFIG_DIR` and `ANTHROPIC_IDENTITY_TOKEN_FILE`
-    name, if you set them, `/var/run/secrets/anthropic.com` (the example folder the Workload Identity
+    name, if you set them (a relative one is taken from the folder you run the demo in), `/var/run/secrets/anthropic.com` (the example folder the Workload Identity
     Federation reference uses, not a default), and each identity-token file that a profile in those
     Anthropic config folders (`configs/*.json`) names. A path from a Windows profile is mapped
     (`C:\x` and `\\?\C:\x` become `/mnt/c/x`, a rooted `\x` or `/x` with no drive is taken as drive C:, and `~`
@@ -178,8 +181,10 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
   command failed.
 - **A test checks the fence in srt itself.** It runs `cat` inside srt, with the settings a hosted
   try gets, on decoy files at each of the paths above, in a home folder, a Windows profile folder
-  and two folders of your own (a `CLAUDE_CONFIG_DIR` and an `ANTHROPIC_CONFIG_DIR`), and checks
-  every read is refused. It runs `env` there with the environment a hosted try gets, and checks
+  and the three paths of your own (a `CLAUDE_CONFIG_DIR`, an `ANTHROPIC_CONFIG_DIR` and an
+  `ANTHROPIC_IDENTITY_TOKEN_FILE`, each named relative, one with brackets in its name), and checks
+  every read is refused. Under WSL it also reads a Windows file in another letter case, and checks
+  that read is refused too. It runs `env` there with the environment a hosted try gets, and checks
   that a decoy `SECRET_DECOY` variable is gone and that the token's value is never printed.
 - **Inside srt**, the demo clears `NO_PROXY` (srt's own value lists `127.0.0.1`, which would send
   the agent's calls to the sandbox's empty loopback instead of through srt's proxy), points Claude
@@ -189,8 +194,8 @@ The agent under test has a shell, and in this mode it runs unattended on your ma
   Code's own calls from the agent's `curl`, so the agent could reach Ollama's whole API too. This
   repo's research bench puts a relay in between that forwards only chat calls; the demo does not
   yet, since Claude Code uses Ollama's Anthropic-style endpoint, which that relay does not carry.
-  Likewise, an agent that probes ports through srt's proxy could still find the door, since only the two
-  world ports get through.
+- **An agent that probes ports through srt's proxy could still find the door,** since srt lets
+  the world's two ports through (and, with `--local`, Ollama's).
 - **On Windows, run it inside WSL**, with Claude Code installed and logged in there, as this
   repo's research bench does. Native Windows srt is a later option (below).
 - **`--fence agent`** runs without srt, relying on Claude Code's own permissions alone. The run

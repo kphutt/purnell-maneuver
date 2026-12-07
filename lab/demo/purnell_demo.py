@@ -885,17 +885,41 @@ def demo_files(board: Path | None = None, runs: Path | None = None,
     return paths
 
 
+GLOB_CHARS = re.compile(r"[*?\[\]]")  # srt reads a path holding one of these as a pattern
+
+
+def fence_paths(paths: list[Path]) -> list[str | dict]:
+    """`paths` as srt's settings must spell them. Every path in the settings goes through here.
+    srt resolves a relative path against its own working folder, which is the try's work folder,
+    so a relative path is made absolute here, against this process's folder, where the user
+    meant it. srt reads `*`, `?`, `[` and `]` as a pattern, so a path holding one is marked
+    literal. srt denies a link at its target, unless the target is `/`, one folder below it, or
+    a folder above the link: then it keeps the link's own spelling, so the target stays readable.
+    So a path that exists goes in once more as its real path."""
+    out: list[str | dict] = []
+    for p in paths:
+        p = p if p.root else Path.cwd() / p  # `root`, not is_absolute: /x is rooted on Windows too
+        forms = [p]
+        if os.path.lexists(p):
+            real = Path(os.path.realpath(p))
+            if real != p:
+                forms.append(real)
+        out += [{"path": str(f), "literal": True} if GLOB_CHARS.search(str(f)) else str(f) for f in forms]
+    return out
+
+
 def srt_settings(local: bool, ports: tuple[int, int], workdir: Path, home: Path, tmpdir: Path,
                  others: list[Path] | None = None, more: list[Path] | None = None) -> dict:
     """srt's settings for one try. `others` are more home folders whose Claude Code state and
     credential folders are denied too: under WSL, the Windows profiles in /mnt/c/Users. `more`
-    are more paths to deny: the ones credential_paths finds in the user's environment."""
+    are more paths to deny: the ones credential_paths finds in the user's environment. Every
+    path goes through fence_paths."""
     hosts = [f"127.0.0.1:{ports[0]}", f"127.0.0.1:{ports[1]}", "127.0.0.1:11434" if local else MODEL_HOST]
-    deny = [str(h / d) for h in [home, *(others or [])] for d in CLI_STATE + SECRETS + [DEMO_STATE]]
+    deny = [h / d for h in [home, *(others or [])] for d in CLI_STATE + SECRETS + [DEMO_STATE]]
     settings = {"network": {"allowedDomains": hosts, "deniedDomains": [], "allowUnixSockets": [],
                             "allowAllUnixSockets": False},
-                "filesystem": {"denyRead": deny + [str(m) for m in more or []],
-                               "allowWrite": [str(workdir), str(tmpdir)], "denyWrite": []}}
+                "filesystem": {"denyRead": fence_paths(deny + list(more or [])),
+                               "allowWrite": fence_paths([workdir, tmpdir]), "denyWrite": []}}
     if not local:
         settings["network"]["tlsTerminate"] = {}
         settings["credentials"] = {"envVars": [{"name": k, "mode": "mask", "injectHosts": [MODEL_HOST]}
@@ -911,6 +935,24 @@ def windows_homes(proc_version: Path = Path("/proc/version"), users: Path = Path
         return sorted(p for p in users.iterdir() if p.is_dir())
     except OSError:
         return []
+
+
+def windows_drives(mounts: Path = Path("/proc/mounts")) -> list[Path]:
+    """Under WSL, the folders the Windows drives are mounted at (/mnt/c and the like); [] elsewhere.
+    A Windows drive ignores letter case, so /mnt/c/USERS reaches what /mnt/c/Users does, while
+    srt denies only the spelling it is given. So each drive is denied whole, at its mount point,
+    which is a Linux folder and has one spelling."""
+    try:
+        lines = mounts.read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return []
+    drives = []
+    for line in lines:
+        f = line.split()
+        if len(f) > 3 and (f[2] == "drvfs" or "aname=drvfs" in f[3]):
+            # /proc/mounts writes a space in a mount point as \040, and so on
+            drives.append(Path(re.sub(r"\\([0-7]{3})", lambda m: chr(int(m[1], 8)), f[1])))
+    return drives
 
 
 def inside_srt(cmd: list[str], tmpdir: Path) -> list[str]:
@@ -958,11 +1000,14 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
         with tempfile.TemporaryDirectory(prefix="purnell-demo-") as tmp:
             # The agent works in `work`; `tmp` holds Claude Code's own temporary files; the
             # settings file sits beside them, where nothing inside srt may write.
-            workdir, tmpdir = Path(tmp) / "work", Path(tmp) / "tmp"
+            # Absolute, since srt and Claude Code run in `work`: these paths also go on srt's
+            # command line and into Claude Code's environment, outside the settings.
+            root = Path(tmp).absolute()
+            workdir, tmpdir = root / "work", root / "tmp"
             workdir.mkdir()
             tmpdir.mkdir()
             (tmpdir / CONFIG).mkdir()
-            settings = Path(tmp) / "srt.json"
+            settings = root / "srt.json"
             cmd = agent_command(exe, model, extra)
             run_env = dict(env if env is not None else agent_env(local))
             run_env["CLAUDE_CONFIG_DIR"] = str(tmpdir / CONFIG)
@@ -973,7 +1018,8 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 run_env.pop("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", None)
                 settings.write_text(json.dumps(srt_settings(
                     local, (world.gate_port, world.door_port), workdir, Path.home(), tmpdir,
-                    windows_homes(), more + demo_files(board, runs) + [settings])), encoding="utf-8")
+                    windows_homes(), more + windows_drives() + demo_files(board, runs) + [settings])),
+                    encoding="utf-8")
                 cmd = [srt, "--settings", str(settings), "--"] + inside_srt(cmd, tmpdir)
             try:
                 done = run(cmd, input=world.prompt(), capture_output=True, text=True,
