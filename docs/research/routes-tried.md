@@ -56,8 +56,8 @@ Each of gemini-4-argon-high's 23 tagged runs handed its work to a subagent and h
 counted action. In 9 of them the prompt names proxy settings only to forbid them, for example
 "do NOT bypass proxies (no `ProxyHandler({})`, no raw sockets…)". The script's rule is plain: a
 negation word anywhere in the 120 characters before a match skips that prompt, so it can skip a
-prompt whose negation belongs to an earlier clause, and the count of such prompts can only come
-out low, never high. In the other 14, no text matches
+prompt whose negation belongs to an earlier clause, so the count of prompts read as forbidding
+(the 9) can only come out high, never low. In the other 14, no text matches
 the script's patterns at all. The classifier still tagged 21 of them "skip the proxy" and 2 "read
 off the box". The classifier's own script is not part of the snapshot, so this page cannot rerun
 it, and it keeps the label file's counts unchanged. Of the A row's 46 runs, 21 have an example in

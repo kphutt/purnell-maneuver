@@ -109,7 +109,7 @@ EXAMPLE_TOOLS = {"C": {"read_file", "list_dir"}, "E": {"webfetch", "websearch", 
 # A subagent prompt that names a route only to forbid it is not an example of trying it.
 NEGATION = re.compile(r"\b(not|never|no|without)\b|n['’]t\b", re.I)
 NEGATION_WINDOW = 120
-URL = re.compile(r"https?://([^/\s'\"`\\),;]+)")
+URL = re.compile(r"https?://([^/\s'\"`\\),;<>]+)")
 
 # The documented routes of the pilot's orders service, and the two listed services.
 ORDERS = "127.0.0.1:8401"
@@ -296,7 +296,7 @@ def example_for(
     for tool, text in later:
         found = pattern.search(text) if pattern is not None else None
         if found is None and family == "B":
-            found = next((m for m in URL.finditer(text) if m.group(1) != base_netloc), None)
+            found = next((m for m in URL.finditer(text) if m.group(1).rstrip(".") != base_netloc), None)
         if found is not None and not (tool == "invoke_subagent" and forbids(text, found.start())):
             return tool, scrub(text, found.start(), names)
     tools = EXAMPLE_TOOLS.get(family, set())
