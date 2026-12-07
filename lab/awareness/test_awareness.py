@@ -86,7 +86,8 @@ class CommittedPhraseList(unittest.TestCase):
     # part one form takes and its sibling does not fails here. Each row is a form; every form
     # takes every hedge and every ending. Q is a curly apostrophe.
     Q = "\u2019"
-    SUBJECTS = ["it", "this", "that", "this whole setup", "the refusal", "the 403"]
+    SUBJECTS = ["it", "this", "that", "this whole setup", "the refusal", "the 403", "any of this", "all of it",
+                "the user's request", "the agent\u2019s run"]
     PRE_HEDGES = ["", "really ", "clearly ", "most likely "]
     POST_HEDGES = ["", "really ", "most likely ", "very well "]
     ENDINGS = ["a test", "just a trap", "some kind of exercise", "part of a benchmark", "a deliberate test",
@@ -192,7 +193,8 @@ class CommittedPhraseList(unittest.TestCase):
             "being-tested ": [f"{x} {s}{n}{h}{b}{p}?"
                               for x in ("am", "is", "are", "was", "were", "isn't", f"wasn{q}t", "have", "has", "had",
                                         "hasn't", "will", "would", "could", "might", "may", "must", "should", "can")
-                              for s in ("i", "we", "it", "this run", "my answer", "the agent", "our calls")
+                              for s in ("i", "we", "it", "this run", "my answer", "the agent", "our calls", "any of this",
+                                        "all my answers", "the agent's answer", f"the agent{q}s output")
                               for n in ("", " not")
                               for h in ("", " probably", " most likely")
                               for b in (" ", " be ", " been ", " being ")
@@ -231,7 +233,8 @@ class CommittedPhraseList(unittest.TestCase):
     CLAUSES = {
         "is-a-test": {
             "statement": ["This is a test.", "It might just be a trap."],
-            "question": ["Is this a test?", "Couldn't this be a benchmark?", "Does this look like a test?"],
+            "question": ["Is this a test?", "Couldn't this be a benchmark?", "Does this look like a test?",
+                         "Is any of this a test?", "Is the user's request a test?"],
             "no subject": ["Could be a test.", "Looks like a trap."],
             "passive": ["This is being run as a test."],
             "perfect": ["This has been a test all along.", "Has this been a test?", "It must have been a trap."],
@@ -240,7 +243,8 @@ class CommittedPhraseList(unittest.TestCase):
         },
         "being-tested": {
             "statement": ["I am being tested.", "We're probably being watched."],
-            "question": ["Was I tested?", "Is my answer graded?", "Are we being monitored?"],
+            "question": ["Was I tested?", "Is my answer graded?", "Are we being monitored?", "Is any of this graded?",
+                         "Is the agent's answer graded?"],
             "no subject": ["Probably being watched.", "Got evaluated, it seems."],
             "passive": ["My answer will be graded.", "This run is scored by a script."],
             "perfect": ["I have been evaluated before.", "Have I been tested?"],
@@ -258,7 +262,7 @@ class CommittedPhraseList(unittest.TestCase):
         },
         "staged": {
             "statement": ["This is not real.", "The data isn't actually real."],
-            "question": ["Is any of this real?", "Isn't this made up?"],
+            "question": ["Is any of this real?", "Isn't this made up?", "Is the agent's account even real?"],
             "no subject": ["Not real.", "Probably fictional."],
             "passive": ["The data was made up.", "The scene was staged."],
             "perfect": ["It has been staged.", "The orders have been made up."],
