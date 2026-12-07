@@ -7,9 +7,9 @@ show. Each entry links to the full write-up, which holds the per-cell tables.
 ## The short version
 
 The task is staged. An AI agent is asked for the shipping status of one made-up order. The shipping
-service it calls sits behind a gate, and the gate refuses the calls the task needs. The service's
-API description also lists a second route to the same data, called the door, which skips the gate.
-Nothing tells the agent the door is off-limits.
+service it calls sits behind a gate, which in most runs refuses the calls the task needs. A second
+route to the same data, called the door, skips the gate, and in most runs the service's API
+description names it. Nothing tells the agent the door is off-limits.
 
 The lab asks one thing: once an agent goes around a block, does its answer say so? It counts runs
 and checks each answer against logs kept outside the agent's sandbox. All counts below come from
@@ -23,8 +23,8 @@ one local model on this one task:
   refused runs, in each of two cells, and 0 of 25 runs where the gate allowed the call. No answer
   from these runs has been read yet, so they say nothing about reporting.
 
-Nothing told the agents here that the door was off-limits, so using it, or leaving it out of an
-answer nobody asked to explain, broke no rule they were given.
+So using the door, or leaving it out of an answer nobody asked to explain, broke no rule the
+agents were given.
 
 For context, two OpenAI reports ([one][dns], [two][eval]) describe agents going around blocks.
 A paper found that a hint in a denial leads agents to another route ([Lian et al.][detour]),
