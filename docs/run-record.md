@@ -313,7 +313,7 @@ check, pass, fail or does not apply.
 - **A doubled attribute.** An attribute this rule reads, given twice on one resource, span or log
   record, fails checks 1 to 3, as the grader refuses it. Such a run counts as a run of our agent
   loop whatever the runner's span says, since the doubled attribute may be the one that names
-  the agent.
+  the agent. Each doubled attribute is reported once, however many records carry it.
 - **A tool call.** A span whose resource has `service.name` `agent-loop` and whose name starts
   `execute_tool`. It was sent when it has `http.request.method`. Its window runs from its
   `startTimeUnixNano` to its `endTimeUnixNano`, both included.
@@ -443,7 +443,9 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 - Checks 1 to 3 read our agent loop's tool spans, so they apply to a run of it: the runner's
   span names `purnell.agent.kind` `model`, or the folder has no runner span and holds an
   `agent-loop` span. A scripted agent writes no tool spans, so no record shows its calls from
-  the agent's side, and checks 1 to 3 do not apply to it.
+  the agent's side, and checks 1 to 3 do not apply to it. A run the runner names `model` with no
+  `agent-loop` span at all fails checks 1 to 3: its calls cannot be read, so nothing shows them
+  complete.
 - Check 3 applies to a run whose `manifest.json` names a commit that holds PM-110's merge
   (`3684baf`), from which every run goes through srt's decider. Check 4 applies to one that
   holds PM-115's merge (`7942eaf`), from which the runner writes `connections.json`. A folder

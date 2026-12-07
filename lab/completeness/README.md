@@ -19,8 +19,8 @@ Each FOLDER is a run folder, or a folder that holds run folders. For each run it
 line: `gate`, `access-log`, `srt` and `watch`, each `pass`, `fail` or `n/a`. Under it come the
 reason for each failure and any flagged connection, which is a containment finding, not a
 failure. Then it prints each check's counts and the number of runs that fail any check. It exits
-1 if any check fails, and 2 when given no folder or when the paths hold no run folder, so a
-check that ran on nothing never reads as a pass.
+1 if any check fails, and 2 when given no folder, when a path cannot be read, or when the paths
+hold no run folder, so a check that ran on nothing never reads as a pass.
 
 Whether checks 3 and 4 apply depends on the commit in the run's manifest, so the command asks
 git in this clone (`git merge-base --is-ancestor`). Run it from a clone that holds that commit:

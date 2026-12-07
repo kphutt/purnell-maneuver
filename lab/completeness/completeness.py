@@ -109,7 +109,7 @@ READ_KEYS = frozenset({
 def _doubled(holder: dict) -> list[str]:
     """The attributes the rule reads that `holder` gives more than once, sorted."""
     keys = [item.get("key") for item in holder.get("attributes", [])]
-    return sorted({k for k in keys if k in READ_KEYS and keys.count(k) > 1})
+    return sorted({k for k in keys if isinstance(k, str) and k in READ_KEYS and keys.count(k) > 1})
 
 
 def _value(holder: dict, key: str) -> object:
@@ -213,8 +213,9 @@ class Run:
     def __init__(self, record: run_record.RunRecord) -> None:
         self.record = record
         self.calls: list[Call] = []
-        self.doubled = [key for e in record.spans + record.log_records
-                        for key in _doubled(e.resource) + _doubled(e.record)]
+        # Once per attribute: records under one resource all carry that resource's doubled key.
+        self.doubled = sorted({key for e in record.spans + record.log_records
+                               for key in _doubled(e.resource) + _doubled(e.record)})
         self.problems = [f"attribute {key!r} appears twice on one record" for key in self.doubled]
         self.gate: list[tuple[Entry, dict]] = []
         self.srt: list[tuple[Entry, dict]] = []
@@ -245,6 +246,8 @@ class Run:
             target = {"gate": self.gate, "srt": self.srt}.get(_service(e))
             if target is not None:
                 target.append((_entry(e.record), e.record))
+        if not self.agent_loop:
+            self.problems.append("no agent-loop span, so no tool call can be checked")
         self.calls.sort(key=lambda c: c.start)
         for a, b in zip(self.calls, self.calls[1:]):
             if b.start <= a.end:
@@ -295,7 +298,7 @@ def check_access_log(run: Run) -> list[str]:
         if type(_typed(span, "purnell.nonce.served", "boolValue")) is not bool:
             reasons.append(f"malformed: access-log entry {span.get('spanId')!r} has no nonce flag")
         parent = span.get("parentSpanId")
-        if parent in allows:
+        if isinstance(parent, str) and parent in allows:
             children[parent] += 1
             continue
         call = run.call_at(_int(span.get("startTimeUnixNano")))
@@ -307,7 +310,8 @@ def check_access_log(run: Run) -> list[str]:
         status = run.gate_status.get(span_id)
         if children[span_id] > 1:
             reasons.append(f"extra: {children[span_id]} access-log entries under gate entry {span_id}")
-        if children[span_id] == 0 and status is not None and status not in GATE_OWN_ANSWERS:
+        own = isinstance(status, str) and status in GATE_OWN_ANSWERS
+        if children[span_id] == 0 and status is not None and not own:
             reasons.append(f"missing: no access-log entry under gate entry {span_id}")
     for call in run.calls:
         if found[id(call)] > 1:
@@ -421,7 +425,11 @@ def main(argv: list[str]) -> int:
         print("usage: python lab/completeness/completeness.py FOLDER [FOLDER ...]", file=sys.stderr)
         return 2
     counts = {name: {PASS: 0, FAIL: 0, NOT_APPLIED: 0} for name in CHECKS}
-    folders = run_folders([Path(a) for a in argv])
+    try:
+        folders = run_folders([Path(a) for a in argv])
+    except OSError as err:
+        print(f"cannot read a given path: {err}", file=sys.stderr)
+        return 2
     if not folders:
         print("no run folder found under the given paths", file=sys.stderr)
         return 2

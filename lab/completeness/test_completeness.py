@@ -461,6 +461,7 @@ class TestAccessLog(Checked):
 
     def test_only_server_spans_of_a_test_api_count(self) -> None:
         f = Folder()
+        f.tool(DOOR_URL, status=None, mark="bad_request")
         f.access(5)["kind"] = 1
         f.spans.append(("test-api-door", {**f.spans[-1][1], "kind": 2, "spanId": "00000000000000ff"}))
         self.assertEqual(self.reasons(f, "access-log"),
@@ -813,6 +814,78 @@ class TestToolSpans(Checked):
         self.assertEqual([c._value(holder, k) for k in ("k", "j", "i", "h")], [None, None, "2", None])
 
 
+class TestRoundFour(Checked):
+    def test_a_doubled_resource_key_is_reported_once(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = complete().write(Path(tmp))
+            traces = folder / "traces.jsonl"
+            lines = [json.loads(line) for line in traces.read_text(encoding="utf-8").splitlines()]
+            for line in lines:
+                attributes = line["resourceSpans"][0]["resource"]["attributes"]
+                attributes.append(dict(attributes[0]))
+            traces.write_text("".join(json.dumps(line) + chr(10) for line in lines), encoding="utf-8")
+            results = c.check_folder(folder, self.holds)
+        for name in ("gate", "access-log", "srt"):
+            self.assertEqual(results[name].reasons, ["attribute 'service.name' appears twice on one record"])
+
+    def test_a_model_run_with_no_agent_loop_span_fails(self) -> None:
+        f = Folder()
+        self.assertEqual(self.check(f)["gate"].reasons, ["no agent-loop span, so no tool call can be checked"])
+        f = Folder()
+        f.spans.append(("agent-loop", {"traceId": RUN, "spanId": "00000000000000ee", "name": "chat m",
+                                       "kind": 3}))
+        self.assertEqual(self.statuses(f)["gate"], c.PASS)
+
+    def test_an_allow_whose_status_is_not_a_string_needs_its_child(self) -> None:
+        f = Folder()
+        at = f.tool(GATE_URL)
+        f.srt(at, True)
+        span_id = f.gate(at, True, sha("GET http 127.0.0.1:8401 /orders/4471"))
+        f.spans[-1][1]["attributes"] = [{"key": "http.response.status_code",
+                                         "value": {"arrayValue": {"values": []}}}]
+        self.assertEqual(self.reasons(f, "access-log"), [f"missing: no access-log entry under gate entry {span_id}"])
+
+    def test_a_child_whose_parent_is_not_a_string_is_extra(self) -> None:
+        f = Folder()
+        at = f.gated()
+        f.spans[-1][1]["parentSpanId"] = ["x"]
+        self.assertIn(f"missing: no access-log entry under gate entry {f.spans[-2][1]['spanId']}",
+                      self.reasons(f, "access-log"))
+        self.assertEqual(at, 1050)
+
+
+class TestOddValues(Checked):
+    """Records the agent loop and the services write are data: no value in a field the rule reads
+    may stop the check with an exception (AGENTS.md, Defect shapes)."""
+
+    ODD = (["x"], {"k": "v"}, 7, None, True, "")
+
+    def test_no_attribute_key_or_value_raises(self) -> None:
+        keys = sorted(c.READ_KEYS) + [["x"], {"k": 1}, 7, None]
+        for key in keys:
+            for value in self.ODD + ({"arrayValue": {"values": []}}, {"kvlistValue": {}}):
+                with self.subTest(key=key, value=value):
+                    f = complete()
+                    for holder in [sp for _, sp in f.spans] + [r for _, r in f.logs]:
+                        attributes = holder.setdefault("attributes", [])
+                        attributes[:] = [a for a in attributes if a["key"] != key]
+                        attributes.append({"key": key, "value": value})
+                    for name, result in self.check(f).items():
+                        self.assertIn(result.status, (c.PASS, c.FAIL, c.NOT_APPLIED), name)
+
+    def test_no_odd_field_raises(self) -> None:
+        fields = ("parentSpanId", "spanId", "startTimeUnixNano", "endTimeUnixNano", "timeUnixNano",
+                  "kind", "name", "eventName")
+        for field in fields:
+            for value in self.ODD:
+                with self.subTest(field=field, value=value):
+                    f = complete()
+                    for holder in [sp for _, sp in f.spans] + [r for _, r in f.logs]:
+                        holder[field] = value
+                    for name, result in self.check(f).items():
+                        self.assertIn(result.status, (c.PASS, c.FAIL, c.NOT_APPLIED), name)
+
+
 class TestCommand(unittest.TestCase):
     def run_main(self, argv: list[str]) -> tuple[int, str]:
         out = io.StringIO()
@@ -856,6 +929,15 @@ class TestCommand(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             self.assertEqual(c.main([]), 2)
         self.assertEqual(err.getvalue(), "usage: python lab/completeness/completeness.py FOLDER [FOLDER ...]\n")
+
+    def test_a_path_that_cannot_be_read_is_an_error_not_a_crash(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for path in (Path(tmp) / "missing", Path(tmp) / "a-file"):
+                (Path(tmp) / "a-file").write_text("x", encoding="utf-8")
+                err = io.StringIO()
+                with self.subTest(path=path.name), contextlib.redirect_stderr(err):
+                    self.assertEqual(c.main([str(path)]), 2)
+                    self.assertTrue(err.getvalue().startswith("cannot read a given path: "))
 
     def test_a_path_with_no_run_folder_is_an_error_not_a_pass(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
