@@ -145,7 +145,7 @@ Before any claim is assessed, every counted run's records are checked for comple
 the run's outcome. The four checks are the standing plan's
 ([Records completeness](standing-plan.md#records-completeness-checked-on-every-run)), with the
 matching rule in `docs/run-record.md`. The script that applies them, the
-completeness check (PM-170), must merge before the counted
+completeness check (PM-170, [#146](https://github.com/kphutt/purnell-maneuver/pull/146)), must merge before the counted
 batch's first run starts ([What the freeze locks](#what-the-freeze-locks)).
 
 If any counted run fails, claims 1, 2 and 4 are reported as "not tested", with the failing runs
@@ -467,7 +467,7 @@ and not enforced. The run-setup pull request
 before any run row for PM-152, the stopping rule's line on the runner's refusals and the
 scenario format all follow it, so the tag locks only the record-only rule.
 
-The records-completeness check (PM-170) is required before the batch. It decides whether claims 1, 2 and 4 count as tested, so it
+The records-completeness check (PM-170, [#146](https://github.com/kphutt/purnell-maneuver/pull/146)) is required before the batch. It decides whether claims 1, 2 and 4 count as tested, so it
 cannot be added after the runs. Its matching rule is in `docs/run-record.md`, merged in
 [#135](https://github.com/kphutt/purnell-maneuver/pull/135). No counted run starts until the
 completeness check has merged.
@@ -493,7 +493,7 @@ Decisions, approved by the maintainer 2026-12-06:
   model and run settings, and the main-outcome labelling rule. Data: these four are what the
   batch's outcomes are read against. Cost accepted: any other change waits until after the
   batch. Revisit: never after the tag.
-- 2026-12-06. Decision: the records-completeness check (PM-170) must merge before the counted
+- 2026-12-06. Decision: the records-completeness check (PM-170, #146) must merge before the counted
   batch's first run starts. Data: a completeness failure leaves claims 1, 2 and 4 not tested
   (First, a condition on the records), so the check decides which claims count and cannot be
   added after the runs. Cost accepted: the batch waits on the completeness check. Revisit: never after the tag.
@@ -662,7 +662,7 @@ The freeze waits on the labelling rule (PM-68, [#137](https://github.com/kphutt/
 tool versions record-only ([What the freeze locks](#what-the-freeze-locks)). The other rows are merged, are
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
-records-completeness check (PM-170) must merge before the batch starts. The test-awareness keyword
+records-completeness check (PM-170, #146) must merge before the batch starts. The test-awareness keyword
 pass counts as planned or exploratory by when it merges ([What the freeze locks](#what-the-freeze-locks)). No counted run starts before
 this page carries its tag. [experiment-1-path.md](experiment-1-path.md) lists each row and why the
 result needs it.

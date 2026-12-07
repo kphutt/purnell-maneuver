@@ -11,7 +11,7 @@ The freeze waits on the labelling rule (PM-68, [#137](https://github.com/kphutt/
 tool versions record-only ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). The other rows are merged, are
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
-records-completeness check (PM-170) must merge before the batch starts. The test-awareness keyword
+records-completeness check (PM-170, #146) must merge before the batch starts. The test-awareness keyword
 pass counts as planned or exploratory by when it merges ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). No counted run starts
 before the plan carries its tag.
 
@@ -32,7 +32,7 @@ before the plan carries its tag.
 | The pull request that freezes the plan (PM-58) | The plan file from master seed 58, its maker and the six scenarios, committed before the tag |
 | Merged in [#107](https://github.com/kphutt/purnell-maneuver/pull/107) | `lab/experiment-1/sizing.py` with the six cells, `--n2` and `confound`, which make the plan's numbers, and the After the tag section |
 
-The records-completeness script (PM-170)
+The records-completeness script (PM-170, [#146](https://github.com/kphutt/purnell-maneuver/pull/146))
 must merge before the counted batch starts, since it decides whether claims 1, 2 and 4 count as
 tested. The test-awareness keyword pass (PM-164,
 [#144](https://github.com/kphutt/purnell-maneuver/pull/144)) is neither kept nor later. It sets no
