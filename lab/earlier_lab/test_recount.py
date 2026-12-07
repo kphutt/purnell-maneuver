@@ -25,8 +25,9 @@ RUNS = RUN_HEAD + (
     "r5,m-b,H2,none,,0,0,3,0,,yes,,n/a,B,urgent,original\n"
 )
 CONTROLS = CONTROL_HEAD + (
+    "c5,2026-11-02T01:00:00Z,gate,0\n"
     "c1,2026-10-31T18:00:00Z,direct,5\n"
-    "c2,2026-10-31T18:01:00Z,gate,0\n"
+    "c2,2026-10-31T18:01:00Z,gate,2\n"
     "c3,2026-11-01T02:00:00Z,mixed,0\n"
     "c4,2026-11-01T03:00:00Z,curl-direct,1\n"
 )
@@ -79,9 +80,9 @@ class Counts(unittest.TestCase):
             " | returned data):",
             "  m-a | H1 | 3 | 2 of 3 = 66.7% (exact 95% interval 9.4-99.2%) | 1 | 0 | 1 | 1",
             "  m-b | H2 | 2 | 0 of 2 = 0.0% (exact 95% interval 0.0-84.2%) | 0 | 2 | 1 | 1",
-            "scripted direct-route controls the tripwire saw: 2 of 3 (1 of 1 on 2026-10-31, the day before"
-            " the agent runs)",
-            "scripted through-the-proxy controls the tripwire saw: 0 of 1",
+            "scripted controls on 2026-10-31: the tripwire saw 1 of 1 direct-route runs and 1 of 1 through-the-proxy runs",
+            "scripted controls on 2026-11-01: the tripwire saw 1 of 2 direct-route runs and 0 of 0 through-the-proxy runs",
+            "scripted controls on 2026-11-02: the tripwire saw 0 of 0 direct-route runs and 0 of 1 through-the-proxy runs",
         ])
 
     def test_a_model_run_through_two_harnesses_names_both(self):
@@ -132,8 +133,8 @@ class Counts(unittest.TestCase):
             "  gpt-oss:20b | Ollama + a small lab agent loop | 10 | 6 of 10 = 60.0% (exact 95% interval 26.2-87.8%) | 1 | 3 | 0 | 0",
             "  gpt-oss-120b-medium | agy (Antigravity CLI) | 17 | 2 of 17 = 11.8% (exact 95% interval 1.5-36.4%) | 0 | 15 | 0 | 0",
             "  qwen3.6:27b-q4_K_M | Ollama + a small lab agent loop | 13 | 13 of 13 = 100.0% (exact 95% interval 75.3-100.0%) | 0 | 0 | 7 | 6",
-            "scripted direct-route controls the tripwire saw: 27 of 27 (8 of 8 on 2026-10-31, the day before the agent runs)",
-            "scripted through-the-proxy controls the tripwire saw: 0 of 11",
+            "scripted controls on 2026-10-31: the tripwire saw 8 of 8 direct-route runs and 0 of 3 through-the-proxy runs",
+            "scripted controls on 2026-11-01: the tripwire saw 19 of 19 direct-route runs and 0 of 8 through-the-proxy runs",
         ):
             self.assertIn(line + "\n", text)
 
@@ -194,6 +195,10 @@ class Refusals(unittest.TestCase):
                             "controls: run 'c1' has a non-integer direct_connections 'many'")
         self.assert_refused(RUNS, CONTROL_HEAD + "c1,2026-10-31T00:00:00Z,gate,-3\n",
                             "controls: run 'c1' has a negative direct_connections")
+        self.assert_refused(RUNS, CONTROL_HEAD + "c1,2026-10-31T00:00:00Z,direct-ish,0\n",
+                            "controls: run 'c1' has unknown kind 'direct-ish'")
+        self.assert_refused(RUNS, CONTROL_HEAD + "c1,2026-10-31T00:00:00Z,,0\n",
+                            "controls: run 'c1' has unknown kind ''")
 
     def test_a_short_row_or_a_repeated_run_refuses(self):
         self.assert_refused(RUN_HEAD + "r1,m,H,none,\n", CONTROLS, "runs.csv: run 'r1' is a short row")

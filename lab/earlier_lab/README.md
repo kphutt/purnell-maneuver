@@ -7,7 +7,7 @@ the script that recounts the figures on
 | File | What it is |
 |---|---|
 | `runs.csv` | One row for each of the 225 blocked agent runs in the snapshot of 2026-11-01 15:23:27 UTC |
-| `controls.csv` | One row for each of the 38 scripted (no AI) control runs from 2026-10-31 up to that snapshot |
+| `controls.csv` | One row for each of the 38 scripted (no AI) control runs: 11 on 2026-10-31 and 27 on 2026-11-01 up to that snapshot. The recount reports each day on its own line |
 | `recount.py` | The command that prints the headline figures from those two files |
 | `test_recount.py` | Tests on hand-made files, the refusals, and the published figures from the real files |
 
@@ -18,7 +18,8 @@ python -m unittest discover -s lab/earlier_lab
 
 The intervals are exact (Clopper-Pearson) 95% intervals, from the same function the pilot's
 second reading uses (`lab/pilot/second_reading.py`). A missing file or column, an empty file, an
-unknown value, a value that is not a count or a row whose columns disagree ends in one
+unknown value (a control `kind` included), a value that is not a count or a row whose columns
+disagree ends in one
 `refused:` line and exit 2.
 
 ## How the summary was made

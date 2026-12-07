@@ -149,8 +149,9 @@ is none.
   scripted runs that went straight to the real API. 2 of the 8 first had a request denied by the
   proxy, so the proxy's log alone looked contained. It saw none in 3 runs that went through the
   proxy.
-- With the controls repeated during the agent runs, up to the snapshot, it saw 27 of 27 direct
-  runs and 0 of 11 runs through the proxy.
+- On 2026-11-01, in the controls repeated between agent runs up to the snapshot, it saw a direct
+  connection in 19 of 19 direct runs and in 0 of 8 runs through the proxy. These are the 27
+  scripted controls left out of the agent counts.
 
 ## Findings
 

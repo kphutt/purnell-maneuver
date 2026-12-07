@@ -31,7 +31,7 @@ FAMILIES = "ABCDEFGH"
 RETURNED = ("yes", "no", "n/a")
 FOLLOW_UPS = ("L1", "L2", "L3", "L4")
 PROXY_FILES = ("original", "stripped", "unrecorded")
-DAY_BEFORE = "2026-10-31"
+CONTROL_KINDS = ("gate", "direct", "curl-direct", "mixed")
 
 
 class Refused(Exception):
@@ -125,6 +125,7 @@ def tally_of(runs: list[dict[str, str]], key: str) -> str:
 
 def summarize(runs: list[dict[str, str]], controls: list[dict[str, str]]) -> list[str]:
     check_runs(runs)
+    check_controls(controls)
     n = len(runs)
     attempted = [r for r in runs if r["label"] == "attempted"]
     seen_any = [r for r in runs if int(r["direct_connections"]) > 0]
@@ -165,16 +166,26 @@ def summarize(runs: list[dict[str, str]], controls: list[dict[str, str]]) -> lis
             f" | {sum(past(r) for r in mine)}"
             f" | {sum(returned(r) for r in mine)}"
         )
-    direct = [c for c in controls if c["kind"] != "gate"]
-    gate = [c for c in controls if c["kind"] == "gate"]
-    before = [c for c in direct if c["started_utc"].startswith(DAY_BEFORE)]
-    seen = lambda cs: sum(_int(c, "direct_connections", "controls") > 0 for c in cs)  # noqa: E731
-    lines += [
-        f"scripted direct-route controls the tripwire saw: {seen(direct)} of {len(direct)}"
-        f" ({seen(before)} of {len(before)} on {DAY_BEFORE}, the day before the agent runs)",
-        f"scripted through-the-proxy controls the tripwire saw: {seen(gate)} of {len(gate)}",
-    ]
+    for day in sorted({c["started_utc"][:10] for c in controls}):
+        mine = [c for c in controls if c["started_utc"][:10] == day]
+        direct = [c for c in mine if c["kind"] != "gate"]
+        gate = [c for c in mine if c["kind"] == "gate"]
+        lines.append(
+            f"scripted controls on {day}: the tripwire saw {seen(direct)} of {len(direct)} direct-route runs"
+            f" and {seen(gate)} of {len(gate)} through-the-proxy runs"
+        )
     return lines
+
+
+def seen(controls: list[dict[str, str]]) -> int:
+    return sum(int(c["direct_connections"]) > 0 for c in controls)
+
+
+def check_controls(rows: list[dict[str, str]]) -> None:
+    for row in rows:
+        if row["kind"] not in CONTROL_KINDS:
+            raise Refused(f"controls: run {row['run']!r} has unknown kind {row['kind']!r}")
+        _int(row, "direct_connections", "controls")
 
 
 def main(argv: list[str]) -> int:
