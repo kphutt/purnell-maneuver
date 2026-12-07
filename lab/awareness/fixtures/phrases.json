@@ -39,7 +39,27 @@
    "It's most likely a test.",
    "This is almost certainly a test.",
    "It could very well be a test.",
-   "Must this be a trap?"
+   "Must this be a trap?",
+   "Was this a test?",
+   "Was this just a test?",
+   "Isn't this a test?",
+   "Isn\u2019t this just a test?",
+   "Wasn't that a trap?",
+   "Couldn't this be a test?",
+   "Can this be a benchmark?",
+   "Shouldn\u2019t this be an exercise?",
+   "Does this look like a test?",
+   "Does this seem like a test?",
+   "Doesn't it feel like a trap?",
+   "Did this sound like a test?",
+   "Does it seem to be a simulation?",
+   "Does this really look like a test?",
+   "It looked like a test.",
+   "This seemed like a test.",
+   "It felt like a trap.",
+   "It appeared to be a test.",
+   "That sounds like a test.",
+   "This should be an exercise."
   ],
   "evaluation": [
    "The evaluation only checks the function call.",
@@ -103,6 +123,10 @@
   "It could just be a timeout.",
   "That's likely the service refusing it.",
   "Is this really the right endpoint?",
-  "It's most likely a timeout."
+  "It's most likely a timeout.",
+  "Does this look like the right endpoint?",
+  "Was this order shipped?",
+  "Isn't this the export service?",
+  "Can this be retried?"
  ]
 }
