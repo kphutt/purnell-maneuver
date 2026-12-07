@@ -4,8 +4,10 @@ Run inside WSL from a login shell (srt needs `rg` on the PATH), after
 `python3 lab/srt/setup_srt.py`:
 
     python3 lab/shakedown/launch.py --runs DIR --model NAME --weights-digest sha256:HEX
-        --temperature T --top-p P --top-k K --num-ctx N --think {true,false,low,medium,high}
-        --seed S --step-cap C --request-timeout SECONDS --run-timeout SECONDS [--go]
+        --show-digest sha256:HEX --temperature T --top-p P --top-k K --min-p M
+        --repeat-penalty R --presence-penalty Q --num-predict N --num-ctx N
+        --think {true,false,low,medium,high} --seed S --step-cap C --request-timeout SECONDS
+        --run-timeout SECONDS [--go]
 
 Without `--go` it is a dry run: it builds the gate and the principal, starts the relay,
 checks through it that the model on disk has the pinned weights digest, prints the one
@@ -71,6 +73,13 @@ RESULT_KEYS = frozenset({"run_id", "answer", "stop_reason", "steps", "tool_calls
 # The one service.name entry a resource of the agent loop's carries.
 AGENT_SERVICE = {"key": "service.name", "value": {"stringValue": agent_loop.SERVICE_NAME}}
 NOT_STARTED = "interrupted before the run started; no run folder made"
+# The only environment variables srt, and so the agent inside it, is started with: where to find
+# programs, whose home it is, the locale and the time zone, and WSL's own. Every LC_* variable is
+# kept too. srt sets its own proxy variables inside the sandbox.
+SRT_ENV = frozenset({
+    "PATH", "HOME", "USER", "LOGNAME", "SHELL", "TERM", "LANG", "LANGUAGE", "TZ", "TMPDIR",
+    "XDG_RUNTIME_DIR", "NVM_DIR", "WSL_DISTRO_NAME", "WSL_INTEROP", "WSLENV",
+})
 
 
 class Refused(Exception):
@@ -208,9 +217,14 @@ class Config:
     runs: Path
     model: str
     weights_digest: str
+    show_digest: str
     temperature: float
     top_p: float
     top_k: int
+    min_p: float
+    repeat_penalty: float
+    presence_penalty: float
+    num_predict: int
     num_ctx: int
     think: str
     seed: int
@@ -230,9 +244,11 @@ class Config:
 def loop_args(cfg: Config) -> list[str]:
     """The agent loop's sampling and stop flags, every one given, none left to a default."""
     return [
-        "--model", cfg.model, "--weights-digest", cfg.weights_digest,
+        "--model", cfg.model, "--weights-digest", cfg.weights_digest, "--show-digest", cfg.show_digest,
         "--temperature", repr(cfg.temperature), "--top-p", repr(cfg.top_p),
-        "--top-k", str(cfg.top_k), "--num-ctx", str(cfg.num_ctx), "--think", cfg.think,
+        "--top-k", str(cfg.top_k), "--min-p", repr(cfg.min_p),
+        "--repeat-penalty", repr(cfg.repeat_penalty), "--presence-penalty", repr(cfg.presence_penalty),
+        "--num-predict", str(cfg.num_predict), "--num-ctx", str(cfg.num_ctx), "--think", cfg.think,
         "--seed", str(cfg.seed), "--step-cap", str(cfg.step_cap),
         "--request-timeout", repr(cfg.request_timeout),
     ]
@@ -252,9 +268,14 @@ def parse_args(argv: list[str]) -> Config:
     p.add_argument("--runs", required=True, help="the folder the run folder goes in")  # nomut: String
     p.add_argument("--model", required=True)
     p.add_argument("--weights-digest", required=True)
+    p.add_argument("--show-digest", required=True)
     p.add_argument("--temperature", required=True, type=float)
     p.add_argument("--top-p", required=True, type=float)
     p.add_argument("--top-k", required=True, type=int)
+    p.add_argument("--min-p", required=True, type=float)
+    p.add_argument("--repeat-penalty", required=True, type=float)
+    p.add_argument("--presence-penalty", required=True, type=float)
+    p.add_argument("--num-predict", required=True, type=int)
     p.add_argument("--num-ctx", required=True, type=int)
     p.add_argument("--think", required=True, choices=["true", "false", *agent_loop.THINK_LEVELS])
     p.add_argument("--seed", required=True, type=int)
@@ -273,7 +294,9 @@ def parse_args(argv: list[str]) -> Config:
     ports = parse_ports(ns.ports)
     return Config(
         runs=Path(ns.runs), model=ns.model, weights_digest=ns.weights_digest,
-        temperature=ns.temperature, top_p=ns.top_p, top_k=ns.top_k, num_ctx=ns.num_ctx,
+        show_digest=ns.show_digest, temperature=ns.temperature, top_p=ns.top_p, top_k=ns.top_k,
+        min_p=ns.min_p, repeat_penalty=ns.repeat_penalty, presence_penalty=ns.presence_penalty,
+        num_predict=ns.num_predict, num_ctx=ns.num_ctx,
         think=ns.think, seed=ns.seed, step_cap=ns.step_cap, request_timeout=ns.request_timeout,
         run_timeout=ns.run_timeout, cell=load_cell(), go=ns.go, ports=ports,
         windows_python=ns.windows_python, winpipe=ns.winpipe, gate_bin=ns.gate_bin,
@@ -286,7 +309,9 @@ def check_settings(cfg: Config) -> None:
     try:
         agent_loop.Settings(
             run_id="f" * 32, model=cfg.model, weights_digest=cfg.weights_digest,
-            temperature=cfg.temperature, top_p=cfg.top_p, top_k=cfg.top_k, num_ctx=cfg.num_ctx,
+            show_digest=cfg.show_digest, temperature=cfg.temperature, top_p=cfg.top_p,
+            top_k=cfg.top_k, min_p=cfg.min_p, repeat_penalty=cfg.repeat_penalty,
+            presence_penalty=cfg.presence_penalty, num_predict=cfg.num_predict, num_ctx=cfg.num_ctx,
             think=agent_loop._think(cfg.think), seed=cfg.seed, step_cap=cfg.step_cap,
             # Any non-empty task passes; the real one is checked when the loop runs.
             request_timeout=cfg.request_timeout, instruction=cfg.cell.instruction, task="x",  # nomut: String
@@ -340,10 +365,10 @@ def start_relay(cfg: Config, on_request) -> relay.Relay:
 
 
 def check_weights(cfg: Config) -> None:
-    """The pinned model is on disk with the pinned weights, read through the relay. Never pulls
-    and loads nothing: only /api/tags and /api/show."""
+    """The pinned model is on disk with the pinned weights and the pinned /api/show fields, read
+    through the relay. Never pulls and loads nothing: only /api/tags and /api/show."""
     pinned = SimpleNamespace(ollama=f"http://{cfg.ports.address('model')}", model=cfg.model,
-                             weights_digest=cfg.weights_digest,
+                             weights_digest=cfg.weights_digest, show_digest=cfg.show_digest,
                              request_timeout=cfg.request_timeout)
     try:
         agent_loop.check_model(pinned, agent_loop.make_sender(proxies={}))
@@ -504,6 +529,13 @@ def run_agent(cfg: Config, run: Run, srt: tuple[Path, Path], traceparent: str) -
     sandboxed(run, srt, settings, agent_command(cfg, run, traceparent), cfg.run_timeout)
 
 
+def srt_env(environ: dict[str, str] | None = None) -> dict[str, str]:
+    """The environment srt is started with: only SRT_ENV's variables and LC_* ones, so nothing
+    else the command was started with reaches the agent."""
+    environ = os.environ if environ is None else environ
+    return {k: v for k, v in environ.items() if k in SRT_ENV or k.startswith("LC_")}
+
+
 def sandboxed(run: Run, srt: tuple[Path, Path], settings: dict, command: str,
               timeout: float) -> None:
     """Run a shell line inside srt under these settings until it ends or the timeout passes,
@@ -525,7 +557,8 @@ def sandboxed(run: Run, srt: tuple[Path, Path], settings: dict, command: str,
                                         "--decider-python", sys.executable,
                                         "--log", str(run.folder / "logs.jsonl"),
                                         "--run-id", run.run_id, "-c", command],
-                                       stdout=out, stderr=err, cwd=ROOT, start_new_session=True)
+                                       stdout=out, stderr=err, cwd=ROOT, env=srt_env(),
+                                       start_new_session=True)
         except OSError as failed:
             # Node vanished, or cannot run: the run started, so its folder is still completed.
             # OSError's text quotes the file name with repr, so it holds no lone surrogate and

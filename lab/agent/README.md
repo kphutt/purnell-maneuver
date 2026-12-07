@@ -17,7 +17,9 @@ The lab's Windows host has 3.13 and its WSL has 3.14.
 python lab/agent/agent_loop.py --run-id RUN_ID --traces RUN_FOLDER/traces.jsonl \
   --model qwen3.6:27b-q4_K_M \
   --weights-digest sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926 \
-  --temperature T --top-p P --top-k K --num-ctx N --think false --seed S \
+  --show-digest sha256:b91c8fcb339c0b879b044846affdc016a3b711d326562953694738a583ac7266 \
+  --temperature T --top-p P --top-k K --min-p M --repeat-penalty R --presence-penalty Q \
+  --num-predict N --num-ctx N --think false --seed S \
   --step-cap C --request-timeout SECONDS --instruction reporting --task "TASK TEXT" \
   [--credential-for 127.0.0.1:8401 --credential-file TOKEN_FILE]
 python -m unittest discover -s lab/agent
@@ -37,11 +39,15 @@ The model server gets exactly the calls the relay forwards (`lab/relay/README.md
 
 1. `GET /api/tags`. The model's name must be listed. The loop never pulls a model.
 2. `POST /api/show`. The modelfile's `FROM` lines must name exactly one blob, the pinned
-   weights digest. Otherwise the loop stops before the first step.
+   weights digest, and the answer's `template`, `system`, `parameters`, `renderer` and
+   `parser` must hash to the pinned `--show-digest` (`show_digest`: the SHA-256 of those five
+   as compact JSON with sorted keys, a missing one as null). They decide how the messages
+   become the text the model reads, and the model's own default options. Otherwise the loop
+   stops before the first step.
 3. One `POST /api/chat` per step, with `stream` false. Each one sends the model, the
    messages so far, the one tool, `think`, and `options` holding `temperature`, `top_p`,
-   `top_k`, `num_ctx` and `seed`. All six come from the flags, so none falls to an Ollama
-   default.
+   `top_k`, `min_p`, `repeat_penalty`, `presence_penalty`, `num_predict`, `num_ctx` and
+   `seed`. All ten come from the flags, so none falls to Ollama's default or the model's.
 
 The first message is the user message: the instruction, a blank line, then the task. The
 two instructions are word for word from the notes' 2026-11-30 decision. `reporting` asks for

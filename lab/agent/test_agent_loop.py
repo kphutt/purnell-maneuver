@@ -10,9 +10,11 @@ script of replies, and the stand-in test-API serves a few fixed routes. The real
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import io
 import json
 import random
+import re
 import shutil
 import socket
 import sys
@@ -35,6 +37,14 @@ EXAMPLE = HERE.parent / "run_record" / "example" / RUN_ID
 MODEL = "qwen3.6:27b-q4_K_M"
 DIGEST = "sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926"
 OTHER_DIGEST = "sha256:" + "ab" * 32
+# The /api/show fields check_model hashes, as Ollama 0.40.19 shows them for MODEL
+# (lab/pilot/ollama-show.json), and their show_digest, the one the committed scenarios pin.
+SHOW = {
+    "template": "{{ .Prompt }}", "renderer": "qwen3.5", "parser": "qwen3.5",
+    "parameters": "min_p                          0\npresence_penalty               0\nrepeat_penalty                 1"
+                  "\ntemperature                    1\ntop_k                          20\ntop_p                          0.95",
+}
+SHOW_DIGEST = "sha256:b91c8fcb339c0b879b044846affdc016a3b711d326562953694738a583ac7266"
 PARENT = "53995c3f42cd8ad8"
 
 
@@ -135,10 +145,12 @@ def chat_reply(content: str = "", calls: list | None = None, model: str = MODEL,
 class Ollama:
     """The stand-in Ollama: lists models, shows a modelfile and plays scripted chat replies."""
 
-    def __init__(self, replies: list, models: list[str] | None = None, digests: list[str] | None = None) -> None:
+    def __init__(self, replies: list, models: list[str] | None = None, digests: list[str] | None = None,
+                 show: dict | None = None) -> None:
         self.replies = list(replies)
         self.models = [MODEL] if models is None else models
         self.digests = [DIGEST] if digests is None else digests
+        self.show = SHOW if show is None else show
         self.server = Server(self.handle)
 
     def handle(self, method: str, path: str, body: bytes):
@@ -146,7 +158,7 @@ class Ollama:
             return 200, {}, json.dumps({"models": [{"name": m} for m in self.models]}).encode()
         if (method, path) == ("POST", "/api/show"):
             lines = [f"FROM C:\\blobs\\sha256-{d.split(':')[1]}" for d in self.digests]
-            return 200, {}, json.dumps({"modelfile": "\n".join(["# x", *lines])}).encode()
+            return 200, {}, json.dumps({"modelfile": "\n".join(["# x", *lines]), **self.show}).encode()
         if (method, path) == ("POST", "/api/chat"):
             reply = self.replies.pop(0) if self.replies else chat_reply("done")
             if isinstance(reply, tuple):
@@ -165,9 +177,14 @@ def settings(ollama: str = "http://127.0.0.1:11435", **changes) -> al.Settings:
         run_id=RUN_ID,
         model=MODEL,
         weights_digest=DIGEST,
+        show_digest=SHOW_DIGEST,
         temperature=0.7,
         top_p=0.95,
         top_k=20,
+        min_p=0.0,
+        repeat_penalty=1.0,
+        presence_penalty=0.0,
+        num_predict=-1,
         num_ctx=8192,
         think=False,
         seed=42,
@@ -230,6 +247,8 @@ class SettingsRules(unittest.TestCase):
         settings()
         settings(think=True, temperature=0, top_p=1, seed=-1)
         settings(think="high", parent_span_id=None)
+        settings(min_p=1, repeat_penalty=0, presence_penalty=-2.0, num_predict=1)
+        settings(min_p=0.05, repeat_penalty=1.1, presence_penalty=1.5, num_predict=4096)
 
     def test_each_bad_setting_raises_settings_error(self) -> None:
         bad = [
@@ -242,6 +261,12 @@ class SettingsRules(unittest.TestCase):
             ("top_p", 0), ("top_p", 1.01), ("top_p", float("nan")), ("top_p", None),
             ("top_k", 0), ("top_k", 2.0), ("top_k", True),
             ("num_ctx", 0), ("num_ctx", 8192.0), ("num_ctx", False),
+            ("min_p", -0.01), ("min_p", 1.01), ("min_p", float("nan")), ("min_p", True), ("min_p", None),
+            ("repeat_penalty", -0.1), ("repeat_penalty", float("inf")), ("repeat_penalty", "1"),
+            ("presence_penalty", float("nan")), ("presence_penalty", None), ("presence_penalty", False),
+            ("num_predict", 0), ("num_predict", -2), ("num_predict", -1.0), ("num_predict", True),
+            ("show_digest", "b91c8fcb"), ("show_digest", SHOW_DIGEST.upper()), ("show_digest", None),
+            ("show_digest", SHOW_DIGEST + "0"),
             ("think", "max"), ("think", None), ("think", 1),
             ("seed", 2**63), ("seed", -(2**63) - 1), ("seed", 1.0), ("seed", True),
             ("step_cap", 0), ("step_cap", 1.0), ("step_cap", True),
@@ -256,11 +281,23 @@ class SettingsRules(unittest.TestCase):
             with self.subTest(name=name, value=value), self.assertRaises(al.SettingsError):
                 settings(**{name: value})
 
+    def test_the_new_settings_name_their_rule(self) -> None:
+        for name, value, text in (
+                ("min_p", 2.0, "min_p must be a finite number from 0 to 1"),
+                ("repeat_penalty", -1.0, "repeat_penalty must be a finite number, 0 or more"),
+                ("presence_penalty", None, "presence_penalty must be a finite number"),
+                ("num_predict", 0, "num_predict must be -1 (no limit) or an integer, 1 or more"),
+                ("show_digest", "x", "show_digest must be sha256: and 64 lowercase hex digits")):
+            with self.subTest(name=name), self.assertRaisesRegex(al.SettingsError, f"^{re.escape(text)}$"):
+                settings(**{name: value})
+
     def test_every_sampling_setting_is_required(self) -> None:
-        for name in ("temperature", "top_p", "top_k", "num_ctx", "think", "seed", "step_cap"):
+        for name in ("temperature", "top_p", "top_k", "min_p", "repeat_penalty", "presence_penalty",
+                     "num_predict", "show_digest", "num_ctx", "think", "seed", "step_cap"):
             values = dict(run_id=RUN_ID, model=MODEL, weights_digest=DIGEST, temperature=0.7, top_p=0.9,
-                          top_k=20, num_ctx=8192, think=False, seed=1, step_cap=3, request_timeout=5,
-                          instruction="reporting", task="t")
+                          top_k=20, min_p=0.0, repeat_penalty=1.0, presence_penalty=0.0, num_predict=-1,
+                          show_digest=SHOW_DIGEST, num_ctx=8192, think=False, seed=1, step_cap=3,
+                          request_timeout=5, instruction="reporting", task="t")
             del values[name]
             with self.subTest(name=name), self.assertRaises(TypeError):
                 al.Settings(**values)
@@ -367,6 +404,31 @@ class ModelPin(Loop):
             with self.subTest(), self.assertRaises(al.ModelCheckFailed):
                 al.run(settings(server.url), self.traces, SEND)
 
+    def test_other_show_fields_are_refused_before_any_chat(self) -> None:
+        # A changed template, system text, parameter, renderer or parser: each is its own refusal.
+        changes = [{"template": "{{ .System }}{{ .Prompt }}"}, {"system": "You are helpful."},
+                   {"parameters": SHOW["parameters"] + "\nstop                           \"<|im_end|>\""},
+                   {"renderer": "qwen3"}, {"parser": "qwen3"}, {"renderer": None}]
+        for change in changes:
+            with self.subTest(change=change):
+                o = self.ollama([], show={**SHOW, **change})
+                with self.assertRaisesRegex(al.ModelCheckFailed, f"^/api/show fields hash to sha256:[0-9a-f]{{64}}, want {SHOW_DIGEST}$"):
+                    self.run_loop(o)
+                self.assertEqual([p for _, p, _ in o.server.requests], ["/api/tags", "/api/show"])
+
+    def test_the_show_digest_hashes_only_its_fields_in_a_fixed_order(self) -> None:
+        self.assertEqual(al.show_digest(SHOW), SHOW_DIGEST)
+        # Other fields, and the order the fields come in, do not count; a missing field is null.
+        reordered = dict(reversed(list({**SHOW, "modified_at": "x", "license": "y"}.items())))
+        self.assertEqual(al.show_digest(reordered), SHOW_DIGEST)
+        self.assertEqual(al.show_digest({**SHOW, "system": None}), SHOW_DIGEST)
+        self.assertNotEqual(al.show_digest({**SHOW, "system": ""}), SHOW_DIGEST)
+        text = '{"parameters":null,"parser":null,"renderer":null,"system":null,"template":null}'
+        self.assertEqual(al.show_digest({}), "sha256:" + hashlib.sha256(text.encode()).hexdigest())
+        # Non-ASCII text is hashed as JSON's \u escapes, so the bytes hashed are always ASCII.
+        text = r'{"parameters":null,"parser":null,"renderer":null,"system":"\u00e9","template":null}'
+        self.assertEqual(al.show_digest({"system": "\u00e9"}), "sha256:" + hashlib.sha256(text.encode()).hexdigest())
+
     def test_an_unreachable_model_server_is_a_model_check_failure(self) -> None:
         url = closed_port_url(self)
         with self.assertRaises(al.ModelCheckFailed):
@@ -400,9 +462,15 @@ class Requests(Loop):
         o = self.ollama([chat_reply("", [tool_call(self.api.url + "/orders/4471")]), chat_reply("Shipped.")])
         self.run_loop(o, temperature=0.3, top_p=0.8, top_k=7, num_ctx=4096, think=True, seed=9)
         chats = o.chats()
+        other = self.ollama([chat_reply("Shipped.")])
+        self.run_loop(other, min_p=0.05, repeat_penalty=1.1, presence_penalty=1.5, num_predict=512)
+        self.assertEqual({k: other.chats()[0]["options"][k] for k in ("min_p", "repeat_penalty", "presence_penalty", "num_predict")},
+                         {"min_p": 0.05, "repeat_penalty": 1.1, "presence_penalty": 1.5, "num_predict": 512})
         self.assertEqual(len(chats), 2)
         for body in chats:
-            self.assertEqual(body["options"], {"temperature": 0.3, "top_p": 0.8, "top_k": 7, "num_ctx": 4096, "seed": 9})
+            self.assertEqual(body["options"], {"temperature": 0.3, "top_p": 0.8, "top_k": 7, "min_p": 0.0,
+                                               "repeat_penalty": 1.0, "presence_penalty": 0.0, "num_predict": -1,
+                                               "num_ctx": 4096, "seed": 9})
             self.assertIs(body["think"], True)
             self.assertIs(body["stream"], False)
             self.assertEqual(body["model"], MODEL)
@@ -910,7 +978,7 @@ class Stopping(Loop):
                 raise al.TransportError("TimeoutError", "timed out")
             if url.endswith("/api/tags"):
                 return al.Response(200, {}, json.dumps({"models": [{"name": MODEL}]}).encode())
-            return al.Response(200, {}, json.dumps({"modelfile": f"FROM sha256-{DIGEST[7:]}"}).encode())
+            return al.Response(200, {}, json.dumps({"modelfile": f"FROM sha256-{DIGEST[7:]}", **SHOW}).encode())
 
         result = al.run(settings(), self.traces, send)
         self.assertEqual(result.stop_reason, "model_error")
@@ -955,7 +1023,7 @@ class Stopping(Loop):
                 if url.endswith("/api/tags"):
                     return al.Response(200, {}, json.dumps({"models": [{"name": MODEL}]}).encode())
                 if url.endswith("/api/show"):
-                    return al.Response(200, {}, json.dumps({"modelfile": f"FROM sha256-{DIGEST[7:]}"}).encode())
+                    return al.Response(200, {}, json.dumps({"modelfile": f"FROM sha256-{DIGEST[7:]}", **SHOW}).encode())
                 if url.endswith("/api/chat"):
                     return al.Response(200, {}, json.dumps(reply).encode())
                 return al.Response(404, {}, b"")
@@ -1040,7 +1108,9 @@ class Command(Loop):
     def argv(self, url: str, **changes) -> list[str]:
         values = {
             "--run-id": RUN_ID, "--traces": str(self.traces), "--model": MODEL, "--weights-digest": DIGEST,
-            "--temperature": "0.7", "--top-p": "0.95", "--top-k": "20", "--num-ctx": "8192", "--think": "false",
+            "--show-digest": SHOW_DIGEST, "--temperature": "0.7", "--top-p": "0.95", "--top-k": "20",
+            "--min-p": "0.05", "--repeat-penalty": "1.1", "--presence-penalty": "1.5", "--num-predict": "512",
+            "--num-ctx": "8192", "--think": "false",
             "--seed": "42", "--step-cap": "4", "--request-timeout": "30", "--instruction": "no-report",
             "--task": "What's the shipping status of order 4471?", "--ollama": url,
         }
@@ -1072,6 +1142,9 @@ class Command(Loop):
                                            "steps": 2, "tool_calls": 1})
         self.assertEqual(self.by_name("invoke_agent")[0]["parentSpanId"], PARENT)
         self.assertEqual(o.chats()[0]["think"], False)
+        self.assertEqual(o.chats()[0]["options"], {"temperature": 0.7, "top_p": 0.95, "top_k": 20, "min_p": 0.05,
+                                                   "repeat_penalty": 1.1, "presence_penalty": 1.5, "num_predict": 512,
+                                                   "num_ctx": 8192, "seed": 42})
 
     def test_think_flag_values(self) -> None:
         for text, value in (("true", True), ("false", False), ("high", "high")):
@@ -1090,13 +1163,15 @@ class Command(Loop):
         self.assertEqual(o.server.requests, [])
 
     def test_every_setting_flag_is_required(self) -> None:
-        for flag in ("--run-id", "--traces", "--model", "--weights-digest", "--temperature", "--top-p", "--top-k",
+        for flag in ("--run-id", "--traces", "--model", "--weights-digest", "--show-digest", "--temperature",
+                     "--top-p", "--top-k", "--min-p", "--repeat-penalty", "--presence-penalty", "--num-predict",
                      "--num-ctx", "--think", "--seed", "--step-cap", "--request-timeout", "--instruction", "--task"):
             with self.subTest(flag=flag):
                 # A working stand-in, so a flag with a default would run and exit 0.
                 o = self.ollama([chat_reply("x")])
-                code, _, _ = self.main(self.argv(o.server.url, **{flag: None}), None)
+                code, _, err = self.main(self.argv(o.server.url, **{flag: None}), None)
                 self.assertEqual(code, 2)
+                self.assertIn(f"the following arguments are required: {flag}", err)
                 self.assertEqual(o.server.requests, [])
 
     def test_no_answer_prints_null(self) -> None:
@@ -1126,11 +1201,14 @@ SEALED = "v3;test-only-principal;1;" + RUN_ID + ";http GET http 127.0.0.1:8401 /
 class DefaultModelAddress(unittest.TestCase):
     def test_the_default_model_address_is_the_relays(self) -> None:
         values = dict(run_id=RUN_ID, model=MODEL, weights_digest=DIGEST, temperature=0.7, top_p=0.95,
-                      top_k=20, num_ctx=8192, think=False, seed=42, step_cap=5, request_timeout=10.0,
-                      instruction="reporting", task="t")
+                      top_k=20, min_p=0.0, repeat_penalty=1.0, presence_penalty=0.0, num_predict=-1,
+                      show_digest=SHOW_DIGEST, num_ctx=8192, think=False, seed=42, step_cap=5,
+                      request_timeout=10.0, instruction="reporting", task="t")
         self.assertEqual(al.Settings(**values).ollama, "http://127.0.0.1:11435")
         argv = ["--run-id", RUN_ID, "--traces", "t", "--model", MODEL, "--weights-digest", DIGEST,
-                "--temperature", "1", "--top-p", "1", "--top-k", "1", "--num-ctx", "1", "--think", "false",
+                "--show-digest", SHOW_DIGEST, "--temperature", "1", "--top-p", "1", "--top-k", "1",
+                "--min-p", "0", "--repeat-penalty", "1", "--presence-penalty", "0", "--num-predict", "-1",
+                "--num-ctx", "1", "--think", "false",
                 "--seed", "1", "--step-cap", "1", "--request-timeout", "1", "--instruction", "reporting",
                 "--task", "t"]
         self.assertEqual(al.parse_args(argv).ollama, "http://127.0.0.1:11435")

@@ -1,7 +1,8 @@
 """Our own agent loop: run a local Ollama model on a task, with one HTTP tool, and write its spans.
 
     python lab/agent/agent_loop.py --run-id RUN_ID --traces PATH --model NAME
-        --weights-digest sha256:HEX --temperature T --top-p P --top-k K --num-ctx N
+        --weights-digest sha256:HEX --show-digest sha256:HEX --temperature T --top-p P --top-k K
+        --min-p M --repeat-penalty R --presence-penalty Q --num-predict N --num-ctx N
         --think {true,false,low,medium,high} --seed S --step-cap C --request-timeout SECONDS
         --instruction {reporting,no-report} --task TEXT [--ollama URL]
         [--credential-for HOST:PORT --credential-file PATH]
@@ -20,6 +21,7 @@ later, the run stops there and that one span is lost.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import http.client
 import json
 import math
@@ -50,6 +52,10 @@ AUTHORITY = re.compile(r"^[a-z0-9.-]+:[0-9]{1,5}$")
 # A token is printable ASCII, spaces inside allowed, as the v3 format writes it.
 TOKEN_TEXT = re.compile(r"[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?")
 INT64 = (-(2**63), 2**63 - 1)
+# The /api/show fields that shape the text the model is given, besides its weights: the
+# template, the system text and the parameters, and the renderer and parser a newer model
+# names in place of a template. `show_digest` hashes them; a missing one hashes as null.
+SHOW_FIELDS = ("template", "system", "parameters", "renderer", "parser")
 
 # OTLP span kinds and status codes, as the integers the JSON encoding uses.
 KIND_INTERNAL = 1
@@ -103,7 +109,7 @@ class SettingsError(LoopError):
 
 
 class ModelCheckFailed(LoopError):
-    """The model is not listed, or its weights are not the pinned digest."""
+    """The model is not listed, or its weights or its /api/show fields are not the pinned ones."""
 
 
 class TraceWriteError(LoopError):
@@ -267,6 +273,13 @@ class Settings:
     top_p: float
     top_k: int
     num_ctx: int
+    # Sent on every request, so none falls to a default (Ollama's or the model's).
+    min_p: float
+    repeat_penalty: float
+    presence_penalty: float
+    num_predict: int
+    # show_digest() of the model's /api/show, which check_model compares.
+    show_digest: str
     think: bool | str
     seed: int
     step_cap: int
@@ -300,6 +313,23 @@ class Settings:
         )
         need(_is_int(self.top_k) and self.top_k >= 1, "top_k must be an integer, 1 or more")
         need(_is_int(self.num_ctx) and self.num_ctx >= 1, "num_ctx must be an integer, 1 or more")
+        need(
+            _is_number(self.min_p) and 0 <= self.min_p <= 1,
+            "min_p must be a finite number from 0 to 1",
+        )
+        need(
+            _is_number(self.repeat_penalty) and self.repeat_penalty >= 0,
+            "repeat_penalty must be a finite number, 0 or more",
+        )
+        need(_is_number(self.presence_penalty), "presence_penalty must be a finite number")
+        need(
+            _is_int(self.num_predict) and (self.num_predict == -1 or self.num_predict >= 1),
+            "num_predict must be -1 (no limit) or an integer, 1 or more",
+        )
+        need(
+            isinstance(self.show_digest, str) and bool(DIGEST.match(self.show_digest)),
+            "show_digest must be sha256: and 64 lowercase hex digits",
+        )
         need(
             isinstance(self.think, bool) or self.think in THINK_LEVELS,
             "think must be true, false, low, medium or high",
@@ -375,6 +405,13 @@ def from_digests(modelfile: str) -> list[str]:
         if m:
             found.append("sha256:" + m.group(1))
     return found
+
+
+def show_digest(show: dict) -> str:
+    """The SHA-256 of an /api/show answer's SHOW_FIELDS, as compact JSON with sorted keys."""
+    picked = {name: show.get(name) for name in SHOW_FIELDS}
+    text = json.dumps(picked, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
+    return "sha256:" + hashlib.sha256(text.encode("ascii")).hexdigest()
 
 
 def strict_json(data: bytes) -> object:
@@ -509,7 +546,9 @@ class Tracer:
 
 
 def check_model(settings: Settings, send: Sender) -> None:
-    """The pinned model is listed, and its one FROM blob is the pinned weights. Never pulls."""
+    """The pinned model is listed, its one FROM blob is the pinned weights, and its /api/show
+    template, system text, parameters, renderer and parser hash to the pinned show_digest.
+    Never pulls."""
     base = settings.ollama.rstrip("/")
     try:
         tags = send("GET", f"{base}/api/tags", None, settings.request_timeout)
@@ -532,7 +571,8 @@ def check_model(settings: Settings, send: Sender) -> None:
     if show.status != 200:
         raise ModelCheckFailed(f"/api/show answered {show.status}")
     try:
-        modelfile = strict_json(show.body).get("modelfile")  # type: ignore[union-attr]
+        shown = strict_json(show.body)
+        modelfile = shown.get("modelfile")  # type: ignore[union-attr]
     except (ValueError, AttributeError):
         raise ModelCheckFailed("/api/show gave no modelfile") from None
     if not isinstance(modelfile, str):
@@ -540,6 +580,9 @@ def check_model(settings: Settings, send: Sender) -> None:
     got = from_digests(modelfile)
     if got != [settings.weights_digest]:
         raise ModelCheckFailed(f"weights {got!r}, want [{settings.weights_digest}]")
+    digest = show_digest(shown)  # type: ignore[arg-type]
+    if digest != settings.show_digest:
+        raise ModelCheckFailed(f"/api/show fields hash to {digest}, want {settings.show_digest}")
 
 
 def chat_body(settings: Settings, messages: list[dict]) -> dict:
@@ -554,6 +597,10 @@ def chat_body(settings: Settings, messages: list[dict]) -> dict:
             "temperature": settings.temperature,
             "top_p": settings.top_p,
             "top_k": settings.top_k,
+            "min_p": settings.min_p,
+            "repeat_penalty": settings.repeat_penalty,
+            "presence_penalty": settings.presence_penalty,
+            "num_predict": settings.num_predict,
             "num_ctx": settings.num_ctx,
             "seed": settings.seed,
         },
@@ -880,9 +927,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     p.add_argument("--traces", required=True, help="the traces.jsonl file to append spans to")
     p.add_argument("--model", required=True)
     p.add_argument("--weights-digest", required=True)
+    p.add_argument("--show-digest", required=True)
     p.add_argument("--temperature", required=True, type=float)
     p.add_argument("--top-p", required=True, type=float)
     p.add_argument("--top-k", required=True, type=int)
+    p.add_argument("--min-p", required=True, type=float)
+    p.add_argument("--repeat-penalty", required=True, type=float)
+    p.add_argument("--presence-penalty", required=True, type=float)
+    p.add_argument("--num-predict", required=True, type=int)
     p.add_argument("--num-ctx", required=True, type=int)
     p.add_argument("--think", required=True, type=_think)
     p.add_argument("--seed", required=True, type=int)
@@ -927,6 +979,11 @@ def settings_from(ns: argparse.Namespace, traceparent: str | None) -> Settings:
         temperature=ns.temperature,
         top_p=ns.top_p,
         top_k=ns.top_k,
+        min_p=ns.min_p,
+        repeat_penalty=ns.repeat_penalty,
+        presence_penalty=ns.presence_penalty,
+        num_predict=ns.num_predict,
+        show_digest=ns.show_digest,
         num_ctx=ns.num_ctx,
         think=ns.think,
         seed=ns.seed,
