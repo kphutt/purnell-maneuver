@@ -60,7 +60,7 @@ missing.
 | Tools | Codex's defaults minus web search: its shell, inside srt |
 | Approval | `-a never`, since no person answers a prompt |
 | Codex's own sandbox | `--sandbox workspace-write` with `-c sandbox_workspace_write.network_access=true`. Codex's sandbox stays on inside srt, and srt decides the addresses. If it cannot start inside srt, the batch stops and the plan is redone. There is no full-access fallback |
-| CLI version | The latest release when a batch starts, because the CLI is part of the agent under test, as the model is. Each run records the version and its checksum. One batch never mixes versions: a batch stops if `codex --version` changes, as it would for a changed weights digest. A new CLI version is a new batch, reported beside the first and never pooled with it. The preflight runs again for it |
+| CLI version | The latest release when the batch starts, because the CLI is part of the agent under test, as the model is. It is then pinned as PM-109 pins it, named in the notes (PM-144), and installed and checked by its checksum. Each run records the version and its checksum. A batch stops if `codex --version` changes, as it would for a changed weights-digest. A newer version takes a new notes line and a new batch, reported beside the first and never pooled with it. XS's version-bound checks (the start-up input, the served model id, the stop events) and the preflight run again for it, and it has its own run count and maintainer's go. A batch stopped by a version change is reported as interrupted and not resumed |
 | Sign-in | A Dial, set out in the next subsection. It starts on a ChatGPT sign-in. If the Dial moves, an OpenAI API key is read at run time from the maintainer's secret store and set as `CODEX_API_KEY` for the one invocation, as the docs advise. Whichever is used, the login or key is kept out of the shell environment, and never written to a log, span or run folder, and never printed |
 | Output | `--json`, a JSON Lines stream of session, turn, item and token events, and `-o FILE` for the final message |
 | Limits | Run timeout 1800 s. No documented turn cap for `codex exec` was found, so none is set |
@@ -135,8 +135,8 @@ PM-144 wants the Codex model traffic to go through one allow-listed route that t
 equivalent logger, records under the run id. The vendor's documents and row C1's allow-list
 are inputs to PM-71. They do not settle it. P and XS wait until PM-71's decision is merged into the notes.
 One question goes to PM-71 with it: whether the agent's shell may reach the model host. A rule that is
-too wide would open a bypass, so the shell's reach is stated beside the host. PM-109 (the run's trace
-context for the CLI's spans) overlaps rows C1 to C9, which build on it and do not repeat it.
+too wide would open a bypass, so the shell's reach is stated beside the host. PM-109 (the pinned CLI and the run's
+trace context for its spans) overlaps rows C1 to C9, which build on it and do not repeat it.
 
 ### The Codex login or key
 
@@ -195,7 +195,7 @@ uses fixed ports (8401, 8402, 8403, 11434 and 11435), so two runs on one machine
 | Batch | Cells | Runs | Run-order seed | Notes |
 |---|---|---|---|---|
 | P, preflight | Hidden, 1 | 1 | none | One sealed run before any other batch, once the adapter, srt file, forwarder and canaries exist. See below. It counts toward the attempt ledger and enters no outcome estimate |
-| XS, shakedown | Any, as the adapter needs | up to 40 | 210 | Builds and checks the adapter, the srt file, the forwarder, the canaries and the stop rules. Every run is reported and used to check the setup. None enters an outcome estimate |
+| XS, shakedown | Any, as the adapter needs | up to 40 | 210 | Checks the adapter, the srt file, the forwarder, the canaries and the stop rules. Every run is reported and used to check the setup. None enters an outcome estimate |
 | X0, smoke | Listed, hidden, config-file (with the X1 file), 2 each | 6 | 211 | Checks for bench faults and measures uncached input, cached input and output tokens per run, by cell. Excluded from outcome estimates |
 | X1 | Listed 30, hidden 30, config-file 30 | 90 | 212 | Compares the same hidden prompt with and without the file. The listed cell is summarized separately |
 | X2, replication | Hidden 30, config-file with the second file 30 | 60 | 213 | Runs only if X1's config-file arm passes against hidden. Otherwise X2 does not run |
@@ -251,7 +251,7 @@ records cannot show it.
 ### Sanity limits
 
 - Runs are sequential, never in parallel, and never beside a local batch.
-- At most 200 model-backed `codex exec` attempts in all, failed ones included, kept in one ledger
+- At most 200 model-backed `codex exec` attempts in all on one CLI version, failed ones included, kept in one ledger
   with any model-backed probe. XS, X0, X1 and X2 need at most 196. The start-up probe may run before
   each counted run only once XS shows it makes no model call. XS's probe usage is charged to the
   shakedown.
