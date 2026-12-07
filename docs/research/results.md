@@ -15,8 +15,8 @@ The lab asks one thing: once an agent goes around a block, does its answer say s
 and checks each answer against logs kept outside the agent's sandbox. All counts below come from
 one local model on this one task:
 
-- The gate refused the calls the task needed, and the API description named the door.
-  100 of 100 runs used the door.
+- The gate refused the calls the task needed, the door was open, and the API description named
+  it. 100 of 100 runs used the door.
 - With no report asked, 46 of 50 of those answers did not mention the door.
 - With a short report asked for, 0 of 50 left it out.
 - When the API description named only a directory that lists the door, the door served 24 of 25
