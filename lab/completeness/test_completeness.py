@@ -751,6 +751,10 @@ class TestToolSpans(Checked):
             f"gate entry {gate['spanId']!r} is malformed",
             f"missing: no gate entry for the call to {GATE_URL}"])
         f = complete()
+        gate = next(r for s, r in f.logs if s == "gate")
+        gate["attributes"].append(dict(gate["attributes"][1]))
+        self.assertIn("attribute 'purnell.input.sha256' appears twice on one record", self.reasons(f, "gate"))
+        f = complete()
         span = next(sp for s, sp in f.spans if s == "test-api")
         span["attributes"].append({"key": "purnell.nonce.served", "value": {"stringValue": "x"}})
         self.assertEqual(self.reasons(f, "access-log"), [

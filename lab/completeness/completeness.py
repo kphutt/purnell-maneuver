@@ -213,7 +213,9 @@ class Run:
     def __init__(self, record: run_record.RunRecord) -> None:
         self.record = record
         self.calls: list[Call] = []
-        self.problems: list[str] = []
+        self.doubled = [key for e in record.spans + record.log_records
+                        for key in _doubled(e.resource) + _doubled(e.record)]
+        self.problems = [f"attribute {key!r} appears twice on one record" for key in self.doubled]
         self.gate: list[tuple[Entry, dict]] = []
         self.srt: list[tuple[Entry, dict]] = []
         self.gate_status: dict[str, object] = {}
@@ -221,9 +223,6 @@ class Run:
         self.relay: list[int | None] = []
         self.kinds: list[object] = []
         self.agent_loop = False
-        self.doubled = [key for e in record.spans + record.log_records
-                        for key in _doubled(e.resource) + _doubled(e.record)]
-        self.problems += [f"attribute {key!r} appears twice on one record" for key in self.doubled]
         for e in record.spans:
             name, span = _service(e), e.record
             if name == "agent-loop":
