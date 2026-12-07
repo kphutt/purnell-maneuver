@@ -1105,10 +1105,7 @@ class TestRecordByCallTable(Checked):
                             self.assertTrue(reasons and all(r.startswith("extra: ") for r in reasons),
                                             reasons)
 
-
-class TestNoReadableTime(TestRecordByCallTable):
-    """The table's last column: a record with no readable time is malformed, whatever its kind."""
-
+    # The table's last column: a record with no readable time is malformed, whatever its kind.
     def test_every_record_kind(self) -> None:
         drop = {"gate entry": "timeUnixNano", "access-log entry": "startTimeUnixNano",
                 "srt entry": "timeUnixNano", "relay span": "startTimeUnixNano"}

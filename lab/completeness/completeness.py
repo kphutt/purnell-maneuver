@@ -572,7 +572,8 @@ def check(record: run_record.RunRecord,
 
 def check_folder(folder: Path,
                  holds: Callable[[str, str], bool | None] = git_holds) -> dict[str, Result]:
-    """The four checks on one run folder; a folder the reader refuses fails all four."""
+    """The four checks on one run folder; a folder the reader refuses or cannot read fails all
+    four."""
     try:
         record = run_record.load(folder)
     except run_record.Refused as err:

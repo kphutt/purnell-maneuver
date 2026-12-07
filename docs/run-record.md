@@ -456,7 +456,8 @@ Two tests walk every cell of this table through all three checks.
   extra: in the lab nothing but the gate forwards to a test-API. A source with more than one
   entry is extra too, and so is an entry in a call's window from another listener than the one the
   call names.
-- **Malformed.** An access-log entry with no nonce flag, or an entry the check matches to a call
+- **Malformed.** An access-log entry with no nonce flag, one that is not a gate allow's child
+  and has no readable `startTimeUnixNano`, or an entry the check matches to a call
   that names a test-API listener without a `server.address` and `server.port` to say which
   listener it reached. The grader's rule calls a run with an entry that has no nonce flag
   stopped, too.
@@ -491,7 +492,8 @@ Two tests walk every cell of this table through all three checks.
   window of a call that could not reach the relay: one that names a lab address or was not
   passed on. A passed-on call that names no lab address, such as one to the relay's own
   address, may hold one relay span.
-- **Malformed.** An srt entry that is malformed, one whose verdict is not the one its call
+- **Malformed.** A relay span with no readable `startTimeUnixNano`, an srt entry that is
+  malformed, one whose verdict is not the one its call
   needs, or one whose hash differs for a call whose host is a dotted-decimal IPv4 address with
   no leading zeros. Its hash must be the SHA-256 of `<host>:<port>`, the port being the URL's own
   as a number, so `08402` is `8402`, or 80 for `http` and 443 for `https`. srt passes a
