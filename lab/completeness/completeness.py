@@ -399,7 +399,11 @@ def check_access_log(run: Run) -> tuple[list[str], list[str]]:
         if isinstance(parent, str) and parent in allows:
             children[parent] += 1
             continue
-        call = run.call_at(_int(span.get("startTimeUnixNano")))
+        start = _int(span.get("startTimeUnixNano"))
+        if start is None:
+            reasons.append(f"malformed: access-log entry {span.get('spanId')!r} has no start time")
+            continue
+        call = run.call_at(start)
         if call is None or not call.passed_on or call.names(GATE):
             reasons.append(f"extra: access-log entry {span.get('spanId')!r} has no source")
             continue
@@ -489,7 +493,9 @@ def check_srt(run: Run) -> tuple[list[str], list[str]]:
     in_window: dict[int, int] = defaultdict(int)
     for time in run.relay:
         call = run.call_at(time)
-        if call is None:
+        if time is None:
+            reasons.append("malformed: a relay span has no start time")
+        elif call is None:
             relayed += 1
         elif call.passed_on and not call.names_lab():
             # A tool call to the relay's own address: its one relay span is the call's.

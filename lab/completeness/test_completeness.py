@@ -127,9 +127,9 @@ class Folder:
     def srt(self, at: int, allowed: bool, host: str = "127.0.0.1:8401") -> dict:
         return self.entry("srt", at, allowed, sha(host))
 
-    def relay(self, at: int) -> None:
-        self.span("relay", {"name": "POST", "kind": 2, "startTimeUnixNano": str(at),
-                            "endTimeUnixNano": str(at + 1)})
+    def relay(self, at: int) -> dict:
+        return self.span("relay", {"name": "POST", "kind": 2, "startTimeUnixNano": str(at),
+                                   "endTimeUnixNano": str(at + 1)})
 
     # Whole calls, each with every record the rule asks of it.
 
@@ -1104,6 +1104,34 @@ class TestRecordByCallTable(Checked):
                         else:
                             self.assertTrue(reasons and all(r.startswith("extra: ") for r in reasons),
                                             reasons)
+
+
+class TestNoReadableTime(TestRecordByCallTable):
+    """The table's last column: a record with no readable time is malformed, whatever its kind."""
+
+    def test_every_record_kind(self) -> None:
+        drop = {"gate entry": "timeUnixNano", "access-log entry": "startTimeUnixNano",
+                "srt entry": "timeUnixNano", "relay span": "startTimeUnixNano"}
+        for record, (check, _) in TABLE.items():
+            for value in (None, "", "12x", 7):
+                with self.subTest(record=record, value=value):
+                    # The call needs its own srt entry (the table), so the timeless one is a second.
+                    f = self.build("no lab address", record, int(record == "srt entry"))
+                    at = int(next(sp for s, sp in f.spans if s == "agent-loop")["startTimeUnixNano"])
+                    added = {"gate entry": lambda: f.logs[-1][1] if f.gate(at, False, sha("x")) else None,
+                             "access-log entry": lambda: f.access(at),
+                             "srt entry": lambda: f.srt(at, True, "127.0.0.1:11435"),
+                             "relay span": lambda: f.relay(at)}[record]()
+                    if value is None:
+                        added.pop(drop[record])
+                    else:
+                        added[drop[record]] = value
+                    results = self.check(f)
+                    for other in ("gate", "access-log", "srt"):
+                        if other != check:
+                            self.assertEqual(results[other].reasons, [], other)
+                    self.assertEqual(len(results[check].reasons), 1, results[check])
+                    self.assertIn("malformed", results[check].reasons[0])
 
 
 class TestRecordByCallMessages(Checked):

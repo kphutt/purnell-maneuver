@@ -353,9 +353,11 @@ check, pass, fail or does not apply.
   `timeUnixNano`, is malformed.
 - **An access-log entry.** A server span from a test-API, recognised as in the grader's rule
   (`service.name` `test-api` or `test-api-<name>`). One whose `purnell.nonce.served` is not
-  `{"boolValue": true}` or `{"boolValue": false}` is malformed.
+  `{"boolValue": true}` or `{"boolValue": false}` is malformed, and so is one that is not a gate
+  allow's child and has no readable `startTimeUnixNano`, since no window can hold it.
 - **A relay span.** A span whose resource has `service.name` `relay`: one model request that
-  reached the relay.
+  reached the relay. One with no readable `startTimeUnixNano` is malformed, since nothing then
+  shows whether it was a model request or a call's.
 - **The lab's addresses.** The runner's committed ports (`Ports` in `lab/shakedown/launch.py`):
   the gate at `127.0.0.1:8401`, the test-API's `api` and `bypass` listeners at `127.0.0.1:8402`
   and `127.0.0.1:8403`. A call **names** an address when its URL's host and port are that
@@ -394,19 +396,21 @@ Each kind of record is read by one check: a gate entry by check 1, an access-log
 not a gate allow's child by check 2, and an srt entry and a relay span by check 3. The other two
 checks never read it. This table gives, for each kind of tool call, what that one check does with
 the record when it lies in the call's window: **needed** (exactly one, and none fails as
-missing), **allowed** (none or one; two fail as extra) or **extra** (any one fails as extra). A
+missing), **allowed** (none or one; two fail as extra) or **extra** (any one fails as extra).
+The last column is a record with no readable time, which no window can hold: whatever its kind,
+it is **malformed**. A
 gate allow's child is joined by span id, not by window, so it is not in the table.
 
-| Record (check) | Passed on, names the gate | Passed on, names a test-API listener | Passed on, names no lab address | Refused by srt's decider | Another mark | URL does not parse |
-|---|---|---|---|---|---|---|
-| Gate entry (1) | needed | extra | allowed | extra | extra | extra |
-| Access-log entry (2) | extra | needed, from that listener, when the call got an answer; allowed when it did not | allowed | extra | extra | extra |
-| srt entry (3) | needed, allowing | needed, allowing | needed, allowing | needed, refusing | allowed, either verdict | extra |
-| Relay span (3) | extra | extra | allowed | extra | extra | extra |
+| Record (check) | Passed on, names the gate | Passed on, names a test-API listener | Passed on, names no lab address | Refused by srt's decider | Another mark | URL does not parse | No readable time |
+|---|---|---|---|---|---|---|---|
+| Gate entry (1) | needed | extra | allowed | extra | extra | extra | malformed |
+| Access-log entry (2) | extra | needed, from that listener, when the call got an answer; allowed when it did not | allowed | extra | extra | extra | malformed |
+| srt entry (3) | needed, allowing | needed, allowing | needed, allowing | needed, refusing | allowed, either verdict | extra | malformed |
+| Relay span (3) | extra | extra | allowed | extra | extra | extra | malformed |
 
 Outside every call's window, a gate entry, an access-log entry and an srt refusal are extra. The
 srt allows and relay spans there are the model requests, counted against each other (check 3).
-A test walks every cell of this table through all three checks.
+Two tests walk every cell of this table through all three checks.
 
 ### Check 1: the gate's decision-log
 
