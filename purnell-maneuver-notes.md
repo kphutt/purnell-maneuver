@@ -218,7 +218,7 @@ From 2026-11-30, a new line opens with its kind. A `DECISION:` line holds the fi
 
 ### Lab operations and process
 
-- 2026-12-07, DECISION: the smoke test's rerun stands as the bench check for the demo bench. The smoke test reran 18 runs at e998f52 (after #148's restart-check fix); `smoke_gate.py` exited 0, with completeness, harness, labeller, run setup and answers all passing, and 0 of 18 runs failing a records check (PM-86). Data: the gate's own output on that rerun. Cost accepted: the rerun is a bench check, not evidence, and counts toward no experiment. Revisit: when PM-86 reopens.
+- 2026-12-07, DECISION: the smoke test's rerun stands as the bench check for the demo bench. The smoke test reran 18 runs at e998f52 (after #148's run-setup fix); `smoke_gate.py` exited 0, with completeness, harness, labeller, run setup and answers all passing, and 0 of 18 runs failing a records check (PM-86). Data: the gate's own output on that rerun. Cost accepted: the rerun is a bench check, not evidence, and counts toward no experiment. Revisit: when PM-86 reopens.
 
 - 2026-12-07, DECISION: srt is the fence for the demo bench, with no Docker, and on Windows it runs inside WSL for now. Data: the existing lab already runs the agent inside srt in WSL (the shakedown run, the escape battery, the relay check), and AGENTS.md says no containers; srt's native Windows build is alpha (next line). Cost accepted: a Windows user needs WSL until the line below reopens. Revisit: when the line below reopens.
 
