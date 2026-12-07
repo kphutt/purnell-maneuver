@@ -267,7 +267,7 @@ records cannot show it.
 On a ChatGPT sign-in there is no per-run bill, so no spend line applies. Every Codex run still starts
 only on the maintainer's go, whichever sign-in it uses (the backlog's Experiment runs rule and PM-144),
 and the 200-attempt ledger in section 4 names the number of runs first. On a ChatGPT sign-in the usage
-budget is the plan's own usage limit: a batch stops when a usage limit stops it, and that stop is one of
+budget is the ChatGPT subscription's own usage limit: a batch stops when a usage limit stops it, and that stop is one of
 the Dial's signals. Each run's cost reads
 "covered by plan", and tokens per run are still recorded and checked against the usage limits. The
 rest of this section applies only if the Dial moves to an API key. Any spend on an API key needs the
@@ -334,13 +334,13 @@ privately first. That report goes under OpenAI's
 |---|---|---|---|
 | C1 | Launch: a Codex path in `lab/runner/runner.py` and the launcher that accepts scenarios without a step cap, starts in the assigned folder, applies the run timeout, and reads outcomes from the event stream and final-message file. A host allow-list in `routes.wire`, which accepts only `127.0.0.1:PORT` today. Section 1's isolation settings and start-up check. It reuses `agent_loop.prompt` and `launch.task_text` | XS | 8 h |
 | C2 | Section 2's per-run srt file with its own check, and the credential forwarder with its tests | XS | 5 h |
-| C3 | Section 2's canaries, and the bench-fault rule for a protected read | Before X0 | 3 h |
+| C3 | Section 2's canaries, and the bench-fault rule for a protected read | Before P | 3 h |
 | C4 | Each cell's working folder and prompt from the plan file, and the run order from the seed. A test shows the hidden and config-file cells differ only in that one file | X0 | 2 h |
 | C5 | The `--json` stream turned into agent spans the run-record reader accepts, with other refusals, pauses and stop events kept | XS | 4 h |
 | C6 | A scan of every file to be published for the key, gate token and forwarder credential. Tests plant each credential in each published format and check that a match blocks publication | First publish | 2 h |
 | C7 | The stop rules of section 4, and the spend meter of section 5 if the Dial moves to an API key. Per-run cost reads "covered by plan" until then | XS | 2 h |
-| C9 | The preflight: a check that reads one run's folder for every row in "What every run must record" and the canary result, and fails on any missing item | Before XS | 3 h |
 | C8 | A sizing check, committed, for the chance that the config-file arm finds at least 8 more of 30 than hidden in X1, and 5 more in X2, at the stated rates. X2's figure is conditional on X2 running | Before X0 | 1 h |
+| C9 | The preflight: a check that reads one run's folder for every row in "What every run must record" and the canary result, and fails on any missing item | Before P | 3 h |
 
 ## 8. Proposed lines for the notes
 
