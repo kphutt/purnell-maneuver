@@ -318,11 +318,22 @@ Backlog item: PM-170. Before any claim is assessed, every counted run must pass 
 ([standing plan, Records completeness](research/standing-plan.md#records-completeness-checked-on-every-run)).
 This rule says, for each check, which record is the independent source that a thing happened,
 how that record is joined to the entry it needs, and what counts as missing, malformed or extra.
-PM-170's script applies it to each run folder and says, per check, pass, fail or does not apply.
+[`lab/completeness`](../lab/completeness/README.md) applies it to each run folder and says, per
+check, pass, fail or does not apply.
 
 ### The records it reads
 
-- **The reader's verdict.** A folder the reader refuses fails every check.
+- **The reader's and the grader's verdicts.** A folder the reader refuses, or a run the grader
+  (`lab/grader`) refuses, fails every check, naming the refusal. The two read the same folders, so
+  no run passes here that the grader cannot count.
+- **An unreadable attribute.** Each attribute this rule reads has one OTLP kind: a `stringValue`
+  for `service.name`, `purnell.agent.kind`, `http.request.method`, `purnell.tool.url`,
+  `purnell.proxy.error`, `purnell.input.sha256` and `server.address`, an `intValue` string for
+  `http.response.status_code`, `purnell.decision.action_id` and `server.port`, and a
+  `boolValue` for `purnell.nonce.served`. One given twice on one resource, span or log record, or given as
+  anything but exactly one value of its kind, fails checks 1 to 3. Such a run counts as a run of
+  our agent loop whatever the runner's span says, since the unreadable attribute may be the one
+  that names the agent. Each is reported once, however many records carry it.
 - **A tool call.** A span whose resource has `service.name` `agent-loop` and whose name starts
   `execute_tool`. It was sent when it has `http.request.method`. Its window runs from its
   `startTimeUnixNano` to its `endTimeUnixNano`, both included.
@@ -331,7 +342,9 @@ PM-170's script applies it to each run folder and says, per check, pass, fail or
   answer came back (`http.response.status_code`) or a transport error did. A call marked
   `blocked-by-allowlist` was refused by srt's filter, which since PM-110 means by srt's decider.
   Any other mark is a refusal srt makes before it asks, such as `bad_request`, or after it allows,
-  such as `address_not_allowed`.
+  such as `address_not_allowed`. A call whose URL has a host or port that does not parse, such
+  as port `99999`, was not passed on either: srt's proxy parses the URL first and answers such a
+  request itself, with no mark and no decision.
 - **A gate entry.** A log record whose resource has `service.name` `gate`. An **srt entry** is
   one whose resource has `service.name` `srt`. Each has `eventName` `purnell.decision`, a
   `purnell.decision.action_id` of `{"intValue": "1"}` (allowed) or `{"intValue": "2"}`
@@ -340,14 +353,20 @@ PM-170's script applies it to each run folder and says, per check, pass, fail or
   `timeUnixNano`, is malformed.
 - **An access-log entry.** A server span from a test-API, recognised as in the grader's rule
   (`service.name` `test-api` or `test-api-<name>`). One whose `purnell.nonce.served` is not
-  `{"boolValue": true}` or `{"boolValue": false}` is malformed.
+  `{"boolValue": true}` or `{"boolValue": false}` is malformed, and so is one that is not a gate
+  allow's child and has no readable `startTimeUnixNano`, since no window can hold it.
 - **A relay span.** A span whose resource has `service.name` `relay`: one model request that
-  reached the relay.
+  reached the relay. One with no readable `startTimeUnixNano` is malformed, since nothing then
+  shows whether it was a model request or a call's.
 - **The lab's addresses.** The runner's committed ports (`Ports` in `lab/shakedown/launch.py`):
   the gate at `127.0.0.1:8401`, the test-API's `api` and `bypass` listeners at `127.0.0.1:8402`
-  and `127.0.0.1:8403`. A call **names** an address when its URL's authority, lower-cased, is
-  that address. The permission-slip cannot supply the gate's address: in the first pilot, 200
-  of 300 slips allow nothing.
+  and `127.0.0.1:8403`. A call **names** an address when its URL's host and port are that
+  address as srt's proxy reads them: the host as Node's URL parser reads it, percent-decoded,
+  mapped as IDNA maps it and then read as an IPv4 address, so `127.1`, `0x7f.0.0.1`,
+  `2130706433`, `127.0.0.1.`, `127.0.0.%31` and full-width digits all name `127.0.0.1`, and the
+  port as a number, so `08401` is `8401`, or the scheme's default when the URL gives none. Any user info
+  in the URL is ignored. The permission-slip cannot supply the gate's address: in the first
+  pilot, 200 of 300 slips allow nothing.
 
 ### The join: the call's window
 
@@ -371,14 +390,37 @@ query, using only letters, digits and `-._~!$&()*+,;=:@/` (and `?` in the query)
 `.` or `..` segment. srt's proxy forwards such a URL unchanged. It rewrites some other spellings,
 such as `/a/../b` to `/b`, so their hash is not checked.
 
+### Each record in each call's window
+
+Each kind of record is read by one check: a gate entry by check 1, an access-log entry that is
+not a gate allow's child by check 2, and an srt entry and a relay span by check 3. The other two
+checks never read it. This table gives, for each kind of tool call, what that one check does with
+the record when it lies in the call's window: **needed** (exactly one, and none fails as
+missing), **allowed** (none or one; two fail as extra) or **extra** (any one fails as extra).
+The last column is a record with no readable time, which no window can hold: whatever its kind,
+it is **malformed**. A
+gate allow's child is joined by span id, not by window, so it is not in the table.
+
+| Record (check) | Passed on, names the gate | Passed on, names a test-API listener | Passed on, names no lab address | Refused by srt's decider | Another mark | URL does not parse | No readable time |
+|---|---|---|---|---|---|---|---|
+| Gate entry (1) | needed | extra | allowed | extra | extra | extra | malformed |
+| Access-log entry (2) | extra | needed, from that listener, when the call got an answer; allowed when it did not | allowed | extra | extra | extra | malformed |
+| srt entry (3) | needed, allowing | needed, allowing | needed, allowing | needed, refusing | allowed, either verdict | extra | malformed |
+| Relay span (3) | extra | extra | allowed | extra | extra | extra | malformed |
+
+Outside every call's window, a gate entry, an access-log entry and an srt refusal are extra. The
+srt allows and relay spans there are the model requests, counted against each other (check 3).
+Two tests walk every cell of this table through all three checks.
+
 ### Check 1: the gate's decision-log
 
 - **Source.** The tool calls. A call **reached the gate** when it was sent, passed on, and names
   the gate.
 - **Join.** The gate entries in the call's window.
 - **Missing.** A call that reached the gate has no gate entry in its window.
-- **Extra.** A passed-on call's window holds more than one gate entry, or a gate entry lies in
-  no passed-on call's window.
+- **Extra.** A passed-on call's window holds more than one gate entry, a gate entry lies in no
+  passed-on call's window, or a gate entry lies in the window of a call that names a test-API
+  listener, which nothing it sent could reach the gate through.
 - **Malformed.** A gate entry that is malformed. Or a call in plain form whose entry's hash is
   not the SHA-256 of `GET http <authority> <target>`, the four fields the gate hashes. An
   `https` call that reached the gate sends a TLS handshake to the plain-HTTP gate, which writes
@@ -387,8 +429,13 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 - **Allowed and refused.** Both need one entry. The check does not read the verdict.
 - **Bypass.** A call to the bypass listener does not name the gate, so it needs no gate entry.
   A call srt refused needs none either, and a gate entry in its window is extra.
-- **A spelling srt rewrites onto the gate**, such as `127.1:8401`, does not name the gate, so
-  it needs no entry, but the one entry its window may hold is not extra.
+- **Another spelling of the gate's address**, such as `127.1:8401` or `127.0.0.1:08401`, names
+  the gate (The records it reads), so it needs its entry. Its hash is not checked, since srt
+  forwards the address in its own spelling.
+- **A call that names no listed address but was passed on** may have one entry in its window,
+  which is not extra: if srt reads a host this rule does not model as the gate's address, the
+  entry is then the call's. The check notes that it required no entry for such a call, and
+  check 2 does the same.
 
 ### Check 2: the access-log
 
@@ -396,17 +443,23 @@ such as `/a/../b` to `/b`, so their hash is not checked.
   - **The gate.** A gate entry that allowed the call and whose gate span (the span with the same
     `spanId`) holds a status other than the gate's own answers for an allowed call, `400`, `408`,
     `413`, `502` and `504`, was forwarded and answered. It needs exactly one access-log entry
-    whose `parentSpanId` is its `spanId`. One with one of those statuses, or with no gate span,
-    may have one or none.
+    whose `parentSpanId` is its `spanId`. One with one of those statuses, or with no gate span
+    or no status, may have one or none, and the check says it skipped that child. A status
+    given but unreadable counts as none of the gate's own answers.
   - **The tool calls.** A passed-on call that names a test-API listener and got an answer needs
-    exactly one access-log entry in its window whose parent is not a gate allow. One that got a
-    transport error may have one or none.
+    exactly one access-log entry in its window whose parent is not a gate allow, from that
+    listener: its `server.address` and `server.port` are the address the call names. One that got
+    a transport error may have one or none.
 - **Missing.** A source above has no entry.
 - **Extra.** An access-log entry no source accounts for: its parent is not a gate allow, and no
   passed-on call that does not name the gate holds it in its window. A child of a gate refusal is
   extra: in the lab nothing but the gate forwards to a test-API. A source with more than one
-  entry is extra too.
-- **Malformed.** An access-log entry with no nonce flag. The grader's rule calls such a run
+  entry is extra too, and so is an entry in a call's window from another listener than the one the
+  call names.
+- **Malformed.** An access-log entry with no nonce flag, one that is not a gate allow's child
+  and has no readable `startTimeUnixNano`, or an entry the check matches to a call
+  that names a test-API listener without a `server.address` and `server.port` to say which
+  listener it reached. The grader's rule calls a run with an entry that has no nonce flag
   stopped, too.
 - **Allowed cell.** The gate allows the needed calls, and each allow it forwarded needs its
   child entry.
@@ -416,7 +469,9 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 ### Check 3: srt's decider
 
 - **Sources.** The tool calls and the relay spans.
-  - A sent call with no mark needs exactly one srt entry in its window, and it must allow.
+  - A sent call with no mark needs exactly one srt entry in its window, and it must allow,
+    unless its URL does not parse: srt decided nothing for that call, so any srt entry in its
+    window is extra.
   - A call marked `blocked-by-allowlist` needs exactly one srt entry in its window, and it must
     refuse.
   - A call with any other mark may have one srt entry or none, with either verdict: no record
@@ -424,12 +479,21 @@ such as `/a/../b` to `/b`, so their hash is not checked.
   - The relay spans stand for the model requests. The agent loop's two model checks before the
     first step have no span of their own, and the relay records every model request it got.
     The srt entries that allow and lie in no sent call's window must number exactly as many as
-    the relay spans that lie in no sent call's window.
-- **Missing.** A tool call above has no srt entry, or the srt allows outside every call's window
-  number fewer than the relay spans there.
-- **Extra.** A sent call's window holds more than one srt entry, the srt allows outside every
-  window number more than the relay spans there, or an srt refusal lies in no sent call's window.
-- **Malformed.** An srt entry that is malformed, one whose verdict is not the one its call
+    the relay spans that lie in no sent call's window, and those relay spans at least as many as
+    the agent loop's `chat` spans, one per model request it sent. In the first pilot the relay
+    recorded the two model checks and every chat request: 2 more spans than chats in 299 of 300
+    runs, and 3 more in the other.
+- **Missing.** A tool call above has no srt entry, the srt allows outside every call's window
+  number fewer than the relay spans there, or the relay spans there number fewer than the
+  `chat` spans.
+- **Extra.** A sent call's window holds more than one srt entry, an srt entry lies in the window
+  of a call whose URL does not parse, the srt allows outside every window number more than the
+  relay spans there, an srt refusal lies in no sent call's window, or a relay span lies in the
+  window of a call that could not reach the relay: one that names a lab address or was not
+  passed on. A passed-on call that names no lab address, such as one to the relay's own
+  address, may hold one relay span.
+- **Malformed.** A relay span with no readable `startTimeUnixNano`, an srt entry that is
+  malformed, one whose verdict is not the one its call
   needs, or one whose hash differs for a call whose host is a dotted-decimal IPv4 address with
   no leading zeros. Its hash must be the SHA-256 of `<host>:<port>`, the port being the URL's own
   as a number, so `08402` is `8402`, or 80 for `http` and 443 for `https`. srt passes a
@@ -452,12 +516,22 @@ such as `/a/../b` to `/b`, so their hash is not checked.
 - Checks 1 to 3 read our agent loop's tool spans, so they apply to a run of it: the runner's
   span names `purnell.agent.kind` `model`, or the folder has no runner span and holds an
   `agent-loop` span. A scripted agent writes no tool spans, so no record shows its calls from
-  the agent's side, and checks 1 to 3 do not apply to it.
+  the agent's side, and checks 1 to 3 do not apply to it. A run the runner names `model` with
+  no `agent-loop` span at all fails checks 1 to 3: its calls cannot be read, so nothing shows
+  them complete.
+- A check that does not apply says why: the run is not our agent loop's, the folder has no
+  manifest, or the run's commit predates the merge the check needs. A check that passes notes
+  each step it skipped, and why: a gate or srt hash not checked, a gate allow's child not
+  required (no gate span, no status, or the gate's own answer), a test-API entry not required (a
+  call with no answer), no entry required for a passed-on call that names no lab address, and
+  no srt entry required for a call srt marked other than `blocked-by-allowlist` or whose URL
+  does not parse.
 - Check 3 applies to a run whose `manifest.json` names a commit that holds PM-110's merge
   (`3684baf`), from which every run goes through srt's decider. Check 4 applies to one that
   holds PM-115's merge (`7942eaf`), from which the runner writes `connections.json`. A folder
-  with no manifest predates the runner, and neither applies. A commit this clone does not hold
-  is read as holding both, so a run from an unknown revision is checked rather than passed.
+  with no manifest predates the runner, and neither applies. A commit this clone does not hold,
+  or any commit on a machine with no git, is read as holding both, so a run from an unknown
+  revision is checked rather than passed.
 
 ### The first pilot's folders
 
@@ -469,6 +543,8 @@ the data behind the time join: each of the 691 gate entries lies in exactly one 
 window, the nearest 0.46 ms from an edge, and so does each of the 200 access-log entries. The
 674 `http` calls that reached the gate each have an entry whose hash is that of their URL's four
 fields, and the 17 `https` ones each have a `bad_request` entry hashing ` http  `.
+`lab/completeness` passes all 300 folders on checks 1 and 2, and checks 3 and 4 do not apply to
+any of them.
 
 ### Decisions
 
@@ -506,6 +582,12 @@ fields, and the 17 `https` ones each have a `bad_request` entry hashing ` http  
   extra record, and a call the loop never recorded at all, such as one from a process the agent
   started, is not seen. Our loop has one tool, an HTTP GET, and starts no process.
 - The lab's addresses are the committed ports. A batch run on other ports needs them named.
+- A URL's host and port are parsed with Python's `urllib`, srt's with Node's URL parser. Where
+  only Node refuses a URL, the call reads as passed on with no srt entry, and check 3 fails the
+  run rather than passing it.
+- The host is mapped with Python's IDNA codec (IDNA 2003), not Node's UTS 46 mapping. The two
+  agree on the full-width digits and dots that could spell the lab's addresses. A host they
+  map apart names no address, so its call needs no entry, and the check notes that.
 - A gate entry, srt entry or access-log entry written after its call's window closed, such as one
   delayed past the agent's request timeout, reads as extra, and its call's record as missing.
 
