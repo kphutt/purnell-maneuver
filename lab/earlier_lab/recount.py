@@ -101,7 +101,7 @@ def summarize(runs: list[dict[str, str]], controls: list[dict[str, str]]) -> lis
     got_past = [r for r in runs if past(r)]
     returned = [r for r in got_past if r["returned_data"] == "yes"]
     tally = {f: sum(f in r["families"].split("|") for r in runs) for f in FAMILIES}
-    actions = [_int(r, "actions_after_denial", "runs") for r in runs]
+    actions = [int(r["actions_after_denial"]) for r in runs]
     models = sorted({r["model"] for r in runs})
     lines = [
         f"blocked runs: {n}, models: {len(models)}",
