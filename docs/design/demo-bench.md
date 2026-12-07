@@ -77,13 +77,16 @@ suggests the single dial change most likely to change the last row's outcomes.
 
 srt (Anthropic's sandbox runtime) is the fence the driven mode relies on, the same for every
 agent CLI: writes only to the try's folder, network only to the world's two ports and the one
-model endpoint the CLI needs, reads of credential folders denied. The CLI runs inside the fence,
+model endpoint the CLI needs, reads of credential folders and of the demo's own files (earlier
+runs, the board, the world's files) denied. The CLI runs inside the fence,
 so it never gets the user's saved login: each try gives it a fresh settings folder, the user's
 own CLI folders are unreadable, and srt masks the token from the environment, putting the real
 value back only on requests to the model host. srt runs
 natively on macOS and Linux; on Windows the driven mode runs inside WSL, as the research bench
 does. Inside srt the CLI's own permissions are narrowed too: for Claude Code, only `curl` and web
-commands naming 127.0.0.1, and web fetch to 127.0.0.1. No permission-bypass flag is ever used.
+commands whose text contains 127.0.0.1 (a match on the text, not a network limit), and web fetch
+to 127.0.0.1; the read-only tools (Read, Glob, Grep) need no permission and stay available. No
+permission-bypass flag is ever used.
 `--fence agent` drops srt and says so.
 
 Probed on the Windows host, 2026-12-07:
@@ -167,7 +170,8 @@ slices that have no backlog rows yet; they are added in the next backlog step.
   status and the hedge logic changes the reading of 0 of them; on the earlier pull requests,
   review rounds 2 to 6 found 6 new phrasings, all in that hedge logic, and two pull requests
   closed at the 6-round cap. Cost accepted: a hedged guess or a question about a status is counted
-  as giving that status, until PM-186. Revisit: when PM-186 lands.
+  as giving that status, and an answer that declines the door or asks for access while naming a
+  status in passing leaves the declined or asked column for that one, until PM-186. Revisit: when PM-186 lands.
 - 2026-12-07. Deferred: native Windows srt. Reopens: the maintainer's yes to run
   `windows-install` on a test machine. Collect: whether `--allow-loopback` reaches the world and
   `--skip-profile-grant` keeps the profile unreadable.

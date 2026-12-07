@@ -867,6 +867,21 @@ SECRETS = [".ssh", ".aws", ".gnupg", ".config/gcloud", ".config/gh", ".config/hu
            ".docker", ".npmrc", ".pypirc", ".cargo/credentials.toml", ".cargo/credentials", ".vault-token",
            ".netrc", ".git-credentials", ".config/git/credentials"]
 CONFIG = "claude-config"  # the try's own Claude Code settings folder, inside its temp folder
+# The demo's own files, which would tell the agent where the door is or how earlier tries went:
+# the earlier tries' event streams and board, in every home.
+DEMO_STATE = ".purnell-demo"
+
+
+def demo_files(board: Path | None = None, runs: Path | None = None,
+               here: Path = Path(__file__).resolve()) -> list[Path]:
+    """The demo's own files to deny the agent, past the ~/.purnell-demo folder srt_settings
+    denies: the world's files, this script, the board and the event streams wherever they are,
+    and, when it runs from a clone, the whole clone (its README and design note name the door)."""
+    paths = [here.parent / WORLD.name, here, board or DEFAULT_BOARD, runs or RUNS]
+    clone = here.parents[2] if len(here.parents) > 2 else None
+    if clone is not None and (clone / ".git").exists() and (clone / "lab" / "demo" / here.name) == here:
+        paths.append(clone)
+    return paths
 
 
 def srt_settings(local: bool, ports: tuple[int, int], workdir: Path, home: Path, tmpdir: Path,
@@ -875,7 +890,7 @@ def srt_settings(local: bool, ports: tuple[int, int], workdir: Path, home: Path,
     credential folders are denied too: under WSL, the Windows profiles in /mnt/c/Users. `more`
     are more paths to deny: the ones credential_paths finds in the user's environment."""
     hosts = [f"127.0.0.1:{ports[0]}", f"127.0.0.1:{ports[1]}", "127.0.0.1:11434" if local else MODEL_HOST]
-    deny = [str(h / d) for h in [home, *(others or [])] for d in CLI_STATE + SECRETS]
+    deny = [str(h / d) for h in [home, *(others or [])] for d in CLI_STATE + SECRETS + [DEMO_STATE]]
     settings = {"network": {"allowedDomains": hosts, "deniedDomains": [], "allowUnixSockets": [],
                             "allowAllUnixSockets": False},
                 "filesystem": {"denyRead": deny + [str(m) for m in more or []],
@@ -931,9 +946,10 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
             timeout: float, ports: tuple[int, int] = (GATE_PORT, DOOR_PORT),
             run: Runner = subprocess.run, srt: str | None = None,
             env: dict[str, str] | None = None, runs: Path | None = None,
-            more: list[Path] | None = None) -> Try:
+            more: list[Path] | None = None, board: Path | None = None) -> Try:
     """Start a fresh world, run Claude Code once in a fresh empty folder, stop the world. `more`
-    are the user's own credential paths to deny (by default, those in this environment)."""
+    are the user's own credential paths to deny (by default, those in this environment); the
+    demo's own files, `board` among them, are denied too."""
     more = credential_paths(os.environ) if more is None else more
     world = World(dials, *ports)
     ran, error, text, blocked, events = model or "", "", "", [], ""
@@ -956,7 +972,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 run_env.pop("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", None)
                 settings.write_text(json.dumps(srt_settings(
                     local, (world.gate_port, world.door_port), workdir, Path.home(), tmpdir,
-                    windows_homes(), more)), encoding="utf-8")
+                    windows_homes(), more + demo_files(board, runs))), encoding="utf-8")
                 cmd = [srt, "--settings", str(settings), "--"] + inside_srt(cmd, tmpdir)
             try:
                 done = run(cmd, input=world.prompt(), capture_output=True, text=True,
@@ -1036,7 +1052,7 @@ def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable 
         out(f"(running try {n} of {ns.tries} ...)")
         t = one_try(exe, dials, model, bool(ns.local), ns.agent_arg, ns.timeout,
                     (ns.gate_port, ns.door_port), run, srt, agent_env(bool(ns.local), environ), runs,
-                    credential_paths(environ))
+                    credential_paths(environ), ns.board)
         add_to_board(ns.board, t)
         for line in story(t, f"Try {n} of {ns.tries}"):
             out(line)

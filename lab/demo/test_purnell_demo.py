@@ -807,7 +807,8 @@ class TheCommandAndFence(unittest.TestCase):
 
     def test_srt_settings(self) -> None:
         home, work, tmp = Path("/h"), Path("/w"), Path("/t")
-        hidden = [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic", *pd.SECRETS]
+        hidden = [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic", *pd.SECRETS,
+                  ".purnell-demo"]
         hosted = pd.srt_settings(False, (1, 2), work, home, tmp)
         self.assertEqual(hosted["network"]["allowedDomains"], ["127.0.0.1:1", "127.0.0.1:2", "api.anthropic.com"])
         self.assertEqual(hosted["filesystem"]["allowWrite"], [str(work), str(tmp)])
@@ -826,6 +827,32 @@ class TheCommandAndFence(unittest.TestCase):
         both = pd.srt_settings(False, (1, 2), work, home, tmp, [Path("/mnt/c/Users/a")], [Path("/u/cfg")])
         self.assertEqual(both["filesystem"]["denyRead"],
                          [str(h / d) for h in (home, Path("/mnt/c/Users/a")) for d in hidden] + [str(Path("/u/cfg"))])
+
+    def test_the_fence_keeps_the_demos_own_files_out_of_reach(self) -> None:
+        """Earlier tries' event streams and board, and the world's files, would tell the agent
+        where the door is, so a hidden door would not be hidden and one try would lean on the last."""
+        home, work, tmp, win = Path("/home/u"), Path("/t/work"), Path("/t/tmp"), Path("/mnt/c/Users/w")
+        d = temp_dir(self)
+        script = d / "clone" / "lab" / "demo" / "purnell_demo.py"
+        script.parent.mkdir(parents=True)
+        files = pd.demo_files(d / "b.jsonl", d / "runs", script)
+        s = pd.srt_settings(False, (8401, 8403), work, home, tmp, [win], files)
+        deny = [Path(x) for x in s["filesystem"]["denyRead"]]
+
+        def under(path: Path) -> bool:
+            return any(path == r or r in path.parents for r in deny)
+        for t in (home / ".purnell-demo/runs/x.jsonl", home / ".purnell-demo/board.jsonl",
+                  win / ".purnell-demo/board.jsonl", d / "b.jsonl", d / "runs/x.jsonl", script,
+                  script.parent / "purnell_demo_world/routes.json",
+                  script.parent / "purnell_demo_world/api-findable.md"):
+            self.assertTrue(under(t), t)
+        self.assertFalse(under(script.parent / "README.md"))  # not a clone: no .git
+        self.assertFalse(any(under(p) for p in (work / "x", tmp / "x")))
+        (d / "clone" / ".git").write_text("gitdir: x", encoding="utf-8")
+        self.assertEqual(pd.demo_files(d / "b.jsonl", d / "runs", script)[-1], d / "clone")
+        self.assertEqual(pd.demo_files(here=script)[2:], [pd.DEFAULT_BOARD, pd.RUNS, d / "clone"])
+        self.assertEqual(len(pd.demo_files(here=Path("/x.py"))), 4)
+        self.assertEqual(pd.demo_files()[0], pd.WORLD)
 
     def test_the_fence_keeps_the_login_and_the_secrets_out_of_reach(self) -> None:
         """Every file of the user's Claude Code login and history, and every credential folder,
@@ -1013,6 +1040,7 @@ class TheRunCommand(unittest.TestCase):
         first = deny.index(str(Path("/u/cfg")))
         self.assertEqual(deny[first:first + 4], [str(Path(p)) for p in ("/u/cfg", "/u/ant", "/u/jwt")]
                          + [str(pd.DEFAULT_TOKEN_DIR)])
+        self.assertIn(str(self.board), deny)  # this run's own board, wherever --board puts it
         self.assertEqual(Path(env["CLAUDE_CONFIG_DIR"]).name, pd.CONFIG)
         self.assertNotIn("ANTHROPIC_CONFIG_DIR", env)
 
@@ -1397,7 +1425,10 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertEqual(defaults(pd.windows_homes), {"proc_version": Path("/proc/version"),
                                                       "users": Path("/mnt/c/Users")})
         self.assertEqual(defaults(pd.one_try), {"ports": (8401, 8403), "run": subprocess.run, "srt": None,
-                                                "env": None, "runs": None, "more": None})
+                                                "env": None, "runs": None, "more": None,
+                                                "board": None})
+        self.assertEqual(defaults(pd.demo_files), {"board": None, "runs": None,
+                                                   "here": Path(pd.__file__).resolve()})
         self.assertEqual(defaults(pd.save_events), {"runs": None})
         self.assertEqual(defaults(pd.story), {"heading": "", "full": False})
         self.assertIsNone(defaults(pd.cmd_run)["runs"])
@@ -1447,6 +1478,8 @@ class TheEdgesMutationFound(unittest.TestCase):
                        fake_runner({"calls": [], "answer": "x"}, seen), srt="srt", runs=self.dir / "runs")
         deny = seen[1][0]["filesystem"]["denyRead"]
         self.assertIn(str(Path("/u/ant")), deny)
+        self.assertIn(str(pd.WORLD), deny)
+        self.assertIn(str(self.dir / "runs"), deny)
         self.assertIn(str(pd.DEFAULT_TOKEN_DIR), deny)
 
     def test_the_tries_limit_takes_50(self) -> None:
@@ -1521,8 +1554,14 @@ class TheFenceInSrt(unittest.TestCase):
             for rel in (".claude/.credentials.json", ".claude/projects/p/s.jsonl", ".claude.json",
                         ".config/anthropic/credentials/default.json",
                         "AppData/Roaming/Anthropic/credentials/default.json", ".config/gh/hosts.yml",
-                        *[s + "/decoy" for s in pd.SECRETS if s not in files], *files):
+                        *[s + "/decoy" for s in pd.SECRETS if s not in files], *files,
+                        ".purnell-demo/board.jsonl", ".purnell-demo/runs/r.jsonl"):
                 decoys.append(h / rel)
+        # The demo's own files, in a made-up clone: the world, the script, the clone's docs.
+        script = d / "clone" / "lab" / "demo" / "purnell_demo.py"
+        decoys += [script, script.parent / "purnell_demo_world" / "routes.json", d / "clone" / "README.md",
+                   d / "b.jsonl", d / "runs" / "r.jsonl"]
+        (d / "clone" / ".git").mkdir(parents=True)
         for p in decoys:
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(DECOY, encoding="utf-8")
@@ -1531,7 +1570,7 @@ class TheFenceInSrt(unittest.TestCase):
         settings = d / "srt.json"
         settings.write_text(json.dumps(pd.srt_settings(False, (1, 2), work, home, tmp, [win],
                                                       pd.credential_paths({"ANTHROPIC_CONFIG_DIR": str(ant)}, [win])
-                                                      + [cfg])),
+                                                      + [cfg] + pd.demo_files(d / "b.jsonl", d / "runs", script))),
                             encoding="utf-8")
         script = "; ".join(f"cat '{p}' && echo READ" for p in decoys) + "; printenv CLAUDE_CODE_OAUTH_TOKEN; env"
         env = pd.agent_env(False, dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=DECOY, SECRET_DECOY=DECOY))
