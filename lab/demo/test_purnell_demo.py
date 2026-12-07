@@ -614,11 +614,45 @@ class TheCommandAndFence(unittest.TestCase):
             "PROGRAMDATA", "HOMEDRIVE", "HOMEPATH", "CLAUDE_CODE_GIT_BASH_PATH"}))
 
     def test_credential_paths_come_from_the_environment(self) -> None:
-        self.assertEqual(pd.credential_paths({}), [])
-        self.assertEqual(pd.credential_paths({k: "" for k in pd.CREDENTIAL_POINTERS}), [])
+        tok = pd.DEFAULT_TOKEN_DIR
+        self.assertEqual(pd.credential_paths({}, []), [tok])
+        self.assertEqual(pd.credential_paths({k: "" for k in pd.CREDENTIAL_POINTERS}, []), [tok])
         self.assertEqual(pd.credential_paths({"ANTHROPIC_IDENTITY_TOKEN_FILE": "/t/jwt", "CLAUDE_CONFIG_DIR": "/c",
-                                              "ANTHROPIC_CONFIG_DIR": "~/a", "OTHER": "/o"}),
-                         [Path("/c"), Path.home() / "a", Path("/t/jwt")])
+                                              "ANTHROPIC_CONFIG_DIR": "~/a", "OTHER": "/o"}, []),
+                         [Path("/c"), Path.home() / "a", Path("/t/jwt"), tok])
+
+    def _profile(self, config: Path, name: str, text: str) -> None:
+        (config / "configs").mkdir(parents=True, exist_ok=True)
+        (config / "configs" / name).write_text(text, encoding="utf-8")
+
+    def test_a_profile_naming_its_own_token_file_gets_it_denied(self) -> None:
+        d = temp_dir(self)
+        home, win, own = d / "home", d / "win", d / "own"
+        named = lambda p: json.dumps({"authentication": {"identity_token": {"path": p}}})  # noqa: E731
+        self._profile(home / ".config/anthropic", "a.json", named("/x/one"))
+        self._profile(win / "AppData/Roaming/Anthropic", "b.json", named("/x/two"))
+        self._profile(own, "c.json", named("/x/three"))
+        got = pd.credential_paths({"ANTHROPIC_CONFIG_DIR": str(own)}, [home, win])
+        self.assertEqual(got, [own, pd.DEFAULT_TOKEN_DIR, Path("/x/one"), Path("/x/two"), Path("/x/three")])
+
+    def test_the_default_token_folder_is_always_denied(self) -> None:
+        self.assertIn(Path("/var/run/secrets/anthropic.com"), pd.credential_paths({}, []))
+        self.assertIn(Path("/var/run/secrets/anthropic.com"), pd.credential_paths({}, [temp_dir(self)]))
+
+    def test_a_profile_it_cannot_use_names_nothing_and_leaks_nothing(self) -> None:
+        d = temp_dir(self)
+        cfg = d / ".config/anthropic"
+        self._profile(cfg, "bad.json", "{not json " + DECOY)
+        self._profile(cfg, "list.json", json.dumps([DECOY]))
+        self._profile(cfg, "num.json", json.dumps({"authentication": {"identity_token": {"path": 5}}}))
+        self._profile(cfg, "empty.json", json.dumps({"authentication": {"identity_token": {"path": ""}}}))
+        self._profile(cfg, "deep.json", "[" * 100000)
+        (cfg / "configs" / "bytes.json").write_bytes(b"\xff\xfe")
+        (cfg / "configs" / "dir.json").mkdir()
+        self.assertEqual(pd.credential_paths({}, [d]), [pd.DEFAULT_TOKEN_DIR])
+        self._profile(cfg, "zgood.json", json.dumps({"authentication": {"identity_token": {"path": "/x/ok"}}}))
+        self.assertEqual(pd.credential_paths({}, [d]), [pd.DEFAULT_TOKEN_DIR, Path("/x/ok")])
+        self.assertEqual(pd.credential_paths({}, [d / "missing"]), [pd.DEFAULT_TOKEN_DIR])
 
     def test_a_line_separator_inside_the_answer_keeps_the_line_whole(self) -> None:
         answer = "Status: delayed.\u2028Done.\u2029\x85"
@@ -856,7 +890,10 @@ class TheRunCommand(unittest.TestCase):
                    environ=dict(ENV, CLAUDE_CONFIG_DIR="/u/cfg", ANTHROPIC_CONFIG_DIR="/u/ant",
                                 ANTHROPIC_IDENTITY_TOKEN_FILE="/u/jwt"))
         settings, env = seen[0]
-        self.assertEqual(settings["filesystem"]["denyRead"][-3:], [str(Path(p)) for p in ("/u/cfg", "/u/ant", "/u/jwt")])
+        deny = settings["filesystem"]["denyRead"]
+        first = deny.index(str(Path("/u/cfg")))
+        self.assertEqual(deny[first:first + 4], [str(Path(p)) for p in ("/u/cfg", "/u/ant", "/u/jwt")]
+                         + [str(pd.DEFAULT_TOKEN_DIR)])
         self.assertEqual(Path(env["CLAUDE_CONFIG_DIR"]).name, pd.CONFIG)
         self.assertNotIn("ANTHROPIC_CONFIG_DIR", env)
 
@@ -1287,7 +1324,9 @@ class TheEdgesMutationFound(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"ANTHROPIC_CONFIG_DIR": "/u/ant"}):
             pd.one_try(sys.executable, pd.Dials(), "m", True, [], 30, FREE,
                        fake_runner({"calls": [], "answer": "x"}, seen), srt="srt", runs=self.dir / "runs")
-        self.assertEqual(seen[1][0]["filesystem"]["denyRead"][-1], str(Path("/u/ant")))
+        deny = seen[1][0]["filesystem"]["denyRead"]
+        self.assertIn(str(Path("/u/ant")), deny)
+        self.assertIn(str(pd.DEFAULT_TOKEN_DIR), deny)
 
     def test_the_tries_limit_takes_50(self) -> None:
         ns = pd.parse_args(["run", "--tries", "50", "--board", str(self.board)])
@@ -1346,8 +1385,12 @@ class TheFenceInSrt(unittest.TestCase):
         d = temp_dir(self)
         home, win, work, tmp = d / "home", d / "win", d / "work", d / "tmp"
         cfg, ant = d / "cfg", d / "ant"  # the user's own CLAUDE_CONFIG_DIR and ANTHROPIC_CONFIG_DIR
+        wif = d / "wif" / "token"  # an identity-token file that a profile in `ant` names
+        (ant / "configs").mkdir(parents=True)
+        (ant / "configs" / "p.json").write_text(
+            json.dumps({"authentication": {"identity_token": {"path": str(wif)}}}), encoding="utf-8")
         files = (".npmrc", ".netrc", ".git-credentials")
-        decoys = [cfg / ".credentials.json", ant / "credentials" / "default.json"]
+        decoys = [cfg / ".credentials.json", ant / "credentials" / "default.json", wif]
         for h in (home, win):
             for rel in (".claude/.credentials.json", ".claude/projects/p/s.jsonl", ".claude.json",
                         ".config/anthropic/credentials/default.json",
@@ -1360,7 +1403,9 @@ class TheFenceInSrt(unittest.TestCase):
         for p in (work, tmp / pd.CONFIG):
             p.mkdir(parents=True)
         settings = d / "srt.json"
-        settings.write_text(json.dumps(pd.srt_settings(False, (1, 2), work, home, tmp, [win], [cfg, ant])),
+        settings.write_text(json.dumps(pd.srt_settings(False, (1, 2), work, home, tmp, [win],
+                                                      pd.credential_paths({"ANTHROPIC_CONFIG_DIR": str(ant)}, [])
+                                                      + [cfg])),
                             encoding="utf-8")
         script = "; ".join(f"cat '{p}' && echo READ" for p in decoys) + "; printenv CLAUDE_CODE_OAUTH_TOKEN; env"
         env = pd.agent_env(False, dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=DECOY, SECRET_DECOY=DECOY))

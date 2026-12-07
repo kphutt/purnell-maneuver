@@ -695,9 +695,37 @@ def agent_env(local: bool, base: Mapping[str, str] | None = None) -> dict[str, s
 CREDENTIAL_POINTERS = ("CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR", "ANTHROPIC_IDENTITY_TOKEN_FILE")
 
 
-def credential_paths(environ: Mapping[str, str]) -> list[Path]:
-    """The user's own credential folders and files that the environment names."""
-    return [Path(environ[k]).expanduser() for k in CREDENTIAL_POINTERS if environ.get(k)]
+# Where the Workload Identity Federation reference says a pod's identity token lives by default.
+DEFAULT_TOKEN_DIR = Path("/var/run/secrets/anthropic.com")
+
+
+def _profile_token_paths(config_dir: Path) -> list[Path]:
+    """The identity-token files that the profiles in `config_dir/configs/*.json` name at
+    `authentication.identity_token.path`. A profile that cannot be read or parsed names none."""
+    found: list[Path] = []
+    for profile in sorted((config_dir / "configs").glob("*.json")):
+        try:
+            data = json.loads(profile.read_text(encoding="utf-8"))
+            path = data["authentication"]["identity_token"]["path"]
+        except (OSError, ValueError, KeyError, TypeError, RecursionError):
+            continue
+        if isinstance(path, str) and path:
+            found.append(Path(path).expanduser())
+    return found
+
+
+def credential_paths(environ: Mapping[str, str], homes: list[Path] | None = None) -> list[Path]:
+    """The user's own credential folders and files to deny: those the environment names, the
+    default identity-token folder, and each identity-token file that a profile in an Anthropic
+    config folder names. `homes` are the home folders whose config folders are read (default:
+    yours, and under WSL each Windows profile). This runs on the host, outside the fence."""
+    named = [Path(environ[k]).expanduser() for k in CREDENTIAL_POINTERS if environ.get(k)]
+    homes = [Path.home(), *windows_homes()] if homes is None else homes
+    config_dirs = [h / d for h in homes for d in (".config/anthropic", "AppData/Roaming/Anthropic")]
+    if environ.get("ANTHROPIC_CONFIG_DIR"):
+        config_dirs.append(Path(environ["ANTHROPIC_CONFIG_DIR"]).expanduser())
+    tokens = [t for c in config_dirs for t in _profile_token_paths(c)]
+    return [*named, DEFAULT_TOKEN_DIR, *tokens]
 
 
 def check_token(local: bool, environ: dict[str, str]) -> None:
