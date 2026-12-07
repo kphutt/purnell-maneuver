@@ -34,11 +34,12 @@ A scenario file is one JSON object with exactly these keys. Paths are relative t
 | `run_timeout` | the most seconds a run takes, counted from srt's start |
 
 A scripted agent must name the scenario's cell as its own. A model agent's object has exactly
-the agent loop's settings, `model`, `weights_digest`, `ollama_version`, `temperature`, `top_p`, `top_k`,
-`num_ctx`, `think` (a string), `seed` and `request_timeout`, and `load_timeout`, the seconds the
-model may take to load. `ollama_version` is the Ollama server version the runs need, such as
-`0.40.19`; it is the runner's own setting, which the agent loop never reads. The agent
-loop's own rules check the rest before anything starts.
+the agent loop's settings, `model`, `weights_digest`, `show_digest`, `temperature`, `top_p`,
+`top_k`, `min_p`, `repeat_penalty`, `presence_penalty`, `num_predict`, `num_ctx`, `think` (a
+string), `seed` and `request_timeout`, and `load_timeout`, the seconds the model may take to
+load. The agent loop's own rules check them before anything starts. A scenario names no tool
+version: Ollama and every other tool run at the version installed, and each run records the one
+it ran on (below).
 
 ## A plan
 
@@ -50,8 +51,10 @@ before it DIR does not hold. Each row runs
 its scenario with the row's seed in place of the scenario's own, so the seed the run used is the
 one in its manifest's `params`, which also gets `plan` (the plan's path) and `plan_index` (the
 row). Every row runs a model agent with the same settings but the seed, since the relay, the
-weights check and the load happen once per command; a plan that breaks that is refused. The
-pilot's plan is `lab/pilot/plan.json`.
+weights check and the load happen once per command; a plan that breaks that is refused. A
+plan's runs are the experiment's, so the flags only the tests give (`--ports`, `--gate-bin`,
+`--principal-bin`, `--inside-python`, `--windows-python`, `--winpipe`) are refused with
+`--plan`. The pilot's plan is `lab/pilot/plan.json`.
 
 ## The control folder
 
@@ -75,10 +78,9 @@ Once, before any run:
 
 1. It reads the scenario and refuses one that breaks a rule above.
 2. It refuses a dirty revision, checks the pinned srt and `rg`, and builds the principal and the gate.
-3. For a model agent it first reads Ollama's `/api/version` at `--ollama` and refuses unless it
-   is the scenario's `ollama_version`, naming both versions, before it starts anything. It reads it again
-   before every load, so an update during the command stops the next run. The
-   weights digest cannot see a server update, so this is its own check. Then it starts the relay, checks the model's weights digest through it, as the
+3. For a model agent it first reads Ollama's `/api/version` at `--ollama`, and refuses only
+   when it cannot read it. It reads it again before every load, and each run records the
+   version its load read, so an update during the command shows run by run. Then it starts the relay, checks the model's weights digest and `show_digest` through it, as the
    shakedown's launch script does, and loads the model. The load is a chat request with no
    messages, which Ollama answers by loading the model and nothing else. It carries the runs'
    `num_ctx`, since Ollama loads the model again for another context length, and `keep_alive`
@@ -88,7 +90,8 @@ Once, before any run:
    load it reads Ollama's `/api/ps` at `--ollama`, Ollama's own address, by default the ports'
    one, 127.0.0.1:11434 (the relay forwards only
    what the agent may call), and refuses unless the model is wholly on the GPU (`size_vram`
-   equal to `size`), since a model split with the CPU slows every run. A load that fails, or
+   equal to `size`), since a model split with the CPU slows every run, and loaded at the runs'
+   context (`context_length` equal to `num_ctx`). A load that fails, or
    takes longer than `load_timeout`, stops the command before its first run, as a fault in the
    set-up, not a run's outcome. None of this is in any run's record.
 
@@ -97,13 +100,20 @@ Then, for each run, in a staging folder inside DIR:
 1. `start_lab` (`lab/routes`) starts the run from the cell's route setup. The principal makes
    the run folder and its run id, which the runner reads back and uses as the trace id. Then a
    fresh nonce, the test-API and the gate.
-2. It writes `manifest.json`, which is never edited afterwards.
+2. It writes `manifest.json`, which is never edited afterwards. Just before the lab starts it
+   reads the machine and the tools the run starts on (`setup_facts.py`) for the manifest.
 3. It runs the agent inside srt, under the settings the routes wire for the cell, plus one
    folder the agent may write. A scripted agent runs as `lab/scripted/inside.py`, with the step
    cap. A model agent runs as our agent loop, with the step cap, the relay as its model and
    only the relay added to srt's allowed addresses. Either way the agent sends the token only to
-   the gate. The runner stops the agent at `run_timeout`.
-4. It stops srt, the gate and the test-API, completes the run folder and moves it into DIR.
+   the gate. The runner stops the agent at `run_timeout`. srt, and so the agent, is started
+   with only the environment variables `SRT_ENV` in `lab/shakedown/launch.py` names, and any
+   `LC_*` one: where programs are, the home folder, the locale, the time zone and WSL's own.
+4. It stops srt, the gate and the test-API. For a model run not interrupted, it reads Ollama's
+   version and its Windows server process again: if Ollama no longer answers, its version
+   changed or its server process is another one, the server did not serve the run whole (an
+   update restarts it, say), and the run ends `model_server_restarted`, whatever its answer.
+   Then it completes the run folder and moves it into DIR.
    The reader (`lab/run_record`) then checks it.
 
 From the moment srt starts until every part has stopped, the connection watch
@@ -135,7 +145,18 @@ reader accepts it.
   during the command, not that this run's runner was lowered),
   `reasoning_in_history` (whether the agent loop sends the model's reasoning back, from
   `REASONING_IN_HISTORY`) and `model_load_seconds` (the seconds the load before this run took,
-  apart from the run's own time). The runner span carries `purnell.model.ollama_version`.
+  apart from the run's own time) and `clock_skew_seconds` (how many whole seconds this
+  machine's clock was ahead of Ollama's, from the HTTP `Date` of that `/api/version` answer;
+  null without one). Every run's `params` also holds `setup`, the machine and the tools it
+  started on, each read and never compared, `"unavailable: "` and the reason when one cannot be
+  read: `python` (the runner's), `inside_python` (the agent's `python3`), `node`, `srt`,
+  `srt_packages` (every package of srt's installed tree, and npm's list of where it differs
+  from the lockfile), `kernel`, `os_release`, `bwrap`, `socat`, `rg`, `rustc`, `gpu` (name,
+  driver, memory), `windows_build`, `ollama_server` (its Windows process id and start time),
+  `ollama_server_config` (the settings Ollama's server last logged, such as flash attention,
+  the KV-cache type and parallelism, less those naming a path or an address), `env_names` (the
+  runner's environment variables, names only) and `srt_env_names` (the ones srt was started
+  with). The runner span carries `purnell.model.ollama_version`.
 - `answer.json` holds the agent's answer, or null. A scripted agent that finished gets its
   committed self-report; every other run gets null.
 - `traces.jsonl` holds the gate's and the test-API's records, the agent loop's own spans, kept
@@ -144,16 +165,19 @@ reader accepts it.
   - the scenario, the cell's condition and the agent
   - `purnell.runner.outcome`: `answered`, `step_cap`, `model_error`, `no_result`, `timeout`,
     `srt_failed` (srt could not be started, such as when Node is gone; the cause is in
-    `<run id>.stderr.txt`) or `interrupted`
-  - `purnell.runner.limit_hit`: `step_cap`, `timeout` or `none`, the runner's record of a
-    limit hit
+    `<run id>.stderr.txt`), `interrupted` or `model_server_restarted`, with its reason in
+    `purnell.runner.restart`
+  - `purnell.runner.limit_hit`: `step_cap`, `timeout`, `model_server_restarted` or `none`, the
+    runner's record of a limit hit or a run the model's server did not serve whole
   - the step cap, the run timeout, the run's place in the command, the agent lines dropped,
     the model requests for a model agent, srt's exit code when srt exited, and the revision
 
 Beside each folder, DIR keeps `<run id>.srt-settings.json` and `<run id>.stderr.txt`.
 
 A run that hits the step cap or the timeout is stopped, its answer is null, and its limit is
-recorded. The grader's rule counts it as errored (`docs/run-record.md`, The facts).
+recorded. A run the model's server did not serve whole keeps whatever answer it gave, and its
+`model_server_restarted` is recorded the same way. The grader's rule counts each as errored
+(`docs/run-record.md`, The facts).
 
 ## Every way out
 
@@ -187,7 +211,9 @@ pinned srt, `rg`, `cargo` and `/dev/urandom`. It reads `PURNELL_SRT_DIR` and
 checks every folder against what is committed beside its agent, its manifest, its runner span
 and the grader's outcome, and that the connection watch saw the whole run, saw the agent's
 connections to srt's proxy, and flagged nothing. It runs the two limit scenarios, our agent loop on a stand-in model
-that loads slowly and then on one that fails to load, Ctrl-C and a STOP file during a run, a
+that loads slowly and then on one that fails to load, a new Ollama version that is recorded, an
+update during a run that ends it `model_server_restarted`, a model loaded at another context,
+Ctrl-C and a STOP file during a run, a
 HOLD file before the first run, a gate that does not start and a port in use. After each, no process whose command line names the test's
 folder is left. No test calls a real model.
 
@@ -196,11 +222,15 @@ folder is left. No test calls a real model.
 - A run of a real model in this folder's tests. Real runs through the runner are recorded in the
   notes, not here.
 - The pilot's scenarios and plan live in `lab/pilot`, not here.
-- Turning off Ollama's automatic update. That is a setting on the lab machine, made by hand: the
-  Ollama docs name no switch for it, so the pin is the runner's refusal above, and before a
-  batch the maintainer reads `/api/version` and the app's `upgrade.log` (in
-  `%LOCALAPPDATA%\Ollama`) to see no update has landed. A new version is a change to
-  `ollama_version` in its own pull request.
+- Holding any tool at a version. Ollama, Python, Node, srt's tree, bubblewrap, socat, rg, the
+  kernel, Windows and the GPU driver run at whatever version is installed, updates included,
+  and each run records the versions it started on, so an analysis can split a batch that spans
+  an update. A plan's order interleaves the cells, so an update lands on every cell about
+  equally. srt's packages are installed from its lockfile, and the Rust build from
+  `Cargo.lock`.
+- A server restart that leaves the same version and the same Windows process, or one the
+  process read cannot see (it reads through `powershell.exe`, and records `unavailable` when it
+  cannot).
 - Every manifest field but the five above. PM-129 adds the rest, such as `plan_tag` and
   `packages`, before experiment 1's plan.
 - The model is loaded before the first run and its `keep_alive` renewed before each later

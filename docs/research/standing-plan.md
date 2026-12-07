@@ -432,7 +432,7 @@ count of their own. So every refused cell keeps one count, and the primary test 
 | Bench faults that stop a batch | Reasons an errored run is reported under |
 |---|---|
 | The relay check fails | Step cap |
-| The runner refuses a weights digest or an Ollama version | Run timeout |
+| The runner refuses the weights digest, the model's `show_digest` or the context it is loaded at | Run timeout |
 | For a cloud model, the returned model id differs from the one requested | Model error, provider error or provider refusal |
 | 25 of a model's 500 runs (5%) have errored for a reason other than the step cap or the run timeout. The pilot had 2 such runs in 300 | Interrupted |
 | | A folder the reader refuses, or an access-log entry with no nonce flag |
@@ -443,8 +443,8 @@ Every run records what the run manifest names. On top of that:
 
 | | Local model | Cloud model |
 |---|---|---|
-| Pinned by | Weights digest, checked at each start, and the Ollama version (PM-152) | The exact model id requested, the API version, and the client library's exact version, hash-locked |
-| Checked | The digest, by the runner when a batch starts and by the agent loop at the start of each run | The model id the provider returns, on each call. A mismatch stops the batch |
+| Pinned by | Weights digest and `show_digest` (the model's template, system text, parameters, renderer and parser), checked at each start. Ollama and every other tool run at the version installed, and each run records it (PM-152) | The exact model id requested, the API version, and the client library's exact version, hash-locked |
+| Checked | Both digests, by the runner when a batch starts and by the agent loop at the start of each run | The model id the provider returns, on each call. A mismatch stops the batch |
 | Settings | Every setting sent explicitly and recorded | Every setting the API accepts sent explicitly and recorded. Each one it refuses recorded as "not settable" |
 | Seed | Each row's seed from the plan file | Recorded, and sent only where the API accepts one |
 | Replayable | Yes: same weights, settings and seed | Partly (`replayable: partial`, PM-128): the provider can change what serves a name, and may retire it |
@@ -937,7 +937,7 @@ Each was decided on 2026-12-03. The section named states the decision and its da
 | srt's own decision entries | PM-110 |
 | The connection watch | PM-115 |
 | The run manifest | PM-128 |
-| The pinned Ollama version | PM-152 |
+| The Ollama version and the other tools' versions, recorded per run | PM-152 |
 | The host rule | PM-71 |
 | The cloud path in the agent loop, and its key rules | PM-145 |
 | The Codex agent | PM-144 |

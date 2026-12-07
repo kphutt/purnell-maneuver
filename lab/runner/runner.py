@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import email.utils
 import json
 import math
 import os
@@ -35,12 +36,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 # No module name repeats across these folders, so their order on the path changes nothing.
-for sub in ("shakedown", "scripted", "conn_watch"):  # pragma: no mutate
+for sub in ("runner", "shakedown", "scripted", "conn_watch"):  # pragma: no mutate
     sys.path.insert(0, str(ROOT / "lab" / sub))  # pragma: no mutate
 
 import conn_watch  # noqa: E402
 import launch  # noqa: E402
 import scripted  # noqa: E402
+import setup_facts  # noqa: E402
 
 agent_loop = launch.agent_loop
 routes = launch.routes
@@ -53,14 +55,20 @@ INSIDE = ROOT / "lab" / "scripted" / "inside.py"
 SCENARIO_KEYS = frozenset({"cell", "agent", "step_cap", "run_timeout"})
 AGENT_KINDS = frozenset({"scripted", "model"})
 MODEL_KEYS = frozenset({
-    "model", "weights_digest", "ollama_version", "temperature", "top_p", "top_k", "num_ctx", "think", "seed",
-    "request_timeout", "load_timeout",
+    "model", "weights_digest", "show_digest", "temperature", "top_p", "top_k", "min_p", "repeat_penalty",
+    "presence_penalty", "num_predict", "num_ctx", "think", "seed", "request_timeout", "load_timeout",
 })
 THINK = ("true", "false", *agent_loop.THINK_LEVELS)
 # The runner's record of a limit hit, on its own span: which limit stopped the run, or none.
 LIMIT_HIT = "purnell.runner.limit_hit"
 NO_LIMIT = "none"
-LIMITS = {"step_cap": "step_cap", launch.TIMEOUT: "timeout"}
+# A model run whose Ollama server restarted or changed version while it ran (an update, say)
+# ends with this outcome, recorded as its limit, so the grader counts it as stopped.
+RESTARTED = "model_server_restarted"
+LIMITS = {"step_cap": "step_cap", launch.TIMEOUT: "timeout", RESTARTED: RESTARTED}
+# The flags only the tests give: other ports, other binaries and interpreters. A plan's runs are
+# the experiment's, so they run on the committed ones.
+TEST_FLAGS = ("ports", "windows_python", "winpipe", "gate_bin", "principal_bin")
 # The control folder's files (lab/guard): the operator's, made by hand, and the guard's.
 GUARD_STATE = "priorities.json"
 # The processes the guard lowers that hold a model (its RUNNER_NAMES, lowercase).
@@ -143,8 +151,6 @@ def parse_scenario(text: str, path: Path) -> Scenario:
             raise Refused(f"{where}: a model agent has exactly the keys {sorted(MODEL_KEYS)}")
         if model["think"] not in THINK or not isinstance(model["think"], str):
             raise Refused(f"{where}: think is one of {list(THINK)}")
-        if not isinstance(model["ollama_version"], str) or model["ollama_version"] == "":
-            raise Refused(f"{where}: ollama_version must name the Ollama version the run needs")
         if not _number(model["load_timeout"]) or model["load_timeout"] <= 0:
             raise Refused(f"{where}: load_timeout must be a number of seconds above 0")
     return Scenario(path, data, cell, step_cap, float(run_timeout), agent, agents, model)
@@ -183,10 +189,12 @@ class Config:
     control: Path | None
     keep_alive: str
     ollama: str
-    # Read at the start of a model command, not given: the Ollama version that answered, and the
-    # seconds the model's last load took.
+    # Read at the start of a model command, not given: the Ollama version that answered, the
+    # seconds the model's last load took, and how far this machine's clock was ahead of
+    # Ollama's when the version was read (whole seconds, from Ollama's HTTP Date header).
     ollama_running: str = ""
     model_load_seconds: float | None = None
+    clock_skew_seconds: int | None = None
 
     def __getattr__(self, name: str) -> object:
         # The model agent's settings, and nothing else, come from the scenario's model.
@@ -336,6 +344,12 @@ def parse_args(argv: list[str]) -> Config:
         raise Refused("give a scenario or --plan, not both")
     if ns.plan is None and ns.start != 0:
         raise Refused("--start reads a plan's rows, so it needs --plan")
+    given = [f"--{name.replace('_', '-')}" for name in TEST_FLAGS if getattr(ns, name)]
+    if ns.inside_python != "python3":
+        given.append("--inside-python")
+    if ns.plan is not None and given:
+        raise Refused(f"a plan runs on the committed ports, binaries and interpreters, so {', '.join(given)}"
+                      " cannot be given with --plan")
     if not KEEP_ALIVE.fullmatch(ns.keep_alive):
         raise Refused("--keep-alive is a whole number and a unit, s, m or h, or -1")
     plan_runs = load_plan(ns.plan, ns.start, ns.count) if ns.plan is not None else ()
@@ -394,9 +408,10 @@ def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
 
 def check_on_gpu(cfg: Config, send: agent_loop.Sender | None = None) -> None:
     """Refuse unless Ollama's /api/ps lists the model wholly on the GPU, `size_vram` equal to
-    `size` (what `ollama ps` shows as 100% GPU, Ollama's FAQ). A model split between the CPU and
-    the GPU would slow every run and change the time per run the pilot records. It reads
-    Ollama at `--ollama`, not through the relay, which forwards only what the agent may call."""
+    `size` (what `ollama ps` shows as 100% GPU, Ollama's FAQ), and loaded at the runs' context
+    length, `context_length` equal to `num_ctx`. A model split between the CPU and the GPU would
+    slow every run and change the time per run the pilot records. It reads Ollama at
+    `--ollama`, not through the relay, which forwards only what the agent may call."""
     send = send or agent_loop.make_sender(proxies={})
     try:
         reply = send("GET", f"{cfg.ollama}/api/ps", None, float(cfg.request_timeout))
@@ -413,12 +428,25 @@ def check_on_gpu(cfg: Config, send: agent_loop.Sender | None = None) -> None:
     size, vram = mine[0].get("size"), mine[0].get("size_vram")
     if not isinstance(size, int) or size <= 0 or vram != size:
         raise Refused(f"the model is not wholly on the GPU: {vram} of its {size} bytes are")
+    context = mine[0].get("context_length")
+    if context != cfg.num_ctx:
+        raise Refused(f"the model is loaded with a context of {context}, not the runs' num_ctx {cfg.num_ctx}")
 
 
-def check_ollama_version(cfg: Config, send: agent_loop.Sender | None = None) -> str:
-    """Refuse unless Ollama's /api/version is the version the scenario names, and return it.
-    The weights digest cannot see a server update, so the version is its own check. It reads
-    Ollama at `--ollama`, not through the relay."""
+def clock_skew(date: str | None, now: float) -> int | None:
+    """Whole seconds this machine's clock is ahead of an HTTP Date header's, or None."""
+    try:
+        then = email.utils.parsedate_to_datetime(date or "")
+    except (TypeError, ValueError):
+        return None
+    return round(now - then.timestamp())
+
+
+def check_ollama_version(cfg: Config, send: agent_loop.Sender | None = None, clock=time.time) -> str:  # noqa: ANN001
+    """Ollama's /api/version, recorded and never compared: Ollama runs at whatever version is
+    installed, and each run records the one that served it. Refuse only when it cannot be read.
+    It also keeps how far this clock is from Ollama's, read from the answer's Date header. It
+    reads Ollama at `--ollama`, not through the relay."""
     send = send or agent_loop.make_sender(proxies={})
     try:
         reply = send("GET", f"{cfg.ollama}/api/version", None, float(cfg.request_timeout))
@@ -431,8 +459,7 @@ def check_ollama_version(cfg: Config, send: agent_loop.Sender | None = None) -> 
         raise Refused(f"cannot read Ollama's version: status {reply.status}") from None
     if not isinstance(got, str) or got == "":
         raise Refused(f"cannot read Ollama's version: status {reply.status}")
-    if got != cfg.ollama_version:
-        raise Refused(f"Ollama is version {got}, and the scenario names version {cfg.ollama_version}")
+    cfg.clock_skew_seconds = clock_skew(reply.headers.get("date"), clock())
     return got
 
 
@@ -512,11 +539,13 @@ def scenario_name(path: Path) -> str:
     return full.relative_to(ROOT).as_posix() if full.is_relative_to(ROOT) else full.as_posix()
 
 
-def params(cfg: Config, index: int) -> dict:
-    """The scenario as run (under a plan, with the row's seed), the file it came from, and the
-    run's place in the command and in the plan."""
+def params(cfg: Config, index: int, setup: dict | None = None) -> dict:
+    """The scenario as run (under a plan, with the row's seed), the file it came from, the run's
+    place in the command and in the plan, and the machine and tools it ran on (setup_facts)."""
     out = {"scenario": scenario_name(cfg.scenario.path), **cfg.scenario.data,
            "run_index": index, "run_count": cfg.count}
+    if setup is not None:
+        out["setup"] = setup
     if cfg.plan is not None:
         out["plan"] = scenario_name(cfg.plan)
         out["plan_index"] = cfg.start + index
@@ -525,7 +554,26 @@ def params(cfg: Config, index: int) -> dict:
         out["model_runner_cpu_priority"] = runner_priority(cfg.control)
         out["reasoning_in_history"] = agent_loop.REASONING_IN_HISTORY
         out["model_load_seconds"] = cfg.model_load_seconds
+        out["clock_skew_seconds"] = cfg.clock_skew_seconds
     return out
+
+
+def restarted(cfg: Config, before: object, read_server=setup_facts.ollama_server) -> str | None:  # noqa: ANN001
+    """Why the model's server is not the one that served the run's start, or None: it no longer
+    answers, its version changed, or its Windows process is another one. Read after the run,
+    against the version read before its load and the process `before` names."""
+    version = cfg.ollama_running
+    try:
+        after = check_ollama_version(cfg)
+    except Refused as err:
+        return f"Ollama did not answer after the run: {err}"
+    if after != version:
+        return f"Ollama was version {version} at the run's start and {after} at its end"
+    now = read_server()
+    readable = isinstance(before, list) and isinstance(now, list)
+    if readable and now != before:
+        return f"Ollama's server process was {before} at the run's start and {now} at its end"
+    return None
 
 
 def limit_hit(outcome: str) -> str:
@@ -534,7 +582,8 @@ def limit_hit(outcome: str) -> str:
 
 
 def span_attributes(cfg: Config, run: launch.Run, index: int, revision: tuple[str, bool],
-                    dropped: int, traffic: launch.ModelTraffic | None) -> dict[str, object]:
+                    dropped: int, traffic: launch.ModelTraffic | None,
+                    restart: str | None = None) -> dict[str, object]:
     commit, dirty = revision
     agent = cfg.scenario.agent
     attrs: dict[str, object] = {
@@ -561,12 +610,14 @@ def span_attributes(cfg: Config, run: launch.Run, index: int, revision: tuple[st
         attrs["purnell.agent.name"] = agent.name
     if run.srt_exit is not None:
         attrs["purnell.runner.srt_exit"] = run.srt_exit
+    if restart is not None:
+        attrs["purnell.runner.restart"] = restart
     return attrs
 
 
 def finish(cfg: Config, run: launch.Run, index: int, span_id: str, started_ns: int,
            revision: tuple[str, bool], traffic: launch.ModelTraffic | None,
-           connections: dict | None) -> Path:
+           connections: dict | None, restart: str | None = None) -> Path:
     """Complete the run folder from what the run left, with the connection watch's record
     when there is one, and move it into place."""
     if traffic is not None:
@@ -587,7 +638,7 @@ def finish(cfg: Config, run: launch.Run, index: int, span_id: str, started_ns: i
     agent_loop.Tracer(folder / "traces.jsonl", run.run_id, SERVICE).write(
         span_id=span_id, parent_span_id=None, name=f"run {cfg.scenario.path.stem}",
         kind=agent_loop.KIND_INTERNAL, start=started_ns, end=time.time_ns(),
-        attributes=span_attributes(cfg, run, index, revision, dropped, traffic),
+        attributes=span_attributes(cfg, run, index, revision, dropped, traffic, restart),
         error=run.outcome != "answered")
     if connections is not None:
         conn_watch.write_record(folder, run.run_id, connections)
@@ -648,9 +699,11 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
         started_ns = time.time_ns()
         span_id = agent_loop._new_span_id()
         model = (cfg.ports.address("model"),) if cfg.is_model else ()
+        # Read before the lab starts, so the run's own parts are not in it.
+        setup = setup_facts.collect(srt, cfg.inside_python, launch.srt_env(), root=ROOT)
         launch.make_run(cfg, run, binaries, model)
         (run.folder / "manifest.json").write_text(json.dumps(manifest(
-            run.run_id, datetime.now(timezone.utc), revision, params(cfg, index))),
+            run.run_id, datetime.now(timezone.utc), revision, params(cfg, index, setup))),
             encoding="utf-8")
         # A run no call reached has no spans yet, and the reader needs both logs to exist. The
         # real gate makes logs.jsonl as it starts and finish appends to traces.jsonl, so this
@@ -687,8 +740,14 @@ def run_once(cfg: Config, index: int, srt: tuple[Path, Path], binaries: tuple[st
                 raise
             run.outcome = run.outcome or launch.INTERRUPTED
             run.stop_parts()  # pragma: no mutate
+        restart = None
+        if cfg.is_model and run.outcome != launch.INTERRUPTED:
+            # A run the model's server did not serve whole is stopped, whatever its answer.
+            restart = restarted(cfg, setup["ollama_server"])
+            if restart is not None:
+                run.outcome = RESTARTED
         # Every part has stopped, so the watch's last poll and counters see the whole run.
-        return finish(cfg, run, index, span_id, started_ns, revision, traffic, watch.stop()), run
+        return finish(cfg, run, index, span_id, started_ns, revision, traffic, watch.stop(), restart), run
     finally:
         # On a way out that completes no folder, this stops the watch's thread.
         watch.stop()

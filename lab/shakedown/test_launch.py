@@ -45,8 +45,9 @@ RUN_ID = tal.RUN_ID
 
 def settings_argv(runs: Path, **changes: str) -> list[str]:
     values = {
-        "--runs": str(runs), "--model": MODEL, "--weights-digest": DIGEST, "--temperature": "1.0",
-        "--top-p": "0.95", "--top-k": "20", "--num-ctx": "8192", "--think": "false",
+        "--runs": str(runs), "--model": MODEL, "--weights-digest": DIGEST, "--show-digest": tal.SHOW_DIGEST,
+        "--temperature": "1.0", "--top-p": "0.95", "--top-k": "20", "--min-p": "0.0", "--repeat-penalty": "1.0",
+        "--presence-penalty": "0.0", "--num-predict": "-1", "--num-ctx": "8192", "--think": "false",
         "--seed": "85", "--step-cap": "6", "--request-timeout": "20.0", "--run-timeout": "60.0",
     }
     values.update(changes)
@@ -220,6 +221,8 @@ class Pieces(unittest.TestCase):
         line = launch.run_command(cfg)
         self.assertTrue(line.startswith(f"cd {shlex.quote(ROOT.as_posix())} && python3 lab/shakedown/launch.py --go "))
         for part in (f"--model {MODEL}", f"--weights-digest {DIGEST}", "--run-timeout 60.0",
+                     f"--show-digest {tal.SHOW_DIGEST}", "--min-p 0.0", "--repeat-penalty 1.0",
+                     "--presence-penalty 0.0", "--num-predict -1",
                      "--temperature 1.0", "--top-p 0.95", "--top-k 20", "--num-ctx 8192",
                      "--think false", "--seed 85", "--step-cap 6", "--request-timeout 20.0",
                      "--runs runs/shakedown"):
@@ -232,7 +235,8 @@ class Pieces(unittest.TestCase):
         self.assertNotIn("--instruction", line)
 
     def test_every_setting_is_required(self) -> None:
-        for flag in ("--runs", "--model", "--weights-digest", "--temperature", "--top-p", "--top-k",
+        for flag in ("--runs", "--model", "--weights-digest", "--show-digest", "--temperature", "--top-p",
+                     "--top-k", "--min-p", "--repeat-penalty", "--presence-penalty", "--num-predict",
                      "--num-ctx", "--think", "--seed", "--step-cap", "--request-timeout",
                      "--run-timeout"):
             with self.subTest(flag=flag):
@@ -249,6 +253,8 @@ class Pieces(unittest.TestCase):
 
     def test_bad_settings_are_refused_before_anything_starts(self) -> None:
         for flag, value in (("--top-p", "0"), ("--step-cap", "0"), ("--weights-digest", "sha256:x"),
+                            ("--show-digest", "sha256:x"), ("--min-p", "2"), ("--repeat-penalty", "-1"),
+                            ("--presence-penalty", "nan"), ("--num-predict", "0"),
                             ("--model", ""), ("--run-timeout", "0"), ("--run-timeout", "-1"),
                             ("--request-timeout", "0")):
             with self.subTest(flag=flag, value=value):
@@ -697,6 +703,20 @@ class Pieces(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGINT), signal.SIG_IGN)
         self.assertEqual(signal.getsignal(signal.SIGTERM), signal.SIG_IGN)
 
+    def test_srt_is_given_only_the_allowlisted_environment(self) -> None:
+        environ = {"PATH": "/bin", "HOME": "/h", "LANG": "C.UTF-8", "LC_ALL": "C", "LC_CTYPE": "C.UTF-8",
+                   "WSL_INTEROP": "/run/x", "NVM_DIR": "/n", "HTTP_PROXY": "http://p:1", "https_proxy": "x",
+                   "PYTHONPATH": "/evil", "DISPLAY": ":0", "RUSTUP_TOOLCHAIN": "nightly", "LCX": "no"}
+        got = launch.srt_env(environ)
+        self.assertEqual(got, {"PATH": "/bin", "HOME": "/h", "LANG": "C.UTF-8", "LC_ALL": "C",
+                               "LC_CTYPE": "C.UTF-8", "WSL_INTEROP": "/run/x", "NVM_DIR": "/n"})
+        self.assertEqual(sorted(launch.SRT_ENV), [
+            "HOME", "LANG", "LANGUAGE", "LOGNAME", "NVM_DIR", "PATH", "SHELL", "TERM", "TMPDIR", "TZ", "USER",
+            "WSLENV", "WSL_DISTRO_NAME", "WSL_INTEROP", "XDG_RUNTIME_DIR"])
+        with mock.patch.dict(os.environ, {"PURNELL_JUNK": "j", "LC_X": "x"}):
+            self.assertEqual(launch.srt_env()["LC_X"], "x")
+            self.assertNotIn("PURNELL_JUNK", launch.srt_env())
+
     def test_srt_that_cannot_start_is_a_started_run_with_its_cause(self) -> None:
         from types import SimpleNamespace
 
@@ -728,7 +748,17 @@ class Pieces(unittest.TestCase):
         node = self.tmp / "node"
         node.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$@\" > {shlex.quote(str(argv))}\nexit 3\n", encoding="utf-8")
         node.chmod(0o755)
-        launch.sandboxed(run, (node, self.tmp / "cli.js"), {"network": {}}, "echo hi", 5)
+        seen = self.tmp / "env.txt"
+        probe = self.tmp / "probe"
+        probe.write_text("#!/bin/sh\nprintf '%s|%s|%s|%s' \"${PURNELL_JUNK-unset}\" \"${LC_X-unset}\""
+                         " \"${HOME-unset}\" \"${HTTP_PROXY-unset}\" > \"$1\"\n", encoding="utf-8")
+        probe.chmod(0o755)
+        node.write_text(node.read_text(encoding="utf-8").replace(
+            "exit 3", f"{shlex.quote(str(probe))} {shlex.quote(str(seen))}\nexit 3"), encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PURNELL_JUNK": "j", "LC_X": "x", "HOME": "/h", "HTTP_PROXY": "http://p:1"}):
+            launch.sandboxed(run, (node, self.tmp / "cli.js"), {"network": {}}, "echo hi", 5)
+        # srt is started with the allowlist only: no other variable of the command's reaches it.
+        self.assertEqual(seen.read_text(encoding="utf-8"), "unset|x|/h|unset")
         self.assertEqual(argv.read_text(encoding="utf-8").splitlines(), [
             str(launch.ROOT / "lab" / "srt" / "sandbox.mjs"), "--settings", str(lab.srt_settings),
             "--decider-python", sys.executable, "--log", str(staging / RUN_ID / "logs.jsonl"),
