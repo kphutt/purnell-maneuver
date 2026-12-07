@@ -36,7 +36,7 @@ def run_main(root: Path, allowlist: dict | None = None, times_out: Path | None =
     out, err = io.StringIO(), io.StringIO()
     with tempfile.TemporaryDirectory() as tmp:
         listing = Path(tmp) / "allowlist.json"
-        listing.write_text(json.dumps(allowlist or {}), encoding="utf-8")
+        listing.write_text(json.dumps({sys.platform: allowlist or {}}), encoding="utf-8")
         extra = {} if times_out is None else {"times_out": times_out}
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = lab_tests.main(root, allowlist=listing, **extra)
@@ -252,7 +252,19 @@ class Reporting(unittest.TestCase):
             {"id": "c", "seconds": 9.0, "integration": False, "skipped": True},
         ]
         self.assertEqual(
-            lab_tests.summary_line(timings), "   2 tests timed, 1 skipped, 0.30 s total, 1 over budget"
+            lab_tests.summary_line(timings),
+            "   2 tests timed, 1 skipped, 0.30 s total, 1 over budget\n     0.250 s  b",
+        )
+
+    def test_the_summary_names_each_over_budget_test_in_id_order(self):
+        timings = [
+            {"id": "z", "seconds": 0.5, "integration": False, "skipped": False},
+            {"id": "a", "seconds": 0.2, "integration": False, "skipped": False},
+            {"id": "m", "seconds": 0.5, "integration": True, "skipped": False},
+        ]
+        self.assertEqual(
+            lab_tests.summary_line(timings).splitlines()[1:],
+            ["     0.200 s  a", "     0.500 s  z"],
         )
 
     def test_the_progress_output_still_shows_ok_and_skipped(self):
@@ -342,7 +354,7 @@ class RunAsAScript(unittest.TestCase):
         (root / "scripts").mkdir(exist_ok=True)
         for name in ("lab_tests.py", "time_budget.py"):
             shutil.copy(ROOT / "scripts" / name, root / "scripts")
-        (root / "scripts" / "time_budget_allowlist.json").write_text("{}", encoding="utf-8")
+        (root / "scripts" / "time_budget_allowlist.json").write_text(json.dumps({sys.platform: {}}), encoding="utf-8")
 
     def run_copy(self, body: str) -> int:
         with tempfile.TemporaryDirectory() as tmp:

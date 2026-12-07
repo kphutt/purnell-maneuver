@@ -103,22 +103,41 @@ class Slowest(unittest.TestCase):
 
 
 class Allowlist(unittest.TestCase):
-    def test_it_reads_a_json_object_of_seconds(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp) / "a.json"
-            p.write_text(json.dumps({"x": 0.5, "y": 2}), encoding="utf-8")
-            self.assertEqual(tb.load_allowlist(p), {"x": 0.5, "y": 2})
+    def write(self, data) -> Path:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        p = Path(tmp.name) / "a.json"
+        p.write_text(json.dumps(data), encoding="utf-8")
+        return p
 
-    def test_it_refuses_a_list_or_a_non_number(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            p = Path(tmp) / "a.json"
-            for bad in ("[]", '{"x": "slow"}'):
-                p.write_text(bad, encoding="utf-8")
-                with self.assertRaisesRegex(ValueError, r"a\.json must be a JSON object of test id to seconds$"):
-                    tb.load_allowlist(p)
+    def test_a_listed_platform_gets_its_own_list_and_the_shrink_rules(self):
+        p = self.write({"linux": {"x": 0.5}, "win32": {"y": 2}})
+        self.assertEqual(tb.load_allowlist(p, "win32"), ({"y": 2}, True))
+        self.assertEqual(tb.load_allowlist(p, "linux"), ({"x": 0.5}, True))
+
+    def test_an_unlisted_platform_gets_every_list_joined_and_no_shrink_rules(self):
+        p = self.write({"linux": {"x": 0.5}, "win32": {"y": 2}})
+        self.assertEqual(tb.load_allowlist(p, "darwin"), ({"x": 0.5, "y": 2}, False))
+
+    def test_it_defaults_to_this_platform(self):
+        p = self.write({sys.platform: {"x": 0.5}})
+        self.assertEqual(tb.load_allowlist(p), ({"x": 0.5}, True))
+
+    def test_it_refuses_a_flat_list_or_a_non_number(self):
+        for bad in ([], {"x": 0.5}, {"linux": {"x": "slow"}}, {"linux": []}):
+            with self.assertRaisesRegex(
+                ValueError, r"a\.json must be a JSON object of platform to an object of test id to seconds$"
+            ):
+                tb.load_allowlist(self.write(bad), "linux")
 
     def test_the_committed_allowlist_loads(self):
-        self.assertIsInstance(tb.load_allowlist(), dict)
+        listed, _ = tb.load_allowlist()
+        self.assertIsInstance(listed, dict)
+
+    def test_with_the_shrink_rules_off_only_new_tests_are_judged(self):
+        timings = [t("fixed", 0.01), t("new", 0.5)]
+        self.assertEqual(len(tb.check(timings, {"fixed": 0.5, "gone": 0.5}, shrink=False)), 1)
+        self.assertEqual(len(tb.check(timings, {"fixed": 0.5, "gone": 0.5})), 3)
 
 
 if __name__ == "__main__":

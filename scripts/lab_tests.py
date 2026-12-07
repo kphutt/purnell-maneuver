@@ -117,7 +117,9 @@ def summary_line(timings: list[dict]) -> str:
     ran = [t for t in timings if not t["skipped"]]
     total = sum(t["seconds"] for t in ran)
     over = sum(1 for t in ran if time_budget.over_budget(t))
-    return f"   {len(ran)} tests timed, {len(timings) - len(ran)} skipped, {total:.2f} s total, {over} over budget"
+    head = f"   {len(ran)} tests timed, {len(timings) - len(ran)} skipped, {total:.2f} s total, {over} over budget"
+    lines = [f"     {t['seconds']:.3f} s  {t['id']}" for t in sorted(ran, key=lambda t: t["id"]) if time_budget.over_budget(t)]
+    return "\n".join([head, *lines])
 
 
 def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | None = None) -> int:
@@ -147,7 +149,8 @@ def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | Non
                 failed.append(rel)
     if times_out is not None:
         times_out.write_text(json.dumps(timings), encoding="utf-8")
-    problems = time_budget.check(timings, time_budget.load_allowlist(allowlist or time_budget.ALLOWLIST))
+    listed, shrink = time_budget.load_allowlist(allowlist or time_budget.ALLOWLIST)
+    problems = time_budget.check(timings, listed, shrink)
     if failed:
         print("FAILED: " + ", ".join(failed), file=sys.stderr)
     if problems:

@@ -5,9 +5,12 @@ test is one that starts a process, binds a socket, or needs WSL, srt or a model.
 TestCase class with `integration = True`, or one test by starting its method name with
 `test_integration_`; every other test is a unit test.
 
-Many tests are over budget today, so the allowlist (`scripts/time_budget_allowlist.json`, a
-JSON object of test id to the seconds it measured when it was listed) names them. The check
-fails on:
+Many tests are over budget today, so the allowlist (`scripts/time_budget_allowlist.json`) names
+them. Machines differ a lot (the same suite runs about ten times faster on Linux than on
+Windows), so the file holds one list per `sys.platform`: a JSON object of platform to an
+object of test id to the seconds it measured when it was listed. On a platform with no list
+(macOS today) the check allows any test that some other platform lists, fails a new test over
+budget, and skips the two shrink rules below. On a listed platform, the check fails on:
 - a test more than 25% over its budget that the allowlist does not name,
 - an allowlisted test that is now well under budget, meaning under half of it (delete its
   entry), and
@@ -25,6 +28,7 @@ Used by `scripts/lab_tests.py`; tests are in `scripts/test_time_budget.py`.
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 UNIT_BUDGET_S = 0.1
@@ -59,14 +63,20 @@ def clearly_under(timing: dict) -> bool:
     return not timing["skipped"] and timing["seconds"] < budget_s(timing["integration"]) * FIXED_BELOW
 
 
-def load_allowlist(path: Path = ALLOWLIST) -> dict[str, float]:
+def load_allowlist(path: Path = ALLOWLIST, platform: str = sys.platform) -> tuple[dict[str, float], bool]:
+    """The allowlist for this platform, and whether the shrink rules apply to it."""
     data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or not all(isinstance(v, (int, float)) for v in data.values()):
-        raise ValueError(f"{path} must be a JSON object of test id to seconds")
-    return data
+    if not isinstance(data, dict) or not all(
+        isinstance(one, dict) and all(isinstance(v, (int, float)) for v in one.values())
+        for one in data.values()
+    ):
+        raise ValueError(f"{path} must be a JSON object of platform to an object of test id to seconds")
+    if platform in data:
+        return data[platform], True
+    return {test_id: s for one in data.values() for test_id, s in one.items()}, False
 
 
-def check(timings: list[dict], allowlist: dict[str, float]) -> list[str]:
+def check(timings: list[dict], allowlist: dict[str, float], shrink: bool = True) -> list[str]:
     """The problems found, one line each; an empty list means the budget holds.
 
     Each timing is {"id", "seconds", "integration", "skipped"}.
@@ -80,7 +90,7 @@ def check(timings: list[dict], allowlist: dict[str, float]) -> list[str]:
                 f"over budget: {t['id']} took {t['seconds']:.3f} s "
                 f"({kind} budget {budget_s(t['integration']):g} s)"
             )
-    for test_id in sorted(allowlist):
+    for test_id in sorted(allowlist) if shrink else []:
         t = by_id.get(test_id)
         if t is None:
             problems.append(f"allowlisted but not found, delete its entry: {test_id}")
