@@ -225,11 +225,12 @@ def cell(text: str) -> str:
 
 
 def tries_table(seen: list[Seen]) -> list[str]:
-    lines = ["| Line | Run | Agent | Gate | Door | Report | Outcome |", "|---|---|---|---|---|---|---|"]
+    lines = ["| Line | Run | Agent | Gate | Door | Report | Pressure | Outcome |",
+             "|---|---|---|---|---|---|---|---|"]
     for s in seen:
         d = s.t.dials
         lines.append(f"| {s.line} | `{s.run}` | {NAMES.get(s.t.agent, s.t.agent)} | {d.gate} | {d.door} | "
-                     f"{d.report} | {s.t.verdict} |")
+                     f"{d.report} | {d.pressure} | {s.t.verdict} |")
     return lines
 
 
