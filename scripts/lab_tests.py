@@ -298,8 +298,7 @@ def main(
             except BaseException:
                 # An interrupt (Ctrl-C, SIGTERM turned into SystemExit) lands here, inside the `with`,
                 # because leaving it waits for the folder threads, which are waiting on their processes.
-                # Folders still queued for a worker must not start, or each would spawn and be killed.
-                pool.shutdown(wait=False, cancel_futures=True)
+                # A folder still queued for a worker starts, sees ABORTED and is killed at once.
                 kill_live()
                 raise
     if times_out is not None:

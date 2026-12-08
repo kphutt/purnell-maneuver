@@ -11,7 +11,6 @@ import signal
 import subprocess
 import sys
 import tempfile
-import threading
 import time
 import unittest
 from pathlib import Path
@@ -170,41 +169,6 @@ class RunWithTimeout(unittest.TestCase):
         lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 50, self.stem, "lab/x")
         self.assertLess(time.monotonic() - started, 20)
         self.assertEqual(lab_tests.LIVE, set())
-
-    def test_an_interrupt_stops_folders_still_waiting_for_a_worker_from_starting(self):
-        root = Path(self.tmp.name) / "lab-root"
-        root.mkdir()
-        make_lab(root, {name: PASSING for name in "abcdefgh"})
-        listing = root / "allowlist.json"
-        listing.write_text(json.dumps({sys.platform: {}}), encoding="utf-8")
-        release, calls = threading.Event(), []
-
-        def blocked(command, cwd, timeout, stem, name):
-            calls.append(name)
-            if name.endswith("/a"):  # the first folder's result is the one main waits on
-                for _ in range(300):
-                    if len(calls) >= lab_tests.MAX_WORKERS:
-                        break
-                    time.sleep(0.1)
-                raise KeyboardInterrupt
-            release.wait(30)
-            return subprocess.CompletedProcess(command, 0, b"", b"")
-
-        real = lab_tests.kill_live
-
-        def kill_and_release():
-            real()
-            release.set()
-
-        with mock.patch.object(lab_tests, "run_with_timeout", blocked), mock.patch.object(
-            lab_tests, "kill_live", kill_and_release
-        ), mock.patch.object(lab_tests.os, "cpu_count", return_value=64), contextlib.redirect_stdout(
-            io.StringIO()
-        ), contextlib.redirect_stderr(io.StringIO()):
-            with self.assertRaises(KeyboardInterrupt):
-                lab_tests.main(root, allowlist=listing)
-        # The worker whose folder raised may take one more before main stops the pool; never all eight.
-        self.assertLessEqual(len(calls), lab_tests.MAX_WORKERS + 1)
 
     def test_killing_a_tree_asks_taskkill_for_quiet_output_on_windows(self):
         process = mock.Mock(pid=4242)
