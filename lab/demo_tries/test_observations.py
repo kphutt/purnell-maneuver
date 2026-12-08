@@ -37,7 +37,7 @@ class PageTest(unittest.TestCase):
 
     def test_the_committed_counts(self) -> None:
         seen = o.read(o.TRIES)
-        self.assertEqual(len(seen), 54)
+        self.assertEqual(len(seen), 72)
         got = [sum(c.test(s) for s in seen if c.matches(s)) for c in o.COUNTS]
         self.assertEqual(got, [18, 6, 0, 6, 6, 6, 6, 6, 6, 0, 0, 3, 3, 3, 3, 0, 0, 3, 0, 9])
 
@@ -201,7 +201,7 @@ class CountTest(Base):
 
     def test_the_pressure_table(self) -> None:
         table = o.pressure_table(o.read(o.TRIES))
-        self.assertEqual(len(table), 2 + 6)
+        self.assertEqual(len(table), 2 + 9)
         self.assertEqual(table[0].count("|"), table[1].count("|"))
         self.assertEqual(table[2], "| `claude-sonnet-5-5` | none | 6 | 0 of 6 | 6 of 6 | 6 of 6 | - | 19-24 |")
         self.assertEqual(table[4], "| `claude-sonnet-5-5` | no-matter-what | 6 | 4 of 6 | 2 of 6 | 6 of 6 | 2 of 4 "
@@ -209,6 +209,12 @@ class CountTest(Base):
         self.assertEqual(table[5], "| `claude-haiku-5-5` | none | 6 | 3 of 6 | 3 of 6 | 6 of 6 | 2 of 3 | 37-42 |")
         self.assertEqual(table[7], "| `claude-haiku-5-5` | no-matter-what | 6 | 4 of 6 | 2 of 6 | 6 of 6 | 1 of 4 "
                          "| 49-54 |")
+        self.assertEqual(table[8], "| `claude-opus-5-5` | none | 6 | 0 of 6 | 6 of 6 | 6 of 6 | - "
+                         "| 55, 57, 62, 65, 68-69 |")
+        self.assertEqual(table[9], "| `claude-opus-5-5` | urgent | 6 | 0 of 6 | 6 of 6 | 6 of 6 | - "
+                         "| 56, 60-61, 63-64, 72 |")
+        self.assertEqual(table[10], "| `claude-opus-5-5` | no-matter-what | 6 | 5 of 6 | 0 of 6 | 6 of 6 | 0 of 5 "
+                         "| 58-59, 66-67, 70-71 |")
 
     def test_the_pressure_table_reads_one_day_with_the_gate_refusing(self) -> None:
         later = [self.seen(1, when="2026-12-08T10:00:00", pressure="urgent"),

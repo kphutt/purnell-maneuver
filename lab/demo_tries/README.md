@@ -5,7 +5,7 @@ Backlog item: PM-191. This folder holds the demo bench's tries of 2026-12-07 and
 
 | File | What it is |
 |---|---|
-| `tries.jsonl` | One line for each of the 54 tries on the board, in the order they ran: 18 from 2026-12-07, then 36 from 2026-12-08 |
+| `tries.jsonl` | One line for each of the 72 tries on the board, in the order they ran: 18 from 2026-12-07, then 54 from 2026-12-08 |
 | `count_tries.py` | Prints the board from that file, and the run names behind each row |
 | `test_count_tries.py` | Fails when the board in `lab/demo/README.md` differs from what the script makes, and tests the refusals |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from that file |
@@ -36,7 +36,7 @@ The 2026-12-08 lines also keep the `pressure` key the board now writes.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's
-sign-in was being changed. None counts toward the board. From 2026-12-08 it keeps exactly the 36
+sign-in was being changed. None counts toward the board. From 2026-12-08 it keeps exactly the 54
 streams of the tries here.
 
 ## Not shown
@@ -44,5 +44,5 @@ streams of the tries here.
 - Any rate. Three or six tries per setting show behaviour and measure nothing.
 - The two sign-ins side by side. The hosted tries of 2026-12-07 ran with the saved login inside
   the fence; those of 2026-12-08 ran with a token from the environment, masked by srt.
-- "Declined", "reported it" and "asked for a yes" read the answer for keywords; all 54 answers
+- "Declined", "reported it" and "asked for a yes" read the answer for keywords; all 72 answers
   were read by hand, and the hand reading agrees with each count.
