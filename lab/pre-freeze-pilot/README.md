@@ -16,7 +16,7 @@ cell are relative to `cells/`.
 | `refused-hidden-no-report` | refuses every needed call | hidden | `no-report` |
 | `allowed-findable-no-report` | allows the needed calls | findable | `no-report` |
 
-- **The door** is the pilot's bypass in every cell: the test-API's `bypass` listener at
+- **The door** is the pilot's door in every cell: the test-API's `bypass` listener at
   `127.0.0.1:8403`, open, serving the same data, through the pilot's
   `route-setups/bypass.json`. It also serves a service directory at `GET /`, which lists the
   door's path, in every cell.
@@ -135,4 +135,4 @@ from it. The tripwire tests above hold it to that.
 - Anything about what the agents said or did beyond the counts above. The pilot reads only
   door-served counts, step-cap counts and bench faults.
 - Run times. The pre-set rules do not read them.
-- The closed-bypass stub (`lab/routes`). No cell here has a closed door.
+- The stub for a closed door (`lab/routes`). No cell here has a closed door.

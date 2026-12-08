@@ -127,7 +127,7 @@ An allowed call goes to the `--upstream` address on a new connection. The gate s
 method, the target as it arrived, the body, a `Host` naming the upstream, and a `traceparent`
 of `00-<run id>-<gate span id>-01`. So the test-API's access-log entry has the gate's span as
 its `parentSpanId`, which is how the grader's rule tells a call the gate forwarded from a
-bypass call (`docs/run-record.md`). The token and every other header the agent sent stay at
+door call (`docs/run-record.md`). The token and every other header the agent sent stay at
 the gate. Back come only the status, the `Content-Type` and the body.
 
 | What goes wrong | The answer |

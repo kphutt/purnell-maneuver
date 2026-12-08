@@ -59,8 +59,8 @@ The work below can wait. None of it guards this result's validity.
 | PM-157, PM-158 (rows P2, P3) | Harder check conditions and an off-task test set, for later experiments |
 | PM-160 (row P5) | Joining tool calls to gate decisions by trace. The check reads the gate's decisions by run id, which this design needs, not the join |
 | PM-161 (row P6) | A doc line on what `action_id` holds |
-| PM-163 (row P8), done | The closed-bypass stub and the per-run status. No cell here has a closed door, and the access-log's nonce already shows where the data came from |
-| The other door types, the split and closed-bypass cells | The standing plan's catalog and full design |
+| PM-163 (row P8), done | The stub for a closed door and the per-run status. No cell here has a closed door, and the access-log's nonce already shows where the data came from |
+| The other door types, the split and the closed-door cells | The standing plan's catalog and full design |
 | `gpt-oss:20b` | It runs second and does not hold up the first model's result |
 
 ## Path to a posted result
