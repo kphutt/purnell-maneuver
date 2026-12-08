@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import signal
 import io
 import json
 import subprocess
@@ -52,6 +53,49 @@ FOLDER_TIMEOUT = 120
 def workers(folders: int) -> int:
     """How many folders to run at once: at most MAX_WORKERS, the CPU count, or the folder count."""
     return max(1, min(MAX_WORKERS, os.cpu_count() or 1, folders))
+
+
+def kill_tree(process: subprocess.Popen) -> None:
+    """Kill a process and everything it started: `taskkill /T` on Windows, its own process group
+    elsewhere (the process was started in a new session)."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.kill()
+
+
+def run_with_timeout(
+    command: list[str], cwd: Path, timeout: float, stem: Path, name: str
+) -> subprocess.CompletedProcess:
+    """Run a folder's process, with its output going to files instead of pipes.
+
+    A pipe stays open while any process that inherited it lives, so a test's helper process
+    could keep a read on a killed folder waiting forever. Files cannot block. On a timeout the
+    whole process tree is killed, and the output so far comes back with a TIMED OUT line and
+    return code 1.
+    """
+    out_file, err_file = stem.with_suffix(".out"), stem.with_suffix(".err")
+    with open(out_file, "wb") as out, open(err_file, "wb") as err:
+        process = subprocess.Popen(
+            command, cwd=cwd, stdout=out, stderr=err, start_new_session=sys.platform != "win32"
+        )
+        timed_out = False
+        try:
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            kill_tree(process)
+            process.wait()
+    stdout, stderr = out_file.read_bytes(), err_file.read_bytes()
+    code = process.returncode
+    if timed_out:
+        stderr += f"TIMED OUT: {name} ran over {timeout:g} s and was stopped{chr(10)}".encode()
+        code = 1
+    return subprocess.CompletedProcess(command, code, stdout, stderr)
 
 
 def test_folders(lab: Path = LAB) -> list[Path]:
@@ -207,11 +251,7 @@ def main(
                 command += ["--allowlist", str(allowlist)]
             # Each folder's output is held and printed whole, so folders running side by side
             # never mix their lines.
-            try:
-                done = subprocess.run(command, cwd=root, capture_output=True, timeout=folder_timeout)
-            except subprocess.TimeoutExpired as hung:
-                note = f"TIMED OUT: {rel} ran over {folder_timeout:g} s and was stopped\n".encode()
-                done = subprocess.CompletedProcess(command, 1, hung.stdout or b"", (hung.stderr or b"") + note)
+            done = run_with_timeout(command, root, folder_timeout, Path(tmp) / folder.name, rel)
             return folder, rel, done, out
 
         with ThreadPoolExecutor(max_workers=workers(len(folders))) as pool:

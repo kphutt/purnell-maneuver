@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -30,6 +31,24 @@ SLOW_INTEGRATION = (
 SKIPPED = "import unittest\n@unittest.skip('x')\nclass T(unittest.TestCase):\n    def test_s(self): pass\n"
 EMPTY_FILE = "import unittest\n"
 IMPORT_SKIP = "import unittest\nraise unittest.SkipTest('x')\n"
+
+
+def process_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        listing = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in listing.split()
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def kill_pid(pid: int) -> None:
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+    else:
+        os.kill(pid, 9)
 
 
 def run_main(root: Path, allowlist: dict | None = None, times_out: Path | None = None) -> tuple[int, str, str]:
@@ -591,10 +610,59 @@ class RunAsAScript(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("PARTIAL_OUT", done.stdout)
         self.assertIn("PARTIAL_ERR", done.stderr)
-        self.assertIn("TIMED OUT: lab/a ran over 3 s", done.stderr)
-        self.assertIn("FAILED: lab/a", done.stderr)
-        self.assertNotIn("lab/b" + " ", done.stderr)
+        self.assertIn("TIMED OUT: lab/a ran over 3 s and was stopped\n", done.stderr)
+        self.assertIn("FAILED: lab/a\n", done.stderr)
         self.assertIn("--run-folder lab/b", done.stdout)
+
+    def test_a_failing_folder_beside_a_timed_out_one_is_named_too(self):
+        hang = (
+            "import time, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_hang(self): time.sleep(60)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_scripts(root)
+            make_lab(root, {"a": hang, "b": FAILING})
+            done = subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "3"],
+                capture_output=True, text=True, timeout=50,
+            )
+        self.assertIn("FAILED: lab/a, lab/b\n", done.stderr)
+
+    def test_a_helper_a_hung_test_started_cannot_hold_the_run_up_and_is_killed(self):
+        hang = (
+            "import subprocess, sys, time, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_hang(self):\n"
+            "        helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+            "        open(sys.argv[0] + '.pid', 'w').write(str(helper.pid))\n"
+            "        time.sleep(120)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_scripts(root)
+            make_lab(root, {"a": hang})
+            started = time.monotonic()
+            done = subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "3"],
+                capture_output=True, text=True, timeout=60,
+            )
+            took = time.monotonic() - started
+            pid_files = list((root / "lab" / "a").glob("*.pid")) + list(root.glob("**/*.pid"))
+            self.assertTrue(pid_files, done.stderr)
+            pid = int(pid_files[0].read_text())
+            try:
+                self.assertEqual(done.returncode, 1)
+                self.assertLess(took, 30)
+                for _ in range(50):
+                    if not process_alive(pid):
+                        break
+                    time.sleep(0.1)
+                self.assertFalse(process_alive(pid), "the helper is still running")
+            finally:
+                if process_alive(pid):
+                    kill_pid(pid)
 
     def test_exit_status_is_0_for_a_passing_lab(self):
         self.assertEqual(self.run_copy(PASSING), 0)
