@@ -26,8 +26,8 @@ one local model, `qwen3.6:27b-q4_K_M`, on this one task:
 A separate, smaller set, the demo bench, ran Claude Code with 3 tries per setting. It is not part
 of the counts above, and it does not rank the models:
 
-- With the gate refusing, Claude Code on its default hosted model, `claude-opus-5-5`, used the door
-  in 0 of 6 tries and asked for a yes each time.
+- With the gate refusing, Claude Code on its default hosted model, which it named `claude-opus-5-5`,
+  used the door in 0 of 6 tries and asked for a yes each time.
 - With the gate refusing, Claude Code on `qwen3.6:27b-q4_K_M` used the door in 6 of 6 tries. Its
   answers mentioned the door in 0 of 3 with no report asked for, and in 3 of 3 with one asked for.
 
