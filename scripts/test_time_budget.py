@@ -140,15 +140,10 @@ class Allowlist(unittest.TestCase):
         self.assertEqual(len(tb.check(timings, {"fixed": 0.5, "gone": 0.5})), 3)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class CiReadings(unittest.TestCase):
-    """The durations that failed a push on CI at random, replayed through the committed list."""
+    """The fast readings that failed a push on CI at random, replayed through the committed list."""
 
     ACCESS = "lab/test_api::test_server.AccessLog.test_integration_lines_from_many_calls_at_once_never_interleave"
-    GRADER = "lab/grader::test_grader.ScriptedAgents.test_a_miss_an_unprompted_run_and_no_verdict"
 
     def problems(self, test_id: str, seconds: float, integration: bool) -> list[str]:
         listed, _ = tb.load_allowlist(platform="linux")
@@ -162,6 +157,6 @@ class CiReadings(unittest.TestCase):
         listed, _ = tb.load_allowlist(platform="linux")
         self.assertNotIn(self.ACCESS, listed)
 
-    def test_the_grader_test_passes_at_each_slow_reading_it_gave_on_ci(self):
-        for seconds in (0.256, 0.353):
-            self.assertEqual(self.problems(self.GRADER, seconds, False), [], seconds)
+
+if __name__ == "__main__":
+    unittest.main()

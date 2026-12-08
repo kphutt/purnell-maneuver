@@ -173,6 +173,59 @@ class Retime(unittest.TestCase):
         lab_tests.retime(result)
         self.assertEqual(len(calls), 1)
 
+    def test_a_listed_test_that_reads_fast_once_is_rerun_and_keeps_its_slowest_reading(self):
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+                time.sleep(0.15 if len(calls) == 2 else 0)
+
+        result = timed_run(Case)
+        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
+            lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
+        self.assertGreater(result.timings[0]["seconds"], 0.1)
+        self.assertEqual(len(calls), 2)
+
+    def test_a_listed_test_that_reads_fast_every_time_is_run_three_times_and_stays_fast(self):
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+
+        result = timed_run(Case)
+        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
+            lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
+        self.assertEqual(len(calls), 3)
+        self.assertLess(result.timings[0]["seconds"], 0.1)
+
+    def test_a_fast_test_that_is_not_listed_is_not_rerun(self):
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+
+        result = timed_run(Case)
+        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
+            lab_tests.retime(result, frozenset({"another.id"}))
+        self.assertEqual(len(calls), 1)
+
+    def test_a_fast_listed_rerun_that_fails_is_ignored(self):
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+                if len(calls) > 1:
+                    self.fail("only the first run passes")
+
+        result = timed_run(Case)
+        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
+            lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
+        self.assertLess(result.timings[0]["seconds"], 0.1)
+
     def test_a_rerun_is_matched_to_its_test_by_id_not_by_position(self):
         calls = []
 
@@ -256,6 +309,22 @@ class RunFolder(unittest.TestCase):
         self.assertEqual(set(by["test_s"]), {"id", "seconds", "integration", "skipped", "passed"})
         self.assertTrue(by["test_integration_t"]["integration"])
         self.assertFalse(by["test_s"]["integration"])
+
+    def test_the_folders_own_allowlisted_ids_are_passed_to_the_retiming(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = make_folder(tmp, PASSING, self)
+            listed = {f"{folder}::a.T.x": 0.5, "elsewhere::b.T.y": 0.5}
+            with mock.patch.object(lab_tests.time_budget, "load_allowlist", return_value=(listed, True)),                     mock.patch.object(lab_tests, "retime") as retime, contextlib.redirect_stderr(io.StringIO()):
+                lab_tests.run_folder(folder, Path(tmp) / "times.json")
+        self.assertEqual(retime.call_args.args[1], frozenset({"a.T.x"}))
+
+    def test_a_platform_with_no_list_passes_no_ids_to_the_retiming(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = make_folder(tmp, PASSING, self)
+            listed = {f"{folder}::a.T.x": 0.5}
+            with mock.patch.object(lab_tests.time_budget, "load_allowlist", return_value=(listed, False)),                     mock.patch.object(lab_tests, "retime") as retime, contextlib.redirect_stderr(io.StringIO()):
+                lab_tests.run_folder(folder, Path(tmp) / "times.json")
+        self.assertEqual(retime.call_args.args[1], frozenset())
 
     def test_a_slow_first_reading_is_retimed_before_the_times_are_written(self):
         body = (
