@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import contextlib
 import io
+import os
+import subprocess
 import sys
+import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,6 +32,24 @@ def store(value):
 
 
 class TokenEnvTest(unittest.TestCase):
+    def test_the_names_are_the_ones_the_demo_and_setup_token_use(self) -> None:
+        self.assertEqual((with_token.SERVICE, with_token.USER, with_token.NAME),
+                         ("claude", "oauth_token", "CLAUDE_CODE_OAUTH_TOKEN"))
+        self.assertEqual(with_token.SIGN_IN,
+                         ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "CLAUDE_CODE_OAUTH_TOKEN"))
+
+    def test_the_store_is_asked_for_that_service_and_user(self) -> None:
+        asked = []
+        fake = types.SimpleNamespace(get_password=lambda s, u: asked.append((s, u)) or DECOY)
+        with unittest.mock.patch.dict(sys.modules, {"keyring": fake}):
+            self.assertEqual(with_token.read_store(), DECOY)
+        self.assertEqual(asked, [("claude", "oauth_token")])
+
+    def test_wslenv_with_the_name_among_others_is_not_doubled(self) -> None:
+        read, _ = store(DECOY)
+        env = with_token.token_env({"WSLENV": f"A:{with_token.NAME}/u:B"}, read)
+        self.assertEqual(env["WSLENV"], f"A:{with_token.NAME}/u:B")
+
     def test_the_store_fills_in_a_missing_token(self) -> None:
         read, calls = store(DECOY)
         env = with_token.token_env({"PATH": "p"}, read)
@@ -83,7 +105,8 @@ class MainTest(unittest.TestCase):
         code, out, err = self.run_main(["--", sys.executable, "-c", "pass"], {}, None)
         self.assertEqual((code, out), (2, ""))
         self.assertEqual(len(err.splitlines()), 1)
-        self.assertTrue(err.startswith("refused: no token"))
+        self.assertEqual(err, "refused: no token: CLAUDE_CODE_OAUTH_TOKEN is missing and the credential store"
+                              " has no claude/oauth_token; run `claude setup-token` once\n")
 
     def test_a_broken_store_is_refused_and_the_error_text_is_not_shown(self) -> None:
         code, _, err = self.run_main(["--", "x"], {}, RuntimeError(f"locked {DECOY}"))
@@ -94,11 +117,17 @@ class MainTest(unittest.TestCase):
         for argv in ([], ["--"]):
             code, _, err = self.run_main(argv, {with_token.NAME: "x"}, None)
             self.assertEqual(code, 2)
-            self.assertIn("give the command", err)
+            self.assertEqual(err, "refused: give the command to run after --\n")
 
     def test_the_command_may_come_without_the_dashes(self) -> None:
         code, _, _ = self.run_main([sys.executable, "-c", "raise SystemExit(5)"], {with_token.NAME: "x"}, None)
         self.assertEqual(code, 5)
+
+    def test_run_as_a_script_it_uses_the_real_environment_and_the_exit_code(self) -> None:
+        env = dict(os.environ, **{with_token.NAME: "x"})
+        done = subprocess.run([sys.executable, with_token.__file__, "--", sys.executable, "-c",
+                               "raise SystemExit(3)"], env=env, capture_output=True, check=False)
+        self.assertEqual(done.returncode, 3)
 
 
 if __name__ == "__main__":

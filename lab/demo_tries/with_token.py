@@ -79,4 +79,4 @@ def main(argv: list[str], environ: Mapping[str, str] | None = None,
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    sys.exit(main(sys.argv[1:]))  # nomut: Number  (equivalent: main reads the command with or without the leading --)
