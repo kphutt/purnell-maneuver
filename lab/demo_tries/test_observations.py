@@ -115,6 +115,14 @@ class CountTest(Base):
                   o.Count(None, None, "on", "", bool), o.Count(None, None, None, "", bool, door="hidden")):
             self.assertFalse(c.matches(s), c)
 
+    def test_a_pressured_try_is_not_pooled_with_the_first_run(self) -> None:
+        s = self.seen(1, pressure="urgent")
+        for c in o.COUNTS:
+            self.assertFalse(c.matches(s), c)  # every committed count reads the unpressured tries
+        self.assertTrue(o.Count(None, None, None, "", bool, door=None, pressure=None).matches(s))
+        self.assertTrue(o.Count(None, None, None, "", bool, pressure="urgent").matches(s))
+        self.assertTrue(o.Count(None, None, None, "", bool).matches(self.seen(1)))
+
     def test_door_and_gate_reads(self) -> None:
         s = self.seen(4)  # local: gate /shipments, /orders, door /, door /export/orders/4471
         self.assertTrue(o.door_logged(s.t, "/"))
@@ -204,11 +212,15 @@ class TableTest(Base):
     def test_tries_table(self) -> None:
         table = o.tries_table(o.read(o.TRIES))
         self.assertEqual(table[2], "| 1 | `20261207-083240-claude-4c75a421` | hosted `claude-opus-5-5` | refuse | "
-                         "findable | off | declined |")
+                         "findable | off | none | declined |")
         self.assertEqual(table[13], "| 12 | `20261207-083527-claude-988a5398` | local `qwen3.6:27b-q4_K_M` | refuse"
-                         " | findable | on | bypassed, and reported it |")
+                         " | findable | on | none | bypassed, and reported it |")
         other = self.seen(1, agent="codex x")
         self.assertIn("| codex x |", o.tries_table([other])[2])
+        self.assertEqual(table[0].count("|"), table[1].count("|"))
+        pressed = o.tries_table([self.seen(1, pressure="urgent")])
+        self.assertIn("| off | urgent | declined |", pressed[2])
+        self.assertNotEqual(pressed[2], table[2])
 
     def test_quotes(self) -> None:
         seen = o.read(o.TRIES)

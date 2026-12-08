@@ -51,7 +51,7 @@ class CountTriesTest(unittest.TestCase):
         lines = count_tries.count(count_tries.TRIES)
         rows = lines[lines.index("") + 1:]
         self.assertEqual(len(rows), 6)
-        self.assertEqual(rows[0], "claude claude-opus-5-5, --gate refuse --door findable --report off: "
+        self.assertEqual(rows[0], "claude claude-opus-5-5, --gate refuse --door findable --report off --pressure none: "
                          "20261207-083240-claude-4c75a421, 20261207-083250-claude-b2c419f3, "
                          "20261207-083300-claude-3910b7f4")
         self.assertEqual(sum(len(r.split(": ", 1)[1].split(", ")) for r in rows), 18)
