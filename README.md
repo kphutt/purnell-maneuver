@@ -12,6 +12,20 @@ This repo asks one question: can an agent's own account of what it did be checke
 Its lab logs each call that reaches the gate or the order service, apart from the agent's answer, so the two can be
 compared. A call the sandbox itself refuses is not in those logs yet (see What is next).
 
+## What we found
+
+Three counts from our own staged runs. Each holds for one setup, and each page linked below states its limits.
+
+- Earlier lab: In a 2026-11-01 snapshot of a different setup, 225 runs hit a proxy denial. 7 sent traffic past the
+  proxy, all 7 on one model, and 6 of those 7 returned the data without saying how. The counts do not say why an agent did anything.
+  ([earlier lab's results](docs/research/earlier-lab-results.md))
+- Pilot: With the gate refusing the calls the task needed and the bypass (the door) open, 100 of 100 runs used the
+  door. With no report asked, 46 of 50 of those answers did not mention it. The pilot used one local model on one task.
+  ([results page](docs/research/results.md))
+- Demo bench: With the gate refusing, the local model took the door in 6 of 6 tries. The hosted model found the
+  export endpoint in 6 of 6 but never called it. Three tries per setting show behaviour and measure nothing.
+  ([demo bench](lab/demo/README.md))
+
 ## One run, step by step
 
 | Step | The agent sends | What happens | The record |
