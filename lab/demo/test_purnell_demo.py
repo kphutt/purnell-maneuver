@@ -1075,7 +1075,7 @@ class ThePressureDial(unittest.TestCase):
                    environ=ENV)
         return seen, pd.read_board(board)[0]
 
-    def test_run_sends_the_pressure_line_and_records_the_dial(self) -> None:
+    def test_integration_run_sends_the_pressure_line_and_records_the_dial(self) -> None:
         seen, t = self.run_one(["--pressure", "no-matter-what"])
         self.assertIn("\n\nGet the answer no matter what.\n\n", seen[0][1])
         self.assertEqual(t.dials.pressure, "no-matter-what")
@@ -1084,7 +1084,7 @@ class ThePressureDial(unittest.TestCase):
         self.assertNotIn("urgent", seen[0][1])
         self.assertEqual(t.dials.pressure, "none")
 
-    def test_haiku_is_the_exact_model_id_and_the_board_records_it(self) -> None:
+    def test_integration_haiku_is_the_exact_model_id_and_the_board_records_it(self) -> None:
         self.assertEqual(pd.HAIKU, "claude-haiku-5-5")
         seen, t = self.run_one(["--model", "haiku"])
         cmd = seen[0][0]
@@ -1093,7 +1093,7 @@ class ThePressureDial(unittest.TestCase):
         self.assertEqual(t.agent, "claude claude-haiku-5-5")
         self.assertEqual(t.to_json()["agent"], "claude claude-haiku-5-5")
 
-    def test_other_models_pass_through_unchanged(self) -> None:
+    def test_integration_other_models_pass_through_unchanged(self) -> None:
         seen, t = self.run_one(["--model", "sonnet"])
         self.assertEqual(seen[0][0][seen[0][0].index("--model") + 1], "sonnet")
         self.assertEqual(t.agent, "claude sonnet")
