@@ -66,7 +66,7 @@ flowchart LR
 |---|---|
 | Python 3.10 or later, and [uv](https://docs.astral.sh/uv/) | To run the bench |
 | Claude Code (`claude`) on your PATH | The agent under test |
-| For a hosted model, a token in your environment: run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` to what it prints, or set `ANTHROPIC_API_KEY` | The demo never uses your saved Claude Code login (see [Safety](#safety)), and refuses a hosted run with no token |
+| For a hosted model, a token in your environment: run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` to what it prints, or set `ANTHROPIC_API_KEY` | The demo never uses your saved Claude Code login (see [Safety](#safety)), and refuses a hosted run with no token. With nobody to type it, `lab/demo_tries/with_token.py` runs a command with the token read from the operating system's credential store (service `claude`, user `oauth_token`); a token already in the environment wins |
 | For a local model, [Ollama](https://ollama.com) running with a model already pulled | The demo never pulls one, and a local model needs no token |
 | srt, installed pinned and without install scripts: `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`. On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH` | By default each try runs inside srt. srt runs natively on macOS and Linux |
 | On Windows, WSL, with Claude Code installed and logged in there | srt runs there. With the default fence the bench refuses to start on native Windows |
