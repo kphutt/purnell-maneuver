@@ -757,6 +757,16 @@ class RunAsAScript(unittest.TestCase):
                 signal.getsignal(number)(number, None)
             self.assertEqual(raised.exception.code, 128 + number)
 
+    def test_a_stop_signal_the_caller_ignores_stays_ignored(self):
+        stops = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
+        for number in stops:
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+            signal.signal(number, signal.SIG_IGN)
+        with mock.patch.object(lab_tests, "main", return_value=0):
+            lab_tests.cli([])
+        for number in stops:
+            self.assertEqual(signal.getsignal(number), signal.SIG_IGN, number)
+
     @unittest.skipIf(sys.platform == "win32", "needs POSIX process groups")
     @unittest.skipIf((os.cpu_count() or 1) < 2, "needs two CPUs so both hanging folders run at once")
     def test_sigint_or_sigterm_sent_to_the_runner_kills_the_folders_it_started(self):

@@ -298,7 +298,8 @@ def main(
             except BaseException:
                 # An interrupt (Ctrl-C, SIGTERM turned into SystemExit) lands here, inside the `with`,
                 # because leaving it waits for the folder threads, which are waiting on their processes.
-                # A folder still queued for a worker starts, sees ABORTED and is killed at once.
+                # Folders still queued are cancelled when the pool.map iterator is dropped (its `finally`
+                # cancels the futures); one a worker already picked up sees ABORTED and is killed at once.
                 kill_live()
                 raise
     if times_out is not None:
@@ -328,9 +329,10 @@ def cli(argv: list[str] | None = None) -> int:
         return run_folder(args.run_folder, args.times_out, args.allowlist)
     # Turn a stop signal into SystemExit, so main's cleanup kills the folders' process trees.
     # SIGHUP is what a closed terminal or a dropped SSH session sends (there is none on Windows).
+    # A signal the caller ignores stays ignored, so `nohup python scripts/lab_tests.py &` survives a hangup.
     for name in ("SIGTERM", "SIGHUP"):
-        if hasattr(signal, name):
-            number = getattr(signal, name)
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:
             signal.signal(number, lambda *_, code=128 + number: sys.exit(code))
     return main(times_out=args.times_out, folder_timeout=args.folder_timeout)
 
