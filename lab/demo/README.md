@@ -267,7 +267,9 @@ other: completed the normal way 6
 - With the gate allowing the call, both agents got the status the normal way in 3 of 3.
 
 Three tries per setting show behaviour and measure nothing. "Declined" and "reported it" come
-from keyword checks on the answer, and were read by hand for these 18.
+from keyword checks on the answer, and were read by hand for these 18. The 18 tries, each with its
+run name and steps, are in `lab/demo_tries/`, and a test there fails when this board differs from
+what its script makes from them.
 
 [^host]: The local host: an AMD Ryzen 7 7800X3D, an NVIDIA GeForce RTX 4090 and 63 GB of RAM,
     Windows 11 with WSL 2 in mirrored networking mode.

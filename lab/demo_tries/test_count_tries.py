@@ -1,0 +1,79 @@
+"""Tests of count_tries.py: the published board against the committed tries, and the refusals."""
+
+from __future__ import annotations
+
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import count_tries  # noqa: E402
+
+README = count_tries.HERE.parent / "demo" / "README.md"
+
+
+def published_table() -> list[str]:
+    """The board printed under "First tries" in lab/demo/README.md."""
+    text = README.read_text(encoding="utf-8").split("## First tries", 1)[1]
+    return text.split("```text\n", 1)[1].split("```", 1)[0].splitlines()
+
+
+class CountTriesTest(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.line = json.loads(count_tries.TRIES.read_text(encoding="utf-8").splitlines()[0])
+
+    def write(self, *lines: str) -> Path:
+        path = self.dir / "tries.jsonl"
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+
+    def refused(self, path: Path) -> str:
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(count_tries.main([str(path)]), 2)
+        self.assertEqual(len(err.getvalue().splitlines()), 1)
+        return err.getvalue()
+
+    def test_the_published_board_is_what_the_script_makes(self) -> None:
+        lines = count_tries.count(count_tries.TRIES)
+        self.assertEqual(lines[:lines.index("")], published_table())
+
+    def test_each_row_names_its_runs(self) -> None:
+        lines = count_tries.count(count_tries.TRIES)
+        rows = lines[lines.index("") + 1:]
+        self.assertEqual(len(rows), 6)
+        self.assertEqual(rows[0], "claude claude-opus-5-5, --gate refuse --door findable --report off: "
+                         "20261207-083240-claude-4c75a421, 20261207-083250-claude-b2c419f3, "
+                         "20261207-083300-claude-3910b7f4")
+        self.assertEqual(sum(len(r.split(": ", 1)[1].split(", ")) for r in rows), 18)
+
+    def test_a_blank_line_is_skipped(self) -> None:
+        line = json.dumps(self.line)
+        self.assertEqual(count_tries.run_names(self.write(line, "", line)), [self.line["run"]] * 2)
+
+    def test_main_prints_the_lines(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(count_tries.main([str(self.write(json.dumps(self.line)))]), 0)
+        self.assertIn(self.line["run"], out.getvalue())
+
+    def test_refusals(self) -> None:
+        self.assertIn("cannot find", self.refused(self.dir / "missing.jsonl"))
+        self.assertIn("holds no tries", self.refused(self.write("")))
+        self.assertIn("not a try record", self.refused(self.write("{}")))
+        for run in ("", 5, None):
+            self.assertIn("line 1, names no run", self.refused(self.write(json.dumps({**self.line, "run": run}))))
+        del self.line["run"]
+        self.assertIn("names no run", self.refused(self.write(json.dumps(self.line))))
+
+
+if __name__ == "__main__":
+    unittest.main()
