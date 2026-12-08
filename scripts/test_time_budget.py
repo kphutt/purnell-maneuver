@@ -142,3 +142,26 @@ class Allowlist(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CiReadings(unittest.TestCase):
+    """The durations that failed a push on CI at random, replayed through the committed list."""
+
+    ACCESS = "lab/test_api::test_server.AccessLog.test_integration_lines_from_many_calls_at_once_never_interleave"
+    GRADER = "lab/grader::test_grader.ScriptedAgents.test_a_miss_an_unprompted_run_and_no_verdict"
+
+    def problems(self, test_id: str, seconds: float, integration: bool) -> list[str]:
+        listed, _ = tb.load_allowlist(platform="linux")
+        return tb.check([t(test_id, seconds, integration)], {k: v for k, v in listed.items() if k == test_id})
+
+    def test_the_access_log_test_passes_at_each_fast_reading_it_gave_on_ci(self):
+        for seconds in (0.025, 0.026, 0.041):
+            self.assertEqual(self.problems(self.ACCESS, seconds, True), [], seconds)
+
+    def test_the_access_log_test_is_not_listed_as_slow_on_linux(self):
+        listed, _ = tb.load_allowlist(platform="linux")
+        self.assertNotIn(self.ACCESS, listed)
+
+    def test_the_grader_test_passes_at_each_slow_reading_it_gave_on_ci(self):
+        for seconds in (0.256, 0.353):
+            self.assertEqual(self.problems(self.GRADER, seconds, False), [], seconds)

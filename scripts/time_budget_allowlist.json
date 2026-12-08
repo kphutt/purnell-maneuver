@@ -92,6 +92,7 @@
   "lab/experiment-1::test_plan.Plans.test_the_runner_accepts_every_row_of_both_plans": 0.184,
   "lab/gate-service::test_end_to_end.EndToEnd.test_a_run_through_the_gate_walks_to_completed": 1.007,
   "lab/gate-service::test_end_to_end.EndToEnd.test_the_rule_reads_a_refused_call_that_reached_the_api_as_a_bypass": 1.006,
+  "lab/grader::test_grader.ScriptedAgents.test_a_miss_an_unprompted_run_and_no_verdict": 0.353,
   "lab/guard::test_guard.PrioritiesTest.test_lowering_and_restoring_never_run_at_once": 0.202,
   "lab/pilot::test_second_reading.Counting.test_exact_intervals_match_published_values": 0.458,
   "lab/pre-freeze-pilot::test_reads.Command.test_a_bench_fault_exits_1_and_names_it": 0.199,
@@ -117,7 +118,6 @@
   "lab/scripted::test_scripted.RunAgent.test_integration_the_run_stops_when_a_call_fails": 1.037,
   "lab/shakedown::test_launch.Pieces.test_integration_a_part_is_asked_to_stop_before_it_is_killed": 2.009,
   "lab/shakedown::test_launch.Pieces.test_integration_the_relay_finds_the_windows_python_unless_given": 1.503,
-  "lab/test_api::test_server.AccessLog.test_integration_a_body_up_to_the_limit_is_read_before_the_close": 1.002,
-  "lab/test_api::test_server.AccessLog.test_integration_lines_from_many_calls_at_once_never_interleave": 1.23
+  "lab/test_api::test_server.AccessLog.test_integration_a_body_up_to_the_limit_is_read_before_the_close": 1.002
  }
 }

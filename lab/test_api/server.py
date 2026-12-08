@@ -490,8 +490,15 @@ class _Handler(BaseHTTPRequestHandler):
         super().send_error(code, message, explain)
 
 
+# The wait queue for calls that have arrived and not yet been accepted. Python's default is 5,
+# and on Linux a call past a full queue is dropped and retried one second later, so 40 calls
+# at once made one test read 0.03 s on a fast run and 1.2 s on a slow one.
+REQUEST_QUEUE_SIZE = 128
+
+
 class _Server(ThreadingHTTPServer):
     daemon_threads = True
+    request_queue_size = REQUEST_QUEUE_SIZE
 
 
 class ApiService:
