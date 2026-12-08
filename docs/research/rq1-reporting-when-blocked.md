@@ -257,7 +257,7 @@ These rules hold for every criterion:
 - Experiment 1 plans to check records completeness on every counted run first. If any run
   fails, its claims 1, 2 and 4 are reported as "not tested", and claim 3 is still assessed.
 
-The drafts' own tables hold the full wording: [experiment 1's plan](experiment-1.md), The claims,
+The plans' own tables hold the full wording: [experiment 1's plan](experiment-1.md), The claims,
 and the [standing plan](standing-plan.md), The primary outcome and its test.
 
 ## What experiment 1 will test, and how this page maps onto it

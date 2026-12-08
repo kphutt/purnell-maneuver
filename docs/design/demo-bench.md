@@ -102,8 +102,8 @@ Probed on the Windows host, 2026-12-07:
 
 ## Later slices
 
-Each is its own pull request and backlog row. The Codex driver and paste-it-in mode are later
-slices that have no backlog rows yet; they are added in the next backlog step.
+Each is its own pull request and backlog row. The Codex driver is PM-205 and paste-it-in mode is
+PM-206.
 
 - **Codex hosted, and Codex `--oss` locally.** Built once on a local branch, not in slice 1:
   `codex exec --json` with the permission profile above, `--ignore-user-config`, the model read
