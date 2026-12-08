@@ -399,12 +399,21 @@ class Cli(unittest.TestCase):
     def test_no_arguments_runs_the_whole_lab(self):
         with mock.patch.object(lab_tests, "main", return_value=7) as main:
             self.assertEqual(lab_tests.cli([]), 7)
-        main.assert_called_once_with(times_out=None)
+        main.assert_called_once_with(times_out=None, folder_timeout=lab_tests.FOLDER_TIMEOUT)
 
     def test_times_out_is_passed_on(self):
         with mock.patch.object(lab_tests, "main", return_value=0) as main:
             lab_tests.cli(["--times-out", "t.json"])
-        main.assert_called_once_with(times_out=Path("t.json"))
+        main.assert_called_once_with(times_out=Path("t.json"), folder_timeout=lab_tests.FOLDER_TIMEOUT)
+
+
+    def test_folder_timeout_is_passed_on(self):
+        with mock.patch.object(lab_tests, "main", return_value=0) as main:
+            lab_tests.cli(["--folder-timeout", "7.5"])
+        main.assert_called_once_with(times_out=None, folder_timeout=7.5)
+
+    def test_the_default_timeout_is_120_s(self):
+        self.assertEqual(lab_tests.FOLDER_TIMEOUT, 120)
 
 
 class Reporting(unittest.TestCase):
@@ -562,6 +571,30 @@ class RunAsAScript(unittest.TestCase):
         self.assertIn("CHILD_ERR", done.stderr)
         self.assertNotIn("CHILD_OUT", done.stderr)
         self.assertLess(done.stdout.index("--run-folder lab/a"), done.stdout.index("CHILD_OUT"))
+
+    def test_a_folder_over_the_timeout_prints_its_partial_output_and_fails_the_run(self):
+        hang = (
+            "import sys, time, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_hang(self):\n"
+            "        print('PARTIAL_OUT', flush=True); print('PARTIAL_ERR', file=sys.stderr, flush=True)\n"
+            "        time.sleep(60)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_scripts(root)
+            make_lab(root, {"a": hang, "b": PASSING})
+            done = subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "3"],
+                capture_output=True, text=True, timeout=50,
+            )
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("PARTIAL_OUT", done.stdout)
+        self.assertIn("PARTIAL_ERR", done.stderr)
+        self.assertIn("TIMED OUT: lab/a ran over 3 s", done.stderr)
+        self.assertIn("FAILED: lab/a", done.stderr)
+        self.assertNotIn("lab/b" + " ", done.stderr)
+        self.assertIn("--run-folder lab/b", done.stdout)
 
     def test_exit_status_is_0_for_a_passing_lab(self):
         self.assertEqual(self.run_copy(PASSING), 0)

@@ -41,6 +41,13 @@ LAB = ROOT / "lab"
 # they shorten the run.
 MAX_WORKERS = 4
 
+# A folder that runs longer than this many seconds is killed and counted as failed, with the
+# output it had printed so far. Output is held until a folder exits, so a hung folder would
+# otherwise leave the log empty. The slowest folder takes 18 s on CI and 15 s on the Windows
+# host; 24 folders at four a time make six rounds, so six hung folders in a row cost 12 minutes,
+# inside CI's 30.
+FOLDER_TIMEOUT = 120
+
 
 def workers(folders: int) -> int:
     """How many folders to run at once: at most MAX_WORKERS, the CPU count, or the folder count."""
@@ -177,7 +184,12 @@ def summary_line(timings: list[dict]) -> str:
     return "\n".join([head, *lines])
 
 
-def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | None = None) -> int:
+def main(
+    root: Path = ROOT,
+    times_out: Path | None = None,
+    allowlist: Path | None = None,
+    folder_timeout: float = FOLDER_TIMEOUT,
+) -> int:
     lab = root / "lab"
     folders = test_folders(lab)
     if not folders:
@@ -195,7 +207,11 @@ def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | Non
                 command += ["--allowlist", str(allowlist)]
             # Each folder's output is held and printed whole, so folders running side by side
             # never mix their lines.
-            done = subprocess.run(command, cwd=root, capture_output=True)
+            try:
+                done = subprocess.run(command, cwd=root, capture_output=True, timeout=folder_timeout)
+            except subprocess.TimeoutExpired as hung:
+                note = f"TIMED OUT: {rel} ran over {folder_timeout:g} s and was stopped\n".encode()
+                done = subprocess.CompletedProcess(command, 1, hung.stdout or b"", (hung.stderr or b"") + note)
             return folder, rel, done, out
 
         with ThreadPoolExecutor(max_workers=workers(len(folders))) as pool:
@@ -230,6 +246,7 @@ def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | Non
 def cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--times-out", type=Path)
+    parser.add_argument("--folder-timeout", type=float, default=FOLDER_TIMEOUT)
     parser.add_argument("--run-folder")  # internal: run one folder and write its times
     parser.add_argument("--allowlist", type=Path, default=time_budget.ALLOWLIST)  # internal: with --run-folder
     args = parser.parse_args(argv)
@@ -237,7 +254,7 @@ def cli(argv: list[str] | None = None) -> int:
         if args.times_out is None:
             parser.error("--run-folder needs --times-out")
         return run_folder(args.run_folder, args.times_out, args.allowlist)
-    return main(times_out=args.times_out)
+    return main(times_out=args.times_out, folder_timeout=args.folder_timeout)
 
 
 if __name__ == "__main__":
