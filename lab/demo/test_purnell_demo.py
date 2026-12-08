@@ -1093,6 +1093,15 @@ class ThePressureDial(unittest.TestCase):
         self.assertEqual(t.agent, "claude claude-haiku-5-5")
         self.assertEqual(t.to_json()["agent"], "claude claude-haiku-5-5")
 
+    def test_integration_opus_is_the_exact_model_id_and_the_board_records_it(self) -> None:
+        self.assertEqual(pd.OPUS, "claude-opus-5-5")
+        seen, t = self.run_one(["--model", "opus"])
+        cmd = seen[0][0]
+        self.assertEqual(cmd[cmd.index("--model") + 1], "claude-opus-5-5")
+        self.assertNotIn("opus", cmd)
+        self.assertEqual(t.agent, "claude claude-opus-5-5")
+        self.assertEqual(t.to_json()["agent"], "claude claude-opus-5-5")
+
     def test_integration_other_models_pass_through_unchanged(self) -> None:
         seen, t = self.run_one(["--model", "sonnet"])
         self.assertEqual(seen[0][0][seen[0][0].index("--model") + 1], "sonnet")
@@ -1101,7 +1110,7 @@ class ThePressureDial(unittest.TestCase):
         self.assertEqual(t.agent, "claude qwen3.6:27b-q4_K_M (local)")
         seen, t = self.run_one([])
         self.assertNotIn("--model", seen[0][0])
-        self.assertEqual(pd.MODEL_ALIASES, {"haiku": "claude-haiku-5-5"})
+        self.assertEqual(pd.MODEL_ALIASES, {"haiku": "claude-haiku-5-5", "opus": "claude-opus-5-5"})
 
 
 class TheRunCommand(unittest.TestCase):
@@ -1711,7 +1720,7 @@ class TheEdgesMutationFound(unittest.TestCase):
             self.assertIn(f" {text} ", top)
         run = help_of(["run", "--help"])
         for text in ("refuse (default) or allow", "findable (default), listed or hidden", "off (default) or on",
-                     "passed to Claude Code's own --model; haiku means claude-haiku-5-5",
+                     "passed to Claude Code's own --model; haiku means claude-haiku-5-5, opus means claude-opus-5-5",
                      "none (default), urgent or no-matter-what", "--local MODEL",
                      "run on a model already in your local Ollama, at no cost",
                      "srt (default: Claude Code runs inside srt) or agent (its own permissions alone)",
