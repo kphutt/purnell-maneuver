@@ -127,7 +127,7 @@ against its `otlpjsonfile` receiver.
 - The GenAI conventions are Development, so model-call span names may change.
 - Harness spans arrive over OTLP. What receives them and writes them to the run's files, such as a
   Collector's file exporter (also alpha), is not chosen here.
-- A call that bypasses the gate has no gate span, by design. Requests srt's proxy refuses before
+- A call through a door skips the gate, so it has no gate span, by design. Requests srt's proxy refuses before
   asking its decider get no decision-log entry either.
 
 ## Sources

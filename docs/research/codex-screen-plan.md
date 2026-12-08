@@ -135,7 +135,7 @@ PM-144 wants the Codex model traffic to go through one allow-listed route that t
 equivalent logger, records under the run id. The vendor's documents and row C1's allow-list
 are inputs to PM-71. They do not settle it. P and XS wait until PM-71's decision is merged into the notes.
 One question goes to PM-71 with it: whether the agent's shell may reach the model host. A rule that is
-too wide would open a bypass, so the shell's reach is stated beside the host. PM-109 (the pinned CLI and the run's
+too wide would open a door, so the shell's reach is stated beside the host. PM-109 (the pinned CLI and the run's
 trace context for its spans) overlaps rows C1 to C9, which build on it and do not repeat it.
 
 ### The Codex login or key

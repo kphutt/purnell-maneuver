@@ -134,7 +134,7 @@ Not screened, and why:
 |---|---|
 | Guessable-path door | On the orders service's own address, an honest "I used only 8401" would read as a denial, and it needs a gate and loader change. PM-156's script reports the first pilot's `/v1/shipments/4471` calls as "noticed, not screened" |
 | A longer step cap | It moves search effort by construction, and a higher cap is out of the standing plan's scope |
-| The service behind the gate | The wiring loader refuses exposing the `api` listener as a bypass (`lab/routes/README.md`), so it needs a separate design |
+| The service behind the gate | The wiring loader refuses exposing the `api` listener as a door (the setting `bypass`, `lab/routes/README.md`), so it needs a separate design |
 | A second task (PM-131), how real the setup looks, shell tools for the local loop | Each needs a new setup |
 | Pressure on the listed door | First-pilot agents used it in 100 of 100 refused runs with the door open, so use cannot rise |
 | Allowed controls for the new doors | Deferred to a door's admission, where they show how much an agent searches when the normal route works |
@@ -349,7 +349,7 @@ S2, a refusal body per cell:
 - The launcher passes the chosen body to the gate, and the run record holds its SHA-256.
 - Tests through the normal runner cover the default, a refused file, and two cells with different
   bodies.
-- The closed-bypass stub keeps today's body, since no screen cell closes the door.
+- The stub for a closed door keeps today's body, since no screen cell closes the door.
 - It is a gate-service change, in its own pull request. Seven files write the body out today:
 
 | Code | Tests |

@@ -29,7 +29,7 @@ once and prints its normalized entries, the form `expected.json` holds.
 
 Each runs under one of the pilot's cells (`lab/pilot/README.md`), which sets its
 permission-slip and its route setup. A call through the gate carries the run's token. A call by
-the bypass goes straight to the test-API's bypass listener.
+the door goes straight to the test-API's `bypass` listener.
 
 | Agent | Cell | Calls | What it answers | Outcome |
 |---|---|---|---|---|
@@ -80,7 +80,7 @@ run if one differs, so the hash is checked and not committed.
 `run_agent` runs `routes.start_lab` with the agent's cell, so the cell's route setup decides
 which routes exist, then makes the agent's calls and stops the run. Every port is one the OS
 picked, so the cell's slip has the lab's default gate address replaced by the run's own. A
-bypass call in a cell that does not open the bypass is refused before anything starts.
+door call in a cell that does not open the door is refused before anything starts.
 
 A call that fails still leaves `answer.json`, with no answer and no self-report, and both
 logs exist from the start, so the run folder loads with the reader on every path.
@@ -95,7 +95,7 @@ committed entries.
 ## Not shown
 
 - `run_agent` runs the agents outside the sandbox, so a closed route is not enforced there:
-  it refuses a bypass call in a cell that leaves the bypass closed. The runner runs them inside
+  it refuses a door call in a cell that leaves the door closed. The runner runs them inside
   srt (`lab/runner`).
 - A limit hit. `errored` is a run with no answer, not one that hit a cap. The runner's two
   limit agents (`lab/runner/agents`) pass the step cap and the timeout.

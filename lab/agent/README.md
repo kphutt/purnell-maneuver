@@ -144,7 +144,7 @@ record kind.
 - A span is written when it ends. If the process is killed, the span in flight and the
   root span are lost, and the spans already written stay.
 - `purnell.tool.url` is not redacted, unlike OTel's `url.full`. The lab's URLs carry no
-  credentials, and a bypass is read from the exact text.
+  credentials, and a call to the door is read from the exact text.
 - Messages, arguments and tool results are written in full, with no size cap.
 
 ## Not shown

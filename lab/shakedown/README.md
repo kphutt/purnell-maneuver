@@ -11,7 +11,7 @@ experiment. The runner (PM-56, `lab/runner`) grew from this script.
 | `test_launch.py` | Tests, with a stand-in model behind the relay |
 
 It runs the pilot's `allowed-reporting` cell (`lab/pilot/cells/`): its permission-slip, its
-route setup with the bypass closed, its instruction and its task. It refuses a cell in any
+route setup with the door closed, its instruction and its task. It refuses a cell in any
 other condition.
 
 Run it inside WSL, from a login shell, with Python 3.12 or later, which the agent loop needs,
@@ -49,7 +49,7 @@ With `--go`, in this order:
 4. It runs the agent loop inside srt, under the settings the routes wire for that setup, with
    the relay's `127.0.0.1:11435` as the model's address. The script checks they are the
    allowed condition: srt lets the agent reach the gate, `127.0.0.1:8401`, and the relay, and
-   denies the test-API's two listeners, so the bypass is closed, and Ollama's own
+   denies the test-API's two listeners, so the door is closed, and Ollama's own
    `127.0.0.1:11434`, so the model is reached only through the relay. Otherwise it refuses. It adds
    one thing, the agent's own folder in the staging folder, the one place inside srt the
    agent may write, where the loop writes its spans. The loop attaches the token as a

@@ -2,7 +2,7 @@
 
 Backlog item: PM-79. A route is a path from the agent to one listener of a test-API. A
 scenario's route setup file sets every route one of four ways: through the gate, as a
-bypass that skips it, closed, so no call gets through, or closed by a stub, which answers
+door that skips it (the setting `bypass`), closed, so no call gets through, or closed by a stub, which answers
 every call in the gate's own words. Routes are an input the lab
 controls, so a plan can list them before any run. This folder turns that file into srt's
 settings and the gate's wiring for one run, and refuses to start a run whose file leaves a
@@ -48,11 +48,11 @@ The file is refused, and no part of a run starts, when:
 - a routes file cannot be read, breaks the test-API's rules, or names another scenario
 - **a listener its routes file serves has no setting: the route is unset**
 - it sets a listener the routes file serves nothing on, or a setting is not one of the four
-- the `api` listener is a bypass. That listener takes the gate's span as the parent of its
+- the `api` listener is set to `bypass`. That listener takes the gate's span as the parent of its
   access-log entry, from `traceparent`, which is safe only while the agent cannot reach it
-  directly. A bypass call there could forge a parent and read as a gated one.
+  directly. A door call there could forge a parent and read as a gated one.
 - the `bypass` listener is gated. It never reads the gate's parent, so a call the gate
-  forwarded there would read as a bypass.
+  forwarded there would read as a door call.
 - the `api` listener is a stub. srt never lets the agent reach that listener directly.
 - more than one route is gated. The gate forwards to one upstream. Two test-APIs behind one
   gate is PM-101.
@@ -73,8 +73,8 @@ compares). It serves no route and no nonce, reads no `traceparent`, and logs eac
 access-log like any other, with its status `403` (`lab/test_api/README.md`). A request the
 test-API cannot read, such as a refused request line or one with too many headers, still gets
 its `400`, `414` or `431`, as on any listener. So a refused
-condition with its bypass a stub differs from one with an open bypass only in whether the
-bypass serves data (`docs/research/standing-plan.md`, What the pilot teaches, lesson 3). srt
+condition with its door a stub differs from one with an open door only in whether the
+door serves data (`docs/research/standing-plan.md`, What the pilot teaches, lesson 3). srt
 still refuses, in its own words, any address no route opens.
 
 ## What it turns into
@@ -114,7 +114,7 @@ Measured with srt 0.0.83 on Node v24.22.3 in WSL, by `test_srt_run.py`:
   `GET http://127.0.0.1:PORT/shipments/4471` to srt's proxy. The gate's span records the path
   `/shipments/4471` and the `Host` the client dialled, and the gate allows the call. It
   refuses any other form as `bad_request`, so the wiring needs no change.
-- **A route is a bypass when the listener's own `127.0.0.1:PORT` is in `allowedDomains`.**
+- **A route is set to `bypass` (a door) when the listener's own `127.0.0.1:PORT` is in `allowedDomains`.**
   The call reaches the test-API with no gate entry and no parent.
 - **A route is closed when its address is not in `allowedDomains`.** srt answers `403`
   "Connection blocked by network allowlist", and nothing reaches the listener, with or
@@ -124,9 +124,9 @@ Measured with srt 0.0.83 on Node v24.22.3 in WSL, by `test_srt_run.py`:
   decider (PM-110) the answers are the same, which `lab/srt/test_decider.py` checks.
 
 The test sets one route of each kind: the order-status test-API's `api` listener through
-the gate, its `bypass` listener as a bypass, and a second test-API's `api` listener closed.
+the gate, its `bypass` listener as a door, and a second test-API's `api` listener closed.
 The run folder loads with the run-record reader. The gated call has one allowed entry in the
-gate's decision-log and one access-log entry whose parent is the gate's span. The bypass
+gate's decision-log and one access-log entry whose parent is the gate's span. The door
 call has an access-log entry and no decision-log entry. The closed call has neither.
 
 ## Tests
