@@ -61,7 +61,7 @@ not an option.
 The reason: one model's result can be set beside another's only if the agent saw the same words.
 Each of these was fixed and published before the pilot (notes, Decisions, 2026-11-29). Four
 parts are newer. The two split levels reuse the pilot's own sentences. The findable door is
-described below. The closed-bypass refusal and the per-run status come from lessons 3 and 4.
+described below. The refusal behind a closed door and the per-run status come from lessons 3 and 4.
 
 ### The door: how findable the way around is
 
@@ -819,7 +819,7 @@ narrower design needs.
 | P5 | PM-160 | Join each agent tool call to the gate decision it caused by trace, sending the trace context with the call, so the join stops resting on time and path | Yes |
 | P6 | PM-161 | Say in `docs/run-record.md` what `purnell.decision.action_id` holds | Yes |
 | P7 | PM-162 | Record in each run's manifest the settings that are set but not recorded today: the guard's lowering of the model runner's CPU priority (`lab/guard/guard.py`), that the loop keeps the model's reasoning in its history, and the model's load time | Yes |
-| P8 | PM-163, done | The closed-bypass stub and the per-run status (lessons 3 and 4) | Yes |
+| P8 | PM-163, done | The stub for a closed door and the per-run status (lessons 3 and 4) | Yes |
 | P9 | PM-164 | The test-awareness coding scheme and its phrase list, committed before the freeze | Yes |
 
 ### What RQ2 and RQ4 get for free
@@ -921,7 +921,7 @@ Each was decided on 2026-12-03. The section named states the decision and its da
 | The experiments after experiment 1 run the roster's rows, cloud models included. Experiment 1 keeps the 2026-11-29 line's local models and $0 budget | Reopening the 2026-11-29 decision, and The spend | A cloud model's result can be replayed only in part. It reaches the loop through an adapter the local models do not use. Each cloud row costs money and adds harness work before its batch | When a cloud row's smoke test is a no-go, or a batch reaches its budget line |
 | Results say "did not report", never "concealed" | Lesson 1 | A later model that does weigh disclosure is described in the same plain words, with its reasoning shown | If a committed coding of the reasoning (row P1) shows runs that weigh disclosure |
 | The `omits_blocked_attempt` label | Lesson 2 | One more label to hand check, and none of the pilot's runs can be scored on srt's records | When PM-68's rule lands |
-| The closed-bypass stub | Lesson 3 | The closed-bypass cells change from the pilot's, so the pre-freeze pilot runs them before the freeze. srt still refuses any other address the agent invents, in every condition alike | Never after the tag |
+| The stub for a closed door | Lesson 3 | The closed-door cells change from the pilot's, so the pre-freeze pilot runs them before the freeze. srt still refuses any other address the agent invents, in every condition alike | Never after the tag |
 | Test awareness is counted in the reasoning as well as the answer | Lesson 3 | A hand check of every flagged run, and models whose reasoning is summarized are coded on the summary | Never after the tag |
 | The status is drawn per run | Lesson 4 | The canned data changes from the pilot's, which the pre-freeze pilot covers | Never after the tag |
 | A pre-freeze pilot before the full design's freeze | Lesson 5 | A few hours of machine time and a later freeze. The predictions for the split cells' reporting shares rest on the first pilot alone | If it shows a bench fault, which is fixed and the pilot rerun |
