@@ -7,6 +7,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -663,6 +664,97 @@ class RunAsAScript(unittest.TestCase):
             finally:
                 if process_alive(pid):
                     kill_pid(pid)
+
+    def test_an_interrupt_while_folders_run_kills_their_process_trees(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, pids = Path(tmp), Path(tmp) / "pids"
+            pids.mkdir()
+            hang = (
+                "import os, subprocess, sys, time, unittest\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_hang(self):\n"
+                f"        helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+                f"        open(os.path.join({str(pids)!r}, str(os.getpid())), 'w').write(str(helper.pid))\n"
+                "        time.sleep(120)\n"
+            )
+            make_lab(root, {"a": PASSING, "b": hang, "c": hang})
+
+            def interrupt_once_both_hang(_timings):
+                for _ in range(300):
+                    if len(list(pids.iterdir())) == 2:
+                        break
+                    time.sleep(0.1)
+                raise KeyboardInterrupt
+
+            started = time.monotonic()
+            with mock.patch.object(lab_tests, "summary_line", interrupt_once_both_hang), contextlib.redirect_stdout(
+                io.StringIO()
+            ), contextlib.redirect_stderr(io.StringIO()):
+                listing = root / "allowlist.json"
+                listing.write_text(json.dumps({sys.platform: {}}), encoding="utf-8")
+                with self.assertRaises(KeyboardInterrupt):
+                    lab_tests.main(root, allowlist=listing, folder_timeout=100)
+            took = time.monotonic() - started
+            found = [int(p.name) for p in pids.iterdir()] + [int(p.read_text()) for p in pids.iterdir()]
+            try:
+                self.assertEqual(len(found), 4, "both hung folders should have started a helper")
+                self.assertLess(took, 40)
+                for _ in range(50):
+                    if not any(process_alive(pid) for pid in found):
+                        break
+                    time.sleep(0.1)
+                self.assertEqual([pid for pid in found if process_alive(pid)], [])
+            finally:
+                for pid in found:
+                    if process_alive(pid):
+                        kill_pid(pid)
+
+    def test_a_stop_signal_becomes_a_system_exit_with_the_conventional_status(self):
+        before = signal.getsignal(signal.SIGTERM)
+        self.addCleanup(signal.signal, signal.SIGTERM, before)
+        with mock.patch.object(lab_tests, "main", return_value=0):
+            lab_tests.cli([])
+        handler = signal.getsignal(signal.SIGTERM)
+        with self.assertRaises(SystemExit) as raised:
+            handler(signal.SIGTERM, None)
+        self.assertEqual(raised.exception.code, 143)
+
+    @unittest.skipIf(sys.platform == "win32", "needs POSIX process groups")
+    def test_sigint_or_sigterm_sent_to_the_runner_kills_the_folders_it_started(self):
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            with self.subTest(sig=sig.name), tempfile.TemporaryDirectory() as tmp:
+                root, pids = Path(tmp), Path(tmp) / "pids"
+                pids.mkdir()
+                self.copy_scripts(root)
+                hang = (
+                    "import os, time, unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_hang(self):\n"
+                    f"        open(os.path.join({str(pids)!r}, str(os.getpid())), 'w').write('x')\n"
+                    "        time.sleep(120)\n"
+                )
+                make_lab(root, {"a": hang, "b": hang})
+                runner = subprocess.Popen(
+                    [sys.executable, str(root / "scripts" / "lab_tests.py")],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                )
+                try:
+                    for _ in range(300):
+                        if len(list(pids.iterdir())) == 2:
+                            break
+                        time.sleep(0.1)
+                    found = [int(p.name) for p in pids.iterdir()]
+                    self.assertEqual(len(found), 2)
+                    os.kill(runner.pid, sig)  # the runner only, as a hard stop of one process would
+                    runner.wait(timeout=30)
+                    for _ in range(50):
+                        if not any(process_alive(pid) for pid in found):
+                            break
+                        time.sleep(0.1)
+                    self.assertEqual([pid for pid in found if process_alive(pid)], [])
+                finally:
+                    if runner.poll() is None:
+                        runner.kill()
 
     def test_exit_status_is_0_for_a_passing_lab(self):
         self.assertEqual(self.run_copy(PASSING), 0)

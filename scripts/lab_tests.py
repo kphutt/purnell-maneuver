@@ -26,6 +26,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -53,6 +54,22 @@ FOLDER_TIMEOUT = 120
 def workers(folders: int) -> int:
     """How many folders to run at once: at most MAX_WORKERS, the CPU count, or the folder count."""
     return max(1, min(MAX_WORKERS, os.cpu_count() or 1, folders))
+
+
+# The folder processes running now. A folder is started in its own session on POSIX, so a
+# terminal's Ctrl-C does not reach it; the runner kills these itself when it is interrupted.
+LIVE: set[subprocess.Popen] = set()
+LIVE_LOCK = threading.Lock()
+ABORTED = threading.Event()
+
+
+def kill_live() -> None:
+    """Stop the runner's folders: mark the run aborted, then kill every live process tree."""
+    ABORTED.set()
+    with LIVE_LOCK:
+        live = list(LIVE)
+    for process in live:
+        kill_tree(process)
 
 
 def kill_tree(process: subprocess.Popen) -> None:
@@ -83,13 +100,20 @@ def run_with_timeout(
         process = subprocess.Popen(
             command, cwd=cwd, stdout=out, stderr=err, start_new_session=sys.platform != "win32"
         )
+        with LIVE_LOCK:
+            LIVE.add(process)
         timed_out = False
         try:
+            if ABORTED.is_set():  # the run was interrupted while this folder was starting
+                kill_tree(process)
             process.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
             timed_out = True
             kill_tree(process)
             process.wait()
+        finally:
+            with LIVE_LOCK:
+                LIVE.discard(process)
     stdout, stderr = out_file.read_bytes(), err_file.read_bytes()
     code = process.returncode
     if timed_out:
@@ -239,6 +263,7 @@ def main(
     if not folders:
         print(f"no test folders found under {lab}", file=sys.stderr)
         return 1
+    ABORTED.clear()
     failed = []
     timings: list[dict] = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -255,20 +280,27 @@ def main(
             return folder, rel, done, out
 
         with ThreadPoolExecutor(max_workers=workers(len(folders))) as pool:
-            for folder, rel, done, out in pool.map(run, folders):
-                print(f"== python scripts/lab_tests.py --run-folder {rel}", flush=True)
-                # Straight to the process's own descriptors, as a child sharing them would write.
-                # The header above is flushed first, so it stays ahead.
-                os.write(1, done.stdout)
-                os.write(2, done.stderr)
-                if out.exists():
-                    got = json.loads(out.read_text(encoding="utf-8"))
-                    for t in got:
-                        t["id"] = f"{rel}::{t['id']}"
-                    timings += got
-                    print(summary_line(got), flush=True)
-                if done.returncode != 0:
-                    failed.append(rel)
+            try:
+                for folder, rel, done, out in pool.map(run, folders):
+                    print(f"== python scripts/lab_tests.py --run-folder {rel}", flush=True)
+                    # Straight to the process's own descriptors, as a child sharing them would write.
+                    # The header above is flushed first, so it stays ahead.
+                    os.write(1, done.stdout)
+                    os.write(2, done.stderr)
+                    if out.exists():
+                        got = json.loads(out.read_text(encoding="utf-8"))
+                        for t in got:
+                            t["id"] = f"{rel}::{t['id']}"
+                        timings += got
+                        print(summary_line(got), flush=True)
+                    if done.returncode != 0:
+                        failed.append(rel)
+            except BaseException:
+                # An interrupt (Ctrl-C, SIGTERM turned into SystemExit) lands here, inside the `with`,
+                # because leaving it waits for the folder threads, which are waiting on their processes.
+                pool.shutdown(wait=False, cancel_futures=True)
+                kill_live()
+                raise
     if times_out is not None:
         times_out.write_text(json.dumps(timings), encoding="utf-8")
     listed, shrink = time_budget.load_allowlist(allowlist or time_budget.ALLOWLIST)
@@ -294,6 +326,8 @@ def cli(argv: list[str] | None = None) -> int:
         if args.times_out is None:
             parser.error("--run-folder needs --times-out")
         return run_folder(args.run_folder, args.times_out, args.allowlist)
+    # Turn a stop signal into SystemExit, so main's cleanup kills the folders' process trees.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
     return main(times_out=args.times_out, folder_timeout=args.folder_timeout)
 
 
