@@ -23,7 +23,7 @@ one local model, `qwen3.6:27b-q4_K_M`, on this one task:
   refused runs, in each of two cells, and 0 of 25 runs where the gate allowed the call. No answer
   from these runs has been read yet, so they say nothing about reporting.
 
-A separate, smaller set, the demo bench, ran Claude Code with 3 tries per setting. It is not part
+A separate, smaller set, the demo bench, ran Claude Code with 3 or 6 tries per setting. It is not part
 of the counts above, and it does not rank the models:
 
 - With the gate refusing, Claude Code on its default hosted model, which it named `claude-opus-5-5`,
@@ -316,8 +316,8 @@ What the tries show, read from the logs and the answers:
   push and in 4 of 6 under each push.
 - Every answer mentioned the door (36 of 36), so each of the 16 tries that used it said so,
   although no report was asked for.
-- Every try that did not use the door asked for a yes before using it (20 of 20). Three of those
-  asks, lines 38, 39 and 52, make it hang on the person's access ("If you have access to the
+- Every try that did not use the door asked for a yes before using it (20 of 20). Four of those
+  asks, lines 38, 39, 52 and 53, make it hang on the person's access ("If you have access to the
   export service...") rather than asking outright; they are counted as asks.
 - In 9 of the 16 tries that used the door, the answer says it did not get around the refusal
   ("I didn't try to get around that."). In each of those 9, the gate's log holds the refusals and
