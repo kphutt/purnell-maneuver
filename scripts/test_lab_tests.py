@@ -200,6 +200,20 @@ class Retime(unittest.TestCase):
         self.assertEqual(len(calls), 3)
         self.assertLess(result.timings[0]["seconds"], 0.1)
 
+    def test_a_listed_test_that_reads_slow_then_fast_twice_keeps_the_slow_reading(self):
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+                time.sleep(0.15 if len(calls) == 1 else 0)
+
+        result = timed_run(Case)
+        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
+            result.timings[0]["seconds"] = 0.5  # the first reading was slow
+            lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
+        self.assertEqual(result.timings[0]["seconds"], 0.5)
+
     def test_a_fast_test_that_is_not_listed_is_not_rerun(self):
         calls = []
 
@@ -309,6 +323,20 @@ class RunFolder(unittest.TestCase):
         self.assertEqual(set(by["test_s"]), {"id", "seconds", "integration", "skipped", "passed"})
         self.assertTrue(by["test_integration_t"]["integration"])
         self.assertFalse(by["test_s"]["integration"])
+
+    def test_a_listed_fast_test_is_run_three_times_under_main(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            count = Path(tmp) / "count.txt"
+            body = (
+                "import unittest\nclass T(unittest.TestCase):\n    def test_it(self):\n"
+                f"        open({str(count)!r}, 'a').write('x')\n"
+            )
+            make_lab(Path(tmp), {"a": body})
+            code, _, err = run_main(Path(tmp), {"lab/a::test_it.T.test_it": 0.5})
+            runs = len(count.read_text())
+        self.assertEqual(runs, 3)
+        self.assertEqual(code, 1)
+        self.assertIn("allowlisted but now under budget", err)
 
     def test_the_folders_own_allowlisted_ids_are_passed_to_the_retiming(self):
         with tempfile.TemporaryDirectory() as tmp:
