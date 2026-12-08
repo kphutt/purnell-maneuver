@@ -143,6 +143,43 @@ class Workers(unittest.TestCase):
             self.assertIn("1 tests timed", line, name)
 
 
+class RunWithTimeout(unittest.TestCase):
+    SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.stem = Path(self.tmp.name) / "f"
+        lab_tests.ABORTED.clear()
+        self.addCleanup(lab_tests.ABORTED.clear)
+
+    def test_a_timeout_reaps_the_process_reports_code_1_and_leaves_nothing_live(self):
+        seen = []
+        real = lab_tests.kill_tree
+        with mock.patch.object(lab_tests, "kill_tree", side_effect=lambda p: (seen.append(p), real(p))):
+            done = lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 2, self.stem, "lab/x")
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(len(seen), 1)
+        self.assertIsNotNone(seen[0].returncode, "the killed process is waited for")
+        self.assertEqual(lab_tests.LIVE, set())
+
+    def test_a_folder_that_starts_after_an_abort_is_killed_at_once(self):
+        lab_tests.kill_live()
+        started = time.monotonic()
+        lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 50, self.stem, "lab/x")
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual(lab_tests.LIVE, set())
+
+    def test_killing_a_tree_asks_taskkill_for_quiet_output_on_windows(self):
+        process = mock.Mock(pid=4242)
+        with mock.patch.object(lab_tests.sys, "platform", "win32"), mock.patch.object(
+            lab_tests.subprocess, "run"
+        ) as run:
+            lab_tests.kill_tree(process)
+        run.assert_called_once_with(["taskkill", "/T", "/F", "/PID", "4242"], capture_output=True)
+        process.kill.assert_called_once_with()
+
+
 class Classify(unittest.TestCase):
     def test_a_class_flag_or_a_method_name_prefix_marks_integration(self):
         class Plain(unittest.TestCase):
