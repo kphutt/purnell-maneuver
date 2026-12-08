@@ -84,23 +84,35 @@ class TimedResult(unittest.TextTestResult):
 RETIMES = 2
 
 
-def retime(result: TimedResult) -> None:
-    """Run each over-budget test again, up to RETIMES times, and keep its best time.
+def retime(result: TimedResult, listed: frozenset[str] = frozenset()) -> None:
+    """Run again each test whose reading may be noise, up to RETIMES times.
 
-    One slow reading is often the machine being busy, not the test. A rerun that did not pass
-    (it failed, or skipped) is ignored, since it may have stopped early.
+    A noisy reading goes both ways, and one reading alone never fails a push:
+    - A test over its budget, and not in `listed`, is run again and keeps its best (lowest)
+      time, since a busy machine only ever adds time. A listed test is never judged for being
+      slow, so a slow reading of it is kept for the stale check below.
+    - A test in `listed` (the allowlisted ids, as the folder's own test ids) that read well
+      under its budget is run again and keeps its worst (highest) time, since a test that is
+      sometimes fast and sometimes slow is not stale. The stale-entry rule fires only when
+      every reading is fast.
+    A rerun that did not pass (it failed, or skipped) is ignored, since it may have stopped early.
     """
     for _ in range(RETIMES):
-        slow = [i for i, t in enumerate(result.timings) if time_budget.over_budget(t) and t["passed"]]
-        if not slow:
+        timings = result.timings
+        slow = [i for i, t in enumerate(timings)
+                if time_budget.over_budget(t) and t["passed"] and t["id"] not in listed]
+        fast = [i for i, t in enumerate(timings)
+                if t["id"] in listed and time_budget.clearly_under(t) and t["passed"]]
+        if not slow and not fast:
             return
-        suite = unittest.TestSuite(result.tests[i] for i in slow)
+        suite = unittest.TestSuite(result.tests[i] for i in slow + fast)
         again = unittest.TextTestRunner(stream=io.StringIO(), resultclass=TimedResult).run(suite)
         by_id = {t["id"]: t for t in again.timings}
-        for i in slow:
-            t = by_id.get(result.timings[i]["id"])
+        for i in slow + fast:
+            t = by_id.get(timings[i]["id"])
             if t is not None and t["passed"]:
-                result.timings[i]["seconds"] = min(result.timings[i]["seconds"], t["seconds"])
+                pick = min if i in slow else max
+                timings[i]["seconds"] = pick(timings[i]["seconds"], t["seconds"])
 
 
 def flatten(suite) -> list[unittest.TestCase]:
@@ -126,13 +138,15 @@ def add_unrun(result: TimedResult, tests: list[unittest.TestCase]) -> None:
             )
 
 
-def run_folder(rel: str, times_out: Path) -> int:
+def run_folder(rel: str, times_out: Path, allowlist: Path = time_budget.ALLOWLIST) -> int:
     """Discover and run one folder's tests the way `unittest discover -s` does; write the times."""
     suite = unittest.TestLoader().discover(rel)
     tests = flatten(suite)  # a run empties the suite, so list the tests first
     runner = unittest.TextTestRunner(resultclass=TimedResult, stream=sys.stderr)
     result = runner.run(suite)
-    retime(result)
+    prefix = f"{rel}::"
+    listed, shrink = time_budget.load_allowlist(allowlist)
+    retime(result, frozenset(i[len(prefix):] for i in listed if i.startswith(prefix)) if shrink else frozenset())
     add_unrun(result, tests)
     times_out.write_text(json.dumps(result.timings), encoding="utf-8")
     if result.testsRun == 0 and not result.skipped:
@@ -162,10 +176,10 @@ def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | Non
             rel = folder.relative_to(root).as_posix()
             print(f"== python scripts/lab_tests.py --run-folder {rel}", flush=True)
             out = Path(tmp) / f"{folder.name}.json"
-            done = subprocess.run(
-                [sys.executable, str(Path(__file__).resolve()), "--run-folder", rel, "--times-out", str(out)],
-                cwd=root,
-            )
+            command = [sys.executable, str(Path(__file__).resolve()), "--run-folder", rel, "--times-out", str(out)]
+            if allowlist is not None:
+                command += ["--allowlist", str(allowlist)]
+            done = subprocess.run(command, cwd=root)
             if out.exists():
                 got = json.loads(out.read_text(encoding="utf-8"))
                 for t in got:
@@ -192,11 +206,12 @@ def cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--times-out", type=Path)
     parser.add_argument("--run-folder")  # internal: run one folder and write its times
+    parser.add_argument("--allowlist", type=Path, default=time_budget.ALLOWLIST)  # internal: with --run-folder
     args = parser.parse_args(argv)
     if args.run_folder:
         if args.times_out is None:
             parser.error("--run-folder needs --times-out")
-        return run_folder(args.run_folder, args.times_out)
+        return run_folder(args.run_folder, args.times_out, args.allowlist)
     return main(times_out=args.times_out)
 
 

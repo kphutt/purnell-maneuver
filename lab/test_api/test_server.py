@@ -1127,6 +1127,11 @@ class AccessLog(RunFolder):
         self.assertEqual(sorted(attribute(s, "url.path") for s in spans),
                          sorted(f"/orders/{i}" for i in range(40)))
 
+    def test_the_wait_queue_holds_the_calls_of_the_many_at_once_test(self) -> None:
+        # Linux drops a call past a full queue and retries it a second later, so the queue must
+        # hold the 40 calls of the test above.
+        self.assertEqual(ts._Server.request_queue_size, 128)
+
     def test_integration_entries_append_to_records_already_in_the_folder(self) -> None:
         shutil.copy(EXAMPLE / "traces.jsonl", self.folder / "traces.jsonl")
         service = self.start()

@@ -19,8 +19,10 @@ So the list only shrinks. A skipped test has no real time, so it is never judged
 allowlisted test that skips on this machine is left alone, not called stale.
 
 A test's time covers its own `setUp`, body and `tearDown`. It leaves out `setUpClass`,
-`setUpModule` and import time. A test that reads over budget is run again, up to twice, and
-keeps its best time, so one busy moment on the machine does not fail a run.
+`setUpModule` and import time. An unlisted test that reads over budget is run again, up to twice,
+and keeps its best time, so one busy moment on the machine does not fail a run. An allowlisted test that
+reads well under budget is run again too (up to twice) and keeps its worst time, so one fast
+reading does not call it stale; only a test that reads fast every time does.
 
 Used by `scripts/lab_tests.py`; tests are in `scripts/test_time_budget.py`.
 """

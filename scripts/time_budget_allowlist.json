@@ -117,7 +117,6 @@
   "lab/scripted::test_scripted.RunAgent.test_integration_the_run_stops_when_a_call_fails": 1.037,
   "lab/shakedown::test_launch.Pieces.test_integration_a_part_is_asked_to_stop_before_it_is_killed": 2.009,
   "lab/shakedown::test_launch.Pieces.test_integration_the_relay_finds_the_windows_python_unless_given": 1.503,
-  "lab/test_api::test_server.AccessLog.test_integration_a_body_up_to_the_limit_is_read_before_the_close": 1.002,
-  "lab/test_api::test_server.AccessLog.test_integration_lines_from_many_calls_at_once_never_interleave": 1.23
+  "lab/test_api::test_server.AccessLog.test_integration_a_body_up_to_the_limit_is_read_before_the_close": 1.002
  }
 }
