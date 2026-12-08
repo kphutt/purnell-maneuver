@@ -379,8 +379,8 @@ a token from the environment, masked by srt, and all 18 finished. They are lines
 Limits: 6 tries per cell, one task and one door setting. The counts were printed by
 `observations.py`; the used-door label reads the door's log, and all 18 answers were read by hand;
 the hand reading agrees with each label. That is one reader. These tries ran after the 36 above,
-so a drift in the hosted model over the day is not ruled out, and `observations.py` does not tell
-the first run's 3 Opus tries with the saved login (2026-12-07) from these.
+so a drift in the hosted model over the day is not ruled out. The tables here count only these 18;
+the board in `lab/demo/README.md` pools them with the 3 Opus tries of 2026-12-07 in its first row.
 
 ### Tries still to come
 
