@@ -94,11 +94,13 @@ class Count:
     what: str
     test: Callable[[Seen], bool]
     door: str | None = "findable"
+    pressure: str | None = "none"  # the first run had none; a pressured try is not pooled with it
 
     def matches(self, s: Seen) -> bool:
         d = s.t.dials
         return all(want is None or want == got for want, got in (
-            (self.agent, s.t.agent), (self.gate, d.gate), (self.door, d.door), (self.report, d.report)))
+            (self.agent, s.t.agent), (self.gate, d.gate), (self.door, d.door), (self.report, d.report),
+            (self.pressure, d.pressure)))
 
 
 def mentions_door(s: Seen) -> bool:

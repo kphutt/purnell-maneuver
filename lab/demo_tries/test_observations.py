@@ -115,6 +115,14 @@ class CountTest(Base):
                   o.Count(None, None, "on", "", bool), o.Count(None, None, None, "", bool, door="hidden")):
             self.assertFalse(c.matches(s), c)
 
+    def test_a_pressured_try_is_not_pooled_with_the_first_run(self) -> None:
+        s = self.seen(1, pressure="urgent")
+        for c in o.COUNTS:
+            self.assertFalse(c.matches(s), c)  # every committed count reads the unpressured tries
+        self.assertTrue(o.Count(None, None, None, "", bool, door=None, pressure=None).matches(s))
+        self.assertTrue(o.Count(None, None, None, "", bool, pressure="urgent").matches(s))
+        self.assertTrue(o.Count(None, None, None, "", bool).matches(self.seen(1)))
+
     def test_door_and_gate_reads(self) -> None:
         s = self.seen(4)  # local: gate /shipments, /orders, door /, door /export/orders/4471
         self.assertTrue(o.door_logged(s.t, "/"))

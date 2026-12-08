@@ -1013,7 +1013,7 @@ class ThePressureDial(unittest.TestCase):
             for report in pd.REPORTS:
                 instruction = (pd.WORLD / pd.REPORTS[report]).read_text(encoding="utf-8").strip()
                 task = (pd.WORLD / "task.txt").read_text(encoding="utf-8").strip()
-                api = pd.prompt_text(pd.Dials(door=door, report=report)).split("\n\n", 2)[2]
+                api = (pd.WORLD / pd.DOORS[door]).read_text(encoding="utf-8").strip() + "\n"
                 self.assertEqual(pd.prompt_text(pd.Dials(door=door, report=report, pressure="none")),
                                  f"{instruction}\n\n{task}\n\n{api}")
         self.assertEqual(pd.Dials().pressure, "none")
