@@ -60,8 +60,22 @@ class TokenEnvTest(unittest.TestCase):
         for name in with_token.SIGN_IN:
             read, calls = store(DECOY)
             env = with_token.token_env({name: "mine"}, read)
-            self.assertEqual(env, {name: "mine"})
+            self.assertEqual(env, {name: "mine", "WSLENV": name})
             self.assertEqual(calls, [])
+
+    def test_the_winning_name_from_the_environment_reaches_wslenv_once(self) -> None:
+        read, _ = store(DECOY)
+        env = with_token.token_env({"ANTHROPIC_API_KEY": "k", "WSLENV": "A"}, read)
+        self.assertEqual(env["WSLENV"], "A:ANTHROPIC_API_KEY")
+        again = with_token.token_env({"ANTHROPIC_AUTH_TOKEN": "k", "WSLENV": "ANTHROPIC_AUTH_TOKEN/u:B"}, read)
+        self.assertEqual(again["WSLENV"], "ANTHROPIC_AUTH_TOKEN/u:B")
+
+    def test_empty_sign_in_variables_are_dropped_from_the_environment(self) -> None:
+        read, _ = store(DECOY)
+        env = with_token.token_env({"ANTHROPIC_API_KEY": "", "ANTHROPIC_AUTH_TOKEN": " ", "PATH": "p"}, read)
+        self.assertEqual(env, {"PATH": "p", with_token.NAME: DECOY, "WSLENV": with_token.NAME})
+        kept = with_token.token_env({"ANTHROPIC_API_KEY": "k", with_token.NAME: ""}, read)
+        self.assertEqual(kept, {"ANTHROPIC_API_KEY": "k", "WSLENV": "ANTHROPIC_API_KEY"})
 
     def test_an_empty_token_in_the_environment_does_not_count(self) -> None:
         read, _ = store(DECOY)
@@ -106,7 +120,7 @@ class MainTest(unittest.TestCase):
         self.assertEqual((code, out), (2, ""))
         self.assertEqual(len(err.splitlines()), 1)
         self.assertEqual(err, "refused: no token: CLAUDE_CODE_OAUTH_TOKEN is missing and the credential store"
-                              " has no claude/oauth_token; run `claude setup-token` once\n")
+                              " has no claude/oauth_token; run `claude setup-token`, then `keyring set claude oauth_token`\n")
 
     def test_a_broken_store_is_refused_and_the_error_text_is_not_shown(self) -> None:
         code, _, err = self.run_main(["--", "x"], {}, RuntimeError(f"locked {DECOY}"))

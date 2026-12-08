@@ -8,6 +8,9 @@ publishing, and the script that remakes their board.
 | `tries.jsonl` | One line for each of the 18 tries on the board, in the order they ran |
 | `count_tries.py` | Prints the board from that file, and the run names behind each row |
 | `test_count_tries.py` | Fails when the board in `lab/demo/README.md` differs from what the script makes, and tests the refusals |
+| `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
+| `with_token.py.lock` | The pinned dependencies of `with_token.py` |
+| `test_with_token.py` | Tests `with_token.py` with the store stubbed, so the real token is never read |
 
 ```sh
 python lab/demo_tries/count_tries.py
