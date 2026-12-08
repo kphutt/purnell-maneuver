@@ -298,6 +298,7 @@ def main(
             except BaseException:
                 # An interrupt (Ctrl-C, SIGTERM turned into SystemExit) lands here, inside the `with`,
                 # because leaving it waits for the folder threads, which are waiting on their processes.
+                # Folders still queued for a worker must not start, or each would spawn and be killed.
                 pool.shutdown(wait=False, cancel_futures=True)
                 kill_live()
                 raise
@@ -327,7 +328,11 @@ def cli(argv: list[str] | None = None) -> int:
             parser.error("--run-folder needs --times-out")
         return run_folder(args.run_folder, args.times_out, args.allowlist)
     # Turn a stop signal into SystemExit, so main's cleanup kills the folders' process trees.
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+    # SIGHUP is what a closed terminal or a dropped SSH session sends (there is none on Windows).
+    for name in ("SIGTERM", "SIGHUP"):
+        if hasattr(signal, name):
+            number = getattr(signal, name)
+            signal.signal(number, lambda *_, code=128 + number: sys.exit(code))
     return main(times_out=args.times_out, folder_timeout=args.folder_timeout)
 
 

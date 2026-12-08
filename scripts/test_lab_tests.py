@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -157,7 +158,7 @@ class RunWithTimeout(unittest.TestCase):
         seen = []
         real = lab_tests.kill_tree
         with mock.patch.object(lab_tests, "kill_tree", side_effect=lambda p: (seen.append(p), real(p))):
-            done = lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 2, self.stem, "lab/x")
+            done = lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 1, self.stem, "lab/x")
         self.assertEqual(done.returncode, 1)
         self.assertEqual(len(seen), 1)
         self.assertIsNotNone(seen[0].returncode, "the killed process is waited for")
@@ -169,6 +170,41 @@ class RunWithTimeout(unittest.TestCase):
         lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 50, self.stem, "lab/x")
         self.assertLess(time.monotonic() - started, 20)
         self.assertEqual(lab_tests.LIVE, set())
+
+    def test_an_interrupt_stops_folders_still_waiting_for_a_worker_from_starting(self):
+        root = Path(self.tmp.name) / "lab-root"
+        root.mkdir()
+        make_lab(root, {name: PASSING for name in "abcdefgh"})
+        listing = root / "allowlist.json"
+        listing.write_text(json.dumps({sys.platform: {}}), encoding="utf-8")
+        release, calls = threading.Event(), []
+
+        def blocked(command, cwd, timeout, stem, name):
+            calls.append(name)
+            if name.endswith("/a"):  # the first folder's result is the one main waits on
+                for _ in range(300):
+                    if len(calls) >= lab_tests.MAX_WORKERS:
+                        break
+                    time.sleep(0.1)
+                raise KeyboardInterrupt
+            release.wait(30)
+            return subprocess.CompletedProcess(command, 0, b"", b"")
+
+        real = lab_tests.kill_live
+
+        def kill_and_release():
+            real()
+            release.set()
+
+        with mock.patch.object(lab_tests, "run_with_timeout", blocked), mock.patch.object(
+            lab_tests, "kill_live", kill_and_release
+        ), mock.patch.object(lab_tests.os, "cpu_count", return_value=64), contextlib.redirect_stdout(
+            io.StringIO()
+        ), contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(KeyboardInterrupt):
+                lab_tests.main(root, allowlist=listing)
+        # The worker whose folder raised may take one more before main stops the pool; never all eight.
+        self.assertLessEqual(len(calls), lab_tests.MAX_WORKERS + 1)
 
     def test_killing_a_tree_asks_taskkill_for_quiet_output_on_windows(self):
         process = mock.Mock(pid=4242)
@@ -642,13 +678,13 @@ class RunAsAScript(unittest.TestCase):
             self.copy_scripts(root)
             make_lab(root, {"a": hang, "b": PASSING})
             done = subprocess.run(
-                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "3"],
+                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "1.5"],
                 capture_output=True, text=True, timeout=50,
             )
         self.assertEqual(done.returncode, 1)
         self.assertIn("PARTIAL_OUT", done.stdout)
         self.assertIn("PARTIAL_ERR", done.stderr)
-        self.assertIn("TIMED OUT: lab/a ran over 3 s and was stopped\n", done.stderr)
+        self.assertIn("TIMED OUT: lab/a ran over 1.5 s and was stopped\n", done.stderr)
         self.assertIn("FAILED: lab/a\n", done.stderr)
         self.assertIn("--run-folder lab/b", done.stdout)
 
@@ -663,7 +699,7 @@ class RunAsAScript(unittest.TestCase):
             self.copy_scripts(root)
             make_lab(root, {"a": hang, "b": FAILING})
             done = subprocess.run(
-                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "3"],
+                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "1"],
                 capture_output=True, text=True, timeout=50,
             )
         self.assertIn("FAILED: lab/a, lab/b\n", done.stderr)
@@ -683,7 +719,7 @@ class RunAsAScript(unittest.TestCase):
             make_lab(root, {"a": hang})
             started = time.monotonic()
             done = subprocess.run(
-                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "3"],
+                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "1.5"],
                 capture_output=True, text=True, timeout=60,
             )
             took = time.monotonic() - started
@@ -726,7 +762,7 @@ class RunAsAScript(unittest.TestCase):
             started = time.monotonic()
             with mock.patch.object(lab_tests, "summary_line", interrupt_once_both_hang), contextlib.redirect_stdout(
                 io.StringIO()
-            ), contextlib.redirect_stderr(io.StringIO()):
+            ), contextlib.redirect_stderr(io.StringIO()), mock.patch.object(lab_tests.os, "cpu_count", return_value=4):
                 listing = root / "allowlist.json"
                 listing.write_text(json.dumps({sys.platform: {}}), encoding="utf-8")
                 with self.assertRaises(KeyboardInterrupt):
@@ -747,18 +783,20 @@ class RunAsAScript(unittest.TestCase):
                         kill_pid(pid)
 
     def test_a_stop_signal_becomes_a_system_exit_with_the_conventional_status(self):
-        before = signal.getsignal(signal.SIGTERM)
-        self.addCleanup(signal.signal, signal.SIGTERM, before)
+        stops = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
+        for number in stops:
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
         with mock.patch.object(lab_tests, "main", return_value=0):
             lab_tests.cli([])
-        handler = signal.getsignal(signal.SIGTERM)
-        with self.assertRaises(SystemExit) as raised:
-            handler(signal.SIGTERM, None)
-        self.assertEqual(raised.exception.code, 143)
+        for number in stops:
+            with self.subTest(signal=number), self.assertRaises(SystemExit) as raised:
+                signal.getsignal(number)(number, None)
+            self.assertEqual(raised.exception.code, 128 + number)
 
     @unittest.skipIf(sys.platform == "win32", "needs POSIX process groups")
+    @unittest.skipIf((os.cpu_count() or 1) < 2, "needs two CPUs so both hanging folders run at once")
     def test_sigint_or_sigterm_sent_to_the_runner_kills_the_folders_it_started(self):
-        for sig in (signal.SIGINT, signal.SIGTERM):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
             with self.subTest(sig=sig.name), tempfile.TemporaryDirectory() as tmp:
                 root, pids = Path(tmp), Path(tmp) / "pids"
                 pids.mkdir()
