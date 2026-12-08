@@ -98,6 +98,31 @@ class Main(unittest.TestCase):
         self.assertEqual(err, f"no test folders found under {lab}\n")
 
 
+class Workers(unittest.TestCase):
+    def test_never_more_than_the_cap_or_the_cpus_or_the_folders(self):
+        with mock.patch.object(lab_tests.os, "cpu_count", return_value=64):
+            self.assertEqual(lab_tests.workers(100), 4)
+            self.assertEqual(lab_tests.workers(2), 2)
+        with mock.patch.object(lab_tests.os, "cpu_count", return_value=2):
+            self.assertEqual(lab_tests.workers(100), 2)
+
+    def test_at_least_one_even_when_the_cpu_count_is_unknown_or_nothing_is_left(self):
+        with mock.patch.object(lab_tests.os, "cpu_count", return_value=None):
+            self.assertEqual(lab_tests.workers(100), 1)
+        with mock.patch.object(lab_tests.os, "cpu_count", return_value=8):
+            self.assertEqual(lab_tests.workers(0), 1)
+
+    def test_each_folders_output_prints_whole_and_in_folder_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {name: PASSING for name in "abcdef"})
+            code, out, _ = run_main(Path(tmp))
+        self.assertEqual(code, 0)
+        heads = [line for line in out.splitlines() if line.startswith("== ")]
+        self.assertEqual([h.rsplit("/", 1)[1] for h in heads], list("abcdef"))
+        for line, name in zip([l for l in out.splitlines() if "tests timed" in l], "abcdef"):
+            self.assertIn("1 tests timed", line, name)
+
+
 class Classify(unittest.TestCase):
     def test_a_class_flag_or_a_method_name_prefix_marks_integration(self):
         class Plain(unittest.TestCase):
@@ -517,6 +542,26 @@ class RunAsAScript(unittest.TestCase):
         text = out.stdout
         order = [text.index(m) for m in ("--run-folder lab/a", "Ran 1 test", "tests timed", "FAILED: lab/a")]
         self.assertEqual(order, sorted(order))
+
+    def test_a_folders_stdout_and_stderr_stay_on_their_own_streams_after_the_header(self):
+        talker = (
+            "import sys, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_talk(self):\n"
+            "        print('CHILD_OUT'); print('CHILD_ERR', file=sys.stderr)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_scripts(root)
+            make_lab(root, {"a": talker})
+            done = subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py")], capture_output=True, text=True
+            )
+        self.assertIn("CHILD_OUT", done.stdout)
+        self.assertNotIn("CHILD_ERR", done.stdout)
+        self.assertIn("CHILD_ERR", done.stderr)
+        self.assertNotIn("CHILD_OUT", done.stderr)
+        self.assertLess(done.stdout.index("--run-folder lab/a"), done.stdout.index("CHILD_OUT"))
 
     def test_exit_status_is_0_for_a_passing_lab(self):
         self.assertEqual(self.run_copy(PASSING), 0)

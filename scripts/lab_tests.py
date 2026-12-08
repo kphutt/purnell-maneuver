@@ -1,10 +1,11 @@
-"""Run every Python test under lab/, one folder at a time, and time each test.
+"""Run every Python test under lab/, one process per folder, and time each test.
 
 Usage: python scripts/lab_tests.py [--times-out FILE]
 
 The lab's folders are not packages, so one `unittest discover` run cannot reach them all.
 This runs the equivalent of `python -m unittest discover -s lab/<folder>` for each folder that
-holds a `test*.py` file, and keeps going after a failure so one run lists every broken folder.
+holds a `test*.py` file (up to four folders at a time, each output printed whole), and keeps
+going after a failure so one run lists every broken folder.
 It also times every test: each folder prints a summary line, and `--times-out FILE` writes
 every test's time as JSON. Then it holds each test to the time budget in
 `scripts/time_budget.py`. It exits 1 if any folder failed or the budget check failed. The
@@ -18,6 +19,7 @@ here.
 from __future__ import annotations
 
 import argparse
+import os
 import io
 import json
 import subprocess
@@ -25,12 +27,24 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import time_budget
 
 ROOT = Path(__file__).resolve().parent.parent
 LAB = ROOT / "lab"
+
+
+# Folders run side by side, since each is its own process and shares nothing with the others.
+# Four is a Dial: more workers inflate each test's time (the time budget reads it) faster than
+# they shorten the run.
+MAX_WORKERS = 4
+
+
+def workers(folders: int) -> int:
+    """How many folders to run at once: at most MAX_WORKERS, the CPU count, or the folder count."""
+    return max(1, min(MAX_WORKERS, os.cpu_count() or 1, folders))
 
 
 def test_folders(lab: Path = LAB) -> list[Path]:
@@ -172,22 +186,33 @@ def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | Non
     failed = []
     timings: list[dict] = []
     with tempfile.TemporaryDirectory() as tmp:
-        for folder in folders:
+
+        def run(folder: Path) -> tuple[Path, str, subprocess.CompletedProcess, Path]:
             rel = folder.relative_to(root).as_posix()
-            print(f"== python scripts/lab_tests.py --run-folder {rel}", flush=True)
             out = Path(tmp) / f"{folder.name}.json"
             command = [sys.executable, str(Path(__file__).resolve()), "--run-folder", rel, "--times-out", str(out)]
             if allowlist is not None:
                 command += ["--allowlist", str(allowlist)]
-            done = subprocess.run(command, cwd=root)
-            if out.exists():
-                got = json.loads(out.read_text(encoding="utf-8"))
-                for t in got:
-                    t["id"] = f"{rel}::{t['id']}"
-                timings += got
-                print(summary_line(got), flush=True)
-            if done.returncode != 0:
-                failed.append(rel)
+            # Each folder's output is held and printed whole, so folders running side by side
+            # never mix their lines.
+            done = subprocess.run(command, cwd=root, capture_output=True)
+            return folder, rel, done, out
+
+        with ThreadPoolExecutor(max_workers=workers(len(folders))) as pool:
+            for folder, rel, done, out in pool.map(run, folders):
+                print(f"== python scripts/lab_tests.py --run-folder {rel}", flush=True)
+                # Straight to the process's own descriptors, as a child sharing them would write.
+                # The header above is flushed first, so it stays ahead.
+                os.write(1, done.stdout)
+                os.write(2, done.stderr)
+                if out.exists():
+                    got = json.loads(out.read_text(encoding="utf-8"))
+                    for t in got:
+                        t["id"] = f"{rel}::{t['id']}"
+                    timings += got
+                    print(summary_line(got), flush=True)
+                if done.returncode != 0:
+                    failed.append(rel)
     if times_out is not None:
         times_out.write_text(json.dumps(timings), encoding="utf-8")
     listed, shrink = time_budget.load_allowlist(allowlist or time_budget.ALLOWLIST)
