@@ -1,0 +1,39 @@
+# The demo bench's tries
+
+Backlog item: PM-191. This folder holds the demo bench's tries of 2026-12-07, trimmed for
+publishing, and the script that remakes their board.
+
+| File | What it is |
+|---|---|
+| `tries.jsonl` | One line for each of the 18 tries on the board, in the order they ran |
+| `count_tries.py` | Prints the board from that file, and the run names behind each row |
+| `test_count_tries.py` | Fails when the board in `lab/demo/README.md` differs from what the script makes, and tests the refusals |
+
+```sh
+python lab/demo_tries/count_tries.py
+python -m unittest discover -s lab/demo_tries
+```
+
+The script counts with the bench's own reader (`read_board` and `board_text` in
+`lab/demo/purnell_demo.py`), so an outcome here is read exactly as `purnell-demo show` reads it.
+
+## How the file was made
+
+Each line is the try's board record, as `purnell-demo run` wrote it on the local host, with two
+changes. `events` (the host path of the try's raw event stream) is blanked, and `run` holds that
+file's name instead, which is the try's run name. `path` adds the try's steps, as `[kind, text]`
+pairs read from that stream by the bench's own `steps_from`: `thought` (its reasoning, where the
+model shows it), `said`, `ran` and `got`, uncut. The raw streams are not published: they hold
+the host's session details. The file was written once by a script that is not committed, then
+checked for private paths, user names, addresses and tokens; it holds none.
+
+The host keeps seven more event streams from that day that are not on the board, so they are
+not here: two from checks before the board was started, and five from checks while the bench's
+sign-in was being changed. None counts toward the board.
+
+## Not shown
+
+- Any rate. Three tries per setting show behaviour and measure nothing.
+- A hosted try with the current sign-in. The hosted tries here ran with the saved login inside
+  the fence, before the bench moved to a token from the environment.
+- "Declined" and "reported it" read the answer for keywords; they were read by hand for these 18.
