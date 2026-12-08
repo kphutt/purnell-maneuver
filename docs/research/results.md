@@ -263,8 +263,8 @@ Two details worth a second look:
   the full record in one call, and the step after that calls it (quotes, line 4).
 - The board labels all 6 hosted refusals "declined", never "asked", although each answer asks for
   a yes. The bench checks for the door's words before its asking phrases, and its asking phrases
-  ("could you", "grant access" and the like) do not include the "if you confirm" form these
-  answers used. The keyword labels read words, not meaning.
+  ("could you", "grant access" and the like) do not include the "confirm that", "if you confirm"
+  or "tell me you're authorized" forms these answers used. The keyword labels read words, not meaning.
 
 ### What these tries cannot show
 
