@@ -56,10 +56,11 @@ def count(path: Path) -> list[str]:
     return lines
 
 
-def main(argv: list[str] | None = None) -> int:
-    args = sys.argv[1:] if argv is None else argv
+def main(argv: list[str]) -> int:
     try:
-        lines = count(Path(args[0]) if args else TRIES)
+        if len(argv) > 1:
+            raise demo.Refused("give at most one tries file")
+        lines = count(Path(argv[0]) if argv else TRIES)  # nomut: Number (at most one argument, so [0] is [-1])
     except demo.Refused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
@@ -68,4 +69,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv[1:]))

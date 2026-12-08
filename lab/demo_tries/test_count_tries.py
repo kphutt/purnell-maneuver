@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -59,15 +60,27 @@ class CountTriesTest(unittest.TestCase):
         line = json.dumps(self.line)
         self.assertEqual(count_tries.run_names(self.write(line, "", line)), [self.line["run"]] * 2)
 
-    def test_main_prints_the_lines(self) -> None:
+    def test_main_reads_the_committed_file_by_default(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(count_tries.main([str(self.write(json.dumps(self.line)))]), 0)
-        self.assertIn(self.line["run"], out.getvalue())
+            self.assertEqual(count_tries.main([]), 0)
+        self.assertEqual(out.getvalue().splitlines(), count_tries.count(count_tries.TRIES))
+
+    def test_integration_the_command_refuses_a_missing_file(self) -> None:
+        missing = self.dir / "missing.jsonl"
+        done = subprocess.run([sys.executable, str(count_tries.HERE / "count_tries.py"), str(missing)],
+                              capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (2, f"refused: cannot find the tries file {missing}\n"))
 
     def test_refusals(self) -> None:
-        self.assertIn("cannot find", self.refused(self.dir / "missing.jsonl"))
-        self.assertIn("holds no tries", self.refused(self.write("")))
+        self.assertEqual(self.refused(self.dir / "missing.jsonl"),
+                         f"refused: cannot find the tries file {self.dir / 'missing.jsonl'}\n")
+        empty = self.write("")
+        self.assertEqual(self.refused(empty), f"refused: {empty} holds no tries\n")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            self.assertEqual(count_tries.main(["a", "b"]), 2)
+        self.assertEqual(err.getvalue(), "refused: give at most one tries file\n")
         self.assertIn("not a try record", self.refused(self.write("{}")))
         for run in ("", 5, None):
             self.assertIn("line 1, names no run", self.refused(self.write(json.dumps({**self.line, "run": run}))))
