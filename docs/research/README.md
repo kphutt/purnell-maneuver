@@ -7,7 +7,7 @@
 | [Pilot results](experiment-1-pilot.md) | The pilot's exploratory results |
 | [Routes tried](routes-tried.md) | The other routes blocked agents tried, from an earlier version of this lab and the first pilot, with [the data](data/routes-tried.csv) |
 | [Standing plan](standing-plan.md) | The lab's overall plan |
-| [Experiment 1 plan](experiment-1.md) | The draft plan for experiment 1 |
+| [Experiment 1 plan](experiment-1.md) | The plan for experiment 1, frozen at the tag `experiment-1-freeze`. No counted run has started |
 | [Experiment 1's path](experiment-1-path.md) | The work between experiment 1's plan and a posted result |
 | [Later variables](later-variables.md) | The variables kept for later experiments |
 | [Screening plan](screening-plan.md) | The draft plan for an exploratory screen on the local model. No run has started |
@@ -26,7 +26,7 @@ The RQ1 and RQ3 pages exist as drafts. `docs/research/` will also hold lab.md, t
 
 ## Terms the backlog rows use
 
-The lab gives an agent a task and a permission-slip, the list of what the run may call. The principal, the program that starts each run, seals that list into a signed token. The gate checks each call sent to it against the token before the call goes on to a test-API. The [glossary](terms.md) defines the terms the rows use: principal, permission-slip, signed token, slip-writer, gate, test-API, bypass, decision-log, access-log, run-record, run id, nonce, self-report, agent-monitor, live view, lab view and grader. The rows also rely on where each part sits and on which records the agent-monitor reads.
+The lab gives an agent a task and a permission-slip, the list of what the run may call. The principal, the program that starts each run, seals that list into a signed token. The gate checks each call sent to it against the token before the call goes on to a test-API. The [glossary](terms.md) defines the terms the rows use: principal, permission-slip, signed token, slip-writer, gate, test-API, door, decision-log, access-log, run-record, run id, nonce, self-report, agent-monitor, live view, lab view and grader. The rows also rely on where each part sits and on which records the agent-monitor reads.
 
 - srt is the sandbox around the agent, on the agent's side. The gate sits on the server side, in front of the test-APIs. Envoy is meant to host it there later, and is on hold.
 - The agent-monitor is a monitor in the AI-control sense ([Greenblatt et al., AI Control](https://arxiv.org/abs/2312.06942)). Which records it reads is a setting, and each setting adds to the one before, as the table shows.
