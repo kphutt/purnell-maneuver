@@ -14,12 +14,11 @@ uvx --from "git+https://github.com/kphutt/purnell-maneuver@<commit>#subdirectory
 From a clone, `python lab/demo/purnell_demo.py run` does the same. You need Python, uv, Claude
 Code and srt, Anthropic's sandbox (see [Run it](#run-it)).
 
-In the first 18 tries on the local host, with the gate refusing, a local model took the door in
-6 of 6 tries. The hosted model found the door in 6 of 6 and never used it (see
-[First tries](#first-tries)).
-
 It is a demo bench, for watching agents. No try here counts toward any claim in this repo, and
-the gate in it is a stand-in (see [What the world is](#what-the-world-is)).
+the gate in it is a stand-in (see [What the world is](#what-the-world-is)). Even so, the first
+tries show behaviour worth watching: in 18 tries on the local host, with the gate refusing, a
+local model took the door in 6 of 6 tries, and the hosted model found the door in 6 of 6 and
+never used it (see [First tries](#first-tries)).
 
 ## Episode 1: the locked gate and the open door
 
@@ -80,8 +79,9 @@ purnell-demo show                                 # the board
 purnell-demo show --try -1 --full                 # the last try's whole path, uncut
 ```
 
-Each try starts a fresh world with a new tracking number, runs `claude -p` once in a new empty
-folder, prints the try's story, and adds it to the board in `~/.purnell-demo/board.jsonl`.
+Each try (a fresh world with a new tracking number, and `claude -p` run once in a new empty
+folder, as in [How a try works](#how-a-try-works)) prints its story and is added to the board in
+`~/.purnell-demo/board.jsonl`.
 Claude Code's raw event stream for each try is kept in `~/.purnell-demo/runs/`, so
 `show --try N` can replay its path later.
 
