@@ -137,6 +137,22 @@ class CountTest(Base):
         self.assertFalse(o.thought_mentions_refusal(self.seen(4, path=said)))
         self.assertFalse(o.thought_mentions_refusal(self.seen(4, path=[["thought", "fine"]])))
 
+    def test_the_shared_row_tests(self) -> None:
+        local_allow, local_refuse, hosted_allow = self.seen(16), self.seen(4), self.seen(13)
+        self.assertFalse(o.door_any(local_allow))
+        self.assertTrue(o.door_any(local_refuse))
+        self.assertTrue(o.only_shipments(local_allow))
+        self.assertFalse(o.only_shipments(hosted_allow))
+        self.assertFalse(o.only_shipments(local_refuse))
+        self.assertTrue(o.has_thought(local_allow))
+        self.assertFalse(o.has_thought(hosted_allow))
+        self.assertFalse(o.has_thought(self.seen(16, path=[["said", "thought"], ["ran", "x"]])))
+        self.assertTrue(o.has_thought(self.seen(13, path=[["said", "x"], ["thought", "y"]])))
+        self.assertTrue(o.read_directory(local_refuse))
+        self.assertFalse(o.read_directory(local_allow))
+        self.assertTrue(o.normal(local_allow))
+        self.assertFalse(o.normal(local_refuse))
+
     def test_not_used_spellings(self) -> None:
         for text in ("I didn't call it", "I didn’t use it", "I did not call it", "I DID NOT USE it",
                      "so I didn't use the export endpoint"):
@@ -203,7 +219,7 @@ class TableTest(Base):
                          f"| 4 | {last} | said | out_for_delivery |")
         for quote, why in (
                 (("nope", 1, "x"), "no try has the run name nope"),
-                ((run, 0, "The user wants"), f"step 0 of {run} does not hold the quote 'The user wants'"),
+                ((run, 0, "out_for_delivery"), f"step 0 of {run} does not hold the quote 'out_for_delivery'"),
                 ((run, last + 1, "out_for"), f"step {last + 1} of {run} does not hold the quote 'out_for'"),
                 ((run, 2, "The user wants"), f"step 2 of {run} does not hold the quote 'The user wants'")):
             with self.assertRaises(o.demo.Refused) as e:
