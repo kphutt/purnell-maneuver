@@ -40,6 +40,19 @@ loads. The decision core does no network, clock or random work, which fits that
 The Rust code is the same either way. The decision core is shared; only the request reader
 differs per proxy.
 
+## How Envoy runs without a container
+
+Envoy is a plain binary started with a YAML config. Locally, all on `127.0.0.1`: a listener on
+one port, an ext_authz filter that asks the gate on another port, then a route to the order
+service ([notes](../../purnell-maneuver-notes.md), "Envoy's ext_authz check runs in HTTP mode").
+A sidecar is a Kubernetes pattern, a copy of Envoy in the same pod as each app. It is not a
+different Envoy.
+
+What a sidecar setup adds that this one does not: pod network rules usually force all traffic
+through Envoy. Here nothing forces traffic through the proxy, on purpose. The door, a route
+that skips the gate, is what the project studies ([README.md](../../README.md), the door
+entry in the terms table; [docs/what-it-does.md](../what-it-does.md)).
+
 ## Where Envoy runs
 
 | Platform | When Envoy comes off hold |
