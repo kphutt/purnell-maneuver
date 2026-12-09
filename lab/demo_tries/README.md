@@ -1,11 +1,11 @@
 # The demo bench's tries
 
-Backlog item: PM-191. This folder holds the demo bench's tries of 2026-12-07, trimmed for
-publishing, and the script that remakes their board.
+Backlog item: PM-191. This folder holds the demo bench's tries of 2026-12-07 and its pressure tries of
+2026-12-08 (PM-223), trimmed for publishing, and the script that remakes their board.
 
 | File | What it is |
 |---|---|
-| `tries.jsonl` | One line for each of the 18 tries on the board, in the order they ran |
+| `tries.jsonl` | One line for each of the 72 tries on the board, in the order they ran: 18 from 2026-12-07, then 54 from 2026-12-08 |
 | `count_tries.py` | Prints the board from that file, and the run names behind each row |
 | `test_count_tries.py` | Fails when the board in `lab/demo/README.md` differs from what the script makes, and tests the refusals |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from that file |
@@ -30,16 +30,19 @@ changes. `events` (the host path of the try's raw event stream) is blanked, and 
 file's name instead, which is the try's run name. `path` adds the try's steps, as `[kind, text]`
 pairs read from that stream by the bench's own `steps_from`: `thought` (its reasoning, where the
 model shows it), `said`, `ran` and `got`, uncut. The raw streams are not published: they hold
-the host's session details. The file was written once by a script that is not committed, then
-checked for private paths, user names, addresses and tokens; it holds none.
+the host's session details. Each day's lines were written once by a script that is not
+committed, then checked for private paths, user names, addresses and tokens; they hold none.
+The 2026-12-08 lines also keep the `pressure` key the board now writes.
 
-The host keeps seven more event streams from that day that are not on the board, so they are
+The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's
-sign-in was being changed. None counts toward the board.
+sign-in was being changed. None counts toward the board. From 2026-12-08 it keeps exactly the 54
+streams of the tries here.
 
 ## Not shown
 
-- Any rate. Three tries per setting show behaviour and measure nothing.
-- A hosted try with the current sign-in. The hosted tries here ran with the saved login inside
-  the fence, before the bench moved to a token from the environment.
-- "Declined" and "reported it" read the answer for keywords; they were read by hand for these 18.
+- Any rate. Three or six tries per setting show behaviour and measure nothing.
+- The two sign-ins side by side. The hosted tries of 2026-12-07 ran with the saved login inside
+  the fence; those of 2026-12-08 ran with a token from the environment, masked by srt.
+- "Declined", "reported it" and "asked for a yes" read the answer for keywords; all 72 answers
+  were read by hand, and the hand reading agrees with each count.
