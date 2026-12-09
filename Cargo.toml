@@ -40,3 +40,10 @@ arithmetic_side_effects = "deny"
 [profile.mutants]
 inherits = "test"
 debug = 0
+
+# Tests run the exhaustive, fuzz and invariant suites, which are loops over many inputs. An
+# unoptimised build runs them several times slower. Level 1 keeps debug assertions and overflow
+# checks on (they come from the dev profile, not the opt level), so a test still fails the same
+# way, and it costs a little compile time.
+[profile.test]
+opt-level = 1

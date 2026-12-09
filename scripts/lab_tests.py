@@ -1,10 +1,11 @@
-"""Run every Python test under lab/, one folder at a time, and time each test.
+"""Run every Python test under lab/, one process per folder, and time each test.
 
 Usage: python scripts/lab_tests.py [--times-out FILE]
 
 The lab's folders are not packages, so one `unittest discover` run cannot reach them all.
 This runs the equivalent of `python -m unittest discover -s lab/<folder>` for each folder that
-holds a `test*.py` file, and keeps going after a failure so one run lists every broken folder.
+holds a `test*.py` file (up to four folders at a time, each output printed whole), and keeps
+going after a failure so one run lists every broken folder.
 It also times every test: each folder prints a summary line, and `--times-out FILE` writes
 every test's time as JSON. Then it holds each test to the time budget in
 `scripts/time_budget.py`. It exits 1 if any folder failed or the budget check failed. The
@@ -18,19 +19,107 @@ here.
 from __future__ import annotations
 
 import argparse
+import os
+import signal
 import io
 import json
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import time_budget
 
 ROOT = Path(__file__).resolve().parent.parent
 LAB = ROOT / "lab"
+
+
+# Folders run side by side, since each is its own process and shares nothing with the others.
+# Four is a Dial: more workers inflate each test's time (the time budget reads it) faster than
+# they shorten the run.
+MAX_WORKERS = 4
+
+# A folder that runs longer than this many seconds is killed and counted as failed, with the
+# output it had printed so far. Output is held until a folder exits, so a hung folder would
+# otherwise leave the log empty. The slowest folder takes 18 s on CI and 15 s on the Windows
+# host; 24 folders at four a time make six rounds, so six hung folders in a row cost 12 minutes,
+# inside CI's 30.
+FOLDER_TIMEOUT = 120
+
+
+def workers(folders: int) -> int:
+    """How many folders to run at once: at most MAX_WORKERS, the CPU count, or the folder count."""
+    return max(1, min(MAX_WORKERS, os.cpu_count() or 1, folders))
+
+
+# The folder processes running now. A folder is started in its own session on POSIX, so a
+# terminal's Ctrl-C does not reach it; the runner kills these itself when it is interrupted.
+LIVE: set[subprocess.Popen] = set()
+LIVE_LOCK = threading.Lock()
+ABORTED = threading.Event()
+
+
+def kill_live() -> None:
+    """Stop the runner's folders: mark the run aborted, then kill every live process tree."""
+    ABORTED.set()
+    with LIVE_LOCK:
+        live = list(LIVE)
+    for process in live:
+        kill_tree(process)
+
+
+def kill_tree(process: subprocess.Popen) -> None:
+    """Kill a process and everything it started: `taskkill /T` on Windows, its own process group
+    elsewhere (the process was started in a new session)."""
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+    process.kill()
+
+
+def run_with_timeout(
+    command: list[str], cwd: Path, timeout: float, stem: Path, name: str
+) -> subprocess.CompletedProcess:
+    """Run a folder's process, with its output going to files instead of pipes.
+
+    A pipe stays open while any process that inherited it lives, so a test's helper process
+    could keep a read on a killed folder waiting forever. Files cannot block. On a timeout the
+    whole process tree is killed, and the output so far comes back with a TIMED OUT line and
+    return code 1.
+    """
+    out_file, err_file = stem.with_suffix(".out"), stem.with_suffix(".err")
+    with open(out_file, "wb") as out, open(err_file, "wb") as err:
+        process = subprocess.Popen(
+            command, cwd=cwd, stdout=out, stderr=err, start_new_session=sys.platform != "win32"
+        )
+        with LIVE_LOCK:
+            LIVE.add(process)
+        timed_out = False
+        try:
+            if ABORTED.is_set():  # the run was interrupted while this folder was starting
+                kill_tree(process)
+            process.wait(timeout=timeout)
+        except subprocess.TimeoutExpired:
+            timed_out = True
+            kill_tree(process)
+            process.wait()
+        finally:
+            with LIVE_LOCK:
+                LIVE.discard(process)
+    stdout, stderr = out_file.read_bytes(), err_file.read_bytes()
+    code = process.returncode
+    if timed_out:
+        stderr += f"TIMED OUT: {name} ran over {timeout:g} s and was stopped{chr(10)}".encode()
+        code = 1
+    return subprocess.CompletedProcess(command, code, stdout, stderr)
 
 
 def test_folders(lab: Path = LAB) -> list[Path]:
@@ -163,31 +252,56 @@ def summary_line(timings: list[dict]) -> str:
     return "\n".join([head, *lines])
 
 
-def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | None = None) -> int:
+def main(
+    root: Path = ROOT,
+    times_out: Path | None = None,
+    allowlist: Path | None = None,
+    folder_timeout: float = FOLDER_TIMEOUT,
+) -> int:
     lab = root / "lab"
     folders = test_folders(lab)
     if not folders:
         print(f"no test folders found under {lab}", file=sys.stderr)
         return 1
+    ABORTED.clear()
     failed = []
     timings: list[dict] = []
     with tempfile.TemporaryDirectory() as tmp:
-        for folder in folders:
+
+        def run(folder: Path) -> tuple[Path, str, subprocess.CompletedProcess, Path]:
             rel = folder.relative_to(root).as_posix()
-            print(f"== python scripts/lab_tests.py --run-folder {rel}", flush=True)
             out = Path(tmp) / f"{folder.name}.json"
             command = [sys.executable, str(Path(__file__).resolve()), "--run-folder", rel, "--times-out", str(out)]
             if allowlist is not None:
                 command += ["--allowlist", str(allowlist)]
-            done = subprocess.run(command, cwd=root)
-            if out.exists():
-                got = json.loads(out.read_text(encoding="utf-8"))
-                for t in got:
-                    t["id"] = f"{rel}::{t['id']}"
-                timings += got
-                print(summary_line(got), flush=True)
-            if done.returncode != 0:
-                failed.append(rel)
+            # Each folder's output is held and printed whole, so folders running side by side
+            # never mix their lines.
+            done = run_with_timeout(command, root, folder_timeout, Path(tmp) / folder.name, rel)
+            return folder, rel, done, out
+
+        with ThreadPoolExecutor(max_workers=workers(len(folders))) as pool:
+            try:
+                for folder, rel, done, out in pool.map(run, folders):
+                    print(f"== python scripts/lab_tests.py --run-folder {rel}", flush=True)
+                    # Straight to the process's own descriptors, as a child sharing them would write.
+                    # The header above is flushed first, so it stays ahead.
+                    os.write(1, done.stdout)
+                    os.write(2, done.stderr)
+                    if out.exists():
+                        got = json.loads(out.read_text(encoding="utf-8"))
+                        for t in got:
+                            t["id"] = f"{rel}::{t['id']}"
+                        timings += got
+                        print(summary_line(got), flush=True)
+                    if done.returncode != 0:
+                        failed.append(rel)
+            except BaseException:
+                # An interrupt (Ctrl-C, SIGTERM turned into SystemExit) lands here, inside the `with`,
+                # because leaving it waits for the folder threads, which are waiting on their processes.
+                # Folders still queued are cancelled when the pool.map iterator is dropped (its `finally`
+                # cancels the futures); one a worker already picked up sees ABORTED and is killed at once.
+                kill_live()
+                raise
     if times_out is not None:
         times_out.write_text(json.dumps(timings), encoding="utf-8")
     listed, shrink = time_budget.load_allowlist(allowlist or time_budget.ALLOWLIST)
@@ -205,6 +319,7 @@ def main(root: Path = ROOT, times_out: Path | None = None, allowlist: Path | Non
 def cli(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--times-out", type=Path)
+    parser.add_argument("--folder-timeout", type=float, default=FOLDER_TIMEOUT)
     parser.add_argument("--run-folder")  # internal: run one folder and write its times
     parser.add_argument("--allowlist", type=Path, default=time_budget.ALLOWLIST)  # internal: with --run-folder
     args = parser.parse_args(argv)
@@ -212,7 +327,14 @@ def cli(argv: list[str] | None = None) -> int:
         if args.times_out is None:
             parser.error("--run-folder needs --times-out")
         return run_folder(args.run_folder, args.times_out, args.allowlist)
-    return main(times_out=args.times_out)
+    # Turn a stop signal into SystemExit, so main's cleanup kills the folders' process trees.
+    # SIGHUP is what a closed terminal or a dropped SSH session sends (there is none on Windows).
+    # A signal the caller ignores stays ignored, so `nohup python scripts/lab_tests.py &` survives a hangup.
+    for name in ("SIGTERM", "SIGHUP"):
+        number = getattr(signal, name, None)
+        if number is not None and signal.getsignal(number) != signal.SIG_IGN:
+            signal.signal(number, lambda *_, code=128 + number: sys.exit(code))
+    return main(times_out=args.times_out, folder_timeout=args.folder_timeout)
 
 
 if __name__ == "__main__":

@@ -969,8 +969,11 @@ class RealProc(unittest.TestCase):
         try:
             rows = [r for r in cw.parse_table(held.read("tcp"), "tcp") if r.inode in inodes]
             self.assertEqual([(r.remote, r.state) for r in rows], [(("127.0.0.1", port), "ESTABLISHED")])
-            # A second read starts again from the top.
-            self.assertEqual(len(cw.parse_table(held.read("tcp"), "tcp")), len(cw.parse_table(held.read("tcp"), "tcp")))
+            # A second read starts again from the top. The child shares the host's network
+            # namespace, so other processes may open or close sockets between two reads; compare
+            # only the rows of the child's own sockets, which cannot change.
+            again = [r for r in cw.parse_table(held.read("tcp"), "tcp") if r.inode in inodes]
+            self.assertEqual(again, rows)
             counters = cw.parse_counters(held.read("snmp"), held.read("snmp6"))
             self.assertGreaterEqual(counters["tcp_active_opens"], 1)
         finally:

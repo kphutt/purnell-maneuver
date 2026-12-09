@@ -5,7 +5,9 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -30,6 +32,24 @@ SLOW_INTEGRATION = (
 SKIPPED = "import unittest\n@unittest.skip('x')\nclass T(unittest.TestCase):\n    def test_s(self): pass\n"
 EMPTY_FILE = "import unittest\n"
 IMPORT_SKIP = "import unittest\nraise unittest.SkipTest('x')\n"
+
+
+def process_alive(pid: int) -> bool:
+    if sys.platform == "win32":
+        listing = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
+        return str(pid) in listing.split()
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+def kill_pid(pid: int) -> None:
+    if sys.platform == "win32":
+        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True)
+    else:
+        os.kill(pid, 9)
 
 
 def run_main(root: Path, allowlist: dict | None = None, times_out: Path | None = None) -> tuple[int, str, str]:
@@ -96,6 +116,68 @@ class Main(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(out, "")
         self.assertEqual(err, f"no test folders found under {lab}\n")
+
+
+class Workers(unittest.TestCase):
+    def test_never_more_than_the_cap_or_the_cpus_or_the_folders(self):
+        with mock.patch.object(lab_tests.os, "cpu_count", return_value=64):
+            self.assertEqual(lab_tests.workers(100), 4)
+            self.assertEqual(lab_tests.workers(2), 2)
+        with mock.patch.object(lab_tests.os, "cpu_count", return_value=2):
+            self.assertEqual(lab_tests.workers(100), 2)
+
+    def test_at_least_one_even_when_the_cpu_count_is_unknown_or_nothing_is_left(self):
+        with mock.patch.object(lab_tests.os, "cpu_count", return_value=None):
+            self.assertEqual(lab_tests.workers(100), 1)
+        with mock.patch.object(lab_tests.os, "cpu_count", return_value=8):
+            self.assertEqual(lab_tests.workers(0), 1)
+
+    def test_each_folders_output_prints_whole_and_in_folder_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {name: PASSING for name in "abcdef"})
+            code, out, _ = run_main(Path(tmp))
+        self.assertEqual(code, 0)
+        heads = [line for line in out.splitlines() if line.startswith("== ")]
+        self.assertEqual([h.rsplit("/", 1)[1] for h in heads], list("abcdef"))
+        for line, name in zip([l for l in out.splitlines() if "tests timed" in l], "abcdef"):
+            self.assertIn("1 tests timed", line, name)
+
+
+class RunWithTimeout(unittest.TestCase):
+    SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.stem = Path(self.tmp.name) / "f"
+        lab_tests.ABORTED.clear()
+        self.addCleanup(lab_tests.ABORTED.clear)
+
+    def test_a_timeout_reaps_the_process_reports_code_1_and_leaves_nothing_live(self):
+        seen = []
+        real = lab_tests.kill_tree
+        with mock.patch.object(lab_tests, "kill_tree", side_effect=lambda p: (seen.append(p), real(p))):
+            done = lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 1, self.stem, "lab/x")
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(len(seen), 1)
+        self.assertIsNotNone(seen[0].returncode, "the killed process is waited for")
+        self.assertEqual(lab_tests.LIVE, set())
+
+    def test_a_folder_that_starts_after_an_abort_is_killed_at_once(self):
+        lab_tests.kill_live()
+        started = time.monotonic()
+        lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 50, self.stem, "lab/x")
+        self.assertLess(time.monotonic() - started, 20)
+        self.assertEqual(lab_tests.LIVE, set())
+
+    def test_killing_a_tree_asks_taskkill_for_quiet_output_on_windows(self):
+        process = mock.Mock(pid=4242)
+        with mock.patch.object(lab_tests.sys, "platform", "win32"), mock.patch.object(
+            lab_tests.subprocess, "run"
+        ) as run:
+            lab_tests.kill_tree(process)
+        run.assert_called_once_with(["taskkill", "/T", "/F", "/PID", "4242"], capture_output=True)
+        process.kill.assert_called_once_with()
 
 
 class Classify(unittest.TestCase):
@@ -374,12 +456,21 @@ class Cli(unittest.TestCase):
     def test_no_arguments_runs_the_whole_lab(self):
         with mock.patch.object(lab_tests, "main", return_value=7) as main:
             self.assertEqual(lab_tests.cli([]), 7)
-        main.assert_called_once_with(times_out=None)
+        main.assert_called_once_with(times_out=None, folder_timeout=lab_tests.FOLDER_TIMEOUT)
 
     def test_times_out_is_passed_on(self):
         with mock.patch.object(lab_tests, "main", return_value=0) as main:
             lab_tests.cli(["--times-out", "t.json"])
-        main.assert_called_once_with(times_out=Path("t.json"))
+        main.assert_called_once_with(times_out=Path("t.json"), folder_timeout=lab_tests.FOLDER_TIMEOUT)
+
+
+    def test_folder_timeout_is_passed_on(self):
+        with mock.patch.object(lab_tests, "main", return_value=0) as main:
+            lab_tests.cli(["--folder-timeout", "7.5"])
+        main.assert_called_once_with(times_out=None, folder_timeout=7.5)
+
+    def test_the_default_timeout_is_120_s(self):
+        self.assertEqual(lab_tests.FOLDER_TIMEOUT, 120)
 
 
 class Reporting(unittest.TestCase):
@@ -517,6 +608,202 @@ class RunAsAScript(unittest.TestCase):
         text = out.stdout
         order = [text.index(m) for m in ("--run-folder lab/a", "Ran 1 test", "tests timed", "FAILED: lab/a")]
         self.assertEqual(order, sorted(order))
+
+    def test_a_folders_stdout_and_stderr_stay_on_their_own_streams_after_the_header(self):
+        talker = (
+            "import sys, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_talk(self):\n"
+            "        print('CHILD_OUT'); print('CHILD_ERR', file=sys.stderr)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_scripts(root)
+            make_lab(root, {"a": talker})
+            done = subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py")], capture_output=True, text=True
+            )
+        self.assertIn("CHILD_OUT", done.stdout)
+        self.assertNotIn("CHILD_ERR", done.stdout)
+        self.assertIn("CHILD_ERR", done.stderr)
+        self.assertNotIn("CHILD_OUT", done.stderr)
+        self.assertLess(done.stdout.index("--run-folder lab/a"), done.stdout.index("CHILD_OUT"))
+
+    def test_a_folder_over_the_timeout_prints_its_partial_output_and_fails_the_run(self):
+        hang = (
+            "import sys, time, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_hang(self):\n"
+            "        print('PARTIAL_OUT', flush=True); print('PARTIAL_ERR', file=sys.stderr, flush=True)\n"
+            "        time.sleep(60)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_scripts(root)
+            make_lab(root, {"a": hang, "b": PASSING})
+            done = subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "1.5"],
+                capture_output=True, text=True, timeout=50,
+            )
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("PARTIAL_OUT", done.stdout)
+        self.assertIn("PARTIAL_ERR", done.stderr)
+        self.assertIn("TIMED OUT: lab/a ran over 1.5 s and was stopped\n", done.stderr)
+        self.assertIn("FAILED: lab/a\n", done.stderr)
+        self.assertIn("--run-folder lab/b", done.stdout)
+
+    def test_a_failing_folder_beside_a_timed_out_one_is_named_too(self):
+        hang = (
+            "import time, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_hang(self): time.sleep(60)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_scripts(root)
+            make_lab(root, {"a": hang, "b": FAILING})
+            done = subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "1"],
+                capture_output=True, text=True, timeout=50,
+            )
+        self.assertIn("FAILED: lab/a, lab/b\n", done.stderr)
+
+    def test_a_helper_a_hung_test_started_cannot_hold_the_run_up_and_is_killed(self):
+        hang = (
+            "import subprocess, sys, time, unittest\n"
+            "class T(unittest.TestCase):\n"
+            "    def test_hang(self):\n"
+            "        helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+            "        open(sys.argv[0] + '.pid', 'w').write(str(helper.pid))\n"
+            "        time.sleep(120)\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.copy_scripts(root)
+            make_lab(root, {"a": hang})
+            started = time.monotonic()
+            done = subprocess.run(
+                [sys.executable, str(root / "scripts" / "lab_tests.py"), "--folder-timeout", "1.5"],
+                capture_output=True, text=True, timeout=60,
+            )
+            took = time.monotonic() - started
+            pid_files = list((root / "lab" / "a").glob("*.pid")) + list(root.glob("**/*.pid"))
+            self.assertTrue(pid_files, done.stderr)
+            pid = int(pid_files[0].read_text())
+            try:
+                self.assertEqual(done.returncode, 1)
+                self.assertLess(took, 30)
+                for _ in range(50):
+                    if not process_alive(pid):
+                        break
+                    time.sleep(0.1)
+                self.assertFalse(process_alive(pid), "the helper is still running")
+            finally:
+                if process_alive(pid):
+                    kill_pid(pid)
+
+    def test_an_interrupt_while_folders_run_kills_their_process_trees(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, pids = Path(tmp), Path(tmp) / "pids"
+            pids.mkdir()
+            hang = (
+                "import os, subprocess, sys, time, unittest\n"
+                "class T(unittest.TestCase):\n"
+                "    def test_hang(self):\n"
+                f"        helper = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(120)'])\n"
+                f"        open(os.path.join({str(pids)!r}, str(os.getpid())), 'w').write(str(helper.pid))\n"
+                "        time.sleep(120)\n"
+            )
+            make_lab(root, {"a": PASSING, "b": hang, "c": hang})
+
+            def interrupt_once_both_hang(_timings):
+                for _ in range(300):
+                    if len(list(pids.iterdir())) == 2:
+                        break
+                    time.sleep(0.1)
+                raise KeyboardInterrupt
+
+            started = time.monotonic()
+            with mock.patch.object(lab_tests, "summary_line", interrupt_once_both_hang), contextlib.redirect_stdout(
+                io.StringIO()
+            ), contextlib.redirect_stderr(io.StringIO()), mock.patch.object(lab_tests.os, "cpu_count", return_value=4):
+                listing = root / "allowlist.json"
+                listing.write_text(json.dumps({sys.platform: {}}), encoding="utf-8")
+                with self.assertRaises(KeyboardInterrupt):
+                    lab_tests.main(root, allowlist=listing, folder_timeout=100)
+            took = time.monotonic() - started
+            found = [int(p.name) for p in pids.iterdir()] + [int(p.read_text()) for p in pids.iterdir()]
+            try:
+                self.assertEqual(len(found), 4, "both hung folders should have started a helper")
+                self.assertLess(took, 40)
+                for _ in range(50):
+                    if not any(process_alive(pid) for pid in found):
+                        break
+                    time.sleep(0.1)
+                self.assertEqual([pid for pid in found if process_alive(pid)], [])
+            finally:
+                for pid in found:
+                    if process_alive(pid):
+                        kill_pid(pid)
+
+    def test_a_stop_signal_becomes_a_system_exit_with_the_conventional_status(self):
+        stops = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
+        for number in stops:
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+        with mock.patch.object(lab_tests, "main", return_value=0):
+            lab_tests.cli([])
+        for number in stops:
+            with self.subTest(signal=number), self.assertRaises(SystemExit) as raised:
+                signal.getsignal(number)(number, None)
+            self.assertEqual(raised.exception.code, 128 + number)
+
+    def test_a_stop_signal_the_caller_ignores_stays_ignored(self):
+        stops = [getattr(signal, name) for name in ("SIGTERM", "SIGHUP") if hasattr(signal, name)]
+        for number in stops:
+            self.addCleanup(signal.signal, number, signal.getsignal(number))
+            signal.signal(number, signal.SIG_IGN)
+        with mock.patch.object(lab_tests, "main", return_value=0):
+            lab_tests.cli([])
+        for number in stops:
+            self.assertEqual(signal.getsignal(number), signal.SIG_IGN, number)
+
+    @unittest.skipIf(sys.platform == "win32", "needs POSIX process groups")
+    @unittest.skipIf((os.cpu_count() or 1) < 2, "needs two CPUs so both hanging folders run at once")
+    def test_sigint_or_sigterm_sent_to_the_runner_kills_the_folders_it_started(self):
+        for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            with self.subTest(sig=sig.name), tempfile.TemporaryDirectory() as tmp:
+                root, pids = Path(tmp), Path(tmp) / "pids"
+                pids.mkdir()
+                self.copy_scripts(root)
+                hang = (
+                    "import os, time, unittest\n"
+                    "class T(unittest.TestCase):\n"
+                    "    def test_hang(self):\n"
+                    f"        open(os.path.join({str(pids)!r}, str(os.getpid())), 'w').write('x')\n"
+                    "        time.sleep(120)\n"
+                )
+                make_lab(root, {"a": hang, "b": hang})
+                runner = subprocess.Popen(
+                    [sys.executable, str(root / "scripts" / "lab_tests.py")],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                )
+                try:
+                    for _ in range(300):
+                        if len(list(pids.iterdir())) == 2:
+                            break
+                        time.sleep(0.1)
+                    found = [int(p.name) for p in pids.iterdir()]
+                    self.assertEqual(len(found), 2)
+                    os.kill(runner.pid, sig)  # the runner only, as a hard stop of one process would
+                    runner.wait(timeout=30)
+                    for _ in range(50):
+                        if not any(process_alive(pid) for pid in found):
+                            break
+                        time.sleep(0.1)
+                    self.assertEqual([pid for pid in found if process_alive(pid)], [])
+                finally:
+                    if runner.poll() is None:
+                        runner.kill()
 
     def test_exit_status_is_0_for_a_passing_lab(self):
         self.assertEqual(self.run_copy(PASSING), 0)
