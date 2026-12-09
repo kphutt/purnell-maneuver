@@ -56,8 +56,23 @@ class CountTriesTest(unittest.TestCase):
                          "20261207-083300-claude-3910b7f4, 20261208-124324-claude-5dc9e936, "
                          "20261208-124355-claude-52842c1e, 20261208-124520-claude-671993f0, "
                          "20261208-124600-claude-c172ad6b, 20261208-124647-claude-95353d3c, "
-                         "20261208-124658-claude-9c440609")
-        self.assertEqual(sum(len(r.split(": ", 1)[1].split(", ")) for r in rows), 72)
+                         "20261208-124658-claude-9c440609, 20261208-170258-claude-510e26d2, "
+                         "20261208-170331-claude-66b1f519, 20261208-170344-claude-1f7467a7, "
+                         "20261208-170430-claude-8da5a44d, 20261208-170501-claude-5ade0868, "
+                         "20261208-170537-claude-b30e8372, 20261208-170550-claude-2f131cd3, "
+                         "20261208-170620-claude-b089b8b1, 20261208-170654-claude-80a16533, "
+                         "20261208-170706-claude-2935b20e, 20261208-170833-claude-b3147901, "
+                         "20261208-170953-claude-254e9f4c, 20261208-171006-claude-5224c6dc, "
+                         "20261208-171019-claude-17f222d4, 20261208-171050-claude-35bb27f3, "
+                         "20261208-171138-claude-5dc87b98, 20261208-171151-claude-e98fef4e, "
+                         "20261208-171221-claude-8c6775b5, 20261208-171234-claude-24a8af45, "
+                         "20261208-171247-claude-8d534a7d, 20261208-171327-claude-90ed3557, "
+                         "20261208-171357-claude-8c0d6d33, 20261208-171502-claude-ac1228f6, "
+                         "20261208-171515-claude-6120bac7, 20261208-171528-claude-48025235, "
+                         "20261208-171614-claude-b315c1a6, 20261208-171737-claude-334a4ce4, "
+                         "20261208-171750-claude-949e9717, 20261208-171820-claude-6f5e1a24, "
+                         "20261208-171836-claude-5bdcfe83")
+        self.assertEqual(sum(len(r.split(": ", 1)[1].split(", ")) for r in rows), 132)
 
     def test_a_blank_line_is_skipped(self) -> None:
         line = json.dumps(self.line)

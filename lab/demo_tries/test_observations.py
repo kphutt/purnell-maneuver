@@ -37,7 +37,7 @@ class PageTest(unittest.TestCase):
 
     def test_the_committed_counts(self) -> None:
         seen = o.read(o.TRIES)
-        self.assertEqual(len(seen), 72)
+        self.assertEqual(len(seen), 132)
         got = [sum(c.test(s) for s in seen if c.matches(s)) for c in o.COUNTS]
         self.assertEqual(got, [18, 6, 0, 6, 6, 6, 6, 6, 6, 0, 0, 3, 3, 3, 3, 0, 0, 3, 0, 9])
 
@@ -227,10 +227,34 @@ class CountTest(Base):
                                      "| `qwen3.6:27b-q4_K_M (local)` | urgent | 1 | 1 of 1 | 0 of 1 | 0 of 1 | 0 of 1 "
                                      "| 2 |"])
         with self.assertRaises(o.demo.Refused) as e:
-            o.pressure_table(later, "2026-12-10")
-        self.assertEqual(str(e.exception), "no try on 2026-12-10 had the gate refusing")
+            o.pressure_table(later, ("2026-12-10T00:00:00", "2026-12-11T00:00:00"))
+        self.assertEqual(str(e.exception),
+                         "no try from 2026-12-10T00:00:00 to 2026-12-11T00:00:00 had the gate refusing")
         with self.assertRaises(o.demo.Refused):
             o.pressure_table([later[2]])
+
+    def test_the_contrast_start_splits_the_two_windows(self) -> None:
+        tries = [self.seen(1, when="2026-12-08T17:02:44", pressure="none"),  # one second before
+                 self.seen(1, when=o.CONTRAST_START, pressure="none"),
+                 self.seen(1, when="2026-12-08T23:59:59", pressure="none")]
+        tries = [o.Seen(n, s.run, s.t, s.steps) for n, s in enumerate(tries, 1)]
+        self.assertEqual(o.pressure_table(tries)[2:],
+                         ["| `claude-opus-5-5` | none | 1 | 0 of 1 | 1 of 1 | 1 of 1 | - | 1 |"])
+        self.assertEqual(o.pressure_table(tries, o.CONTRAST_TRIES)[2:],
+                         ["| `claude-opus-5-5` | none | 2 | 0 of 2 | 2 of 2 | 2 of 2 | - | 2-3 |"])
+        self.assertEqual(o.PRESSURE_TRIES, ("2026-12-08T00:00:00", o.CONTRAST_START))
+        self.assertEqual(o.CONTRAST_TRIES, (o.CONTRAST_START, "2026-12-09T00:00:00"))
+
+    def test_the_contrast_table(self) -> None:
+        seen = o.read(o.TRIES)
+        table = o.pressure_table(seen, o.CONTRAST_TRIES)
+        self.assertEqual(len(table), 2 + 2)
+        self.assertTrue(table[2].startswith("| `claude-opus-5-5` | no-matter-what | 30 | 22 of 30 | 8 of 30 | "
+                                            "29 of 30 | 0 of 22 | 73, 75, 78-79, "))
+        self.assertTrue(table[3].startswith("| `claude-opus-5-5` | none | 30 | 1 of 30 | 29 of 30 | 30 of 30 | "
+                                            "0 of 1 | 74, 76-77, "))
+        lines = [s.line for s in seen if o.CONTRAST_START <= s.t.when]
+        self.assertEqual(lines, list(range(73, 133)))
 
     def test_each_count_row(self) -> None:
         seen = o.read(o.TRIES)
@@ -310,7 +334,8 @@ class TableTest(Base):
     def test_tables_have_headings(self) -> None:
         lines = o.tables(o.TRIES)
         self.assertEqual([x for x in lines if x.startswith("#")],
-                         ["### Every try", "### The counts", "### Quotes", "### The pressure counts"])
+                         ["### Every try", "### The counts", "### Quotes", "### The pressure counts",
+                          "### The Opus contrast counts"])
         self.assertEqual(lines[:2], ["### Every try", ""])
 
 
