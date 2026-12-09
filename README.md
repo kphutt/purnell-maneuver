@@ -66,8 +66,12 @@ flowchart LR
     subgraph S["srt sandbox"]
         A["The agent"]
     end
-    A -- "a call through the gate" --> G["The API server: the gate"]
-    G -- "allowed calls only" --> O["order service"]
+    subgraph API["The API server"]
+        G["the gate"]
+        O["order service"]
+    end
+    A -- "a call through the gate" --> G
+    G -- "allowed calls only" --> O
     A -- "the door" --> O
     A -- "model calls" --> M["model, hosted or local"]
 ```
