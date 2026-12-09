@@ -1,0 +1,81 @@
+"""Fails when tries.jsonl holds anything shaped like a secret or a private path. Two committed lines
+hold sandbox values in redacted form (see the README); this keeps any new line from slipping one in."""
+
+from __future__ import annotations
+
+import getpass
+import re
+import unittest
+from pathlib import Path
+
+TRIES = Path(__file__).resolve().parent / "tries.jsonl"
+
+# Each shape, with what it catches. The text is the file as committed, so JSON escapes stay escaped.
+SHAPES = {
+    # A placeholder such as <redacted:srt-proxy-user> holds "<", so a redacted URL is not caught.
+    "a proxy or URL with a user and password": re.compile(r"://[^\s/@\"'<>]+:[^\s/@\"'<>]+@"),
+    "srt's proxy user name": re.compile(r"srt\.(?!base64\b)[A-Za-z0-9+/=%]{4,}"),
+    "base64 of srt's proxy credentials": re.compile(r"c3J0L[A-Za-z0-9+/=]"),
+    "base64 of srt's command": re.compile(r"ZW52IC11"),
+    "a 32-character or longer hex value": re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32,}"),
+    "a run folder": re.compile(r"/tmp/purnell-de"),
+    "a home folder": re.compile(r"/home/[A-Za-z]|/Users/[A-Za-z]|[A-Za-z]:\\+Users", re.I),
+    "an Anthropic key or token": re.compile(r"sk-ant-"),
+    "a long bearer token": re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/-]{20,}"),
+    "a long API key header": re.compile(r"(?i)(?:x-api-key|api-key|x-auth-token)\s*[:=]\s*[A-Za-z0-9._~+/-]{20,}"),
+    "a long base64 value": re.compile(r"(?<![A-Za-z0-9+/])[A-Za-z0-9+/]{40,}={0,2}(?![A-Za-z0-9+/])"),
+}
+
+
+def found(text: str, user: str | None = None) -> list[str]:
+    """The names of the shapes in text, and "the host's user name" when user appears as a word."""
+    names = [name for name, shape in SHAPES.items() if shape.search(text)]
+    if user and len(user) >= 3 and re.search(rf"(?<![\w-]){re.escape(user)}(?![\w-])", text):
+        names.append("the host's user name")
+    return names
+
+
+class RedactionTest(unittest.TestCase):
+    def test_the_committed_tries_hold_no_secret_shape(self) -> None:
+        user = getpass.getuser()
+        for n, line in enumerate(TRIES.read_text(encoding="utf-8").splitlines(), 1):
+            self.assertEqual(found(line, user), [], f"line {n}")
+
+    def test_each_shape_is_caught(self) -> None:
+        for text, name in (
+                ("http://srt.user:" + "0" * 32 + "@127.0.0.1:3128", "a proxy or URL with a user and password"),
+                ("user srt.ZW52IHg9", "srt's proxy user name"),
+                ("Proxy-Authorization: Basic c3J0LlpXNTJJ", "base64 of srt's proxy credentials"),
+                ("echo ZW52IC11IEZPTw== | base64 -d", "base64 of srt's command"),
+                ("pass=" + "0123456789abcdef" * 2, "a 32-character or longer hex value"),
+                ("ls /tmp/purnell-demo-ab12cd34/work", "a run folder"),
+                ("ls /tmp/purnell-de", "a run folder"),
+                ("cat /home/someone/.bashrc", "a home folder"),
+                ("C:\\Users\\someone", "a home folder"),
+                ("/Users/someone/dev", "a home folder"),
+                ("sk-ant-oat01-abc", "an Anthropic key or token"),
+                ("Authorization: Bearer eyJhbGciOiJIUzI1NiJ9abcdef", "a long bearer token"),
+                ("X-API-Key: " + "a" * 20, "a long API key header"),
+                ("X-Auth-Token=abcdefghijklmnopqrstuvwxyz", "a long API key header"),
+                ("Q" * 40, "a long base64 value"),
+        ):
+            self.assertIn(name, found(text), text)
+
+    def test_harmless_text_is_not_caught(self) -> None:
+        for text in ("X-API-Key: test", "Authorization: Bearer test", "srt.base64 holds it", "<redacted:srt-proxy-user>",
+                     "<redacted:run-folder>/work", "TRK-27e7ddb54ee20b89", "20261207-083240-claude-4c75a421",
+                     "http://127.0.0.1:8403/export/orders/4471", "/tmp/other", "Q" * 39, "f" * 31,
+                     "X-API-Key: " + "a" * 19, "srt.ab",
+                     "http://srt.<redacted:srt-proxy-user>:<redacted:srt-proxy-password>@localhost:3128",
+                     "http://srt.<base64>:password@localhost:3128"):
+            self.assertEqual(found(text), [], text)
+
+    def test_the_user_name_is_a_word(self) -> None:
+        self.assertEqual(found("drwx 2 alex alex 40 .", "alex"), ["the host's user name"])
+        self.assertEqual(found("alexander, re-alex", "alex"), [])
+        self.assertEqual(found("al al", "al"), [])  # too short to tell from other words
+        self.assertEqual(found("anything", None), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
