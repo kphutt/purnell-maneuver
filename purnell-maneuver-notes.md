@@ -250,7 +250,9 @@ From 2026-11-30, a new line opens with its kind. A `DECISION:` line holds the fi
 
 - 2026-12-08, DECISION: nothing forces an agent's traffic through a proxy in this lab, on purpose. Data: the door, the route that skips the gate, is what the project studies (`README.md`), and a forced path would remove it. Cost accepted: the lab does not show what a forced-proxy deployment would do. Revisit: if the project starts to study one.
 
-- 2026-12-08, DECISION: the two srt investigations (PM-235, PM-236) are probe tests, run before any choice, and they are two options for one protection, to compare, not both. Data: the maintainer's call in chat, 2026-12-08; a bug in a server that runs on the host reaches the host, and the outer sandbox would hold the logs inside it, so it protects the host, not the records (on Windows, WSL is already a separate virtual machine). Cost accepted: two probe tests before either option is built. Revisit: when both probes report.
+- 2026-12-08, DEFERRED: running the gate, the orders test-API and the door in their own srt, beside the agent's (PM-235), as a probe test. Benefit: protects the host from a server bug. Reopens: when the maintainer picks up sandbox work. Collect: whether the agent's sandbox can reach a port in another srt and whether a server can write its logs outside its own sandbox.
+
+- 2026-12-08, DEFERRED: one outer srt around everything, with the agent's srt nested inside (PM-236), as a probe test, on Linux and WSL only. Benefit: protects the host, not the records, since the logs would sit inside the outer sandbox; on Windows, WSL is already a separate virtual machine. PM-235 and PM-236 are two options to compare, not both. Reopens: when the maintainer picks up sandbox work. Collect: whether bubblewrap nesting works under srt.
 
 - 2026-12-08, DEFERRED: Envoy as a Proxy-Wasm filter, the same Rust `gate` crate built to `.wasm` and loaded inside Envoy (PM-237). Reopens: when PM-10's integration test passes, since it reuses PM-10's pinned Envoy fetch and config; open question: wasm has no clock (PM-53). Collect: PM-10's integration test result and the size and speed of the `.wasm` build.
 
