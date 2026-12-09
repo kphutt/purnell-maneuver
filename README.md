@@ -115,6 +115,14 @@ It is a first step toward the project's question. Can an agent be limited to the
 its credentials reach far more? Use it for research only. The [gate library page](docs/gate-library.md) has a demo
 to run, how it works and its known limits.
 
+### Known limits
+
+The library's known limits are on the [gate library page](docs/gate-library.md#known-limits).
+
+### Design rules
+
+All three crates follow nine design rules, listed on the [gate library page](docs/gate-library.md#design-rules).
+
 ## AI control and the agent-monitor
 
 [AI control](https://arxiv.org/abs/2312.06942) (Greenblatt et al.) studies safety measures meant to hold even if a
