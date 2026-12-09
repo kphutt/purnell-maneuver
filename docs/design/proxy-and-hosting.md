@@ -42,7 +42,7 @@ picks it up (Decisions, 2026-12-07, the parked rows).
 
 Envoy's ext_authz check, in HTTP mode, calls the Rust gate on `hyper` as a separate check
 service. That is PM-10, and it needs a request reader, PM-9, that turns Envoy's check request
-into `RequestFacts` without merging or cleaning any value. That reader already reads the
+into `RequestFacts` without merging or cleaning any value. That reader is planned to read the
 listener port from the `x-purnell-dst-port` header Envoy adds; PM-40 makes that port part of the
 decision, so a destination allowed on one listener is refused on another
 ([backlog](../../purnell-maneuver-backlog.md), rows PM-9, PM-10 and PM-40).
@@ -75,7 +75,7 @@ entry in the terms table).
 |---|---|
 | Linux and WSL | The pinned official release binary, checked against its SHA-256 by a fetch script ([notes](../../purnell-maneuver-notes.md), "Envoy runs as a pinned release binary"). |
 | Mac | The Envoy release has only Linux binaries (same note), so the Mac path is Homebrew ([notes](../../purnell-maneuver-notes.md), Decisions, 2026-12-08, Envoy's platform split). It needs its own pin and check, decided before use. |
-| Windows | Envoy ended official Windows support on 2023-08-31 ([Envoy FAQ](https://envoyproxy.io/docs/envoy/latest/faq/windows/win_not_supported_features)). The lab itself runs only in WSL on Windows today (see Today), so Envoy would run there too. |
+| Windows | Envoy ended official Windows support on 2023-08-31 ([Envoy FAQ](https://envoyproxy.io/docs/envoy/latest/faq/windows/win_not_supported_features)). The 2026-12-08 platform split names the `hyper` gate directly on plain Windows, but the lab around it runs only in WSL on Windows today (see Today), so Envoy would run there too. |
 
 ## Caddy, considered and rejected
 
