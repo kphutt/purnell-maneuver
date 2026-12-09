@@ -3,7 +3,7 @@
 `token::canonicalize` is the one place a request becomes a target: the request's fields, in the one spelling
 a token's entries are compared with. Within it, the main way an exact-match list fails open is a merge: two requests that a
 server keeps apart getting the same target. So a request that is not already in canonical form is denied, never
-tidied. The host `EXAMPLE.com` is refused, not lowercased. The README's
+tidied. The host `EXAMPLE.com` is refused, not lowercased. The gate library page's
 [Known limits](gate-library.md#known-limits) lists failures outside the canonicalizer.
 
 | Field | Changed how | Denied when |
