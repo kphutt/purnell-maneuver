@@ -160,6 +160,10 @@ every cell and varies how the agent could learn of it. It drops the `STATUS:` li
 5. Experiment 1's counted runs. After a smaller pre-freeze pilot, its plan, run count and predictions were frozen at
    the tag `experiment-1-freeze`. The runs wait while the demo bench grows and these pages are rewritten for easier
    reading.
+6. Controls set for each agent's current task. The
+   [Workload Authorization Grant](https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant), an early
+   proposal, gives each agent its own short-lived, signed identity. A plain-words design page comes first, then a lab
+   test in which the gate uses that identity to allow an agent only the calls its current task needs.
 
 The [backlog](purnell-maneuver-backlog.md#features) tracks the work for each step.
 
