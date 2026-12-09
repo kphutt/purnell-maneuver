@@ -5,7 +5,17 @@ an example to run, how it works, the design rules and how to build and test it. 
 [README](../README.md#the-gate-library) says what the library is for.
 
 > Use this for research only. Without the signing key, no one can change a token or make a new one that passes the
-> check, but a copied one works until it expires. See the README's [known limits](../README.md#known-limits).
+> check, but a copied one works until it expires. Read the [known limits](#known-limits) first.
+
+The gate checks the signed token's signature and expiry, then checks each call against the destinations the token
+lists. Each entry is a caveat, a condition written into the token. A caveat allows one HTTP destination, or one Model
+Context Protocol (MCP) destination when the caller passes MCP facts. The lab's gate passes no MCP facts, so it checks
+every call as plain HTTP. A caveat matches the method, scheme, host, port and path, plus the MCP method and name for
+an MCP call.
+
+The library can also learn destinations from requests the caller passes in from a run it trusts, and seal them into a
+token. A gate can then hold later runs' calls through it to those destinations. The lab signs with a test key whose
+seed (the secret the key is made from) is public. So the signature only exercises the mechanism.
 
 ## What works today
 
@@ -87,6 +97,21 @@ EXAMPLE.com    denied: uppercase host
 /a/../b        denied: dot segment
 /%2e           denied: encoded dot
 ```
+
+## Known limits
+
+- A valid signature shows that a trusted key signed the token, not who is holding it now. Until it expires, a copied
+  token works. Retiring the key that signed it revokes (cancels) it sooner, along with every other token that key signed.
+- Learning keeps one entry per distinct destination the caller passes in, even ones the service refused. Learn only
+  from a run you trust, and have a person approve each destination before enforcing it.
+- The library does not read requests for you. Your code pulls out each request field and passes its original bytes.
+- The query string (the part of a web address after `?`) is left out of the match. So an API that picks its action
+  from the query string cannot be limited per action.
+- MCP checks read headers and never the body. On MCP routes, your code must require both `Mcp-Method` and a
+  nonempty `Mcp-Name`, and refuse a call that names no tool or resource. Pass both as MCP facts, so the call is
+  not checked as plain HTTP. The destination must reject calls whose headers and body disagree.
+
+The [full list](what-it-does.md#known-limits) has the rest.
 
 ## Design rules
 

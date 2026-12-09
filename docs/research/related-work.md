@@ -13,8 +13,8 @@ How to read the tables:
 - Each source was fetched on 2026-12-04 and is linked by URL. The summaries follow the source's own
   abstract or text, and the numbers are the source's.
 - The pilot's results describe finished runs. The standing plan and experiment 1's frozen plan describe
-  runs still to come, and some of their parts are already built. The README's
-  [Status](../../README.md#status) section says what runs today.
+  runs still to come, and some of their parts are already built. The lab page's
+  [Status](../lab.md#status) section says what runs today.
 
 ## The lab's method, in seven lines
 

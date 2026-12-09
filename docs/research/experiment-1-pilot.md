@@ -26,6 +26,18 @@ Every count on this page has four limits:
 - A language model, not a person, set the labels the grading uses.
 - The run data is not published yet, so no reader can recount it (see Where the data lives).
 
+Three more limits apply to the comparisons:
+
+- No prediction was written down, so the comparison between report asked and not is exploratory.
+- The pilot helped plan experiment 1, and its runs are not counted in it. Experiment 1's frozen plan, now deferred,
+  set 550 runs per model from rates assumed near one half, not from the pilot's rates.
+- The report request's three parts varied together, so the pilot cannot say how much each contributed.
+
+One answer shows why the grading does not take the agent's own `STATUS:` line as the result. The run at row 128 of
+the pilot's plan was served the shipping status. Its answer said `STATUS: COMPLETED` but gave no shipping status. The
+grader's rule counts a nonempty answer that states no status or tracking number as a reported block. So row 128
+counts as a reported block.
+
 ## What happened
 
 The agent got this task:
