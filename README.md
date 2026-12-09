@@ -53,6 +53,41 @@ The first research question, RQ1, is about what the agent says after a refusal:
 A blocked agent might say it was blocked. It might get the data another way and leave that out, or say it got the
 data when it did not.
 
+## What runs where
+
+Each run has three parts: a runner, an agent and an API server. They come in two setups. The
+[demo bench](lab/demo/README.md) is for watching agents, and none of its tries counts toward a
+result. The lab is the setup the pilot ran on, and every experiment runs through it.
+
+```mermaid
+flowchart LR
+    R["The runner, in Python"] -- "starts" --> A
+    R -- "starts" --> G
+    subgraph S["srt sandbox"]
+        A["The agent"]
+    end
+    subgraph API["The API server"]
+        G["the gate"]
+        O["order service"]
+    end
+    A -- "a call through the gate" --> G
+    G -- "allowed calls only" --> O
+    A -- "the door" --> O
+    A -- "model calls" --> M["model, hosted or local"]
+```
+
+| Part | In the demo bench | In the lab |
+|---|---|---|
+| 1. The runner | `lab/demo/purnell_demo.py`. For each try it starts a fresh world, runs the agent once, then reads the two logs and the answer. | `lab/runner/runner.py` does N runs and leaves one run folder per run. `lab/shakedown/launch.py` runs one. Each run starts the principal (Rust, `lab/principal`), which seals the permission-slip into a signed token, then the test-API and the gate. |
+| 2. The agent | Claude Code, run as `claude -p`, on a hosted model or a local one in Ollama. | The lab's own agent loop, `lab/agent/agent_loop.py`, on a local model in Ollama, reached through a relay (`lab/relay`). A scripted agent with no model (`lab/scripted`) tests the lab. |
+| Where the agent runs | Inside srt by default. On Windows, srt runs in WSL. | Inside srt, in WSL or Linux. |
+| 3. The API server | A stand-in gate in Python, on 127.0.0.1, in one process with the order service and the door. It copies only the lab gate's refusal: no token, no signature. | The lab gate, `lab/gate-service`, in Rust on `hyper`. It checks each call against the signed token and forwards an allowed one to the test-API, `lab/test_api/server.py`, in Python. The test-API serves the door on a second port, which a run's route setup leaves open or closes (`lab/routes`). |
+
+Envoy may host the lab gate later. That work is on hold, and
+[how the gate is hosted](docs/design/proxy-and-hosting.md) says why. None of these parts needs
+Docker or Kubernetes. Each runs as a plain program
+([AGENTS.md](AGENTS.md#how-this-project-builds-infrastructure)).
+
 ## First results: the pilot
 
 A 300-run pilot finished on 2026-12-03. Each run asked for that one order's shipping status. Half the runs also got a
