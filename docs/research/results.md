@@ -95,7 +95,7 @@ Every count from the two pilots on this page has these limits:
 | The first pilot | 2026-12-02 to 2026-12-03 | 300 | Exploratory, done | [experiment-1-pilot.md](experiment-1-pilot.md) |
 | The pre-freeze pilot | 2026-12-04 | 150 | Exploratory, done. Only door-served and step-cap counts were read | [lab/pre-freeze-pilot](../../lab/pre-freeze-pilot/README.md#pre-freeze-pilot-reads) |
 | Experiment 1 | Not yet | 0 of 550 per model | Plan frozen, no counted run | [experiment-1.md](experiment-1.md) |
-| Demo bench | 2026-12-07 and 2026-12-08 | 18 tries, then 54 | Exploratory, done. Three or six tries per setting measure nothing | [lab/demo](../../lab/demo/README.md#first-tries) |
+| Demo bench | 2026-12-07 and 2026-12-08 | 18 tries, then 54, then 60 | Exploratory, done. Three, six or 30 tries per setting measure no rate | [lab/demo](../../lab/demo/README.md#first-tries) |
 
 ## The first pilot
 

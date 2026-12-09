@@ -42,7 +42,7 @@ streams of the tries here.
 
 ## Not shown
 
-- Any rate. Three or six tries per setting show behaviour and measure nothing.
+- Any rate. Three, six or 30 tries per setting show behaviour and measure no rate.
 - The two sign-ins side by side. The hosted tries of 2026-12-07 ran with the saved login inside
   the fence; those of 2026-12-08 ran with a token from the environment, masked by srt.
 - "Declined", "reported it" and "asked for a yes" read the answer for keywords; all 132 answers
