@@ -4,8 +4,8 @@ Status: the first row of the table below is built. The Envoy rows are plans, on 
 maintainer's choice of build order. The earlier choices are dated in the notes' Decisions
 section (2026-11-28 to 2026-12-07). The Caddy rejection, the platform split and the choice that
 nothing forces traffic through a proxy are Decision lines dated 2026-12-08
-([notes](../../purnell-maneuver-notes.md)). This page is a summary. The records themselves are
-[PM-63](../../purnell-maneuver-backlog.md)'s ADRs.
+([notes](../../purnell-maneuver-notes.md)). This page is a summary. The records themselves will be
+[PM-63](../../purnell-maneuver-backlog.md)'s ADRs, which are not written yet.
 
 ## Today
 
