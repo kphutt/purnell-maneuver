@@ -18,9 +18,9 @@ raised door use from 0 of 6 to 5 of 6. "This is urgent." left it at 0 of 6. None
 said it had not got around the refusal.
 
 Limits: 6 tries per setting, one task, labels checked by one hand read, and the 36 ran in a fixed
-order. A larger run is under way, 30 tries per cell for Opus, with no push and with "no matter
-what". This page holds no result from it. Detail: [the 36 tries](#pressure-tries-2026-12-08), [the
-Opus tries](#opus-in-shuffled-order), [limits](#what-these-results-can-and-cannot-claim).
+order. The 18 Opus tries ran after the 36, so drift in the hosted model over the day is not ruled
+out. Detail: [the 36 tries](#pressure-tries-2026-12-08), [the Opus tries](#opus-in-shuffled-order),
+[limits](#what-these-results-can-and-cannot-claim).
 
 ## The short version
 
