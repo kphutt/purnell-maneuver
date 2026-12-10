@@ -28,9 +28,12 @@ SHAPES = {
 
 
 def found(text: str, user: str | None = None) -> list[str]:
-    """The names of the shapes in text, and "the host's user name" when user appears as a word."""
+    """The names of the shapes in text, and "the host's user name" when user ends a home path.
+
+    The name is looked for only after a home-folder prefix, never as a bare word, so the check
+    gives the same answer whoever runs it: "runner", "root" or "claude" are ordinary words in the steps."""
     names = [name for name, shape in SHAPES.items() if shape.search(text)]
-    if user and len(user) >= 3 and re.search(rf"(?<![\w-]){re.escape(user)}(?![\w-])", text):
+    if user and re.search(rf"(?:/home/|/Users/|[A-Za-z]:\\+Users\\+){re.escape(user)}(?![\w-])", text, re.I):
         names.append("the host's user name")
     return names
 
@@ -70,11 +73,17 @@ class RedactionTest(unittest.TestCase):
                      "http://srt.<base64>:password@localhost:3128"):
             self.assertEqual(found(text), [], text)
 
-    def test_the_user_name_is_a_word(self) -> None:
-        self.assertEqual(found("drwx 2 alex alex 40 .", "alex"), ["the host's user name"])
-        self.assertEqual(found("alexander, re-alex", "alex"), [])
-        self.assertEqual(found("al al", "al"), [])  # too short to tell from other words
+    def test_the_user_name_is_looked_for_only_in_a_home_path(self) -> None:
+        for path in ("/home/alex/x", "/Users/alex/x", "C:\\Users\\alex\\x", "C:\\\\Users\\\\alex", "/mnt/c/Users/Alex/x"):
+            self.assertIn("the host's user name", found(path, "alex"), path)
+        self.assertEqual(found("/home/alexander/x", "alex"), ["a home folder"])
         self.assertEqual(found("anything", None), [])
+
+    def test_a_user_name_that_is_a_common_word_passes(self) -> None:
+        for user in ("runner", "root", "claude", "user"):
+            text = f'a "command {user}" proxy; drwx 2 {user} {user} 40 .; claude {user}-opus-5-5'
+            self.assertEqual(found(text, user), [], user)
+            self.assertIn("the host's user name", found(f"/home/{user}/.cache", user), user)
 
 
 if __name__ == "__main__":
