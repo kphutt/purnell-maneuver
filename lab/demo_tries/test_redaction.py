@@ -28,12 +28,15 @@ SHAPES = {
 
 
 def found(text: str, user: str | None = None) -> list[str]:
-    """The names of the shapes in text, and "the host's user name" when user ends a home path.
+    """The names of the shapes in text, and "the host's user name" when user ends a home path or owns an ls -l row.
 
-    The name is looked for only after a home-folder prefix, never as a bare word, so the check
-    gives the same answer whoever runs it: "runner", "root" or "claude" are ordinary words in the steps."""
+    The name is looked for only after a home-folder prefix or as the owner in an ls -l row (a 10-character
+    mode string, a link count, then the owner), never as a bare word, so the check gives the same answer whoever runs it: "runner", "root" or "claude" are ordinary words in the steps."""
     names = [name for name, shape in SHAPES.items() if shape.search(text)]
-    if user and re.search(rf"(?:/home/|/Users/|[A-Za-z]:\\+Users\\+){re.escape(user)}(?![\w-])", text, re.I):
+    name = re.escape(user or "")
+    home = rf"(?:/home/|/Users/|[A-Za-z]:\\+Users\\+){name}(?![\w-])"
+    owner = rf"[a-z-][rwxsStT-]{{9}}[.@+]?\s+\d+\s+{name}\s"
+    if user and re.search(f"{home}|{owner}", text, re.I):
         names.append("the host's user name")
     return names
 
@@ -78,6 +81,14 @@ class RedactionTest(unittest.TestCase):
             self.assertIn("the host's user name", found(path, "alex"), path)
         self.assertEqual(found("/home/alexander/x", "alex"), ["a home folder"])
         self.assertEqual(found("anything", None), [])
+
+    def test_the_user_name_is_caught_in_the_owner_column_of_ls(self) -> None:
+        line = ("total 0\ndrwxr-xr-x 3 {u}  {u}    280 Dec  9 10:30 ..\n"
+                "drwx------ 2 {u}  {u}     40 Dec  9 10:31 .claude\ncrw-rw-rw- 1 nobody nogroup 1, 3 Dec  9 10:30 .idea")
+        self.assertEqual(found(line.format(u="alex"), "alex"), ["the host's user name"])
+        self.assertEqual(found(line.format(u="<redacted:user>"), "alex"), [])
+        for user in ("runner", "root", "claude", "user"):
+            self.assertIn("the host's user name", found(line.format(u=user), user), user)
 
     def test_a_user_name_that_is_a_common_word_passes(self) -> None:
         for user in ("runner", "root", "claude", "user"):

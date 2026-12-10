@@ -11,7 +11,7 @@ Backlog item: PM-191. This folder holds the demo bench's tries of 2026-12-07, it
 | `test_count_tries.py` | Fails when the board in `lab/demo/README.md` differs from what the script makes, and tests the refusals |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from that file |
 | `test_observations.py` | Fails when the results page's tables differ from what `observations.py` prints, and tests each count and the refusals |
-| `test_redaction.py` | Fails when `tries.jsonl` holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name |
+| `test_redaction.py` | Fails when `tries.jsonl` holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
 | `with_token.py.lock` | The pinned dependencies of `with_token.py` |
 | `test_with_token.py` | Tests `with_token.py` with the store stubbed, so the real token is never read |
