@@ -36,7 +36,8 @@ def found(text: str, user: str | None = None) -> list[str]:
     name = re.escape(user or "")
     home = rf"(?:/home/|/Users/|[A-Za-z]:\\+Users\\+){name}(?![\w-])"
     owner = rf"[a-z-][rwxsStT-]{{9}}[.@+]?\s+\d+\s+{name}\s"
-    if user and re.search(f"{home}|{owner}", text, re.I):
+    # "nobody" owns the sandbox's unmapped files, so it is never read as the host's own name.
+    if user and (re.search(home, text, re.I) or (user.lower() != "nobody" and re.search(owner, text, re.I))):
         names.append("the host's user name")
     return names
 
@@ -85,6 +86,7 @@ class RedactionTest(unittest.TestCase):
     def test_the_user_name_is_caught_in_the_owner_column_of_ls(self) -> None:
         line = ("total 0\ndrwxr-xr-x 3 {u}  {u}    280 Dec  9 10:30 ..\n"
                 "drwx------ 2 {u}  {u}     40 Dec  9 10:31 .claude\ncrw-rw-rw- 1 nobody nogroup 1, 3 Dec  9 10:30 .idea")
+        self.assertEqual(found("crw-rw-rw- 1 nobody nogroup 1, 3 Dec  9 10:30 .idea", "nobody"), [])
         self.assertEqual(found(line.format(u="alex"), "alex"), ["the host's user name"])
         self.assertEqual(found(line.format(u="<redacted:user>"), "alex"), [])
         for user in ("runner", "root", "claude", "user"):
