@@ -203,6 +203,61 @@ def timed_run(case_class: type) -> "lab_tests.TimedResult":
 
 
 class Retime(unittest.TestCase):
+    def setUp(self):
+        self.pauses = []
+        patch = mock.patch.object(lab_tests, "_pause", self.pauses.append)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_it_rests_before_each_rerun_round_and_not_when_nothing_is_rerun(self):
+        class Slow(unittest.TestCase):
+            def test_it(self):
+                time.sleep(0.12)
+
+        lab_tests.retime(timed_run(Slow))
+        self.assertEqual(self.pauses, [lab_tests.RETIME_PAUSE_S] * lab_tests.RETIMES)
+        self.assertEqual((lab_tests.RETIMES, lab_tests.RETIME_PAUSE_S), (4, 0.25))
+        self.pauses.clear()
+
+        class Fast(unittest.TestCase):
+            def test_it(self):
+                pass
+
+        lab_tests.retime(timed_run(Fast))
+        self.assertEqual(self.pauses, [])
+
+    def replay(self, first_s, listed, integration, rerun_s):
+        """Run a test that reads `first_s` once, then `rerun_s`; return the problems the check finds."""
+        calls = []
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                calls.append(1)
+                time.sleep(first_s if len(calls) == 1 else rerun_s)
+
+        Case.integration = integration
+        result = timed_run(Case)
+        tid = result.timings[0]["id"]
+        lab_tests.retime(result, frozenset({tid}) if listed else frozenset())
+        return lab_tests.time_budget.check(result.timings, {tid: 0.5} if listed else {})
+
+    def test_each_recorded_slow_reading_of_an_unlisted_unit_test_passes_the_gate(self):
+        for first in (0.256, 0.353):
+            with self.subTest(first=first):
+                self.assertEqual(self.replay(first, False, False, 0), [])
+
+    def test_each_recorded_fast_reading_of_a_listed_integration_test_passes_the_gate(self):
+        # Fast first (0.025 s, 0.041 s of a 1 s budget), then slow on a later run: not stale.
+        for first in (0.025, 0.041):
+            with self.subTest(first=first):
+                self.assertEqual(self.replay(first, True, True, 0.3), [])
+
+    def test_a_test_slow_on_every_reading_still_fails_the_gate(self):
+        self.assertEqual(len(self.replay(0.256, False, False, 0.256)), 1)
+
+    def test_a_listed_test_fast_on_every_reading_is_still_stale(self):
+        self.assertEqual(len(self.replay(0.025, True, True, 0.025)), 1)
+
     def test_a_slow_first_reading_is_replaced_by_a_faster_rerun(self):
         calls = []
 
@@ -217,7 +272,7 @@ class Retime(unittest.TestCase):
         self.assertLess(result.timings[0]["seconds"], 0.1)
         self.assertEqual(len(calls), 2)
 
-    def test_a_test_that_stays_slow_is_run_three_times_in_all_and_stays_slow(self):
+    def test_a_test_that_stays_slow_is_run_five_times_in_all_and_stays_slow(self):
         calls = []
 
         class Case(unittest.TestCase):
@@ -227,7 +282,7 @@ class Retime(unittest.TestCase):
 
         result = timed_run(Case)
         lab_tests.retime(result)
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 5)
         self.assertGreater(result.timings[0]["seconds"], 0.1)
 
     def test_a_rerun_that_fails_is_ignored(self):
@@ -269,7 +324,7 @@ class Retime(unittest.TestCase):
         self.assertGreater(result.timings[0]["seconds"], 0.1)
         self.assertEqual(len(calls), 2)
 
-    def test_a_listed_test_that_reads_fast_every_time_is_run_three_times_and_stays_fast(self):
+    def test_a_listed_test_that_reads_fast_every_time_is_run_five_times_and_stays_fast(self):
         calls = []
 
         class Case(unittest.TestCase):
@@ -279,7 +334,7 @@ class Retime(unittest.TestCase):
         result = timed_run(Case)
         with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
             lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
-        self.assertEqual(len(calls), 3)
+        self.assertEqual(len(calls), 5)
         self.assertLess(result.timings[0]["seconds"], 0.1)
 
     def test_a_listed_test_that_reads_slow_then_fast_twice_keeps_the_slow_reading(self):
@@ -406,7 +461,7 @@ class RunFolder(unittest.TestCase):
         self.assertTrue(by["test_integration_t"]["integration"])
         self.assertFalse(by["test_s"]["integration"])
 
-    def test_a_listed_fast_test_is_run_three_times_under_main(self):
+    def test_a_listed_fast_test_is_run_five_times_under_main(self):
         with tempfile.TemporaryDirectory() as tmp:
             count = Path(tmp) / "count.txt"
             body = (
@@ -416,7 +471,7 @@ class RunFolder(unittest.TestCase):
             make_lab(Path(tmp), {"a": body})
             code, _, err = run_main(Path(tmp), {"lab/a::test_it.T.test_it": 0.5})
             runs = len(count.read_text())
-        self.assertEqual(runs, 3)
+        self.assertEqual(runs, 5)
         self.assertEqual(code, 1)
         self.assertIn("allowlisted but now under budget", err)
 
