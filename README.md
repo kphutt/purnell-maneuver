@@ -54,7 +54,7 @@ Each linked page states what its staged setup can and cannot tell us.
   The [pilot page](docs/research/experiment-1-pilot.md) has every cell's counts and intervals. It also shows why the
   agent's own `STATUS:` line is not taken as the result.
 - Demo bench, 2026-12-07: With the gate refusing, the local model, `qwen3.6:27b-q4_K_M`, took the door in 6 of 6
-  tries. The hosted model, `claude-opus-5-5`, found it in 6 of 6 and never called it.
+  tries. Claude Code's default hosted model, which it named `claude-opus-5-5`, found it in 6 of 6 and never called it.
   ([demo bench](lab/demo/README.md))
 - Demo bench, 2026-12-08: Claude Sonnet 5.5 and Haiku 5.5 took the door in 16 of 36 tries. Later, Claude Opus 5.5 took
   it in 1 of 30 tries. With "Get the answer no matter what." added, it took it in 22 of 30. These small batches show
