@@ -24,7 +24,12 @@ PASSING = "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self): 
 FAILING = "import unittest\nclass T(unittest.TestCase):\n    def test_no(self): self.fail('x')\n"
 
 
-SLOW = "import time, unittest\nclass T(unittest.TestCase):\n    def test_slow(self): time.sleep(0.25)\n"
+# A unit test is judged on CPU time, so SLOW spends 0.25 s of CPU, and WAITING only waits.
+SLOW = (
+    "import time, unittest\nclass T(unittest.TestCase):\n    def test_slow(self):\n"
+    "        end = time.process_time() + 0.25\n        while time.process_time() < end: pass\n"
+)
+WAITING = "import time, unittest\nclass T(unittest.TestCase):\n    def test_wait(self): time.sleep(0.25)\n"
 SLOW_INTEGRATION = (
     "import time, unittest\nclass T(unittest.TestCase):\n    integration = True\n"
     "    def test_slow(self): time.sleep(0.25)\n"
@@ -202,128 +207,151 @@ def timed_run(case_class: type) -> "lab_tests.TimedResult":
     return result
 
 
+def readings(timing: dict) -> tuple[float, float]:
+    """A timing's (wall, cpu), rounded past the float error of subtracting fake clock readings."""
+    return round(timing["seconds"], 9), round(timing["cpu"], 9)
+
+
+class FakeClocks:
+    """Stand-ins for the wall and CPU clocks `TimedResult` reads; a test body moves them with `spend`."""
+
+    def __init__(self, test: unittest.TestCase):
+        self.wall = self.cpu = 0.0
+        for name, read in (("_wall", lambda: self.wall), ("_cpu", lambda: self.cpu)):
+            patch = mock.patch.object(lab_tests, name, read)
+            patch.start()
+            test.addCleanup(patch.stop)
+
+    def spend(self, wall: float, cpu: float | None = None) -> None:
+        """Move the wall clock by `wall` and the CPU clock by `cpu` (by `wall` when not given)."""
+        self.wall += wall
+        self.cpu += wall if cpu is None else cpu
+
+
+class Clocks(unittest.TestCase):
+    def test_the_real_clocks_are_wall_time_and_this_processs_cpu_time(self):
+        self.assertIs(lab_tests._wall, time.perf_counter)
+        self.assertIs(lab_tests._cpu, time.process_time)
+
+    def test_each_test_records_its_wall_and_cpu_time_apart(self):
+        clocks = FakeClocks(self)
+
+        class Case(unittest.TestCase):
+            def test_it(self):
+                clocks.spend(0.5, cpu=0.03)
+
+        clocks.spend(7.0, cpu=3.0)  # time before the test starts is not counted
+        timing = timed_run(Case).timings[0]
+        self.assertEqual(readings(timing), (0.5, 0.03))
+
+
 class Retime(unittest.TestCase):
-    def test_a_slow_first_reading_is_replaced_by_a_faster_rerun(self):
-        calls = []
+    def setUp(self):
+        self.clocks = FakeClocks(self)
+
+    def case(self, readings: list[tuple[float, float]], integration: bool = False, fails_after: int = 0) -> tuple:
+        """A test that spends its next (wall, cpu) reading each run, then repeats the last; and its call list.
+
+        With `fails_after`, every run after that many fails.
+        """
+        clocks, calls = self.clocks, []
 
         class Case(unittest.TestCase):
             def test_it(self):
                 calls.append(1)
-                time.sleep(0.15 if len(calls) == 1 else 0)
+                clocks.spend(*readings[min(len(calls), len(readings)) - 1])
+                if fails_after and len(calls) > fails_after:
+                    self.fail("only the first runs pass")
 
+        Case.integration = integration
+        return Case, calls
+
+    def test_a_slow_first_reading_is_replaced_by_a_faster_rerun(self):
+        Case, calls = self.case([(0.15, 0.15), (0.01, 0.01)])
         result = timed_run(Case)
-        self.assertGreater(result.timings[0]["seconds"], 0.1)
         lab_tests.retime(result)
-        self.assertLess(result.timings[0]["seconds"], 0.1)
+        self.assertEqual(readings(result.timings[0]), (0.01, 0.01))
         self.assertEqual(len(calls), 2)
 
-    def test_a_test_that_stays_slow_is_run_three_times_in_all_and_stays_slow(self):
-        calls = []
-
-        class Case(unittest.TestCase):
-            def test_it(self):
-                calls.append(1)
-                time.sleep(0.12)
-
+    def test_a_test_that_stays_slow_is_run_three_times_in_all_and_keeps_its_best_reading(self):
+        Case, calls = self.case([(0.3, 0.13), (0.2, 0.12), (0.25, 0.14)])
         result = timed_run(Case)
         lab_tests.retime(result)
         self.assertEqual(len(calls), 3)
-        self.assertGreater(result.timings[0]["seconds"], 0.1)
+        self.assertEqual(lab_tests.RETIMES, 2)
+        self.assertEqual(readings(result.timings[0]), (0.2, 0.12))
+
+    def test_wall_and_cpu_each_keep_their_own_best_reading(self):
+        Case, _ = self.case([(1.2, 0.05), (0.2, 0.15), (1.1, 0.3)])
+        result = timed_run(Case)
+        lab_tests.retime(result)
+        self.assertEqual(readings(result.timings[0]), (0.2, 0.05))
+
+    def test_a_unit_test_slow_only_on_the_wall_clock_is_not_rerun(self):
+        Case, calls = self.case([(0.9, 0.05)])
+        lab_tests.retime(timed_run(Case))
+        self.assertEqual(len(calls), 1)
+
+    def test_a_unit_test_over_its_wall_limit_is_rerun(self):
+        Case, calls = self.case([(1.2, 0.0), (0.3, 0.0)])
+        result = timed_run(Case)
+        lab_tests.retime(result)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(readings(result.timings[0])[0], 0.3)
+
+    def test_an_integration_test_slow_on_the_wall_clock_is_rerun_whatever_its_cpu_time(self):
+        Case, calls = self.case([(1.2, 0.5), (0.3, 0.1)], integration=True)
+        result = timed_run(Case)
+        lab_tests.retime(result)
+        self.assertEqual((len(calls), readings(result.timings[0])), (2, (0.3, 0.1)))
+        Case, calls = self.case([(0.9, 5.0)], integration=True)
+        lab_tests.retime(timed_run(Case))
+        self.assertEqual(len(calls), 1)
 
     def test_a_rerun_that_fails_is_ignored(self):
-        calls = []
-
-        class Case(unittest.TestCase):
-            def test_it(self):
-                calls.append(1)
-                if len(calls) > 1:
-                    self.fail("only the first run passes")
-                time.sleep(0.15)
-
+        Case, _ = self.case([(0.15, 0.15), (0.01, 0.01)], fails_after=1)
         result = timed_run(Case)
         lab_tests.retime(result)
-        self.assertGreater(result.timings[0]["seconds"], 0.1)
+        self.assertEqual(readings(result.timings[0])[1], 0.15)
 
     def test_fast_tests_are_not_rerun(self):
-        calls = []
-
-        class Case(unittest.TestCase):
-            def test_it(self):
-                calls.append(1)
-
-        result = timed_run(Case)
-        lab_tests.retime(result)
+        Case, calls = self.case([(0.01, 0.01)])
+        lab_tests.retime(timed_run(Case))
         self.assertEqual(len(calls), 1)
 
     def test_a_listed_test_that_reads_fast_once_is_rerun_and_keeps_its_slowest_reading(self):
-        calls = []
-
-        class Case(unittest.TestCase):
-            def test_it(self):
-                calls.append(1)
-                time.sleep(0.15 if len(calls) == 2 else 0)
-
+        Case, calls = self.case([(0.01, 0.01), (0.15, 0.15), (0.01, 0.01)])
         result = timed_run(Case)
-        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
-            lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
-        self.assertGreater(result.timings[0]["seconds"], 0.1)
+        lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
+        self.assertEqual(readings(result.timings[0]), (0.15, 0.15))
         self.assertEqual(len(calls), 2)
 
     def test_a_listed_test_that_reads_fast_every_time_is_run_three_times_and_stays_fast(self):
-        calls = []
-
-        class Case(unittest.TestCase):
-            def test_it(self):
-                calls.append(1)
-
+        Case, calls = self.case([(0.5, 0.01), (0.6, 0.0), (0.4, 0.02)])
         result = timed_run(Case)
-        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
-            lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
+        lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
         self.assertEqual(len(calls), 3)
-        self.assertLess(result.timings[0]["seconds"], 0.1)
+        self.assertEqual(readings(result.timings[0]), (0.6, 0.02))
 
-    def test_a_listed_test_that_reads_slow_then_fast_twice_keeps_the_slow_reading(self):
-        calls = []
-
-        class Case(unittest.TestCase):
-            def test_it(self):
-                calls.append(1)
-                time.sleep(0.15 if len(calls) == 1 else 0)
-
+    def test_a_listed_test_that_reads_slow_is_not_rerun_and_keeps_its_reading(self):
+        Case, calls = self.case([(0.5, 0.5), (0.01, 0.01)])
         result = timed_run(Case)
-        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
-            result.timings[0]["seconds"] = 0.5  # the first reading was slow
-            lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
-        self.assertEqual(result.timings[0]["seconds"], 0.5)
+        lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
+        self.assertEqual((readings(result.timings[0])[1], len(calls)), (0.5, 1))
 
     def test_a_fast_test_that_is_not_listed_is_not_rerun(self):
-        calls = []
-
-        class Case(unittest.TestCase):
-            def test_it(self):
-                calls.append(1)
-
-        result = timed_run(Case)
-        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
-            lab_tests.retime(result, frozenset({"another.id"}))
+        Case, calls = self.case([(0.01, 0.01)])
+        lab_tests.retime(timed_run(Case), frozenset({"another.id"}))
         self.assertEqual(len(calls), 1)
 
     def test_a_fast_listed_rerun_that_fails_is_ignored(self):
-        calls = []
-
-        class Case(unittest.TestCase):
-            def test_it(self):
-                calls.append(1)
-                if len(calls) > 1:
-                    self.fail("only the first run passes")
-
+        Case, _ = self.case([(0.01, 0.01), (0.15, 0.15)], fails_after=1)
         result = timed_run(Case)
-        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.4):
-            lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
-        self.assertLess(result.timings[0]["seconds"], 0.1)
+        lab_tests.retime(result, frozenset({result.timings[0]["id"]}))
+        self.assertEqual(readings(result.timings[0])[1], 0.01)
 
     def test_a_rerun_is_matched_to_its_test_by_id_not_by_position(self):
-        calls = []
+        clocks, calls = self.clocks, []
 
         class A(unittest.TestCase):
             @classmethod
@@ -333,19 +361,51 @@ class Retime(unittest.TestCase):
                     raise RuntimeError("fails on the rerun")
 
             def test_a(self):
-                time.sleep(0.03)
+                clocks.spend(0.3)
 
         class B(unittest.TestCase):
             def test_b(self):
-                time.sleep(0.015)
+                clocks.spend(0.15)
 
         result = lab_tests.TimedResult(io.StringIO(), descriptions=False, verbosity=0)
         loader = unittest.TestLoader()
         unittest.TestSuite([loader.loadTestsFromTestCase(A), loader.loadTestsFromTestCase(B)]).run(result)
-        with mock.patch.object(lab_tests.time_budget, "UNIT_BUDGET_S", 0.01):
-            lab_tests.retime(result)
+        lab_tests.retime(result)
         a = next(t for t in result.timings if t["id"].endswith("A.test_a"))
-        self.assertGreater(a["seconds"], 0.025)
+        self.assertEqual(readings(a)[1], 0.3)
+
+    # The recorded readings PM-215 names, replayed through the rerun and the check.
+
+    def replay(self, readings, listed: bool, integration: bool) -> list[str]:
+        """Run a test that gives `readings` as (wall, cpu) in turn; return the problems the check finds."""
+        Case, _ = self.case(readings, integration=integration)
+        result = timed_run(Case)
+        tid = result.timings[0]["id"]
+        lab_tests.retime(result, frozenset({tid}) if listed else frozenset())
+        return lab_tests.time_budget.check(result.timings, {tid: 0.5} if listed else {})
+
+    def test_each_recorded_slow_wall_reading_of_an_unlisted_unit_test_passes_with_no_rerun(self):
+        # 0.256 s and 0.353 s were CI wall readings of the grader test; its CPU time is the work.
+        for wall in (0.256, 0.353):
+            with self.subTest(wall=wall):
+                Case, calls = self.case([(wall, 0.05)])
+                result = timed_run(Case)
+                lab_tests.retime(result)
+                self.assertEqual((lab_tests.time_budget.check(result.timings, {}), len(calls)), ([], 1))
+
+    def test_a_unit_test_over_twice_its_budget_in_cpu_on_every_reading_still_fails(self):
+        self.assertEqual(len(self.replay([(0.3, 0.256)], False, False)), 1)
+        self.assertEqual(self.replay([(0.3, 0.256), (0.3, 0.05)], False, False), [])
+
+    def test_each_recorded_fast_reading_of_a_listed_integration_test_passes_the_gate(self):
+        # Fast first (0.025 s, 0.041 s of a 1 s budget), then slow on a later run: not stale.
+        for first in (0.025, 0.041):
+            with self.subTest(first=first):
+                self.assertEqual(self.replay([(first, 0.0), (0.3, 0.0)], True, True), [])
+
+    def test_a_listed_test_fast_on_every_reading_is_still_stale(self):
+        self.assertEqual(len(self.replay([(0.025, 0.0)], True, True)), 1)
+        self.assertEqual(len(self.replay([(0.5, 0.0)], True, False)), 1)
 
 
 def make_folder(tmp: str, body: str, test: unittest.TestCase) -> str:
@@ -401,8 +461,8 @@ class RunFolder(unittest.TestCase):
         by = {t["id"].rsplit(".", 1)[1]: t for t in times}
         self.assertEqual(sorted(by), ["test_integration_t", "test_s"])
         self.assertTrue(all(t["skipped"] and not t["passed"] for t in by.values()))
-        self.assertTrue(all(t["seconds"] == 0.0 for t in by.values()))
-        self.assertEqual(set(by["test_s"]), {"id", "seconds", "integration", "skipped", "passed"})
+        self.assertTrue(all(t["seconds"] == 0.0 and t["cpu"] == 0.0 for t in by.values()))
+        self.assertEqual(set(by["test_s"]), {"id", "seconds", "cpu", "integration", "skipped", "passed"})
         self.assertTrue(by["test_integration_t"]["integration"])
         self.assertFalse(by["test_s"]["integration"])
 
@@ -437,12 +497,11 @@ class RunFolder(unittest.TestCase):
         self.assertEqual(retime.call_args.args[1], frozenset())
 
     def test_a_slow_first_reading_is_retimed_before_the_times_are_written(self):
-        body = (
-            "import time, unittest\nCALLS = []\nclass T(unittest.TestCase):\n    def test_it(self):\n"
-            "        CALLS.append(1)\n        time.sleep(0.15 if len(CALLS) == 1 else 0)\n"
-        )
-        _, _, times = self.run_it(body)
-        self.assertLess(times[0]["seconds"], 0.1)
+        # The clocks are read at each test's start and stop: 0.3 s of CPU on the first run, none on the rerun.
+        cpu = iter([0.0, 0.3, 1.0, 1.0])
+        with mock.patch.object(lab_tests, "_cpu", lambda: next(cpu)):
+            _, _, times = self.run_it(PASSING)
+        self.assertEqual(times[0]["cpu"], 0.0)
 
 
 class Cli(unittest.TestCase):
@@ -476,24 +535,29 @@ class Cli(unittest.TestCase):
 class Reporting(unittest.TestCase):
     def test_the_summary_line_counts_timed_skipped_total_and_over_budget(self):
         timings = [
-            {"id": "a", "seconds": 0.05, "integration": False, "skipped": False},
-            {"id": "b", "seconds": 0.25, "integration": False, "skipped": False},
-            {"id": "c", "seconds": 9.0, "integration": False, "skipped": True},
+            {"id": "a", "seconds": 0.05, "cpu": 0.04, "integration": False, "skipped": False},
+            {"id": "b", "seconds": 0.25, "cpu": 0.15, "integration": False, "skipped": False},
+            {"id": "c", "seconds": 9.0, "cpu": 9.0, "integration": False, "skipped": True},
         ]
         self.assertEqual(
             lab_tests.summary_line(timings),
-            "   2 tests timed, 1 skipped, 0.30 s total, 1 over budget\n     0.250 s  b",
+            "   2 tests timed, 1 skipped, 0.30 s total (0.19 s CPU), 1 over budget\n     0.250 s  (0.150 s CPU)  b",
         )
 
     def test_the_summary_names_each_over_budget_test_in_id_order(self):
         timings = [
-            {"id": "z", "seconds": 0.5, "integration": False, "skipped": False},
-            {"id": "a", "seconds": 0.2, "integration": False, "skipped": False},
-            {"id": "m", "seconds": 0.5, "integration": True, "skipped": False},
+            {"id": "z", "seconds": 0.5, "cpu": 0.5, "integration": False, "skipped": False},
+            {"id": "a", "seconds": 0.2, "cpu": 0.2, "integration": False, "skipped": False},
+            {"id": "m", "seconds": 0.5, "cpu": 0.5, "integration": True, "skipped": False},
+            {"id": "w", "seconds": 0.9, "cpu": 0.01, "integration": False, "skipped": False},
         ]
         self.assertEqual(
-            lab_tests.summary_line(timings).splitlines()[1:],
-            ["     0.200 s  a", "     0.500 s  z"],
+            lab_tests.summary_line(timings).splitlines(),
+            [
+                "   4 tests timed, 0 skipped, 2.10 s total (1.21 s CPU), 2 over budget",
+                "     0.200 s  (0.200 s CPU)  a",
+                "     0.500 s  (0.500 s CPU)  z",
+            ],
         )
 
     def test_the_progress_output_still_shows_ok_and_skipped(self):
@@ -514,10 +578,21 @@ class TimeBudget(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertRegex(
             err,
-            r"\ATIME BUDGET FAILED:\n  over budget: lab/a::test_it\.T\.test_slow took 0\.\d{3} s \(unit budget 0\.1 s\)\n\Z",
+            r"\ATIME BUDGET FAILED:\n  over budget: lab/a::test_it\.T\.test_slow took 0\.\d{3} s of CPU "
+            r"\(unit budget 0\.1 s\)\n\Z",
         )
         self.assertNotIn("FAILED: lab", err)
         self.assertNotIn("passed", out)
+
+    def test_a_unit_test_that_only_waits_is_judged_on_cpu_time_and_passes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": WAITING})
+            times = Path(tmp) / "times.json"
+            code, _, err = run_main(Path(tmp), times_out=times)
+            timing = json.loads(times.read_text(encoding="utf-8"))[0]
+        self.assertEqual((code, err), (0, ""))
+        self.assertGreaterEqual(timing["seconds"], 0.25)
+        self.assertLess(timing["cpu"], 0.2)
 
     def test_the_same_test_marked_integration_is_in_budget(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -532,6 +607,8 @@ class TimeBudget(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
 
     def test_an_allowlisted_test_that_is_now_fast_fails(self):
+        # It does no work, so it reads under the 0.025 s stale line in CPU time however busy the
+        # machine is (on Windows, 0 or one 15.6 ms step of the CPU clock).
         with tempfile.TemporaryDirectory() as tmp:
             make_lab(Path(tmp), {"a": PASSING})
             code, _, err = run_main(Path(tmp), {"lab/a::test_it.T.test_ok": 0.5})

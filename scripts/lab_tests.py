@@ -6,8 +6,8 @@ The lab's folders are not packages, so one `unittest discover` run cannot reach 
 This runs the equivalent of `python -m unittest discover -s lab/<folder>` for each folder that
 holds a `test*.py` file (up to four folders at a time, each output printed whole), and keeps
 going after a failure so one run lists every broken folder.
-It also times every test: each folder prints a summary line, and `--times-out FILE` writes
-every test's time as JSON. Then it holds each test to the time budget in
+It also times every test, in wall-clock and CPU time: each folder prints a summary line, and
+`--times-out FILE` writes every test's times as JSON. Then it holds each test to the time budget in
 `scripts/time_budget.py`. It exits 1 if any folder failed or the budget check failed. The
 pre-push hook and the CI step both run this one script, so they cannot drift apart, and a new
 test folder needs no edit here.
@@ -39,8 +39,8 @@ LAB = ROOT / "lab"
 
 
 # Folders run side by side, since each is its own process and shares nothing with the others.
-# Four is a Dial: more workers inflate each test's time (the time budget reads it) faster than
-# they shorten the run.
+# Four is a Dial: more workers inflate each test's wall time (the time budget reads it for an
+# integration test, and for a unit test's wall limit) faster than they shorten the run.
 MAX_WORKERS = 4
 
 # A folder that runs longer than this many seconds is killed and counted as failed, with the
@@ -133,8 +133,15 @@ def is_integration(test: unittest.TestCase) -> bool:
     return bool(getattr(test, "integration", False)) or test._testMethodName.startswith("test_integration_")
 
 
+# The two clocks each test is read with: wall-clock time, and the CPU time of this process (all its
+# threads, not its child processes). Named here so a test can stand in a fake clock.
+_wall = time.perf_counter
+_cpu = time.process_time
+
+
 class TimedResult(unittest.TextTestResult):
-    """The standard text result, plus one record per test: id, seconds, integration, skipped."""
+    """The standard text result, plus one record per test: id, seconds (wall), cpu, integration,
+    skipped and passed."""
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -145,7 +152,8 @@ class TimedResult(unittest.TextTestResult):
         super().startTest(test)
         self._skipped = False
         self._passed = False
-        self._start = time.perf_counter()
+        self._start = _wall()
+        self._start_cpu = _cpu()
 
     def addSuccess(self, test):
         self._passed = True
@@ -156,12 +164,14 @@ class TimedResult(unittest.TextTestResult):
         super().addSkip(test, reason)
 
     def stopTest(self, test):
-        seconds = time.perf_counter() - self._start
+        seconds = _wall() - self._start
+        cpu = _cpu() - self._start_cpu
         super().stopTest(test)
         self.timings.append(
             {
                 "id": test.id(),
                 "seconds": seconds,
+                "cpu": cpu,
                 "integration": is_integration(test),
                 "skipped": self._skipped,
                 "passed": self._passed,
@@ -178,12 +188,13 @@ def retime(result: TimedResult, listed: frozenset[str] = frozenset()) -> None:
 
     A noisy reading goes both ways, and one reading alone never fails a push:
     - A test over its budget, and not in `listed`, is run again and keeps its best (lowest)
-      time, since a busy machine only ever adds time. A listed test is never judged for being
+      times, since a busy machine only ever adds time. A listed test is never judged for being
       slow, so a slow reading of it is kept for the stale check below.
     - A test in `listed` (the allowlisted ids, as the folder's own test ids) that read well
-      under its budget is run again and keeps its worst (highest) time, since a test that is
+      under its budget is run again and keeps its worst (highest) times, since a test that is
       sometimes fast and sometimes slow is not stale. The stale-entry rule fires only when
       every reading is fast.
+    Wall time and CPU time are each kept on their own, so a rerun can lower (or raise) either.
     A rerun that did not pass (it failed, or skipped) is ignored, since it may have stopped early.
     """
     for _ in range(RETIMES):
@@ -201,7 +212,8 @@ def retime(result: TimedResult, listed: frozenset[str] = frozenset()) -> None:
             t = by_id.get(timings[i]["id"])
             if t is not None and t["passed"]:
                 pick = min if i in slow else max
-                timings[i]["seconds"] = pick(timings[i]["seconds"], t["seconds"])
+                for key in ("seconds", "cpu"):
+                    timings[i][key] = pick(timings[i][key], t[key])
 
 
 def flatten(suite) -> list[unittest.TestCase]:
@@ -223,7 +235,8 @@ def add_unrun(result: TimedResult, tests: list[unittest.TestCase]) -> None:
     for test in tests:
         if test.id() not in seen:
             result.timings.append(
-                {"id": test.id(), "seconds": 0.0, "integration": is_integration(test), "skipped": True, "passed": False}
+                {"id": test.id(), "seconds": 0.0, "cpu": 0.0, "integration": is_integration(test), "skipped": True,
+                 "passed": False}
             )
 
 
@@ -244,11 +257,17 @@ def run_folder(rel: str, times_out: Path, allowlist: Path = time_budget.ALLOWLIS
 
 
 def summary_line(timings: list[dict]) -> str:
+    """A folder's summary: wall-clock times, which is what a developer waits for, with CPU time beside
+    them. An over-budget test is listed whether or not the allowlist names it."""
     ran = [t for t in timings if not t["skipped"]]
     total = sum(t["seconds"] for t in ran)
-    over = sum(1 for t in ran if time_budget.over_budget(t))
-    head = f"   {len(ran)} tests timed, {len(timings) - len(ran)} skipped, {total:.2f} s total, {over} over budget"
-    lines = [f"     {t['seconds']:.3f} s  {t['id']}" for t in sorted(ran, key=lambda t: t["id"]) if time_budget.over_budget(t)]
+    cpu = sum(t["cpu"] for t in ran)
+    over = [t for t in sorted(ran, key=lambda t: t["id"]) if time_budget.over_budget(t)]
+    head = (
+        f"   {len(ran)} tests timed, {len(timings) - len(ran)} skipped, {total:.2f} s total "
+        f"({cpu:.2f} s CPU), {len(over)} over budget"
+    )
+    lines = [f"     {t['seconds']:.3f} s  ({t['cpu']:.3f} s CPU)  {t['id']}" for t in over]
     return "\n".join([head, *lines])
 
 
