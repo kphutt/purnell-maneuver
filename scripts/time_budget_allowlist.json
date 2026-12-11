@@ -85,7 +85,7 @@
   "lab/run_record::test_otel_collector.Readback.test_integration_a_silent_collector_is_a_mismatch_after_the_timeout": 1.51,
   "lab/run_record::test_otel_collector.Readback.test_integration_an_extra_entry_is_a_mismatch": 1.518,
   "lab/run_record::test_otel_collector.Readback.test_integration_it_sleeps_the_poll_interval_between_looks": 1.51,
-  "lab/runner::test_runner.Plans.test_the_committed_pilot_plan_loads_whole_and_follows_its_seed_list": 1.074,
+  "lab/runner::test_runner.Plans.test_the_committed_pilot_plan_loads_whole_and_follows_its_seed_list": 0.107,
   "lab/scripted::test_scripted.Command.test_integration_it_runs_an_agent_and_prints_its_entries": 5.323,
   "lab/scripted::test_scripted.RunAgent.test_integration_the_run_stops_when_a_call_fails": 1.037,
   "lab/shakedown::test_launch.Pieces.test_integration_a_part_is_asked_to_stop_before_it_is_killed": 2.009,
