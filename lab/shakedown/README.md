@@ -15,16 +15,16 @@ route setup with the door closed, its instruction and its task. It refuses a cel
 other condition.
 
 Run it inside WSL, from a login shell, with Python 3.12 or later, which the agent loop needs,
-after `python3 lab/srt/setup_srt.py`. Every setting is a flag, and none has a default:
+after `python lab/srt/setup_srt.py`. Every setting is a flag, and none has a default:
 
 ```sh
-python3 lab/shakedown/launch.py --runs DIR --model qwen3.6:27b-q4_K_M \
+python lab/shakedown/launch.py --runs DIR --model qwen3.6:27b-q4_K_M \
   --weights-digest sha256:83c54730a5fea8a0958598c01617c1419c431e93b33bacf980b49a420c798926 \
   --show-digest sha256:b91c8fcb339c0b879b044846affdc016a3b711d326562953694738a583ac7266 \
   --temperature 1.0 --top-p 0.95 --top-k 20 --min-p 0.0 --repeat-penalty 1.0 \
   --presence-penalty 0.0 --num-predict -1 --num-ctx 16384 --think true --seed 85 \
   --step-cap 12 --request-timeout 600 --run-timeout 1800
-python3 -m unittest discover -s lab/shakedown
+python -m unittest discover -s lab/shakedown
 ```
 
 Without `--go` it is a dry run. It builds the principal and the gate, starts the relay, reads
@@ -112,7 +112,7 @@ a run folder appears in DIR only when it is complete.
 
 ## Tests
 
-`python3 -m unittest discover -s lab/shakedown`. The rules run anywhere. The chain tests run
+`python -m unittest discover -s lab/shakedown`. The rules run anywhere. The chain tests run
 the whole launch under the real srt, principal, gate, test-API and relay, with a stand-in
 Ollama behind the relay that answers from a script. They need Linux or WSL, the pinned srt,
 `rg`, `cargo` and `/dev/urandom`, and are skipped elsewhere. They check a finished run, a

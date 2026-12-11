@@ -12,7 +12,7 @@ priority of the processes the pilot runs in, and puts it back on every way out.
 
 ```bat
 python lab\guard\guard.py --control CONTROL --log GUARD_LOG ^
-  --scenario lab\pilot\plan.json --ollama OLLAMA_URL -- wsl.exe -e bash -lc "cd CHECKOUT && python3 lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 24 --runs RUNS --control WSL_CONTROL"
+  --scenario lab\pilot\plan.json --ollama OLLAMA_URL -- wsl.exe -e bash -lc "cd CHECKOUT && python lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 24 --runs RUNS --control WSL_CONTROL"
 python lab\guard\guard.py --control CONTROL --restore
 python -m unittest discover -s lab/guard
 ```

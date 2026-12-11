@@ -12,11 +12,11 @@ The watch can show an exit nobody listed.
 | `test_conn_watch.py` | Tests on a stand-in for `/proc`, on the real `/proc`, and on the real srt |
 
 ```sh
-python3 -m unittest discover -s lab/conn_watch
+python -m unittest discover -s lab/conn_watch
 ```
 
 The tests that use the real `/proc` and srt run in WSL or Linux from a login shell, after
-`python3 lab/srt/setup_srt.py`, and skip elsewhere. Like the launch script's tests, they also
+`python lab/srt/setup_srt.py`, and skip elsewhere. Like the launch script's tests, they also
 take the pinned srt from another clone through `PURNELL_SRT_DIR`.
 
 ## How it watches

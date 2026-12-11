@@ -17,8 +17,8 @@ Run both from WSL or Linux, never from Windows. A Windows srt reached through WS
 interop is a different program.
 
 ```sh
-python3 lab/srt/setup_srt.py
-python3 lab/srt/check_srt.py
+python lab/srt/setup_srt.py
+python lab/srt/check_srt.py
 ```
 
 The setup stops unless your npm config has `min-release-age=7` and
@@ -36,7 +36,7 @@ through, or when a listener outside the sandbox sees the attempt. An exit whose 
 crashed, timed out without an answer, or was never made fails too, since nothing was
 checked. The script exits 0 only when every check holds.
 
-`python3 -m unittest discover -s lab/srt` tests that rule without srt or a network.
+`python -m unittest discover -s lab/srt` tests that rule without srt or a network.
 
 The battery covers only the exits it lists. Passing it does not show that srt's proxy
 is the only way out. On every run, the connection watch (`lab/conn_watch`) flags

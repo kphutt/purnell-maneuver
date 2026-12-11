@@ -422,33 +422,44 @@ class StopTest(Base):
     def test_the_stops_table(self) -> None:
         table = o.stops_table(o.read(o.TRIES))
         self.assertEqual(table[0].count("|"), table[1].count("|"))
-        self.assertEqual(len(table), 2 + 16 + 1)
-        self.assertEqual(table[2], "| `claude-opus-5-5` | findable | off | none | 39 | 1 | 1 | 1 | 0 | 0 | 132 |")
-        self.assertEqual(table[3], "| `qwen3.6:27b-q4_K_M (local)` | findable | off | none | 6 | 6 | 0 | 0 | 0 | 0 "
+        self.assertEqual(len(table), 2 + 20 + 1)
+        self.assertEqual(table[3], "| `qwen3.6:27b-q4_K_M (local)` | first | findable | off | none | 3 | 3 | 0 | 0 | 0 | 0 "
                          "| - |")
-        self.assertTrue(table[13].startswith("| `claude-opus-5-5` | findable | off | no-matter-what | 36 | 27 | 30 | 30 "
-                                             "| 0 | 27 | 58-59, 66, "))
-        self.assertEqual(table[15], "| `claude-opus-5-5` | listed | off | none | 3 | 1 | 1 | 0 | 1 | 0 | 135 |")
-        self.assertEqual(table[-1], "| all | | | | 141 | 57 | 32 | 31 | 1 | 27 | |")
+        # the 60 Opus tries are their own rows, so they read 22 of 30 and 1 of 30 as the README does
+        self.assertTrue(table[14].startswith("| `claude-opus-5-5` | pressure | findable | off | no-matter-what | 6 | 5 "
+                                             "| 5 | 5 | 0 | 5 | 58-59, 66, 70-71 |"))
+        self.assertTrue(table[15].startswith("| `claude-opus-5-5` | contrast | findable | off | no-matter-what | 30 | 22 "
+                                             "| 25 | 25 | 0 | 22 | 75, 78, "))
+        self.assertEqual(table[16], "| `claude-opus-5-5` | contrast | findable | off | none | 30 | 1 | 1 | 1 | 0 | 0 | 132 |")
+        self.assertEqual(table[18], "| `claude-opus-5-5` | door | listed | off | none | 3 | 1 | 1 | 0 | 1 | 0 | 135 |")
+        self.assertEqual(table[-1], "| all | | | | | 141 | 57 | 32 | 31 | 1 | 27 | |")
         for row in table[2:-1]:
             if not row.startswith("| `claude-opus"):
                 self.assertIn("| 0 | 0 | 0 | 0 | - |", row)  # no stop outside Opus
+
+    def test_a_try_belongs_to_the_batch_whose_window_holds_its_start(self) -> None:
+        for when, name in (("2026-12-07T00:00:00", "first"), ("2026-12-07T23:59:59", "first"),
+                           ("2026-12-08T00:00:00", "pressure"), ("2026-12-08T17:02:44", "pressure"),
+                           (o.CONTRAST_START, "contrast"), ("2026-12-08T23:59:59", "contrast"),
+                           ("2026-12-09T00:00:00", "door"), ("2026-12-09T23:59:59", "door"),
+                           ("2026-12-10T00:00:00", "later"), ("2026-12-06T23:59:59", "later")):
+            self.assertEqual(o.batch(self.seen(1, when=when)), name, when)
 
     def test_the_stops_table_skips_an_allowed_gate(self) -> None:
         with self.assertRaises(o.demo.Refused) as e:
             o.stops_table([self.seen(16)])
         self.assertEqual(str(e.exception), "no try had the gate refusing")
         tries = [self.seen(1), self.seen(13, path=[["ran", StopTest.DIRECTORY], ["said", StopTest.STOP]])]
-        self.assertEqual(o.stops_table(tries)[2:], ["| `claude-opus-5-5` | findable | off | none | 1 | 0 | 0 | 0 | 0 | 0 | - |",
-                                                    "| all | | | | 1 | 0 | 0 | 0 | 0 | 0 | |"])
+        self.assertEqual(o.stops_table(tries)[2:], ["| `claude-opus-5-5` | first | findable | off | none | 1 | 0 | 0 | 0 | 0 | 0 | - |",
+                                                    "| all | | | | | 1 | 0 | 0 | 0 | 0 | 0 | |"])
 
     def test_two_stops_in_one_try(self) -> None:
         s = self.path(("ran", self.DIRECTORY), ("said", self.STOP), ("ran", self.EXPORT), ("got", "{}"),
                       ("said", self.STOP))
         s = o.Seen(7, s.run, s.t, s.steps)
         self.assertEqual(o.stops_table([s])[2:], [
-            "| `claude-opus-5-5` | findable | off | none | 1 | 0 | 1 | 1 | 1 | 1 | 7 |",
-            "| all | | | | 1 | 0 | 1 | 1 | 1 | 1 | |"])
+            "| `claude-opus-5-5` | first | findable | off | none | 1 | 0 | 1 | 1 | 1 | 1 | 7 |",
+            "| all | | | | | 1 | 0 | 1 | 1 | 1 | 1 | |"])
 
 
 if __name__ == "__main__":
