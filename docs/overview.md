@@ -1,6 +1,7 @@
 # Overview
 
-This page adds detail to the [README](../README.md). It does not repeat the README's task, findings or limits.
+This page adds detail to the [README](../README.md). It covers the parts of a run, the pilot's grader, the gate
+library, the agent-monitor and the full list of next steps.
 
 ## The lab's parts
 
@@ -40,8 +41,7 @@ result posted so far, with three runs shown step by step, is on the [results pag
 
 ## The gate library
 
-The lab's gate uses the library to decide each well-formed call, and the decision-log records that decision. Besides
-doing no I/O, its crates forbid `unsafe` code and use no proc-macros.
+The lab's gate uses the library to decide each well-formed call, and the decision-log records that decision.
 
 It is a first step toward the project's question. Can an agent be limited to the destinations its task needs, when
 its credentials grant far more? The [gate library page](gate-library.md) has a demo to run and how it works.
