@@ -76,20 +76,30 @@ def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[s
              if n.strip() and not n.strip().startswith("#")]
     if not runs.is_dir():
         raise rt.Refused(f"no runs folder: {runs.name}")
-    folders = sorted(p for p in runs.iterdir() if p.is_dir())
+    folders = sorted((p for p in runs.iterdir() if p.is_dir()), key=lambda p: p.name)
     left_out = sum(1 for p in runs.iterdir() if not p.is_dir())
     if not folders:
         raise rt.Refused(f"no run folders in {runs.name}")
     staged, commits, hits = {}, set(), []
-    for folder in folders:
+    for i, folder in enumerate(folders, 1):
+        # A name that holds a secret, or that cannot be printed, is never echoed: its place is named instead.
+        if not folder.name.isprintable():
+            raise rt.Refused(f"run folder {i} of {len(folders)} has a name that is not printable")
+        folder_hits = name_shapes(folder.name, names, user)
+        run = f"run folder {i} of {len(folders)}" if folder_hits else folder.name
+        place = run if folder_hits else f"runs/{folder.name}"
         if folder.is_symlink():
-            raise rt.Refused(f"a symlink, not a run folder: runs/{folder.name}")
-        hits += [f"runs/{folder.name}: folder name: {s}" for s in name_shapes(folder.name, names, user)]
-        for f in sorted(folder.iterdir()):
-            rel = f"runs/{folder.name}/{f.name}"
+            raise rt.Refused(f"a symlink, not a run folder: {place}")
+        hits += [f"{place}: folder name: {s}" for s in folder_hits]
+        files = sorted(folder.iterdir(), key=lambda p: p.name)  # by name, so places match on every OS
+        for j, f in enumerate(files, 1):
+            if not f.name.isprintable():
+                raise rt.Refused(f"{place}: file {j} of {len(files)} has a name that is not printable")
+            file_hits = name_shapes(f.name, names, user)
+            rel = f"{place}: file {j} of {len(files)}" if file_hits else f"{place}/{f.name}"
             if f.is_symlink() or not f.is_file():
                 raise rt.Refused(f"not a file: {rel}")
-            hits += [f"{rel}: file name: {s}" for s in name_shapes(f.name, names, user)]
+            hits += [f"{rel}: file name: {s}" for s in file_hits]
             try:
                 raw = SIGNATURE.sub(r"\1<redacted:signature>", f.read_bytes().decode("utf-8"))
             except UnicodeDecodeError:
@@ -98,15 +108,15 @@ def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[s
             for n, (before, after) in enumerate(zip(raw.split("\n"), text.split("\n")), 1):
                 shapes = {s for s in secrets(before, names, user) if s not in PRIVATE} | set(secrets(after, names, user))
                 hits += [f"{rel}:{n}: {shape}" for shape in sorted(shapes)]
-            staged[rel] = text.encode("utf-8")
+            staged[f"runs/{folder.name}/{f.name}"] = text.encode("utf-8")
         try:
             commit = json.loads(staged[f"runs/{folder.name}/manifest.json"])["revision"]["commit"]
         except KeyError:
-            raise rt.Refused(f"no manifest.json or no revision.commit in {folder.name}") from None
+            raise rt.Refused(f"no manifest.json or no revision.commit in {run}") from None
         except (ValueError, TypeError):
-            raise rt.Refused(f"manifest.json is not a JSON object with a revision in {folder.name}") from None
+            raise rt.Refused(f"manifest.json is not a JSON object with a revision in {run}") from None
         if not isinstance(commit, str):
-            raise rt.Refused(f"revision.commit is not text in {folder.name}")
+            raise rt.Refused(f"revision.commit is not text in {run}")
         commits.add(commit)
     if hits:
         shown = hits[:MAX_SHOWN] + ([f"and {len(hits) - MAX_SHOWN} more"] if len(hits) > MAX_SHOWN else [])

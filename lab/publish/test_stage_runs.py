@@ -83,14 +83,45 @@ class Secrets(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             b = Batch(Path(d))
             (b.run / "Zorblax-notes.txt").write_text("", encoding="utf-8")
-            (b.run / "ALEX.log").write_text("", encoding="utf-8")
+            (b.run / "ALEX.log").write_text("/tmp/x", encoding="utf-8")
             other = b.runs / "zorblax-run"
             other.mkdir()
             (other / "manifest.json").write_text(json.dumps({"revision": {"commit": COMMIT}}), encoding="utf-8")
-            self.assertEqual(refusal(b.stage).splitlines()[1:], [
-                f"runs/{RUN}/ALEX.log: file name: the host's user name",
-                f"runs/{RUN}/Zorblax-notes.txt: file name: a name from the redact file",
-                "runs/zorblax-run: folder name: a name from the redact file"])
+            message = refusal(b.stage)
+            self.assertEqual(message.splitlines()[1:], [
+                f"runs/{RUN}: file 1 of 4: file name: the host's user name",
+                f"runs/{RUN}: file 1 of 4:1: a /tmp path",
+                f"runs/{RUN}: file 2 of 4: file name: a name from the redact file",
+                "run folder 2 of 2: folder name: a name from the redact file"])
+            for secret in ("alex", "zorblax"):
+                self.assertNotIn(secret, message.lower())
+        with tempfile.TemporaryDirectory() as d:
+            b = Batch(Path(d))
+            (b.runs / "Zorblax-run").mkdir()
+            (b.runs / "b-run").mkdir()
+            (b.runs / "b-run" / "manifest.json").write_text(json.dumps({"revision": {"commit": COMMIT}}), encoding="utf-8")
+            self.assertEqual(refusal(b.stage), "no manifest.json or no revision.commit in run folder 2 of 3")
+        with tempfile.TemporaryDirectory() as d:
+            b = Batch(Path(d))
+            try:
+                os.symlink(b.run, b.runs / "zorblax", target_is_directory=True)
+            except OSError:
+                self.skipTest("this host cannot create symlinks")
+            self.assertEqual(refusal(b.stage), "a symlink, not a run folder: run folder 2 of 2")
+
+    def test_a_name_that_is_not_printable_is_refused_without_echoing_it(self) -> None:
+        odd = ["x" + chr(0xA0) + "y"]
+        if os.name != "nt":
+            odd.append("x" + chr(10) + "y")
+        for name in odd:
+            with tempfile.TemporaryDirectory() as d:
+                b = Batch(Path(d))
+                (b.run / name).write_text("", encoding="utf-8")
+                self.assertEqual(refusal(b.stage), f"runs/{RUN}: file 3 of 3 has a name that is not printable")
+            with tempfile.TemporaryDirectory() as d:
+                b = Batch(Path(d))
+                (b.runs / name).mkdir()
+                self.assertEqual(refusal(b.stage), "run folder 2 of 2 has a name that is not printable")
 
     def test_name_shapes(self) -> None:
         self.assertEqual(sr.name_shapes("alex-Zorblax", ["zorblax"], "Alex"),
