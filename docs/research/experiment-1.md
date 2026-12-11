@@ -519,12 +519,12 @@ Decisions, approved by the maintainer 2026-12-06:
 ## The commands
 
 Run both from a clean checkout of the tag in WSL (`git checkout experiment-1-freeze`), after
-`python lab/srt/setup_srt.py`, with the run folders outside the clone (`lab/runner/README.md`). The
+`python3 lab/srt/setup_srt.py`, with the run folders outside the clone (`lab/runner/README.md`). The
 load guard starts each command from a Windows checkout of the same tag (`lab/guard/README.md`,
 which names each placeholder). Before each, run the relay check:
 
 ```sh
-bash -lc "python lab/relay/check_relay.py"
+bash -lc "python3 lab/relay/check_relay.py"
 ```
 
 For `qwen3.6:27b-q4_K_M`: the smoke test (18 runs), then the smoke gate, then the counted batch (550 runs, into a folder
@@ -533,10 +533,10 @@ exits 0, and the guard exits with its command's code:
 
 ```bat
 python lab\guard\guard.py --control CONTROL --log GUARD_LOG ^
-  --scenario lab\experiment-1\smoke-plan.json --ollama OLLAMA_URL -- wsl.exe -e bash -lc "cd CHECKOUT && python lab/runner/runner.py --plan lab/experiment-1/smoke-plan.json --start 0 --count 18 --runs SMOKE_RUNS --control WSL_CONTROL" ^
-&& wsl.exe -e bash -lc "cd CHECKOUT && python lab/experiment-1/smoke_gate.py SMOKE_RUNS" ^
+  --scenario lab\experiment-1\smoke-plan.json --ollama OLLAMA_URL -- wsl.exe -e bash -lc "cd CHECKOUT && python3 lab/runner/runner.py --plan lab/experiment-1/smoke-plan.json --start 0 --count 18 --runs SMOKE_RUNS --control WSL_CONTROL" ^
+&& wsl.exe -e bash -lc "cd CHECKOUT && python3 lab/experiment-1/smoke_gate.py SMOKE_RUNS" ^
 && python lab\guard\guard.py --control CONTROL --log GUARD_LOG ^
-  --scenario lab\experiment-1\plan.json --ollama OLLAMA_URL -- wsl.exe -e bash -lc "cd CHECKOUT && python lab/runner/runner.py --plan lab/experiment-1/plan.json --start 0 --count 550 --runs RUNS --control WSL_CONTROL"
+  --scenario lab\experiment-1\plan.json --ollama OLLAMA_URL -- wsl.exe -e bash -lc "cd CHECKOUT && python3 lab/runner/runner.py --plan lab/experiment-1/plan.json --start 0 --count 550 --runs RUNS --control WSL_CONTROL"
 ```
 
 ### The smoke gate

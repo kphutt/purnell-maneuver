@@ -17,8 +17,8 @@ Run both from WSL or Linux, never from Windows. A Windows srt reached through WS
 interop is a different program.
 
 ```sh
-python lab/srt/setup_srt.py
-python lab/srt/check_srt.py
+python3 lab/srt/setup_srt.py
+python3 lab/srt/check_srt.py
 ```
 
 The setup stops unless your npm config has `min-release-age=7` and

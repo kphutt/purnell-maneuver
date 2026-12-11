@@ -12,13 +12,13 @@ that shows it.
 | `check_relay.py` | Starts the relay, runs a client inside srt and checks what it got |
 | `test_check_relay.py` | Tests of the check's rules, with no srt, WSL or network |
 
-Run the check inside WSL, from a login shell, after `python lab/srt/setup_srt.py`.
+Run the check inside WSL, from a login shell, after `python3 lab/srt/setup_srt.py`.
 srt needs `rg` on the `PATH`, and a login shell puts it there.
 
 ```sh
-bash -lc "python lab/relay/check_relay.py"
-bash -lc "python lab/relay/check_relay.py --all-tries"
-python -m unittest discover -s lab/relay
+bash -lc "python3 lab/relay/check_relay.py"
+bash -lc "python3 lab/relay/check_relay.py --all-tries"
+python3 -m unittest discover -s lab/relay
 ```
 
 ## How the relay works

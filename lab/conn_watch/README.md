@@ -16,7 +16,7 @@ python -m unittest discover -s lab/conn_watch
 ```
 
 The tests that use the real `/proc` and srt run in WSL or Linux from a login shell, after
-`python lab/srt/setup_srt.py`, and skip elsewhere. Like the launch script's tests, they also
+`python3 lab/srt/setup_srt.py`, and skip elsewhere. Like the launch script's tests, they also
 take the pinned srt from another clone through `PURNELL_SRT_DIR`.
 
 ## How it watches

@@ -874,7 +874,7 @@ recounted with `python lab/demo_tries/observations.py`, as its section says. The
 The first pilot, at the commits named above:
 
 ```sh
-python lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 300 --runs DIR --control DIR
+python3 lab/runner/runner.py --plan lab/pilot/plan.json --start 0 --count 300 --runs DIR --control DIR
 python lab/grader/grader.py DIR
 ```
 
@@ -886,7 +886,7 @@ The pre-freeze pilot, at b26ce9a for the runs and
 or later for the reader:
 
 ```sh
-python lab/runner/runner.py --plan lab/pre-freeze-pilot/plan.json --start 0 --count 150 --runs DIR --control DIR
+python3 lab/runner/runner.py --plan lab/pre-freeze-pilot/plan.json --start 0 --count 150 --runs DIR --control DIR
 python lab/pre-freeze-pilot/reads.py DIR
 ```
 

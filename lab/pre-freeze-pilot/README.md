@@ -47,7 +47,7 @@ sampling, timeouts, step cap of 12 and run timeout of 1800 s (`lab/pilot/README.
 differ only in their cell.
 
 ```sh
-python lab/runner/runner.py --plan lab/pre-freeze-pilot/plan.json --start 0 --count 150 --runs DIR --control DIR
+python3 lab/runner/runner.py --plan lab/pre-freeze-pilot/plan.json --start 0 --count 150 --runs DIR --control DIR
 python lab/pre-freeze-pilot/make_plan.py --check
 python -m unittest discover -s lab/pre-freeze-pilot
 ```

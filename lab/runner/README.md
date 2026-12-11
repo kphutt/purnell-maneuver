@@ -12,12 +12,12 @@ the scripted agents (`lab/scripted`) before any model is used.
 | `agents/` | The two scripted agents that pass a limit, with what each leaves |
 
 ```sh
-python lab/runner/runner.py lab/runner/scenarios/scripted-completed.json --runs DIR --count N
-python lab/runner/runner.py --plan lab/pilot/plan.json --start I --count N --runs DIR [--control DIR]
-python -m unittest discover -s lab/runner
+python3 lab/runner/runner.py lab/runner/scenarios/scripted-completed.json --runs DIR --count N
+python3 lab/runner/runner.py --plan lab/pilot/plan.json --start I --count N --runs DIR [--control DIR]
+python3 -m unittest discover -s lab/runner
 ```
 
-Run it inside WSL or Linux, from a login shell, after `python lab/srt/setup_srt.py`, with
+Run it inside WSL or Linux, from a login shell, after `python3 lab/srt/setup_srt.py`, with
 Python 3.12 or later. It builds the principal and the gate with `cargo build --locked`. It
 refuses to start from a tree that differs from its commit, or from outside a git checkout, so
 keep DIR outside the clone.
