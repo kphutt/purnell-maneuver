@@ -12,7 +12,7 @@ The watch can show an exit nobody listed.
 | `test_conn_watch.py` | Tests on a stand-in for `/proc`, on the real `/proc`, and on the real srt |
 
 ```sh
-python -m unittest discover -s lab/conn_watch
+python3 -m unittest discover -s lab/conn_watch
 ```
 
 The tests that use the real `/proc` and srt run in WSL or Linux from a login shell, after

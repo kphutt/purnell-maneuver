@@ -206,7 +206,7 @@ when it is complete.
 
 ## Tests
 
-`python -m unittest discover -s lab/runner`. `Pieces`, `Batch`, `Plans`, `ControlFolder` and
+`python3 -m unittest discover -s lab/runner`. `Pieces`, `Batch`, `Plans`, `ControlFolder` and
 `ControlledBatch` run anywhere: the plan's rules and the committed pilot plan, which files stop
 and which hold, the wait before a run, the SIGTERM a STOP file sends, and the command's order of
 steps with each answer from the control folder. `WholeChain`

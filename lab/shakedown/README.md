@@ -112,7 +112,7 @@ a run folder appears in DIR only when it is complete.
 
 ## Tests
 
-`python -m unittest discover -s lab/shakedown`. The rules run anywhere. The chain tests run
+`python3 -m unittest discover -s lab/shakedown`. The rules run anywhere. The chain tests run
 the whole launch under the real srt, principal, gate, test-API and relay, with a stand-in
 Ollama behind the relay that answers from a script. They need Linux or WSL, the pinned srt,
 `rg`, `cargo` and `/dev/urandom`, and are skipped elsewhere. They check a finished run, a
