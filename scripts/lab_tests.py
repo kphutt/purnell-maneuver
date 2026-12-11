@@ -170,10 +170,10 @@ class TimedResult(unittest.TextTestResult):
         self.tests.append(test)
 
 
-# One reading is never trusted alone, and neither are two taken back to back: a busy machine
-# stays busy for a few seconds. So a test that may be noise is read up to RETIMES more times,
-# with RETIME_PAUSE_S of rest before each round, and only a test that is slow (or fast) on every
-# reading fails. Both are Dials: they cost time only for a test that reads over budget, or an
+# One reading is never trusted alone, and neither are two taken back to back. So a test that may
+# be noise is read up to RETIMES more times, with RETIME_PAUSE_S of rest before each round, which
+# spreads its readings over about a second plus its own run time, and only a test that is slow (or
+# fast) on every reading fails. A busy spell longer than that can still fail a push. Both are Dials: they cost time only for a test that reads over budget, or an
 # allowlisted one that reads fast.
 RETIMES = 4
 RETIME_PAUSE_S = 0.25

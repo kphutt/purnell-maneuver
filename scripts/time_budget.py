@@ -38,9 +38,9 @@ INTEGRATION_BUDGET_S = 1.0
 # Wall-clock time moves a lot between runs: on one machine the same test read 0.5 s and 1.2 s,
 # and on GitHub's runners the same unit test read under 0.1 s in one run and 0.2 s in the next,
 # so the check leaves a wide band around each budget. A test
-# fails as new only when it reads over OVER_ABOVE times its budget, after its best-of-three
-# retiming. An allowlisted test counts as fixed only when it reads under FIXED_BELOW of its
-# budget. Both are Dials: tighten them as the tests get faster and steadier.
+# fails as new only when it reads over OVER_ABOVE times its budget, after its retiming in
+# `scripts/lab_tests.py`. An allowlisted test counts as fixed only when it reads under
+# FIXED_BELOW of its budget. Both are Dials: tighten them as the tests get faster and steadier.
 OVER_ABOVE = 2.0
 FIXED_BELOW = 0.25
 

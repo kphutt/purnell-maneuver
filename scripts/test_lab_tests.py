@@ -413,6 +413,11 @@ def make_folder(tmp: str, body: str, test: unittest.TestCase) -> str:
     return str(folder)
 
 
+class Pause(unittest.TestCase):
+    def test_the_pause_between_rounds_is_a_real_sleep(self):
+        self.assertIs(lab_tests._pause, time.sleep)
+
+
 class RunFolder(unittest.TestCase):
     def run_it(self, body: str) -> tuple[int, str, list[dict]]:
         with tempfile.TemporaryDirectory() as tmp:
