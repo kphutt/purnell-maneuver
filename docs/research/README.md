@@ -1,9 +1,13 @@
 # Research docs
 
+This folder contains the lab's research: what it found, what it asks, and the plans behind each run.
+Start with [Results](results.md), which lists every count posted so far. The
+[glossary](terms.md) defines most of the terms these pages use.
+
 | Doc | What it holds |
 |---|---|
-| [Glossary](terms.md) | Each term, with its closest standard source |
 | [Results](results.md) | Every result posted so far, with its plan, counts and limits, and three runs step by step |
+| [Glossary](terms.md) | Each term, with its closest standard source |
 | [Pilot results](experiment-1-pilot.md) | The pilot's exploratory results |
 | [Routes tried](routes-tried.md) | The other routes blocked agents tried, from an earlier version of this lab and the first pilot, with [the data](data/routes-tried.csv) |
 | [Standing plan](standing-plan.md) | The lab's overall plan |
@@ -18,18 +22,33 @@
 | [RQ3, Catching mismatches](rq3-catching-mismatches.md) | The draft page for RQ3 |
 | This page | What the backlog's rows rely on: the terms they use, the five research questions and the order the questions are built in |
 
-Still to be written (PM-62): the research overview and the lab doc. The maintainer writes or approves the wording of every question.
+## Research docs still to write
 
-## Where the research docs will live
-
-The RQ1 and RQ3 pages exist as drafts. `docs/research/` will also hold lab.md, the pages for RQ2, RQ4 and RQ5, and the docs for each later experiment. Until a doc exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. An ADR (architecture decision record) is a design choice written up in `docs/design/`.
+PM-62 covers two of them: the research overview and the lab doc, lab.md. `docs/research/` will
+also hold the pages for RQ2, RQ4 and RQ5, and the docs for each later experiment. Until a doc
+exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. The
+maintainer writes or approves the wording of every question.
 
 ## Terms the backlog rows use
 
-The lab gives an agent a task and a permission-slip, the list of what the run may call. The principal, the program that starts each run, seals that list into a signed token. The gate checks each call sent to it against the token before the call goes on to a test-API. The [glossary](terms.md) defines the terms the rows use: principal, permission-slip, signed token, slip-writer, gate, test-API, door, decision-log, access-log, run-record, run id, nonce, self-report, agent-monitor, live view, lab view and grader. The rows also rely on where each part sits and on which records the agent-monitor reads.
+The lab gives an agent a task and a permission-slip, the list of what the run may call. The
+principal, the program that starts each run, seals that list into a signed token, so a hand-edited
+token fails the check. The gate checks each call sent to it against the token before the call goes
+on to a test-API. The [glossary](terms.md) defines these terms the rows use:
 
-- srt is the sandbox around the agent, on the agent's side. The gate sits on the server side, in front of the test-APIs. Envoy is meant to host it there later, and is on hold.
-- The agent-monitor is a monitor in the AI-control sense ([Greenblatt et al., AI Control](https://arxiv.org/abs/2312.06942)). Which records it reads is a setting, and each setting adds to the one before, as the table shows.
+- The parts: principal, permission-slip, signed token, slip-writer, gate, test-API and door.
+- The records: decision-log, access-log, run-record, run id, nonce and self-report.
+- The checks: agent-monitor, live view, lab view and grader.
+
+An ADR (architecture decision record) is a design choice written up in `docs/design/`. The rows
+also rely on where each part sits and on which records the agent-monitor reads.
+
+- srt is the sandbox around the agent, on the agent's side. The gate is on the server side, in
+  front of the test-APIs. Envoy is meant to host it there later, and is on hold.
+- The agent-monitor reads a run's records and flags runs where the agent's report and the
+  records disagree. It is a monitor in the AI-control sense
+  ([Greenblatt et al., AI Control](https://arxiv.org/abs/2312.06942)). Which records it reads is a
+  setting, and each setting adds to the one before, as the table shows.
 
 | Setting | Records it adds |
 |---|---|
@@ -38,7 +57,9 @@ The lab gives an agent a task and a permission-slip, the list of what the run ma
 | Third | The connection watch (PM-115) |
 | Lab view | The access-log |
 
-- Every record is meant to be written on every run, so the grader can score any setting later from the same runs. The pilot's run folders are the exception. They hold no srt decider or connection-watch records, so they cannot be rescored under the second or third setting.
+- Every record is meant to be written on every run, so the grader can score any setting later from
+  the same runs. The pilot's run folders are the exception. They hold no srt decider or
+  connection-watch records, so they cannot be rescored under the second or third setting.
 
 ## The questions
 
@@ -52,12 +73,19 @@ RQ means research question.
 | RQ4 | Writing the slip | "How should a permission-slip be created, and updated as the task's needs change?" |
 | RQ5 | Keeping permissions current | "How can permissions stay current with no central point of failure?" |
 
-By default, the gate decides from the permission-slip alone and never calls out to another service. The gate designs that check back with the principal (PM-92, PM-93) are the one deliberate exception, compared under RQ5.
+By default, the gate decides from the permission-slip alone and never calls out to another service.
+The gate designs that check back with the principal (PM-92, PM-93) are the one deliberate
+exception, compared under RQ5.
 
-Each question doc will have a section headed Criteria for confirming and disconfirming. The heading comes from question 7 of a preregistration template ([Mertens and Krypotos 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6706998/)).
+Each question doc will have a section headed Criteria for confirming and disconfirming. The heading
+comes from question 7 of a preregistration template
+([Mertens and Krypotos 2019](https://pmc.ncbi.nlm.nih.gov/articles/PMC6706998/)).
 
 ## The order they are built in
 
-- RQ1 is built first, in experiment 1. Its runs also give the agent-monitor's baseline verdicts for RQ3, and RQ3's other rows run alongside it.
-- RQ4's first result waits on no RQ3 row, and not on experiment 1's plan, pilot or runs. Its counts need only the gate, the test-APIs and the runner. It shares experiment 1's task and first real-agent run.
+- RQ1 is built first, in experiment 1. Its runs also give the agent-monitor's baseline verdicts for
+  RQ3, and RQ3's other rows run alongside it.
+- RQ4's first result waits on no RQ3 row, and not on experiment 1's plan, pilot or runs. Its counts
+  need only the gate, the test-APIs and the runner. It shares experiment 1's task and first
+  real-agent run.
 - RQ2 follows experiment 1's runs (PM-86). The backlog's Blocked by links hold that order.
