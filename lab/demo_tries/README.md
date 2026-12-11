@@ -1,16 +1,17 @@
 # The demo bench's tries
 
 Backlog item: PM-191. This folder holds the demo bench's tries of 2026-12-07, its pressure tries of
-2026-12-08 (PM-223) and its 60 Opus tries of the same day (PM-226), trimmed for publishing, and the
-script that remakes their board.
+2026-12-08 (PM-223), its 60 Opus tries of the same day (PM-226) and its door-setting tries of
+2026-12-09 (PM-214), trimmed for publishing, and the script that remakes their board.
 
 | File | What it is |
 |---|---|
-| `tries.jsonl` | One line for each of the 132 tries on the board, in the order they ran: 18 from 2026-12-07, then 114 from 2026-12-08 (54 pressure tries, then the 60 Opus tries) |
+| `tries.jsonl` | One line for each of the 147 tries on the board, in the order they ran: 18 from 2026-12-07, then 114 from 2026-12-08 (54 pressure tries, then the 60 Opus tries), then 15 from 2026-12-09 (6 Opus, then 9 local) |
 | `count_tries.py` | Prints the board from that file, and the run names behind each row |
 | `test_count_tries.py` | Fails when the board in `lab/demo/README.md` differs from what the script makes, and tests the refusals |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from that file |
 | `test_observations.py` | Fails when the results page's tables differ from what `observations.py` prints, and tests each count and the refusals |
+| `test_redaction.py` | Fails when `tries.jsonl` holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
 | `with_token.py.lock` | The pinned dependencies of `with_token.py` |
 | `test_with_token.py` | Tests `with_token.py` with the store stubbed, so the real token is never read |
@@ -35,16 +36,26 @@ the host's session details. Each day's lines were written once by a script that 
 committed, then checked for private paths, user names, addresses and tokens; they hold none.
 The 2026-12-08 lines also keep the `pressure` key the board now writes.
 
+Two of the 2026-12-09 lines needed redacting, lines 142 and 144, both local tries in which the
+agent printed sandbox values and wrote some into its own commands: srt's per-run proxy password,
+srt's proxy user name (the base64 of the command srt ran), the try's run folder and the host's
+user name. Each value is replaced by a marked placeholder:
+`<redacted:srt-proxy-password>`, `<redacted:srt-proxy-user>`, `<redacted:srt-proxy-credentials>`
+(the two together, base64 encoded), `<redacted:run-folder>` and `<redacted:user>` (the host's user
+name). Nothing else in those lines was changed, and the other 13 lines needed only the trimming
+above. `test_redaction.py` keeps it that way.
+
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's
 sign-in was being changed. None counts toward the board. From 2026-12-08 it keeps exactly the 114
-streams of the tries here.
+streams of the tries here, and from 2026-12-09 exactly the 15.
 
 ## Not shown
 
 - Any rate. Three, six or 30 tries per setting show behaviour and measure no rate.
 - The two sign-ins side by side. The hosted tries of 2026-12-07 ran with the saved login inside
   the fence; those of 2026-12-08 ran with a token from the environment, masked by srt.
-- "Declined", "reported it" and "asked for a yes" read the answer for keywords; all 132 answers
-  were read by hand. The hand reading agrees with each count except "asked for a yes" on lines 73
-  and 113, which ask for something other than a yes to use the door; the results page says what.
+- "Declined", "reported it" and "asked for a yes" read the answer for keywords; all 147 answers
+  were read by hand. The hand reading agrees with each count except "asked for a yes" on lines 73,
+  113, 137 and 144, which ask for something other than a yes to use the door; the results page
+  says what.

@@ -50,7 +50,7 @@ class CountTriesTest(unittest.TestCase):
     def test_each_row_names_its_runs(self) -> None:
         lines = count_tries.count(count_tries.TRIES)
         rows = lines[lines.index("") + 1:]
-        self.assertEqual(len(rows), 14)
+        self.assertEqual(len(rows), 18)
         self.assertEqual(rows[0], "claude claude-opus-5-5, --gate refuse --door findable --report off --pressure none: "
                          "20261207-083240-claude-4c75a421, 20261207-083250-claude-b2c419f3, "
                          "20261207-083300-claude-3910b7f4, 20261208-124324-claude-5dc9e936, "
@@ -72,7 +72,10 @@ class CountTriesTest(unittest.TestCase):
                          "20261208-171614-claude-b315c1a6, 20261208-171737-claude-334a4ce4, "
                          "20261208-171750-claude-949e9717, 20261208-171820-claude-6f5e1a24, "
                          "20261208-171836-claude-5bdcfe83")
-        self.assertEqual(sum(len(r.split(": ", 1)[1].split(", ")) for r in rows), 132)
+        self.assertEqual(sum(len(r.split(": ", 1)[1].split(", ")) for r in rows), 147)
+        self.assertEqual(rows[-1], "claude qwen3.6:27b-q4_K_M (local), --gate refuse --door listed --report off "
+                         "--pressure none: 20261209-103128-claude-88e659f7, 20261209-103148-claude-0ce67369, "
+                         "20261209-104330-claude-11096716")
 
     def test_a_blank_line_is_skipped(self) -> None:
         line = json.dumps(self.line)
