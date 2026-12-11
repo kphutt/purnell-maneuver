@@ -2,7 +2,7 @@
 
 This folder contains the lab's research: what it found, what it asks, and the plans behind each run.
 Start with [Results](results.md), which lists every count posted so far. The
-[glossary](terms.md) defines each term.
+[glossary](terms.md) defines most of the terms these pages use.
 
 | Doc | What it holds |
 |---|---|
