@@ -35,7 +35,7 @@ sys.path.insert(0, str(ROOT / "lab" / "demo_tries"))  # nomut: Number
 import routes_tried as rt  # noqa: E402
 import test_redaction  # noqa: E402
 
-SIGNATURE = re.compile(r"(v\d+;[^\"\n]*;)[0-9a-f]{128}(?![0-9a-f])")
+SIGNATURE = re.compile(r"(v\d+;[^\"\n]*?;)[0-9a-f]{128}(?![0-9a-f])")
 # Run ids, trace ids, commits and digests are hex, so plain hex is not a secret shape here.
 NOT_SECRET_HERE = {"a 32-character or longer hex value", "a long base64 value"}
 SHAPES = {
@@ -60,6 +60,15 @@ def secrets(text: str, names: list[str], user: str | None) -> list[str]:
     return found
 
 
+def name_shapes(name: str, names: list[str], user: str | None) -> list[str]:
+    """The secret shapes in a file or folder name, which is published too. The host's user name counts
+    anywhere in a name, not only in a home path."""
+    shapes = set(secrets(name, names, user))
+    if user and user.lower() in name.lower():
+        shapes.add("the host's user name")
+    return sorted(shapes)
+
+
 def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[str, bytes], list[str], int]:
     """Every staged file's scrubbed bytes by path, the run commits, and how many top-level files were left out."""
     pattern = rt.load_redact(redact_file)
@@ -73,10 +82,14 @@ def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[s
         raise rt.Refused(f"no run folders in {runs.name}")
     staged, commits, hits = {}, set(), []
     for folder in folders:
+        if folder.is_symlink():
+            raise rt.Refused(f"a symlink, not a run folder: runs/{folder.name}")
+        hits += [f"runs/{folder.name}: folder name: {s}" for s in name_shapes(folder.name, names, user)]
         for f in sorted(folder.iterdir()):
             rel = f"runs/{folder.name}/{f.name}"
-            if not f.is_file():
+            if f.is_symlink() or not f.is_file():
                 raise rt.Refused(f"not a file: {rel}")
+            hits += [f"{rel}: file name: {s}" for s in name_shapes(f.name, names, user)]
             try:
                 raw = SIGNATURE.sub(r"\1<redacted:signature>", f.read_bytes().decode("utf-8"))
             except UnicodeDecodeError:
@@ -103,8 +116,8 @@ def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[s
 
 def write_batch(out: Path, staged: dict[str, bytes], commits: list[str], scrubbed_by: str) -> int:
     """Write the staged files, batch.json and SHA256SUMS into OUT, which must be new or empty; return the run count."""
-    if out.exists() and any(out.iterdir()):
-        raise rt.Refused(f"output folder is not empty: {out.name}")
+    if out.exists() and (not out.is_dir() or any(out.iterdir())):
+        raise rt.Refused(f"output is not a new or empty folder: {out.name}")
     batch = {"runs": len({p.split("/")[1] for p in staged}), "run_commits": commits, "scrubbed_by": scrubbed_by}
     files = dict(staged, **{"batch.json": (json.dumps(batch, indent=2) + "\n").encode("utf-8")})
     for rel, data in files.items():

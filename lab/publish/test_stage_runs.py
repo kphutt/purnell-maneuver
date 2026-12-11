@@ -7,6 +7,7 @@ import contextlib
 import hashlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -78,6 +79,24 @@ class Secrets(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(Batch(Path(d), trace="# names").stage()[1], [COMMIT])
 
+    def test_a_secret_in_a_file_or_folder_name_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            b = Batch(Path(d))
+            (b.run / "Zorblax-notes.txt").write_text("", encoding="utf-8")
+            (b.run / "ALEX.log").write_text("", encoding="utf-8")
+            other = b.runs / "zorblax-run"
+            other.mkdir()
+            (other / "manifest.json").write_text(json.dumps({"revision": {"commit": COMMIT}}), encoding="utf-8")
+            self.assertEqual(refusal(b.stage).splitlines()[1:], [
+                f"runs/{RUN}/ALEX.log: file name: the host's user name",
+                f"runs/{RUN}/Zorblax-notes.txt: file name: a name from the redact file",
+                "runs/zorblax-run: folder name: a name from the redact file"])
+
+    def test_name_shapes(self) -> None:
+        self.assertEqual(sr.name_shapes("alex-Zorblax", ["zorblax"], "Alex"),
+                         ["a name from the redact file", "the host's user name"])
+        self.assertEqual(sr.name_shapes("manifest.json", ["Zorblax"], None), [])
+
     def test_only_twenty_hits_are_shown(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             message = refusal(Batch(Path(d), trace="/tmp/x\n" * 25).stage)
@@ -97,6 +116,7 @@ class Staging(unittest.TestCase):
             other.mkdir()
             (other / "manifest.json").write_text(json.dumps({"revision": {"commit": "b" * 40}}), encoding="utf-8")
             staged, commits, left_out = b.stage()
+            b.out.mkdir()  # an existing empty folder is accepted
             self.assertEqual(sr.write_batch(b.out, staged, commits, "c0ffee"), 2)
             text = (b.out / "runs" / RUN / "traces.jsonl").read_text(encoding="utf-8")
             self.assertEqual(text, f'{{"t": "v3;test-only-p;9;{RUN};http GET http 127.0.0.1:8401 /a;<redacted:signature>", '
@@ -112,6 +132,13 @@ class Staging(unittest.TestCase):
                 self.assertEqual(hashlib.sha256((b.out / rel).read_bytes()).hexdigest(), digest)
             self.assertFalse((b.out / f"{RUN}.stderr.txt").exists())
 
+    def test_two_tokens_on_one_line_are_both_redacted(self) -> None:
+        token = f"v3;caveat one;9;{RUN};{SIG}"
+        with tempfile.TemporaryDirectory() as d:
+            staged = Batch(Path(d), trace=f'{{"a": "{token}", "b": "{token}"}}').stage()[0]
+        redacted = f"v3;caveat one;9;{RUN};<redacted:signature>"
+        self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), f'{{"a": "{redacted}", "b": "{redacted}"}}')
+
     def test_main_stages_or_refuses(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             b = Batch(Path(d))
@@ -122,7 +149,7 @@ class Staging(unittest.TestCase):
                 with contextlib.redirect_stderr(err):
                     self.assertEqual(sr.main([str(b.runs), str(b.out), "--redact", str(b.redact)]), 2)
             self.assertEqual(out.getvalue(), "staged 2 files from 1 runs; left out 2 files beside the run folders\n")
-            self.assertEqual(err.getvalue(), "refused: output folder is not empty: out\n")
+            self.assertEqual(err.getvalue(), "refused: output is not a new or empty folder: out\n")
 
     def test_head_commit_marks_a_dirty_tree_and_refuses_without_git(self) -> None:
         def git(status: str):
@@ -149,6 +176,29 @@ class Staging(unittest.TestCase):
 
 
 class Refusals(unittest.TestCase):
+    def test_a_symlinked_file_or_run_folder_is_refused(self) -> None:
+        for name, make, expected in (
+                ("link", lambda b, p: os.symlink(b.run / "traces.jsonl", p), f"not a file: runs/{RUN}/link"),
+                ("dir", lambda b, p: os.symlink(b.run, p, target_is_directory=True),
+                 "a symlink, not a run folder: runs/dir")):
+            with tempfile.TemporaryDirectory() as d:
+                b = Batch(Path(d))
+                where = b.run / name if name == "link" else b.runs / name
+                try:
+                    make(b, where)
+                except OSError:
+                    self.skipTest("this host cannot create symlinks")
+                self.assertEqual(refusal(b.stage), expected)
+
+    def test_an_output_path_that_is_a_file_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            b = Batch(Path(d))
+            b.out.write_text("", encoding="utf-8")
+            err = io.StringIO()
+            with mock.patch.object(sr, "head_commit", return_value="c0ffee"), contextlib.redirect_stderr(err):
+                self.assertEqual(sr.main([str(b.runs), str(b.out), "--redact", str(b.redact)]), 2)
+            self.assertEqual(err.getvalue(), "refused: output is not a new or empty folder: out" + chr(10))
+
     def test_each_malformed_input_is_a_named_refusal(self) -> None:
         cases = (
             (lambda b: (b.run / "manifest.json").unlink(), f"no manifest.json or no revision.commit in {RUN}"),
