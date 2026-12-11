@@ -9,8 +9,11 @@ worktree ids, e-mail addresses and each name in the redact file, by default
 `lab/routes_tried/redact.local.txt`, which is never committed), and each gate token's signature
 becomes `<redacted:signature>`. Then every line is checked for a secret shape: srt proxy
 credentials in any spelling `lab/demo_tries/test_redaction.py` knows, a `/tmp` path, an API key
-or token, a gate token signature, the host's user name or a redact-file name. Any hit refuses
-the whole batch and names the file, line and shape, never the value, so nothing is written.
+or token, a gate token signature, the host's user name or a redact-file name. File and folder
+names are checked too. Any hit refuses the whole batch and names the file, line and shape, never
+the value, so nothing is written. When a name itself hits, the refusal gives its place instead,
+such as `run folder 2 of 3: file 1 of 4`, counted in code-point order of the names (upper case
+before lower case).
 
 A batch that passes is written to OUT: the scrubbed run folders under `runs/`, `batch.json`
 with the purnell commits the runs were made at and the commit that scrubbed them, and
@@ -62,10 +65,12 @@ def secrets(text: str, names: list[str], user: str | None) -> list[str]:
 
 def name_shapes(name: str, names: list[str], user: str | None) -> list[str]:
     """The secret shapes in a file or folder name, which is published too. The host's user name counts
-    anywhere in a name, not only in a home path."""
+    anywhere in a name, not only in a home path, and so does anything the redaction rules would rewrite."""
     shapes = set(secrets(name, names, user))
     if user and user.lower() in name.lower():
         shapes.add("the host's user name")
+    if rt._replace(name, None) != name:
+        shapes.add("a shape the redaction rules remove")
     return sorted(shapes)
 
 

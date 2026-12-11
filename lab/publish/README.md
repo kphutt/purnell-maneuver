@@ -15,8 +15,11 @@ run folder. Then it checks every line for anything that looks like a secret or a
 - an API key, a bearer token or a gate token signature
 - the host's user name, or a name from the redact file
 
-One hit refuses the whole batch and writes nothing. The refusal names the file, line and pattern,
-never the value. A batch that passes goes to OUT, which must be new or empty, with two more files:
+File and folder names are checked too, including for anything the redaction rules would
+rewrite. One hit refuses the whole batch and writes nothing. The refusal names the file, line and
+pattern, never the value. When a name itself hits, the refusal gives its place instead, such as
+`run folder 2 of 3: file 1 of 4`. Places count in code-point order of the names, so upper case
+comes before lower case. A batch that passes goes to OUT, which must be new or empty, with two more files:
 
 | File | Holds |
 |---|---|

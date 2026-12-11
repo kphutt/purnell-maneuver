@@ -123,6 +123,27 @@ class Secrets(unittest.TestCase):
                 (b.runs / name).mkdir()
                 self.assertEqual(refusal(b.stage), "run folder 2 of 2 has a name that is not printable")
 
+    def test_a_name_the_redaction_rules_would_rewrite_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            b = Batch(Path(d))
+            (b.run / "from-pat@example.org.txt").write_text("", encoding="utf-8")
+            (b.run / "nl-Ab3dEf9h.log").write_text("", encoding="utf-8")
+            worktree = b.runs / ("agent-" + "0a" * 6)
+            worktree.mkdir()
+            (worktree / "manifest.json").write_text(json.dumps({"revision": {"commit": COMMIT}}), encoding="utf-8")
+            message = refusal(b.stage)
+            self.assertEqual(message.splitlines()[1:], [
+                f"runs/{RUN}: file 1 of 4: file name: a shape the redaction rules remove",
+                f"runs/{RUN}: file 3 of 4: file name: a shape the redaction rules remove",
+                "run folder 2 of 2: folder name: a shape the redaction rules remove"])
+            for value in ("example.org", "Ab3dEf9h", "0a" * 6):
+                self.assertNotIn(value, message)
+
+    def test_the_runner_s_own_names_pass(self) -> None:
+        for name in (RUN, "answer.json", "logs.jsonl", "manifest.json", "nonce.json", "permission-slip.json",
+                     "task.json", "token.json", "traces.jsonl"):
+            self.assertEqual(sr.name_shapes(name, ["Zorblax"], "alex"), [], name)
+
     def test_name_shapes(self) -> None:
         self.assertEqual(sr.name_shapes("alex-Zorblax", ["zorblax"], "Alex"),
                          ["a name from the redact file", "the host's user name"])
