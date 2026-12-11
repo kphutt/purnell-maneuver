@@ -173,15 +173,16 @@ class TimedResult(unittest.TextTestResult):
 # One reading is never trusted alone, and neither are two taken back to back. So a test that may
 # be noise is read up to RETIMES more times, with RETIME_PAUSE_S of rest before each round, which
 # spreads its readings over about a second plus its own run time, and only a test that is slow (or
-# fast) on every reading fails. A busy spell longer than that can still fail a push. Both are Dials: they cost time only for a test that reads over budget, or an
-# allowlisted one that reads fast.
+# fast) on every reading fails. A busy spell longer than that can still fail a push. Both are
+# Dials: they cost time only for a test that reads over budget, or an allowlisted one that reads
+# fast.
 RETIMES = 4
 RETIME_PAUSE_S = 0.25
 _pause = time.sleep
 
 
 def retime(result: TimedResult, listed: frozenset[str] = frozenset()) -> None:
-    """Run again each test whose reading may be noise, up to RETIMES times, resting RETIME_PAUSE_S first.
+    """Run again each test whose reading may be noise, up to RETIMES times, resting first.
 
     A noisy reading goes both ways, and one reading alone never fails a push:
     - A test over its budget, and not in `listed`, is run again and keeps its best (lowest)
