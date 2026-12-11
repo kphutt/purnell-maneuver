@@ -15,8 +15,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import time_budget as tb  # noqa: E402
 
 
-def t(test_id: str, seconds: float, integration: bool = False, skipped: bool = False) -> dict:
-    return {"id": test_id, "seconds": seconds, "integration": integration, "skipped": skipped}
+def t(test_id: str, seconds: float, integration: bool = False, skipped: bool = False, cpu: float | None = None) -> dict:
+    """A timing whose wall time is `seconds` and whose CPU time is `cpu`, or `seconds` too when not given."""
+    return {
+        "id": test_id, "seconds": seconds, "cpu": seconds if cpu is None else cpu,
+        "integration": integration, "skipped": skipped,
+    }
 
 
 class Budgets(unittest.TestCase):
@@ -45,7 +49,7 @@ class Check(unittest.TestCase):
     def test_a_new_over_budget_unit_test_is_named_with_its_time_and_budget(self):
         self.assertEqual(
             tb.check([t("a", 0.01), t("lab/x::slow", 0.25)], {}),
-            ["over budget: lab/x::slow took 0.250 s (unit budget 0.1 s)"],
+            ["over budget: lab/x::slow took 0.250 s of CPU (unit budget 0.1 s)"],
         )
 
     def test_a_new_over_budget_integration_test_is_named_too(self):
@@ -66,7 +70,7 @@ class Check(unittest.TestCase):
     def test_an_allowlisted_test_now_well_under_budget_fails_so_the_list_only_shrinks(self):
         self.assertEqual(
             tb.check([t("fixed", 0.02)], {"fixed": 0.25}),
-            ["allowlisted but now under budget (0.020 s), delete its entry: fixed"],
+            ["allowlisted but now under budget (0.020 s of CPU), delete its entry: fixed"],
         )
 
     def test_an_allowlisted_test_near_its_budget_is_left_alone(self):
@@ -74,6 +78,11 @@ class Check(unittest.TestCase):
         self.assertEqual(tb.check([t("edge", 0.26, integration=True)], {"edge": 1.2}), [])
         self.assertEqual(len(tb.check([t("edge", 0.024)], {"edge": 0.12})), 1)
         self.assertEqual(len(tb.check([t("edge", 0.24, integration=True)], {"edge": 1.2})), 1)
+
+    def test_an_allowlisted_test_exactly_at_a_quarter_of_its_budget_is_not_stale(self):
+        self.assertEqual(tb.check([t("edge", 0.5, cpu=tb.UNIT_BUDGET_S * tb.FIXED_BELOW)], {"edge": 0.12}), [])
+        quarter = tb.INTEGRATION_BUDGET_S * tb.FIXED_BELOW
+        self.assertEqual(tb.check([t("edge", quarter, integration=True)], {"edge": 1.2}), [])
 
     def test_an_allowlisted_id_with_no_test_is_stale(self):
         self.assertEqual(
@@ -91,6 +100,84 @@ class Check(unittest.TestCase):
         got = tb.check([t("b", 0.5), t("a", 0.5), t("c", 0.01)], {"c": 0.5})
         self.assertEqual([p.split()[2] for p in got[:2]], ["a", "b"])
         self.assertTrue(got[2].startswith("allowlisted but now under budget"))
+
+
+class CpuAndWall(unittest.TestCase):
+    """A unit test is judged on CPU time with a wall-clock limit; an integration test on wall time."""
+
+    def test_a_unit_test_slow_only_on_the_wall_clock_is_in_budget(self):
+        # The worst unit reading under 93 to 99% host load: 0.588 s of wall time, 0.047 s of CPU.
+        timing = t("a", 0.588, cpu=0.047)
+        self.assertEqual(tb.judged_s(timing), 0.047)
+        self.assertFalse(tb.over_budget(timing))
+        self.assertEqual(tb.check([timing], {}), [])
+
+    def test_a_unit_test_over_twice_its_budget_in_cpu_fails_whatever_its_wall_time(self):
+        self.assertEqual(
+            tb.check([t("a", 0.05, cpu=0.201)], {}), ["over budget: a took 0.201 s of CPU (unit budget 0.1 s)"]
+        )
+        self.assertEqual(tb.check([t("a", 0.05, cpu=0.2)], {}), [])
+        self.assertTrue(tb.over_budget(t("a", 0.05, cpu=0.101)))
+        self.assertFalse(tb.over_budget(t("a", 0.05, cpu=0.1)))
+
+    def test_a_unit_test_over_its_wall_limit_fails_with_no_cpu_time_at_all(self):
+        self.assertEqual(tb.WALL_LIMIT_S, 1.0)
+        self.assertEqual(
+            tb.check([t("a", 1.001, cpu=0.0)], {}), ["over budget: a took 1.001 s (unit wall limit 1 s)"]
+        )
+        self.assertEqual(tb.check([t("a", 1.0, cpu=0.0)], {}), [])
+        self.assertTrue(tb.over_budget(t("a", 1.001, cpu=0.0)))
+        self.assertFalse(tb.over_budget(t("a", 1.0, cpu=0.0)))
+
+    def test_over_its_wall_limit_and_at_its_cpu_fail_line_names_the_wall_time(self):
+        self.assertEqual(
+            tb.check([t("a", 1.5, cpu=0.2)], {}), ["over budget: a took 1.500 s (unit wall limit 1 s)"]
+        )
+
+    def test_over_both_lines_names_the_cpu_time(self):
+        self.assertEqual(
+            tb.check([t("a", 1.5, cpu=0.3)], {}), ["over budget: a took 0.300 s of CPU (unit budget 0.1 s)"]
+        )
+
+    def test_an_integration_test_is_judged_on_wall_time_and_has_no_separate_wall_limit(self):
+        self.assertEqual(tb.judged_s(t("a", 0.5, integration=True, cpu=5.0)), 0.5)
+        self.assertEqual(tb.check([t("a", 0.5, integration=True, cpu=5.0)], {}), [])
+        self.assertEqual(tb.check([t("a", 1.5, integration=True, cpu=0.0)], {}), [])
+        self.assertFalse(tb.over_wall_limit(t("a", 1.5, integration=True)))
+        self.assertEqual(
+            tb.check([t("a", 2.01, integration=True, cpu=0.0)], {}),
+            ["over budget: a took 2.010 s (integration budget 1 s)"],
+        )
+
+    def test_a_skipped_unit_test_is_never_over_its_wall_limit(self):
+        self.assertFalse(tb.over_budget(t("a", 5.0, skipped=True, cpu=0.0)))
+        self.assertEqual(tb.check([t("a", 5.0, skipped=True, cpu=0.0)], {}), [])
+
+    def test_a_listed_unit_test_is_stale_on_cpu_time_even_when_its_wall_time_is_over_budget(self):
+        self.assertEqual(
+            tb.check([t("a", 0.5, cpu=0.0)], {"a": 0.2}),
+            ["allowlisted but now under budget (0.000 s of CPU), delete its entry: a"],
+        )
+
+    def test_a_listed_unit_test_over_its_wall_limit_is_not_stale(self):
+        # Its entry is what keeps the wall limit from failing it.
+        self.assertEqual(tb.check([t("a", 1.001, cpu=0.0)], {"a": 1.2}), [])
+        self.assertTrue(tb.clearly_under(t("a", 1.0, cpu=0.0)))
+
+    def test_a_listed_integration_test_is_stale_on_wall_time_whatever_its_cpu_time(self):
+        self.assertEqual(tb.check([t("a", 0.3, integration=True, cpu=0.0)], {"a": 1.2}), [])
+        self.assertEqual(len(tb.check([t("a", 0.2, integration=True, cpu=5.0)], {"a": 1.2})), 1)
+
+    def test_on_windows_cpu_steps_one_step_is_stale_and_two_are_not(self):
+        step = 1 / 64  # Windows' CPU clock step, 15.625 ms
+        self.assertEqual(len(tb.check([t("a", 0.5, cpu=step)], {"a": 0.2})), 1)
+        self.assertEqual(tb.check([t("a", 0.5, cpu=2 * step)], {"a": 0.2}), [])
+        self.assertEqual(tb.check([t("a", 0.5, cpu=12 * step)], {}), [])
+        self.assertEqual(len(tb.check([t("a", 0.5, cpu=13 * step)], {})), 1)
+
+    def test_the_reading_is_described_with_its_measure(self):
+        self.assertEqual(tb.described(t("a", 0.5, cpu=0.25)), "0.250 s of CPU")
+        self.assertEqual(tb.described(t("a", 2.5, integration=True, cpu=0.25)), "2.500 s")
 
 
 class Slowest(unittest.TestCase):
@@ -156,6 +243,18 @@ class CiReadings(unittest.TestCase):
     def test_the_access_log_test_is_not_listed_as_slow_on_linux(self):
         listed, _ = tb.load_allowlist(platform="linux")
         self.assertNotIn(self.ACCESS, listed)
+
+    GRADER = "lab/grader::test_grader.ScriptedAgents.test_a_miss_an_unprompted_run_and_no_verdict"
+
+    def test_the_grader_test_passes_at_each_slow_wall_reading_it_gave_on_ci(self):
+        # 0.256 s and 0.353 s were wall times; CI did not record CPU. Either passes at any CPU
+        # time up to twice the budget, and fails only past it.
+        listed, _ = tb.load_allowlist(platform="linux")
+        self.assertNotIn(self.GRADER, listed)
+        for seconds in (0.256, 0.353):
+            for cpu in (0.0, 0.2):
+                self.assertEqual(tb.check([t(self.GRADER, seconds, cpu=cpu)], {}), [], (seconds, cpu))
+            self.assertEqual(len(tb.check([t(self.GRADER, seconds, cpu=0.201)], {})), 1, seconds)
 
 
 if __name__ == "__main__":
