@@ -261,7 +261,7 @@ finished. None failed. A Codex driver is planned and has not run.
 
 ### How the tries ran
 
-Each agent name on this page means Claude Code on one model. The hosted names are the ones each
+Each agent name in this section means Claude Code on one model. The hosted names are the ones each
 try's records give the model.
 
 | Name | Model | How it was chosen |

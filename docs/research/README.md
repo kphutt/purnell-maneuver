@@ -33,8 +33,8 @@ maintainer writes or approves the wording of every question.
 
 The lab gives an agent a task and a permission-slip, the list of what the run may call. The
 principal, the program that starts each run, seals that list into a signed token, so a hand-edited
-list fails the check. The gate checks each call sent to it against the token before the call goes
-on to a test-API. The [glossary](terms.md) defines every term the rows use:
+token fails the check. The gate checks each call sent to it against the token before the call goes
+on to a test-API. The [glossary](terms.md) defines these terms the rows use:
 
 - The parts: principal, permission-slip, signed token, slip-writer, gate, test-API and door.
 - The records: decision-log, access-log, run-record, run id, nonce and self-report.
