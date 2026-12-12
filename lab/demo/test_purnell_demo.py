@@ -599,6 +599,29 @@ class TheRecordedDemo(unittest.TestCase):
         self.assertEqual(len([x for x in board if x.startswith("claude ")]), 6)
         self.assertEqual(board[-2], "Next, run one yourself: purnell-demo run")
 
+    def test_a_blank_line_sets_off_each_try_the_lesson_and_the_board(self) -> None:
+        said: list[str] = []
+        self.assertEqual(pd.cmd_demo(pd.parse_args(["demo"]), said.append), 0)
+        starts = [i for i, x in enumerate(said) if x.startswith(("Try 4 of", "Try 1 of", "The board: "))]
+        self.assertEqual(len(starts), 3)
+        for i in (*starts, said.index(pd.EPISODE_LESSON)):
+            self.assertEqual(said[i - 1], "", said[i])
+            self.assertNotEqual(said[i - 2], "", said[i])
+
+    def test_the_help_says_what_demo_needs(self) -> None:
+        def help_for(*args: str) -> str:
+            text = io.StringIO()
+            with contextlib.redirect_stdout(text), self.assertRaises(SystemExit):
+                pd.parse_args([*args, "--help"])
+            return " ".join(text.getvalue().split())
+
+        self.assertIn("demo print recorded tries: no key, no model, nothing written run ", help_for())
+        self.assertTrue(help_for("demo").endswith(
+            "--try N tell recorded try N's story --full with --try: every step, uncut"))
+
+    def test_a_try_has_no_recorded_path_unless_its_line_holds_one(self) -> None:
+        self.assertEqual(a_try([], "x").steps, [])
+
     def test_one_recorded_try_cut_or_in_full(self) -> None:
         cut, full = self.demo("--try", "10"), self.demo("--try", "10", "--full")
         for text in (cut, full):
