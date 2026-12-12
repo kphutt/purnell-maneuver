@@ -153,10 +153,22 @@ class RunWithTimeout(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.remove_folder)
         self.stem = Path(self.tmp.name) / "f"
         lab_tests.ABORTED.clear()
         self.addCleanup(lab_tests.ABORTED.clear)
+
+    def remove_folder(self):
+        """Windows can keep a killed child's output file open for a moment. SLEEP outlasts the 10 s
+        this waits, so a child that was never killed still fails the test."""
+        deadline = time.monotonic() + 10
+        while True:
+            try:
+                return self.tmp.cleanup()
+            except PermissionError:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.05)
 
     def test_a_timeout_reaps_the_process_reports_code_1_and_leaves_nothing_live(self):
         seen = []
