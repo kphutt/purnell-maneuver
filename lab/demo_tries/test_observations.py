@@ -84,9 +84,10 @@ class ReadTest(Base):
             self.assertEqual(self.refused(path), f"refused: {path}, line 2, names no run\n")
         for steps in (None, "said", [["said"]], [["said", "a", "b"]], [["said", 5]], [[5, "a"]], ["ab"]):
             path = self.write(json.dumps({**self.lines[0], "path": steps}))
-            self.assertEqual(self.refused(path), f"refused: {path}, line 1, has no steps as [kind, text] pairs\n")
+            self.assertIn("line 1, is not a try record", self.refused(path))
         del self.lines[0]["path"]
-        self.assertIn("has no steps", self.refused(self.write(json.dumps(self.lines[0]))))
+        path = self.write(json.dumps(self.lines[0]))
+        self.assertEqual(self.refused(path), f"refused: {path}, line 1, has no steps as [kind, text] pairs\n")
 
     def test_main(self) -> None:
         out = io.StringIO()

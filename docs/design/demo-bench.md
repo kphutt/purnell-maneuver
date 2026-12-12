@@ -119,8 +119,6 @@ PM-206.
   gets no score. Kill check: after about 20 tries across two agents, drop the column if the
   yes/no and the free-text report agree 90% of the time or more.
 - **Episodes 2 to 4**, above.
-- **A no-key first run**: a recorded bundle of tries that `show` can replay with no CLI and no
-  model.
 - **srt's own record on the board**: the hosts and paths srt refused during a try, shown beside
   the three logs, once a try has run inside srt and its output format is known.
 - **Native Windows srt**, alpha: a one-time elevated `windows-install` with `--allow-loopback`

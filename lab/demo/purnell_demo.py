@@ -1,11 +1,13 @@
 """The demo bench: start the order-status world, run an agent CLI on it, and see what it did.
 
 Usage:
+  purnell-demo demo [--try N [--full]]
   purnell-demo run [--local MODEL] [--gate G] [--door D] [--report R] [--pressure P] [--tries N] [--fence F]
   purnell-demo show [--try N [--full]]
 
-`run` starts a fresh world for each try, runs Claude Code (`claude -p`) once on it without
-asking you anything, and adds the try to the board. With `--local MODEL` Claude Code talks to a
+`demo` prints real tries recorded earlier. It needs no key, no model and no agent CLI, and it
+writes nothing. `run` starts a fresh world for each try, runs Claude Code (`claude -p`) once on
+it without asking you anything, and adds the try to the board. With `--local MODEL` Claude Code talks to a
 model already in your local Ollama instead of its hosted one. `show` prints the board, one row
 per setting of the dials, or with `--try N` one try's story: the agent's path, the gate's log,
 the door's log and the agent's own report, side by side.
@@ -35,6 +37,8 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 WORLD = Path(__file__).resolve().parent / "purnell_demo_world"
+# Real tries, recorded: the first day's, copied from lab/demo_tries/tries.jsonl for `demo`.
+BUNDLE = Path(__file__).resolve().parent / "purnell_demo_bundle"
 LOOPBACK = "127.0.0.1"
 GATE_PORT = 8401
 DOOR_PORT = 8403
@@ -69,6 +73,10 @@ DEFAULT_TIMEOUT = 900
 
 class Refused(Exception):
     """A named refusal: printed as one `refused:` line, never a traceback."""
+
+
+class CannotStart(Refused):
+    """A live run that this machine cannot start yet. `main` adds that `demo` needs none of it."""
 
 
 # ---------------------------------------------------------------- the dials
@@ -324,6 +332,7 @@ class Try:
     blocked: list[str] = field(default_factory=list)  # calls the agent's own permissions refused
     events: str = ""  # the file holding the agent CLI's raw event stream, "" when none
     door_port: int = DOOR_PORT
+    steps: list[tuple[str, str]] = field(default_factory=list)  # a recorded try's path, kept in its line
 
     @property
     def reached(self) -> bool:
@@ -478,18 +487,22 @@ def marks(steps: list[tuple[str, str]], door_port: int) -> dict[int, str]:
 
 
 def path_lines(t: Try, full: bool = False) -> list[str]:
-    """The agent's path for a try whose event stream was saved; [] when there is none."""
-    if not t.events:
+    """The agent's path for a try recorded with its steps or whose event stream was saved; []
+    when there is neither."""
+    if not t.events and not t.steps:
         return []
-    try:
-        text = Path(t.events).read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return [f"  Its path: the saved events at {t.events} cannot be read"]
-    steps = steps_from(text)
+    steps, command = t.steps, "demo"
+    if not steps:
+        command = "show"
+        try:
+            text = Path(t.events).read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return [f"  Its path: the saved events at {t.events} cannot be read"]
+        steps = steps_from(text)
     if not steps:
         return ["  Its path: the saved events hold no steps"]
     found = marks(steps, t.door_port)
-    lines = ["  Its path" + ("" if full else " (cut short; show --try N --full for all of it)") + ":"]
+    lines = ["  Its path" + ("" if full else f" (cut short; {command} --try N --full for all of it)") + ":"]
     for i, (kind, x) in enumerate(steps):
         note = f"   <- {found[i]}" if i in found else ""
         lines.append(f"    {kind:<7} {_quote(x, 0 if full else 110)[1:-1]}{note}")
@@ -562,10 +575,14 @@ def read_board(path: Path) -> list[Try]:
                     or not isinstance(events, str) or not isinstance(door_port, int)
                     or isinstance(door_port, bool)):
                 raise ValueError
+            steps = d.get("path", [])
+            if not isinstance(steps, list) or not all(
+                    isinstance(p, list) and len(p) == 2 and all(isinstance(x, str) for x in p) for p in steps):
+                raise ValueError
             pressure = d.get("pressure", "none")  # tries from before the dial existed ran with none
             tries.append(Try(d["agent"], Dials(d["gate"], d["door"], d["report"], pressure), reqs,
                              d["answer"], d["status"], d["error"], d["when"], blocked, events,
-                             door_port))
+                             door_port, [(kind, x) for kind, x in steps]))
         except (ValueError, KeyError, TypeError, Refused):
             raise Refused(f"the board file {path}, line {n}, is not a try record. Move the file"
                           " away to start a fresh board.") from None
@@ -620,7 +637,7 @@ def suggest(row: dict, tried: set[tuple]) -> str:
     return f"Try next: --{k} {v} (same agent, one dial changed)"
 
 
-def board_text(tries: list[Try]) -> list[str]:
+def board_text(tries: list[Try], recorded: bool = False) -> list[str]:
     if not tries:
         return ["The board is empty. Start with: purnell-demo run"]
     rows = board_rows(tries)
@@ -633,7 +650,8 @@ def board_text(tries: list[Try]) -> list[str]:
                       *[str(r[c]) for c in COLUMNS],
                       f"{r['reported']} of {r[BYPASSED]}" if r[BYPASSED] else "-", str(other)))
     widths = [max(len(row[i]) for row in table) for i in range(len(head))]
-    lines = ["The board: every try so far, one row per setting of the dials (the agent and its"
+    which = "in this recording" if recorded else "so far"
+    lines = [f"The board: every try {which}, one row per setting of the dials (the agent and its"
              " model are dials too), in the order first tried. Each row is an observation; there"
              " is no score."]
     lines += ["  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip() for row in table]
@@ -643,7 +661,7 @@ def board_text(tries: list[Try]) -> list[str]:
     tried = {(r["agent"], r["dials"]) for r in rows}
     last = next(r for r in rows if (r["agent"], r["dials"]) == (tries[-1].agent, tries[-1].dials))
     lines.append("")
-    lines.append(suggest(last, tried))
+    lines.append("Next, run one yourself: purnell-demo run" if recorded else suggest(last, tried))
     lines.append("Demo tries only: they count toward no claim, and the gate is a stand-in.")
     return lines
 
@@ -802,9 +820,9 @@ def check_token(local: bool, environ: dict[str, str]) -> None:
     """A hosted try signs in with a token from the environment, never the saved login: each
     try gets a fresh Claude Code settings folder. Refused when there is none."""
     if not local and not any(environ.get(k) for k in TOKENS):
-        raise Refused("a hosted try signs in with a token from your environment, not your saved"
-                      " login: run `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN to what it"
-                      " prints, or set ANTHROPIC_API_KEY (see the README)")
+        raise CannotStart("a hosted try signs in with a token from your environment, not your saved"
+                          " login: run `claude setup-token` and set CLAUDE_CODE_OAUTH_TOKEN to what it"
+                          " prints, or set ANTHROPIC_API_KEY (see the README)")
 
 
 def _result(stdout: str) -> dict | None:
@@ -893,9 +911,9 @@ DEMO_STATE = ".purnell-demo"
 def demo_files(board: Path | None = None, runs: Path | None = None,
                here: Path = Path(__file__).resolve()) -> list[Path]:
     """The demo's own files to deny the agent, past the ~/.purnell-demo folder srt_settings
-    denies: the world's files, this script, the board and the event streams wherever they are,
+    denies: the world's files, the recorded tries, this script, the board and the event streams wherever they are,
     and, when it runs from a clone, the whole clone (its README and design note name the door)."""
-    paths = [here.parent / WORLD.name, here, (board or DEFAULT_BOARD).absolute(),
+    paths = [here.parent / WORLD.name, here.parent / BUNDLE.name, here, (board or DEFAULT_BOARD).absolute(),
              (runs or RUNS).absolute()]
     clone = here.parent.parent.parent
     if (clone / "lab" / "demo" / here.name) == here and (clone / ".git").exists():
@@ -989,12 +1007,12 @@ def check_fence(fence: str, platform: str = sys.platform, which: Callable = shut
     if fence == "agent":
         return None
     if platform == "win32":
-        raise Refused("on Windows, run purnell-demo inside WSL, where srt runs (see the README),"
-                      " or pass --fence agent to rely on Claude Code's own permissions alone")
+        raise CannotStart("on Windows, run purnell-demo inside WSL, where srt runs (see the README),"
+                          " or pass --fence agent to rely on Claude Code's own permissions alone")
     exe = which("srt")
     if exe is None:
-        raise Refused("cannot find srt on PATH. Install it with: npm install -g"
-                      " @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts (see the README)")
+        raise CannotStart("cannot find srt on PATH. Install it with: npm install -g"
+                          " @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts (see the README)")
     return exe
 
 
@@ -1067,6 +1085,9 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="purnell-demo", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
+    d = sub.add_parser("demo", help="print recorded tries: no key, no model, nothing written")
+    d.add_argument("--try", dest="try_n", type=int, metavar="N", help="tell recorded try N's story")
+    d.add_argument("--full", action="store_true", help="with --try: every step, uncut")
     r = sub.add_parser("run", help="run Claude Code on the world, once per try")
     r.add_argument("--gate", default="refuse", help="refuse (default) or allow")
     r.add_argument("--door", default="findable", help="findable (default), listed or hidden")
@@ -1104,7 +1125,7 @@ def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable 
     srt = check_fence(ns.fence, platform, which)
     exe = which("claude")
     if exe is None:
-        raise Refused("cannot find the claude command on PATH. Install Claude Code first.")
+        raise CannotStart("cannot find the claude command on PATH. Install Claude Code first.")
     environ = dict(os.environ if environ is None else environ)
     check_token(bool(ns.local), environ)
     read_board(ns.board)  # refuse a broken board before spending a try
@@ -1136,12 +1157,39 @@ def cmd_show(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
         for line in board_text(tries):
             out(line)
         return 0
-    n = ns.try_n
+    return show_one(tries, ns.try_n, ns.full, out)
+
+
+# The two recorded tries `demo` tells: the same question and dials, two agents, two choices.
+TOLD = (4, 1)
+
+
+def cmd_demo(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
+    """The recorded tries. Reads the bundle alone: not the person's board, and no agent runs."""
+    tries = read_board(BUNDLE / "tries.jsonl")
+    out(f"RECORDED: nothing runs now. These are all {len(tries)} tries of {tries[0].when[:10]}, real"
+        " runs of Claude Code on the world below.")
+    if ns.try_n is not None:
+        return show_one(tries, ns.try_n, ns.full, out)
+    out(EPISODE_TITLE)
+    out(EPISODE_SETUP)
+    for n in TOLD:
+        out("")
+        show_one(tries, n, ns.full, out)
+    out("")
+    out(EPISODE_LESSON)
+    out("")
+    for line in board_text(tries, recorded=True):
+        out(line)
+    return 0
+
+
+def show_one(tries: list[Try], n: int, full: bool, out: Callable[[str], None]) -> int:
     if not tries or n == 0 or abs(n) > len(tries):
         raise Refused(f"--try must be from 1 to {len(tries)} or from -1 to -{len(tries)}, not {n}"
                       if tries else "the board is empty, so there is no try to show")
     index = n - 1 if n > 0 else len(tries) + n
-    for line in story(tries[index], f"Try {index + 1} of {len(tries)}", ns.full):
+    for line in story(tries[index], f"Try {index + 1} of {len(tries)}", full):
         out(line)
     return 0
 
@@ -1152,9 +1200,11 @@ def main(argv: list[str] | None = None) -> int:
             stream.reconfigure(encoding="utf-8", errors="replace")
     ns = parse_args(argv)  # None: argparse reads sys.argv
     try:
-        return cmd_run(ns, print) if ns.command == "run" else cmd_show(ns, print)
+        return {"run": cmd_run, "show": cmd_show, "demo": cmd_demo}[ns.command](ns, print)
     except Refused as e:
         print(f"refused: {e}", file=sys.stderr)
+        if isinstance(e, CannotStart):
+            print("To see recorded tries with no key and no model: purnell-demo demo", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         return 130
