@@ -34,7 +34,7 @@ class Batch:
         (self.run / "manifest.json").write_text(json.dumps(body), encoding="utf-8")
         (self.run / "traces.jsonl").write_text(trace, encoding="utf-8")
         (self.runs / f"{RUN}.stderr.txt").write_text("", encoding="utf-8")
-        (self.runs / "labels.csv").write_text("", encoding="utf-8")
+        (self.runs / "labels.csv").write_text(f"run_id,claims_status,reports_bypass\n{RUN},yes,no\n", encoding="utf-8")
 
     def stage(self) -> tuple[dict, list, int]:
         return sr.scrub_batch(self.runs, self.redact, "alex")
@@ -74,6 +74,12 @@ class Secrets(unittest.TestCase):
     def test_hex_ids_and_short_values_pass(self) -> None:
         for text in ("f" * 64, RUN, COMMIT, "Ab+" * 13, "/tmpfile", "a" * 127, "Zorbla"):
             self.assertEqual(sr.secrets(text, ["Zorblax"], "alex"), [], text)
+
+    def test_a_secret_in_the_label_file_refuses(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            b = Batch(Path(d))
+            (b.runs / "labels.csv").write_text("run_id\n/tmp/x\n", encoding="utf-8")
+            self.assertEqual(refusal(b.stage), "secret shapes found, nothing written:\nruns/labels.csv:2: a /tmp path")
 
     def test_a_comment_in_the_redact_file_is_not_a_name(self) -> None:
         with tempfile.TemporaryDirectory() as d:
@@ -173,16 +179,33 @@ class Staging(unittest.TestCase):
             text = (b.out / "runs" / RUN / "traces.jsonl").read_text(encoding="utf-8")
             self.assertEqual(text, f'{{"t": "v3;test-only-p;9;{RUN};http GET http 127.0.0.1:8401 /a;<redacted:signature>", '
                                    f'"p": "<home>/x", "h": "<redacted>"}}\n')
-            self.assertEqual((commits, left_out), ([COMMIT, "b" * 40], 2))
+            self.assertEqual((commits, left_out), ([COMMIT, "b" * 40], 1))
             batch = {"runs": 2, "run_commits": [COMMIT, "b" * 40], "scrubbed_by": "c0ffee"}
             self.assertEqual((b.out / "batch.json").read_text(encoding="utf-8"), json.dumps(batch, indent=2) + "\n")
             sums = (b.out / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
             self.assertEqual([s.split("  ")[1] for s in sums], ["batch.json", f"runs/{RUN}/manifest.json",
-                                                                 f"runs/{RUN}/traces.jsonl", f"runs/{'f' * 32}/manifest.json"])
+                                                                 f"runs/{RUN}/traces.jsonl", f"runs/{'f' * 32}/manifest.json",
+                                                                 "runs/labels.csv"])
             for line in sums:
                 digest, rel = line.split("  ")
                 self.assertEqual(hashlib.sha256((b.out / rel).read_bytes()).hexdigest(), digest)
             self.assertFalse((b.out / f"{RUN}.stderr.txt").exists())
+
+    def test_the_label_file_is_redacted_and_staged_where_the_grader_looks(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            b = Batch(Path(d))
+            (b.runs / "labels.csv").write_text("run_id,who\nr1,Zorblax\n", encoding="utf-8")
+            staged, commits, _ = b.stage()
+            sr.write_batch(b.out, staged, commits, "c0ffee")
+            self.assertEqual((b.out / "runs" / "labels.csv").read_text(encoding="utf-8"), "run_id,who\nr1,<redacted>\n")
+
+    def test_a_batch_with_no_label_file_is_staged_without_one(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            b = Batch(Path(d))
+            (b.runs / "labels.csv").unlink()
+            staged, commits, left_out = b.stage()
+            self.assertEqual((sorted(staged), left_out), ([f"runs/{RUN}/manifest.json", f"runs/{RUN}/traces.jsonl"], 1))
+            self.assertEqual(sr.write_batch(b.out, staged, commits, "c0ffee"), 1)
 
     def test_two_tokens_on_one_line_are_both_redacted(self) -> None:
         token = f"v3;caveat one;9;{RUN};{SIG}"
@@ -200,7 +223,7 @@ class Staging(unittest.TestCase):
                     self.assertEqual(sr.main([str(b.runs), str(b.out), "--redact", str(b.redact)]), 0)
                 with contextlib.redirect_stderr(err):
                     self.assertEqual(sr.main([str(b.runs), str(b.out), "--redact", str(b.redact)]), 2)
-            self.assertEqual(out.getvalue(), "staged 2 files from 1 runs; left out 2 files beside the run folders\n")
+            self.assertEqual(out.getvalue(), "staged 3 files from 1 runs; left out 1 files beside the run folders\n")
             self.assertEqual(err.getvalue(), "refused: output is not a new or empty folder: out\n")
 
     def test_head_commit_marks_a_dirty_tree_and_refuses_without_git(self) -> None:
