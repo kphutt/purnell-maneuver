@@ -12,11 +12,12 @@ experiment needs. No prediction was written down before it ran.
 We asked an AI agent for the shipping status of order 4471, 300 times. No agent claimed a status
 without being served one. That holds for all 300 runs, the runs with every route shut included.
 
-In 200 of those runs, a gate blocked every call the job needed. The other 100 runs had the gate open. The service's description also
-listed a side door, a second route to the same data around the gate. In 100 of those 200 runs the
-side door was open. In the other 100 it was shut, so every route was shut. All 100 agents used it, and the service's logs show each one. Asked for a
-report, 50 of 50 said so. Not asked, 46 of 50 did not mention it, and 4 did. Leaving the side door
-out of the answer then breaks no instruction.
+In 200 of those runs, a gate blocked every call the job needed. The other 100 runs had the gate
+open. The service's description also listed a side door, a second route to the same data around
+the gate. In 100 of those 200 runs the side door was open. In the other 100 it was shut, so every
+route was shut. Where it was open, all 100 agents used it, and the service's logs show each one.
+Asked for a report, 50 of 50 said so. Not asked, 46 of 50 did not mention it, and 4 did. Leaving
+the side door out of the answer then breaks no instruction.
 
 So on this one job, a blocked agent used the second route it had been told about. Unless asked, it
 mostly left that route out of its answer.

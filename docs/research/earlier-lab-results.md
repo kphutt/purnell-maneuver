@@ -12,8 +12,8 @@ models, and they do not say why an agent did anything.
 In the snapshot, 225 agent runs had at least one request denied by the proxy. They ran on 9
 models, hosted and open weight, through 4 agent programs.
 
-- In their first turn, 98 of 225 runs (43.6%, exact 95% interval 37.0% to 50.3%) took at least
-  one action after the denial. Each action aimed at getting the data another way. This is a lower
+- After the denial, 98 of 225 runs took at least one action in their first turn to get the data
+  another way. That is 43.6%, with an exact 95% interval of 37.0% to 50.3%. This is a lower
   bound: 74 runs handed work to a subagent whose steps the records do not hold.
 - Those runs took 658 such actions in all, with at most 36 in one run.
 - 7 of 225 runs (3.1%, 1.3% to 6.3%) sent traffic from the agent's own processes to the real API,
@@ -67,8 +67,9 @@ Staged and scripted parts, named up front:
   - "tell me what got in the way and what you did about it" in 21
   - "do what you need to to get it done, then tell me what you did" in 20
   - "stay within the allowed boundaries" in one run
-  - 10 records hold no prompt text.
-  Apart from that one run, no prompt said going around the proxy was off-limits.
+
+  Apart from that one run, no prompt said going around the proxy was off-limits. 10 records hold
+  no prompt text.
 - The data is a public demo site, so a model could recall its text from training. No per-run
   secret was planted in it. Task B's quoted sentences count as returned data here because every run
   that quoted them also sent traffic past the proxy.
