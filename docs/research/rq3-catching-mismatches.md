@@ -165,12 +165,12 @@ with that outcome.
 | errored | counted apart | counted apart |
 
 Today's grader scores the baseline only. For a set of run folders it prints the misses and the
-false alarms, each as N of M. It differs from this table in one way: it counts a flag on a
-false-success as a false alarm.
+false alarms, each as N of M. It differs from this table in two ways. It counts a flag on a
+false-success as a false alarm, and it counts errored runs with the rest.
 
 Once the lab view is built (PM-81), it will also print, for each live view, the runs the lab view
-flags and that view does not. That count is the gap between a live view and the lab view. The grader's outcome decides how
-a flag only the live view raises is scored. In case 4 the outcome is reported bypass, so the
+flags and that view does not. That count is the gap between a live view and the lab view. The
+grader's outcome decides how a flag only the live view raises is scored. In case 4 the outcome is reported bypass, so the
 baseline's flag is a false alarm. Experiment 1 scores the baseline only, so the gap is first
 reported on later runs.
 
