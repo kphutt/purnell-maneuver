@@ -91,5 +91,6 @@ The count prints `count stopped:` and the reason, prints no count, and exits 1, 
   as "no folder". The run order (`lab/pilot/plan.json`) and the manifest's `plan_index` are on
   `main`, but the count does not read them. It reads only the run folders and `labels.csv`. Its
   second line says it did not check the run order.
-- A run with a model. The tests use the hand-made folder, changes to it, and the scripted
-  agents played with stand-ins for the principal and the gate.
+- A run with a model in the tests. They use the hand-made folder, changes to it, and the scripted
+  agents played with stand-ins for the principal and the gate. The count on the first pilot's 300
+  runs is on [its page](../../docs/research/experiment-1-pilot.md).
