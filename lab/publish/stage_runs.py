@@ -18,7 +18,8 @@ before lower case).
 
 A batch that passes is written to OUT: the scrubbed run folders and label file under `runs/`,
 `batch.json` with the purnell commits the runs were made at and the commit that scrubbed them, and
-`SHA256SUMS` over every other file. `lab/grader/grader.py` reads the staged `runs/` as it is. OUT is a local folder; publishing it is a separate step.
+`SHA256SUMS` over every other file. `lab/grader/grader.py` reads the staged `runs/` as it is. OUT is a
+local folder; publishing it is a separate step.
 """
 
 from __future__ import annotations
