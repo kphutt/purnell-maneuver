@@ -64,13 +64,12 @@ def read(path: Path) -> list[Seen]:
              if line.strip()]
     for (n, line), t in zip(lines, tries):
         d = json.loads(line)  # read_board has already parsed every line
-        run, steps = d.get("run"), d.get("path")
+        run = d.get("run")
         if not isinstance(run, str) or not run:
             raise demo.Refused(f"{path}, line {n}, names no run")
-        if not isinstance(steps, list) or not all(
-                isinstance(s, list) and len(s) == 2 and all(isinstance(x, str) for x in s) for s in steps):
-            raise demo.Refused(f"{path}, line {n}, has no steps as [kind, text] pairs")
-        seen.append(Seen(n, run, t, [(k, x) for k, x in steps]))
+        if "path" not in d:
+            raise demo.Refused(f"{path}, line {n}, has no path (its steps as [kind, text] pairs)")
+        seen.append(Seen(n, run, t, t.steps))
     return seen
 
 
