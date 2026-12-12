@@ -30,5 +30,7 @@ The extra names to redact live in an uncommitted file, one per line. By default 
 `lab/routes_tried/redact.local.txt`. The redact option points at another file, and the script
 refuses to run without one.
 
-Files beside the run folders (srt settings, stderr, label files) are not staged, and the summary
-line counts them. Creating the runs repo and pushing a batch to it are separate steps.
+The label file, `labels.csv`, is staged with the run folders when RUNS has one, under the same
+redaction and checks. `lab/grader/grader.py` then reads the staged `runs/` folder as it is. Other
+files beside the run folders (srt settings, stderr, older label files) are not staged, and the
+summary line counts them. Creating the runs repo and pushing a batch to it are separate steps.

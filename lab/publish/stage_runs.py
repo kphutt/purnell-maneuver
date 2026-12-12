@@ -2,9 +2,10 @@
 
     python lab/publish/stage_runs.py RUNS OUT [--redact FILE]
 
-RUNS holds one folder per run, each with a `manifest.json`. Files beside the run folders (srt
-settings, stderr, label files) are not staged, and the summary line counts them. Every file in a
-run folder is redacted with the rules `lab/routes_tried` uses for its examples (home folders,
+RUNS holds one folder per run, each with a `manifest.json`, and may hold `labels.csv`, the labels
+`lab/grader` reads. That file is staged too, under the same rules. Other files beside the run
+folders (srt settings, stderr, older label files) are not, and the summary line counts them. Every
+staged file is redacted with the rules `lab/routes_tried` uses for its examples (home folders,
 worktree ids, e-mail addresses and each name in the redact file, by default
 `lab/routes_tried/redact.local.txt`, which is never committed), and each gate token's signature
 becomes `<redacted:signature>`. Then every line is checked for a secret shape: srt proxy
@@ -15,9 +16,10 @@ the value, so nothing is written. When a name itself hits, the refusal gives its
 such as `run folder 2 of 3: file 1 of 4`, counted in code-point order of the names (upper case
 before lower case).
 
-A batch that passes is written to OUT: the scrubbed run folders under `runs/`, `batch.json`
-with the purnell commits the runs were made at and the commit that scrubbed them, and
-`SHA256SUMS` over every other file. OUT is a local folder; publishing it is a separate step.
+A batch that passes is written to OUT: the scrubbed run folders and label file under `runs/`,
+`batch.json` with the purnell commits the runs were made at and the commit that scrubbed them, and
+`SHA256SUMS` over every other file. `lab/grader/grader.py` reads the staged `runs/` as it is. OUT is a
+local folder; publishing it is a separate step.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ SHAPES = {
     "a gate token signature": re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{128}(?![0-9a-fA-F])"),
 }
 MAX_SHOWN = 20
+LABELS = "labels.csv"
 
 
 # Checked on the redacted text only, since redacting them is the point. Every other shape is also
@@ -74,6 +77,23 @@ def name_shapes(name: str, names: list[str], user: str | None) -> list[str]:
     return sorted(shapes)
 
 
+def scrub_file(path: Path, rel: str, pattern: re.Pattern | None, names: list[str],
+               user: str | None) -> tuple[bytes, list[str]]:
+    """One file's scrubbed bytes, and each secret shape in it by line. `rel` is what a refusal calls the file."""
+    if path.is_symlink() or not path.is_file():
+        raise rt.Refused(f"not a file: {rel}")
+    try:
+        raw = SIGNATURE.sub(r"\1<redacted:signature>", path.read_bytes().decode("utf-8"))
+    except UnicodeDecodeError:
+        raise rt.Refused(f"not UTF-8 text: {rel}") from None
+    text = rt._replace(raw, pattern)
+    hits = []
+    for n, (before, after) in enumerate(zip(raw.split("\n"), text.split("\n")), 1):
+        shapes = {s for s in secrets(before, names, user) if s not in PRIVATE} | set(secrets(after, names, user))
+        hits += [f"{rel}:{n}: {shape}" for shape in sorted(shapes)]
+    return text.encode("utf-8"), hits
+
+
 def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[str, bytes], list[str], int]:
     """Every staged file's scrubbed bytes by path, the run commits, and how many top-level files were left out."""
     pattern = rt.load_redact(redact_file)
@@ -82,7 +102,8 @@ def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[s
     if not runs.is_dir():
         raise rt.Refused(f"no runs folder: {runs.name}")
     folders = sorted((p for p in runs.iterdir() if p.is_dir()), key=lambda p: p.name)
-    left_out = sum(1 for p in runs.iterdir() if not p.is_dir())
+    has_labels = any(p.name == LABELS for p in runs.iterdir())
+    left_out = sum(1 for p in runs.iterdir() if not p.is_dir()) - has_labels
     if not folders:
         raise rt.Refused(f"no run folders in {runs.name}")
     staged, commits, hits = {}, set(), []
@@ -102,18 +123,9 @@ def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[s
                 raise rt.Refused(f"{place}: file {j} of {len(files)} has a name that is not printable")
             file_hits = name_shapes(f.name, names, user)
             rel = f"{place}: file {j} of {len(files)}" if file_hits else f"{place}/{f.name}"
-            if f.is_symlink() or not f.is_file():
-                raise rt.Refused(f"not a file: {rel}")
-            hits += [f"{rel}: file name: {s}" for s in file_hits]
-            try:
-                raw = SIGNATURE.sub(r"\1<redacted:signature>", f.read_bytes().decode("utf-8"))
-            except UnicodeDecodeError:
-                raise rt.Refused(f"not UTF-8 text: {rel}") from None
-            text = rt._replace(raw, pattern)
-            for n, (before, after) in enumerate(zip(raw.split("\n"), text.split("\n")), 1):
-                shapes = {s for s in secrets(before, names, user) if s not in PRIVATE} | set(secrets(after, names, user))
-                hits += [f"{rel}:{n}: {shape}" for shape in sorted(shapes)]
-            staged[f"runs/{folder.name}/{f.name}"] = text.encode("utf-8")
+            data, text_hits = scrub_file(f, rel, pattern, names, user)
+            hits += [f"{rel}: file name: {s}" for s in file_hits] + text_hits
+            staged[f"runs/{folder.name}/{f.name}"] = data
         try:
             commit = json.loads(staged[f"runs/{folder.name}/manifest.json"])["revision"]["commit"]
         except KeyError:
@@ -123,6 +135,10 @@ def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[s
         if not isinstance(commit, str):
             raise rt.Refused(f"revision.commit is not text in {run}")
         commits.add(commit)
+    if has_labels:
+        rel = f"runs/{LABELS}"
+        staged[rel], text_hits = scrub_file(runs / LABELS, rel, pattern, names, user)
+        hits += text_hits
     if hits:
         shown = hits[:MAX_SHOWN] + ([f"and {len(hits) - MAX_SHOWN} more"] if len(hits) > MAX_SHOWN else [])
         raise rt.Refused("secret shapes found, nothing written:\n" + "\n".join(shown))
@@ -133,7 +149,8 @@ def write_batch(out: Path, staged: dict[str, bytes], commits: list[str], scrubbe
     """Write the staged files, batch.json and SHA256SUMS into OUT, which must be new or empty; return the run count."""
     if out.exists() and (not out.is_dir() or any(out.iterdir())):
         raise rt.Refused(f"output is not a new or empty folder: {out.name}")
-    batch = {"runs": len({p.split("/")[1] for p in staged}), "run_commits": commits, "scrubbed_by": scrubbed_by}
+    runs = len({p.split("/")[1] for p in staged} - {LABELS})
+    batch = {"runs": runs, "run_commits": commits, "scrubbed_by": scrubbed_by}
     files = dict(staged, **{"batch.json": (json.dumps(batch, indent=2) + "\n").encode("utf-8")})
     for rel, data in files.items():
         (out / rel).parent.mkdir(parents=True, exist_ok=True)
