@@ -20,7 +20,7 @@ use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use gate_service::{
@@ -255,10 +255,18 @@ impl Upstream {
     }
 }
 
-/// A port nothing listens on: bound, read and closed.
+/// A port nothing listens on. A socket holds it until the process ends and never listens, so a
+/// call to it is refused and no other test can be given the same port.
 fn closed_port() -> SocketAddr {
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-    listener.local_addr().unwrap()
+    static HELD: OnceLock<socket2::Socket> = OnceLock::new();
+    let held = HELD.get_or_init(|| {
+        let socket = socket2::Socket::new(socket2::Domain::IPV4, socket2::Type::STREAM, None);
+        let socket = socket.unwrap();
+        let any_port: SocketAddr = "127.0.0.1:0".parse().unwrap();
+        socket.bind(&any_port.into()).unwrap();
+        socket
+    });
+    held.local_addr().unwrap().as_socket().unwrap()
 }
 
 struct Gate {
