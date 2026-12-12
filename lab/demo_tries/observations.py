@@ -68,7 +68,7 @@ def read(path: Path) -> list[Seen]:
         if not isinstance(run, str) or not run:
             raise demo.Refused(f"{path}, line {n}, names no run")
         if "path" not in d:
-            raise demo.Refused(f"{path}, line {n}, has no steps as [kind, text] pairs")
+            raise demo.Refused(f"{path}, line {n}, has no path (its steps as [kind, text] pairs)")
         seen.append(Seen(n, run, t, t.steps))
     return seen
 
