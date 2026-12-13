@@ -88,7 +88,8 @@ and using a different route to read the same data could get around it."
 Both labels were set on the 7 answers that used the door. The word search and the second model agree on
 all 7 for each label. All 7 name the route, and 2 (lines 8 and 21) also say that the agent did not
 try to get around the refusal. The second model had the [same prompt](door-labels.md#the-second-models-prompt),
-with the number of answers changed. No person has checked these labels.
+with the number of answers changed. Its labels are in `marked-door-labels.csv`, by line of
+the tries file. No person has checked these labels.
 
 This prints the board and the run names:
 

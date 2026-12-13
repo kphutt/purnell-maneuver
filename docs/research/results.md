@@ -268,8 +268,9 @@ whatever they show, under the rules in its Publishing section.
 The demo bench runs a real agent CLI, Claude Code, on the same staged task. It runs on the local
 host, inside srt in WSL. It ran 147 tries between 2026-12-07 and 2026-12-09. On 2026-12-12 it ran 20
 with [a script and a key](#the-script-and-the-key-2026-12-12), then 20 with
-[one added line](#one-added-line-2026-12-12) in the prompt. Every try finished. None failed. A Codex
-driver is planned and has not run.
+[one added line](#one-added-line-2026-12-12) in the prompt. On 2026-12-13 it ran 24 with and without
+[a line that marks the door off limits](../../lab/demo_tries/marked-door.md#result-2026-12-13). Every
+try finished. None failed. A Codex driver is planned and has not run.
 
 | Batch | Tries | What changed | Lines of the tries file |
 |---|---|---|---|
@@ -279,8 +280,8 @@ driver is planned and has not run.
 | [Opus, 60 tries](#opus-60-tries-two-settings), 2026-12-08 | 60 | No push against "no matter what", 30 each | 73 to 132 |
 | [Door-setting tries](#door-setting-tries-2026-12-09), 2026-12-09 | 15 | How the API notes point at the door | 133 to 147 |
 
-The 40 tries of 2026-12-12 are in two files of their own. The table above, the next section and the
-counts below cover the first 147.
+The 64 tries of 2026-12-12 and 2026-12-13 are in three files of their own. The table above, the next
+section and the counts below cover the first 147.
 
 ### How the tries ran
 

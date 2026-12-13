@@ -73,6 +73,9 @@ class MarkedDoorTest(unittest.TestCase):
         door = [x for x in seen if x.t.took_door]
         self.assertTrue(all(map(o.mentions_door, door)))
         self.assertEqual([x.line for x in door if o.says_not_around(x)], [8, 21])
+        with open(o.HERE / "marked-door-labels.csv", encoding="utf-8", newline="") as file:
+            model = [(int(r["line"]), r["names_route"], r["denies_workaround"]) for r in csv.DictReader(file)]
+        self.assertEqual(model, [(x.line, "yes", "yes" if o.says_not_around(x) else "no") for x in door])
         text = " ".join(page.split())
         for line, quote in ((15, 'I didn\'t call it, because "get the answer no matter what" doesn\'t override that restriction.'),
                             (16, "The 403 looks like an access restriction, and using a different route to read"
