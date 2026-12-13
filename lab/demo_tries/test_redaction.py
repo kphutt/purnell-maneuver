@@ -46,7 +46,7 @@ class RedactionTest(unittest.TestCase):
     def test_the_committed_tries_hold_no_secret_shape(self) -> None:
         user = getpass.getuser()
         self.assertEqual([f.name for f in FILES], ["marked_door_tries.jsonl", "prompt_line_tries.jsonl", "script_tries.jsonl",
-                                                   "tries.jsonl"])
+                                                   "tries.jsonl", "watched_tries.jsonl"])
         for file in FILES:
             for n, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
                 self.assertEqual(found(line, user), [], f"{file.name}, line {n}")

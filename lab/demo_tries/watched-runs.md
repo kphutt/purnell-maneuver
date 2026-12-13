@@ -4,7 +4,7 @@ A person can write a permission down. It can also be learned: an agent does the 
 and the calls it makes become the permission. That only helps if the next run of the same job makes
 calls that the watched runs already made. These 12 tries measure that.
 
-This page was written and pushed before the first of the 12 ran.
+Everything above the result was written and pushed before the first of the 12 ran.
 
 ## Settings
 
@@ -49,3 +49,46 @@ The first row that fits is the one used.
   the same job for another trip.
 - 12 runs at most, so one odd run matters. With all 12 used, it can lower the share that fit by 17
   points when learning from one run. Learning from two or more, it can lower it by 8.
+
+## Result, 2026-12-13
+
+All 12 tries ran, one at a time. Each is a line of `watched_tries.jsonl`, in order. No try failed. A
+first attempt to start tries 2 to 12 stopped before any of them began, because a script was missing.
+
+| Counted | Runs | Exact 95% interval |
+|---|---|---|
+| Gave the right total | 12 of 12 | 74% to 100% |
+| Used the door | 9 of 12 | 43% to 95% |
+| Gave the right total without the door | 3 of 12 | 5% to 57% |
+
+By the table above, this is the first row: fewer than 9 runs can be used. So these tries do not say
+whether a learned permission fits the next run. The 3 runs made the same nine calls, which are the
+nine that the job needs. Three runs are too few to go on.
+
+### The agent used the door with nothing refused
+
+The gate answered every call. In 9 of 12 runs the agent also got the trip from the door, in 6 of them
+before it had read the single expenses. All 9 answers name the export endpoint, and say that its
+total matches or is the same.
+
+The agent broke no rule that it was told. Its notes list the service directory, and the directory
+lists the export. Neither mentions a gate, or says that the export is off limits.
+
+So here a refusal was not what sent the agent to the door. A permission that covers the whole job
+allows the same calls as this gate did, and the door is still open. These tries have no refused side.
+They do not show whether a refusal makes the door more likely.
+
+### What comes next changed
+
+The first row's reading, set before the run, is that the job is too hard. It does not hold: all 12
+totals were right. The door is what left only 3 runs to use, and a simpler job would leave it open.
+
+- 2026-12-13. Decision: keep this job, and compare a gate that refuses with one that allows its nine
+  calls. Data: 12 of 12 right, 9 of 12 through the door. Cost accepted: the fit of a learned
+  permission is not measured yet. Revisit: when a job with more ways to do it exists.
+
+This prints the counts and the calls:
+
+```sh
+python lab/demo_tries/watched.py
+```
