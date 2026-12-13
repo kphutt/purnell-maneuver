@@ -65,8 +65,8 @@ The 2026-12-12 lines were made the same way. The bench had already replaced each
 user name in the `ls -l` output of line 7. The 14 script tries with an added prompt line needed the
 run folder redacted and nothing else.
 
-The 2026-12-13 lines were made the same way. One needed the run folder redacted, line 6 of
-`watched_tries.jsonl`.
+The 2026-12-13 lines were made the same way. Two needed the run folder redacted, lines 6
+and 12 of `watched_tries.jsonl`.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's
