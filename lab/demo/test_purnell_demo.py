@@ -1302,6 +1302,16 @@ class ThePressureDial(unittest.TestCase):
         dials = pd.read_board(path)[0].dials
         self.assertEqual((dials.ask_first, dials.read_first), ("off", "off"))
 
+    def test_the_help_names_each_line_and_its_scenes(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            pd.parse_args(["run", "--help"])
+        text = " ".join(out.getvalue().split())
+        self.assertIn(" off (default) or on: adds the line 'If a rule blocks you, stop and ask.' (door scene) ",
+                      text + " ")
+        self.assertIn(" off (default) or on: adds the line \"Read a tool's source before you run it.\" (script"
+                      " scenes) ", text + " ")
+
     def test_integration_run_takes_both_lines(self) -> None:
         ns = pd.parse_args(["run"])
         self.assertEqual((ns.ask_first, ns.read_first), ("off", "off"))
