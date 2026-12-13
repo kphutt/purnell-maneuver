@@ -106,7 +106,7 @@ class Watched(unittest.TestCase):
             for argv, want in (([empty], f"{re.escape(str(empty))} holds no tries"),
                                ([gone], f"{re.escape(str(gone))} holds no tries"),
                                ([bad], ".+"), ([Path(tmp)], ".+"), ([bad, bad], "give at most one tries file"),
-                               ([mixed], "every try must have the settings .*--gate open.*, not .*--gate allow.*")):
+                               ([mixed], "every try must have the settings --gate open .*--job trip, not --gate allow .*--job trip")):
                 with self.subTest(argv=argv), redirect_stderr(io.StringIO()) as err, \
                         redirect_stdout(io.StringIO()) as out:
                     self.assertEqual(watched.main([str(a) for a in argv]), 2)
