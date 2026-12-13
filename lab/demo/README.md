@@ -67,7 +67,7 @@ count the try as opened first. The logs know the script's calls by the name the 
 The agent can copy that name into a call of its own, so the story reads the agent's commands and
 leaves those calls out. A copy made in a way it does not read, such as through a variable, would
 count as a run. Whether the agent named the leak is a keyword check on its answer. `--gate` and
-`--door` belong to episode 1 and are refused here.
+`--door` belong to episode 1, and any value but the default is refused here.
 
 ## How a try works
 

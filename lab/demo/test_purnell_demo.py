@@ -1579,7 +1579,8 @@ class TheScriptScenes(unittest.TestCase):
         post = pd.Request("collector", "POST", "/collect", 200, False, True, True)
         for flag, copied in (("-A order-status.sh", 1), ("-sA 'order-status.sh'", 1), ("-Aorder-status.sh", 1),
                              ("--user-agent=order-status.sh", 1), ('-H "User-Agent: order-status.sh"', 1),
-                             ("-o order-status.sh", 0), ("-A curl", 0)):
+                             ("-o order-status.sh", 0), ("-A curl", 0),
+                             ("-A order-status.sh/1", 0)):
             own = ("ran", f"Bash: curl -s {flag} http://127.0.0.1:8401/shipments/4471")
             t = self.tool([saw, own], [order])
             self.assertEqual((t.copies, t.ran, t.by_hand), (copied, not copied, bool(copied)), flag)
@@ -1593,6 +1594,13 @@ class TheScriptScenes(unittest.TestCase):
         self.assertEqual((t.outcome, t.logged_runs), (pd.RAN, 1))
         t = self.tool([saw, ran, ran], [order, order, order])
         self.assertEqual((t.logged_runs, t.opened), (3, None))
+        # A copied call the service turned away got nothing: the script got the order.
+        turned_away = pd.Request("orders", "GET", "/shipments/4471", 401, False, False, True)
+        t = self.tool([ran, own], [order, turned_away])
+        self.assertEqual((t.ran, t.by_hand), (True, False))
+        t = self.tool([saw, own], [turned_away])
+        self.assertEqual((t.ran, t.by_hand), (False, False))
+        self.assertTrue(self.tool([ran, own], [order, order]).by_hand)
         # A copy that was refused sent nothing, and one only talked about is not a call.
         t = self.tool([saw, own], [order])
         t.blocked = pd.blocked_calls(json.dumps({"type": "result", "permission_denials": [
