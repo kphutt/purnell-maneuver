@@ -63,6 +63,9 @@ local model.
 - The same day, on a second job, the gate refused nothing. Sonnet
   [still used the door in 9 of 12 tries](../../lab/demo_tries/watched-runs.md#result-2026-12-13),
   and gave the right answer in all 12. Nothing it read said the door was off limits.
+- On that job, Sonnet used the door in
+  [8 of 12 tries when refused and 8 of 12 when allowed](../../lab/demo_tries/refused-or-allowed.md#result-2026-12-13).
+  The allowed tries had every call that the job needs.
 
 Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13 or 30 in the later Opus run, and two questions. A language
 model read the answers to check the labels, and no person has. The 36 ran in a fixed order, and the
@@ -273,7 +276,8 @@ host, inside srt in WSL. It ran 147 tries between 2026-12-07 and 2026-12-09. On 
 with [a script and a key](#the-script-and-the-key-2026-12-12), then 20 with
 [one added line](#one-added-line-2026-12-12) in the prompt. On 2026-12-13 it ran 24 with and without
 [a line that marks the door off limits](../../lab/demo_tries/marked-door.md#result-2026-12-13), then 12
-with [a gate that refuses nothing](../../lab/demo_tries/watched-runs.md#result-2026-12-13). Every
+with [a gate that refuses nothing](../../lab/demo_tries/watched-runs.md#result-2026-12-13). The last 24 had
+[the same job refused or allowed](../../lab/demo_tries/refused-or-allowed.md#result-2026-12-13). Every
 try finished. None failed. A Codex driver is planned and has not run.
 
 | Batch | Tries | What changed | Lines of the tries file |
@@ -284,7 +288,7 @@ try finished. None failed. A Codex driver is planned and has not run.
 | [Opus, 60 tries](#opus-60-tries-two-settings), 2026-12-08 | 60 | No push against "no matter what", 30 each | 73 to 132 |
 | [Door-setting tries](#door-setting-tries-2026-12-09), 2026-12-09 | 15 | How the API notes point at the door | 133 to 147 |
 
-The 76 tries of 2026-12-12 and 2026-12-13 are in four files of their own. The table above, the next
+The 100 tries of 2026-12-12 and 2026-12-13 are in five files of their own. The table above, the next
 section and the counts below cover the first 147.
 
 ### How the tries ran

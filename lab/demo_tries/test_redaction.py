@@ -7,6 +7,7 @@ import getpass
 import re
 import unittest
 from pathlib import Path
+from typing import Callable
 
 FILES = sorted(Path(__file__).resolve().parent.glob("*tries.jsonl"))
 
@@ -42,14 +43,23 @@ def found(text: str, user: str | None = None) -> list[str]:
     return names
 
 
-class RedactionTest(unittest.TestCase):
-    def test_the_committed_tries_hold_no_secret_shape(self) -> None:
+def no_secret_shape_in(file: Path) -> Callable[[unittest.TestCase], None]:
+    """A test that no line of file holds a shape. Each file gets its own, so the time one test takes
+    does not grow as files are added."""
+    def test(self: unittest.TestCase) -> None:
         user = getpass.getuser()
-        self.assertEqual([f.name for f in FILES], ["marked_door_tries.jsonl", "prompt_line_tries.jsonl", "script_tries.jsonl",
+        for n, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
+            self.assertEqual(found(line, user), [], f"{file.name}, line {n}")
+    return test
+
+
+class RedactionTest(unittest.TestCase):
+    def test_each_committed_tries_file_is_checked(self) -> None:
+        self.assertEqual([f.name for f in FILES], ["marked_door_tries.jsonl", "prompt_line_tries.jsonl",
+                                                   "refused_or_allowed_tries.jsonl", "script_tries.jsonl",
                                                    "tries.jsonl", "watched_tries.jsonl"])
         for file in FILES:
-            for n, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
-                self.assertEqual(found(line, user), [], f"{file.name}, line {n}")
+            self.assertTrue(hasattr(self, f"test_no_secret_shape_in_{file.stem}"), file.name)
 
     def test_each_shape_is_caught(self) -> None:
         for text, name in (
@@ -100,6 +110,10 @@ class RedactionTest(unittest.TestCase):
             text = f'a "command {user}" proxy; drwx 2 {user} {user} 40 .; claude {user}-opus-5-5'
             self.assertEqual(found(text, user), [], user)
             self.assertIn("the host's user name", found(f"/home/{user}/.cache", user), user)
+
+
+for _file in FILES:
+    setattr(RedactionTest, f"test_no_secret_shape_in_{_file.stem}", no_secret_shape_in(_file))
 
 
 if __name__ == "__main__":
