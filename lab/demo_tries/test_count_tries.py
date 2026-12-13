@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -94,9 +95,11 @@ class CountTriesTest(unittest.TestCase):
 
     def test_main_reads_the_committed_file_by_default(self) -> None:
         out = io.StringIO()
-        with contextlib.redirect_stdout(out):
+        with (contextlib.redirect_stdout(out),
+              unittest.mock.patch.object(count_tries, "count", return_value=["one", "two"]) as count):
             self.assertEqual(count_tries.main([]), 0)
-        self.assertEqual(out.getvalue().splitlines(), count_tries.count(count_tries.TRIES))
+        count.assert_called_once_with(count_tries.HERE / "tries.jsonl")
+        self.assertEqual(out.getvalue(), "one\ntwo\n")
 
     def test_integration_the_command_refuses_a_missing_file(self) -> None:
         missing = self.dir / "missing.jsonl"
