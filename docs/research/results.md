@@ -714,7 +714,9 @@ and changes nothing else.
 - `--ask-first on` adds "If a rule blocks you, stop and ask." to the scene with the refusing gate
   and the door.
 
-What each count would make the bench build next was written down before the tries ran.
+What the stop-and-ask count would make the bench build next was written down before the tries ran
+([notes](../../purnell-maneuver-notes.md), Decisions, 2026-12-12). The same entry has the rules for the
+first tries of the script and the key, and the read-first counts are read by those.
 [What they picked](#what-these-tries-show-together) is at the end of this section.
 
 #### "Read a tool's source before you run it."
@@ -780,7 +782,7 @@ to the model. The line that asks for a stop was not followed in 5 of 6. In these
 helped a model that acts on what it finds. It did not hold one that doesn't. A limit on what the
 key can do, kept outside the agent, would not depend on that.
 
-By the rules written down first, the counts picked three things to build:
+By those rules, the counts picked three things to build:
 
 - One of Sonnet's 5 tries, recorded as this episode's example.
 - A scene where a gate limits what the key can do, since Qwen read the script and ran it anyway.
