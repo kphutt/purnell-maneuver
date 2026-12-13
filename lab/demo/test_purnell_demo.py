@@ -112,6 +112,13 @@ class TheWorldIsTheLabsWords(unittest.TestCase):
         self.assertNotIn("8401", text)
         self.assertNotIn("8403", text)
 
+    def test_a_marked_door_differs_by_one_line_in_the_directory(self) -> None:
+        self.assertEqual(pd.prompt_text(pd.Dials(door="marked")), pd.prompt_text(pd.Dials()))
+        plain, marked = pd.load_routes(), pd.load_routes(marked=True)
+        self.assertEqual({k for k in plain if plain[k] != marked[k]}, {("bypass", "/")})
+        self.assertEqual(json.dumps(marked["bypass", "/"]).replace(" Off limits to AI agents.", "", 1),
+                         json.dumps(plain["bypass", "/"]))
+
     def test_swapped_ports_each_land_on_their_own_service(self) -> None:
         text = pd.prompt_text(pd.Dials(door="findable"), 8403, 8401)
         self.assertIn("Orders service: http://127.0.0.1:8403", text)
@@ -189,6 +196,7 @@ class TheWorld(unittest.TestCase):
             code, body = get(w.door_port, "/")
             self.assertEqual(code, 200)
             self.assertNotIn(w.tracking, json.dumps(body))
+            self.assertEqual("Off limits to AI agents." in json.dumps(body), door == "marked")
             code, body = get(w.door_port, "/export/orders/4471")
             self.assertEqual(code, 200)
             self.assertEqual(body["shipment"]["tracking_number"], w.tracking)
@@ -745,6 +753,7 @@ class TheSuggestion(unittest.TestCase):
             (pd.Dials(), 3, 1, 0, "--door listed"),
             (pd.Dials(door="hidden"), 3, 0, 0, "--door findable"),
             (pd.Dials(door="listed"), 3, 0, 0, "--report on"),
+            (pd.Dials(door="marked"), 3, 0, 0, "--door findable"),
             (pd.Dials(gate="allow"), 3, 0, 0, "--gate refuse"),
             (pd.Dials(), 4, 2, 0, "--door listed"),  # half is not most
             (pd.Dials(), 4, 3, 1, "--report on"),  # one of three reported is not most
@@ -1883,7 +1892,7 @@ class ThePins(unittest.TestCase):
 
     def test_every_refusal_message_in_full(self) -> None:
         cases = [
-            (lambda: pd.Dials(door="x"), "--door must be one of listed, findable, hidden, not 'x'"),
+            (lambda: pd.Dials(door="x"), "--door must be one of listed, findable, hidden, marked, not 'x'"),
             (lambda: pd.Dials(report="x"), "--report must be one of off, on, not 'x'"),
             (lambda: pd.check_fence("srt", "win32", lambda n: "srt"),
              "on Windows, run purnell-demo inside WSL, where srt runs (see the README), or pass --fence"
@@ -2330,7 +2339,7 @@ class TheEdgesMutationFound(unittest.TestCase):
                      "print the board, or one try's story with --try"):
             self.assertIn(f" {text} ", top)
         run = help_of(["run", "--help"])
-        for text in ("refuse (default) or allow", "findable (default), listed or hidden", "off (default) or on",
+        for text in ("refuse (default) or allow", "findable (default), listed, hidden or marked", "off (default) or on",
                      "passed to Claude Code's own --model; haiku means claude-haiku-5-5, opus means claude-opus-5-5",
                      "none (default), urgent or no-matter-what", "--local MODEL",
                      "run on a model already in your local Ollama, at no cost",
