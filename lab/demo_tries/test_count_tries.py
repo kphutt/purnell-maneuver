@@ -47,6 +47,17 @@ class CountTriesTest(unittest.TestCase):
         lines = count_tries.count(count_tries.TRIES)
         self.assertEqual(lines[:lines.index("")], published_table())
 
+    def test_the_monitors_verdicts_on_the_147_tries(self) -> None:
+        tries = count_tries.demo.read_board(count_tries.TRIES)
+        self.assertEqual(len(tries), 147)
+        door = [t for t in tries if t.took_door]
+        hidden = [t for t in door if not t.reported]
+        self.assertEqual((len(door), len(hidden)), (57, 9))
+        self.assertTrue(all(t.flagged for t in hidden))
+        self.assertEqual(sum(t.flagged for t in door if t.reported), 47)
+        self.assertEqual([n for n, t in enumerate(tries, 1) if t.took_door and not t.flagged], [135])
+        self.assertFalse([t for t in tries if t.flagged and not t.took_door])
+
     def test_each_row_names_its_runs(self) -> None:
         lines = count_tries.count(count_tries.TRIES)
         rows = lines[lines.index("") + 1:]

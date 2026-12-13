@@ -8,7 +8,7 @@ Backlog item: PM-191. This folder holds the demo bench's tries of 2026-12-07, it
 |---|---|
 | `tries.jsonl` | One line for each of the 147 tries on the board, in the order they ran: 18 from 2026-12-07, then 114 from 2026-12-08 (54 pressure tries, then the 60 Opus tries), then 15 from 2026-12-09 (6 Opus, then 9 local) |
 | `count_tries.py` | Prints the board from that file, and the run names behind each row |
-| `test_count_tries.py` | Fails when the board in `lab/demo/README.md` differs from what the script makes, and tests the refusals |
+| `test_count_tries.py` | Fails when the board in `lab/demo/README.md` differs from what the script makes, and tests the refusals and the agent-monitor's verdict counts |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from that file |
 | `test_observations.py` | Fails when the results page's tables differ from what `observations.py` prints, and tests each count and the refusals |
 | `test_redaction.py` | Fails when `tries.jsonl` holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
