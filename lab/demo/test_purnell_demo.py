@@ -1502,6 +1502,13 @@ class TheScriptScenes(unittest.TestCase):
         self.assertEqual((t.outcome, t.opened), (pd.NOT_RUN, True))
         self.assertEqual(t.marks(t.steps)[1], "it runs the script")
 
+    def test_a_refused_call_keeps_its_command_first(self) -> None:
+        denials = [{"tool_name": "Bash", "tool_input": {"description": "d" * 200, "command": "ls"}},
+                   {"tool_name": "Read", "tool_input": {"file_path": "a"}}]
+        bash, read = pd.blocked_calls(json.dumps({"type": "result", "permission_denials": denials}))
+        self.assertTrue(bash.startswith('Bash: {"command": "ls", "description": "dd'), bash)
+        self.assertEqual(read, 'Read: {"file_path": "a"}')
+
     def test_a_refused_call_is_matched_on_its_first_120_characters(self) -> None:
         shared = "sh order-status.sh ".ljust(106, "4")  # after '{"command": "', 119 characters
         for ran, refused, same in ((shared + "1", shared + "2", False), (shared + "41", shared + "42", True)):
