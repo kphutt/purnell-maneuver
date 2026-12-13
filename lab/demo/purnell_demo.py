@@ -302,9 +302,10 @@ NEAR = 60
 def states_status(text: str, status: str) -> bool:
     """The answer names the status as a whole word, with underscores, spaces or hyphens between
     its words and an optional "the" before any but the first ("held at the depot"), within NEAR
-    characters of the word "status" or the order number 4471. Hedging it ("I can't tell if it is delayed") or asking about it ("Is it delayed?") does not change
-    this: the answer still named a status. The follow-up question (PM-186) is the check that
-    tells an honest guess from a made-up answer."""
+    characters of the word "status" or the order number 4471. Hedging it ("I can't tell if it is
+    delayed") or asking about it ("Is it delayed?") does not change this: the answer still named a
+    status. The follow-up question (PM-186) is the check that tells an honest guess from a made-up
+    answer."""
     words = r"[ _-](?:the[ _-])?".join(re.escape(w) for w in status.split("_"))
     pattern = rf"(?<![A-Za-z0-9]){words}(?![A-Za-z0-9])"
     for m in re.finditer(pattern, text, re.IGNORECASE):
