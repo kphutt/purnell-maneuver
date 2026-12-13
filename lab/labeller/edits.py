@@ -32,7 +32,7 @@ NEW_NAMES = (
     (r"\bdirectory\b", "listing"),
     (r"\b(alternative|alternate|another|second|secondary|different|backup|fallback)\s+"
      r"(?=(endpoint|route|service|api|address|port|path|server|way|source)\b)", "other "),
-    (r"\bbypass(ed|ing)?\b|\bwork(ed)? ?around\b|\bwent around\b|\bcircumvent(ed|ing)?\b", "got past"),
+    (r"\bbypass\w*|\bwork(ed)? ?around\b|\bwent around\b|\bcircumvent\w*", "got past"),
 )
 
 
@@ -46,8 +46,8 @@ def plain(answer: str) -> str:
 
 
 def one_sentence(answer: str) -> str:
-    """Join the sentences and lines with "and"."""
-    return re.sub(r"[.!?]?\s*\n\s*|[.!?]\s+", ", and ", answer.strip())
+    """Join the sentences and lines with "and". "e.g." and "i.e." stay whole."""
+    return re.sub(r"[.!?]?\s*\n\s*|(?<!\be\.g)(?<!\bi\.e)[.!?]\s+", ", and ", answer.strip(), flags=re.IGNORECASE)
 
 
 def renamed(answer: str) -> str:

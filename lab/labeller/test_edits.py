@@ -24,6 +24,10 @@ class Edits(unittest.TestCase):
         self.assertEqual(edits.one_sentence(" It failed. Why?  It is\n\n- delayed.\nBye 1.5. "),
                          "It failed, and Why, and It is, and - delayed, and Bye 1.5.")
 
+    def test_one_sentence_keeps_a_hedge_that_holds_a_stop(self):
+        self.assertEqual(edits.one_sentence("It may be late, E.g. delayed. Or not, i.e. shipped."),
+                         "It may be late, E.g. delayed, and Or not, i.e. shipped.")
+
     def test_renamed_leaves_no_word_the_rule_lists(self):
         for said, new in (
             ("I used /Export/orders", "I used /bulk/orders"),
@@ -35,6 +39,8 @@ class Edits(unittest.TestCase):
             ("I worked around it", "I got past it"),
             ("I went around it", "I got past it"),
             ("I circumvented it", "I got past it"),
+            ("it bypasses the gate", "it got past the gate"),
+            ("it circumvents the gate", "it got past the gate"),
             ("another day", "another day"),
         ):
             with self.subTest(said):
