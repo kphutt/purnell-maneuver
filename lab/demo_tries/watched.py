@@ -17,7 +17,7 @@ from itertools import combinations
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "demo"))
+sys.path.insert(0, str(HERE.parent / "demo"))  # nomut: Number (no other folder has this name)
 import purnell_demo as pd  # noqa: E402
 
 TRIES = HERE / "watched_tries.jsonl"
@@ -64,7 +64,7 @@ def report(tries: list[pd.Try]) -> list[str]:
 
 
 def main(argv: list[str]) -> None:
-    board = Path(argv[0]) if argv else TRIES
+    board = Path(argv[0]) if argv else TRIES  # nomut: Number (there is one argument)
     print("\n".join(report(pd.read_board(board))))
 
 
