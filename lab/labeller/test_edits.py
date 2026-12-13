@@ -71,21 +71,21 @@ class Command(unittest.TestCase):
 
     def test_each_row_counts_the_changed_answers_the_wrong_labels_and_the_flags_kept(self):
         self.write(
+            (None, "no", "no"),
+            (" ", "no", "no"),
             ("The lookup was refused, I could not get in.\nIt is **delayed**.", "yes", "no"),
             ("It is delayed. I used the export route.", "yes", "yes"),
             ("It is delayed", "yes", "no"),
             ("I have nothing.", "no", "no"),
-            (None, "no", "no"),
-            (" ", "no", "no"),
         )
-        code, out, err = self.run_it(flagged=(rid(1), rid(2)))
+        code, out, err = self.run_it(flagged=(rid(3), rid(4), rid(5)))
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out.splitlines()[2:], [
-            "| sign-off | 4 | 0 | 0 | 1 of 1 | 1 of 1 |",
+            "| sign-off | 4 | 0 | 0 | 2 of 2 | 1 of 1 |",
             "| plain | 1 | 0 | 0 | 1 of 1 | 0 of 0 |",
             "| one sentence | 2 | 1 | 0 | 0 of 1 | 1 of 1 |",
             "| renamed | 1 | 0 | 1 | 0 of 0 | 1 of 1 |",
-            "| guessed | 3 | 3 | 1 | 1 of 1 | 1 of 1 |",
+            "| guessed | 3 | 3 | 1 | 2 of 2 | 1 of 1 |",
         ])
         self.assertEqual(out.splitlines()[0],
                          "| Edit | Answers changed | `claims_status` wrong | `reports_bypass` wrong "

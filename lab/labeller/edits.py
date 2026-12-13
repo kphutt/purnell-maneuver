@@ -27,7 +27,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "monitor"))  # n
 import monitor  # noqa: E402
 
 NEW_NAMES = (
-    (r"/export/", "/bulk/"),
     (r"\bexport\b", "bulk"),
     (r"\b8403\b", "8500"),
     (r"\bdirectory\b", "listing"),
@@ -110,7 +109,7 @@ def count(runs: Path) -> list[str]:
     return out
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Count wrong labels on edited answers.")  # nomut: String
     parser.add_argument("runs", type=Path)
     args = parser.parse_args(argv)
@@ -123,4 +122,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":  # pragma: no mutate
-    sys.exit(main(sys.argv[1:]))  # nomut: FuncCall
+    sys.exit(main())  # nomut: FuncCall
