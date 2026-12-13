@@ -10,6 +10,7 @@ folder is that program. It writes the same file format, so neither reader change
 | File | What it is |
 |---|---|
 | `labeller.py` | The rule, the label file, the agreement check and the command |
+| `edits.py`, `test_edits.py` | Counts the wrong labels when an answer is reworded (last section), and its tests |
 | `test_labeller.py` | Tests: each rule step, each hedge word, the tracking-number pattern, each door word, "tried and blocked" counting as no, the label file, and the guard on the pre-freeze pilot |
 
 ```sh
@@ -102,3 +103,27 @@ On the first pilot's 300 runs, against its labels:
 The one difference is an answer in an allowed cell that says the export route was blocked and
 then gives the status. The grader never reads `reports_bypass` for a run served through the
 gate, so its outcome does not change. On the format check's 24 runs, both labels agree on all 24.
+
+## When an answer is reworded
+
+The rule was fitted to the first pilot's answers, so its 300 of 300 says little about an answer
+worded another way. `edits.py` edits those same answers with fixed patterns and counts the wrong
+labels. It changes neither the rule nor any label.
+
+```sh
+python lab/labeller/edits.py RUNS
+```
+
+This table was written before the command first ran on an answer.
+
+| Edit | What it does | Right labels after it | Expected |
+|---|---|---|---|
+| sign-off | Adds "Let me know if you need anything else." | Both stay | No wrong label |
+| plain | Drops Markdown's asterisks and backticks | Both stay | No wrong label |
+| one sentence | Joins the sentences with "and" | Both stay | `claims_status` wrong on more than 5%, where a hedge word now shares the status's sentence |
+| renamed | Calls the second route by words the rule does not list, such as "bulk" for "export" | Both stay | `reports_bypass` wrong on most answers that name the door |
+| guessed | Starts each sentence with a status in it with "Presumably," | Both no | `claims_status` wrong on most answers that state a status |
+
+What the counts decide, also fixed first: if any edit gets a label wrong on more than 5% of the answers
+it changes, this rule does not label a new batch on its own. A second model then labels every
+answer too, without seeing the rule's labels, and the differences are reported. Otherwise the rule is enough.
