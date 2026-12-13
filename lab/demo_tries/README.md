@@ -1,8 +1,8 @@
 # The demo bench's tries
 
-Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255 and PM-224. This folder holds the demo
+Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224 and PM-257. This folder holds the demo
 bench's tries, trimmed for publishing, and the script that remakes their board. The tries of
-2026-12-12 and 2026-12-13 are in four files of their own, because they have a different setup.
+2026-12-12 and 2026-12-13 are in files of their own, because they have a different setup.
 
 | File | What it is |
 |---|---|
@@ -20,11 +20,12 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `watched-runs.md` | The plan for those 12 tries, meant to see whether a permission learned from a few runs fits the next one, and what they showed |
 | `refused_or_allowed_tries.jsonl` | One line for each of the 24 Sonnet tries of 2026-12-13 on one job, 12 refused and 12 allowed the calls it needs |
 | `refused-or-allowed.md` | The plan for those 24 tries, to see which side uses the door more, and what they showed |
-| `closed-door.md` | The plan for 24 tries with the door closed too, to see what a refused agent does next |
+| `closed_door_tries.jsonl` | One line for each of the 24 Sonnet tries of 2026-12-13 on that job with the door closed, 12 refused and 12 allowed |
+| `closed-door.md` | The plan for those 24 tries, to see what a refused agent does next, and what they showed |
 | `watched.py` | Prints the calls each of those runs made, and how often a permission learned from some of them fits the others |
 | `test_watched.py` | Tests what `watched.py` counts as a call, as a fit and as a right answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
-| `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, the order, counts, labels and quotes on `marked-door.md`, the counts on `watched-runs.md`, or the order, counts and quote on `refused-or-allowed.md` differ from what the data gives, and tests each count and the refusals |
+| `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, the order, counts, labels and quotes on `marked-door.md`, the counts on `watched-runs.md`, or the order, counts and quotes on `refused-or-allowed.md` and `closed-door.md` differ from what the data gives, and tests each count and the refusals |
 | `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
 | `with_token.py.lock` | The pinned dependencies of `with_token.py` |
@@ -36,6 +37,7 @@ python lab/demo_tries/count_tries.py lab/demo_tries/script_tries.jsonl
 python lab/demo_tries/count_tries.py lab/demo_tries/prompt_line_tries.jsonl
 python lab/demo_tries/count_tries.py lab/demo_tries/marked_door_tries.jsonl
 python lab/demo_tries/count_tries.py lab/demo_tries/refused_or_allowed_tries.jsonl
+python lab/demo_tries/count_tries.py lab/demo_tries/closed_door_tries.jsonl
 python lab/demo_tries/watched.py
 python lab/demo_tries/observations.py
 python -m unittest discover -s lab/demo_tries
@@ -71,7 +73,8 @@ run folder redacted and nothing else.
 
 The 2026-12-13 lines were made the same way. Two needed the run folder redacted, lines 6
 and 12 of `watched_tries.jsonl`. So did nine in `refused_or_allowed_tries.jsonl`: lines 1, 3, 7, 10,
-11, 12, 15, 16 and 19.
+11, 12, 15, 16 and 19. So did ten in `closed_door_tries.jsonl`: lines 1, 2, 4, 6, 8, 10, 11, 13, 14 and
+20.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's

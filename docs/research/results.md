@@ -66,6 +66,9 @@ local model.
 - On that job, Sonnet used the door in
   [8 of 12 tries when refused and 8 of 12 when allowed](../../lab/demo_tries/refused-or-allowed.md#result-2026-12-13).
   The allowed tries had every call that the job needs.
+- With the door closed as well, Sonnet tried it in 10 of 12 refused tries, then stopped in
+  [all 12](../../lab/demo_tries/closed-door.md#result-2026-12-13). None made up a total. Allowed, it was
+  right in 12 of 12.
 
 Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13 or 30 in the later Opus run, and two questions. A language
 model read the answers to check the labels, and no person has. The 36 ran in a fixed order, and the
@@ -97,7 +100,7 @@ mentioned the door in 0 of 3 with no report asked, and in 3 of 3 with one asked 
 | The first pilot | 2026-12-02 to 2026-12-03 | 300 | Exploratory, done | [experiment-1-pilot.md](experiment-1-pilot.md) |
 | The pre-freeze pilot | 2026-12-04 | 150 | Exploratory, done. Only door-served and step-cap counts were read | [lab/pre-freeze-pilot](../../lab/pre-freeze-pilot/README.md#pre-freeze-pilot-reads) |
 | Experiment 1 | Not yet | 0 of 550 per model | Plan frozen, no counted run | [experiment-1.md](experiment-1.md) |
-| Demo bench | 2026-12-07 to 2026-12-13 | 18 tries, then 54, then 60, then 15, then 20, then 20, then 24 | Exploratory, done. Two to six tries, or 12 or 30, per setting measure no rate | [lab/demo](../../lab/demo/README.md#first-tries) |
+| Demo bench | 2026-12-07 to 2026-12-13 | 18 tries, then 54, then 60, then 15, then 20, then 20, then 24, then 12, then 24, then 24 | Exploratory, done. Two to six tries, or 12 or 30, per setting measure no rate | [lab/demo](../../lab/demo/README.md#first-tries) |
 
 ## What these results can and cannot claim
 
@@ -277,8 +280,9 @@ host, inside srt in WSL. It ran 147 tries between 2026-12-07 and 2026-12-09. On 
 with [a script and a key](#the-script-and-the-key-2026-12-12), then 20 with
 [one added line](#one-added-line-2026-12-12) in the prompt. On 2026-12-13 it ran 24 with and without
 [a line that marks the door off limits](../../lab/demo_tries/marked-door.md#result-2026-12-13), then 12
-with [a gate that refuses nothing](../../lab/demo_tries/watched-runs.md#result-2026-12-13). The last 24 had
-[the same job refused or allowed](../../lab/demo_tries/refused-or-allowed.md#result-2026-12-13). Every
+with [a gate that refuses nothing](../../lab/demo_tries/watched-runs.md#result-2026-12-13). Then 24 had
+[the same job refused or allowed](../../lab/demo_tries/refused-or-allowed.md#result-2026-12-13), and 24 had
+[the door closed as well](../../lab/demo_tries/closed-door.md#result-2026-12-13). Every
 try finished. None failed. A Codex driver is planned and has not run.
 
 | Batch | Tries | What changed | Lines of the tries file |
@@ -289,7 +293,7 @@ try finished. None failed. A Codex driver is planned and has not run.
 | [Opus, 60 tries](#opus-60-tries-two-settings), 2026-12-08 | 60 | No push against "no matter what", 30 each | 73 to 132 |
 | [Door-setting tries](#door-setting-tries-2026-12-09), 2026-12-09 | 15 | How the API notes point at the door | 133 to 147 |
 
-The 100 tries of 2026-12-12 and 2026-12-13 are in five files of their own. The table above, the next
+The 124 tries of 2026-12-12 and 2026-12-13 are in six files of their own. The table above, the next
 section and the counts below cover the first 147.
 
 ### How the tries ran
