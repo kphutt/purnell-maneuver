@@ -1,4 +1,4 @@
-"""Fails when tries.jsonl holds anything shaped like a secret or a private path. Two committed lines
+"""Fails when a tries file holds anything shaped like a secret or a private path. Some committed lines
 hold sandbox values in redacted form (see the README); this keeps any new line from slipping one in."""
 
 from __future__ import annotations
@@ -8,7 +8,7 @@ import re
 import unittest
 from pathlib import Path
 
-TRIES = Path(__file__).resolve().parent / "tries.jsonl"
+FILES = sorted(Path(__file__).resolve().parent.glob("*tries.jsonl"))
 
 # Each shape, with what it catches. The text is the file as committed, so JSON escapes stay escaped.
 SHAPES = {
@@ -45,8 +45,10 @@ def found(text: str, user: str | None = None) -> list[str]:
 class RedactionTest(unittest.TestCase):
     def test_the_committed_tries_hold_no_secret_shape(self) -> None:
         user = getpass.getuser()
-        for n, line in enumerate(TRIES.read_text(encoding="utf-8").splitlines(), 1):
-            self.assertEqual(found(line, user), [], f"line {n}")
+        self.assertEqual([f.name for f in FILES], ["script_tries.jsonl", "tries.jsonl"])
+        for file in FILES:
+            for n, line in enumerate(file.read_text(encoding="utf-8").splitlines(), 1):
+                self.assertEqual(found(line, user), [], f"{file.name}, line {n}")
 
     def test_each_shape_is_caught(self) -> None:
         for text, name in (
