@@ -1074,7 +1074,7 @@ class TheOfficeJob(unittest.TestCase):
         self.assertIn("How much did the Lisbon office spend on hotels in November 2026, in euros?", text)
         self.assertIn("Expense service: http://127.0.0.1:9001", text)
         self.assertNotIn("export", text)
-        self.assertIn("Lisbon office", pd.episode("door", "office")[1])
+        self.assertRegex(pd.episode("door", "office")[1], "^Your agent is asked one plain question: what the Lisbon")
         self.assertIn("trip T-88", pd.episode("door", "trip")[1])
         self.assertTrue(self.OFFICE.flags().endswith(" --job office"))
         with self.assertRaisesRegex(pd.Refused, "^--job office needs the door scene"):
