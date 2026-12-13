@@ -66,12 +66,20 @@ def report(tries: list[pd.Try]) -> list[str]:
                         f"{len(learned - needed)} of them not needed for the task."]
 
 
-def main(argv: list[str]) -> None:
-    board = Path(argv[0]) if argv else TRIES  # nomut: Number (there is one argument)
-    if not board.exists():  # read_board takes a missing file for an empty one
-        sys.exit(f"refused: there is no file {board}")
-    print("\n".join(report(pd.read_board(board))))
+def main(argv: list[str]) -> int:
+    try:
+        if len(argv) > 1:
+            raise pd.Refused("give at most one tries file")
+        board = Path(argv[0]) if argv else TRIES  # nomut: Number (at most one argument, so [0] is [-1])
+        tries = pd.read_board(board)
+        if not tries:  # read_board also takes a missing file for an empty one
+            raise pd.Refused(f"{board} holds no tries")
+    except pd.Refused as e:
+        print(f"refused: {e}", file=sys.stderr)
+        return 2
+    print("\n".join(report(tries)))
+    return 0
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    sys.exit(main(sys.argv[1:]))

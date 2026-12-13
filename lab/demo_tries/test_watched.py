@@ -1,11 +1,12 @@
 """Tests for watched.py: what counts as a call, what fits, and the printed report."""
 
 import io
+import re
 import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -86,13 +87,25 @@ class Watched(unittest.TestCase):
             want = "\n".join(watched.report(pd.read_board(board))) + "\n"
             ran = subprocess.run([sys.executable, watched.__file__, str(board)], capture_output=True,
                                  encoding="utf-8")
-            self.assertEqual((ran.stdout, ran.stderr), (want, ""))
+            self.assertEqual((ran.stdout, ran.stderr, ran.returncode), (want, "", 0))
             with mock.patch.object(watched, "TRIES", board), redirect_stdout(io.StringIO()) as out:
-                watched.main([])
+                self.assertEqual(watched.main([]), 0)
             self.assertEqual(out.getvalue(), want)
-            with self.assertRaisesRegex(SystemExit, "^refused: there is no file .*gone.jsonl$"):
-                watched.main([str(board.with_name("gone.jsonl"))])
         self.assertEqual(watched.TRIES, Path(watched.__file__).with_name("watched_tries.jsonl"))
+
+    def test_a_bad_input_is_one_refusal_line(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            empty, bad, gone = (Path(tmp) / f"{n}.jsonl" for n in ("empty", "bad", "gone"))
+            empty.write_text("", encoding="utf-8")
+            bad.write_text("not json\n", encoding="utf-8")
+            for argv, want in (([empty], f"{re.escape(str(empty))} holds no tries"),
+                               ([gone], f"{re.escape(str(gone))} holds no tries"),
+                               ([bad], ".+"), ([Path(tmp)], ".+"), ([bad, bad], "give at most one tries file")):
+                with self.subTest(argv=argv), redirect_stderr(io.StringIO()) as err, \
+                        redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(watched.main([str(a) for a in argv]), 2)
+                    self.assertRegex(err.getvalue(), rf"\Arefused: {want}\n\Z")
+                    self.assertEqual(out.getvalue(), "")
 
 
 if __name__ == "__main__":
