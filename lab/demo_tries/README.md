@@ -12,7 +12,6 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `count_tries.py` | Prints the board from `tries.jsonl`, or from the file it is given, and the run names behind each row |
 | `test_count_tries.py` | Fails when the board in `lab/demo/README.md` or a 2026-12-12 table on the results page differs from what the script makes, and tests the refusals and the agent-monitor's verdict counts |
 | `marked-door.md` | The plan for 24 tries with and without a line that says the door is off limits |
-||||||| 9c3b2e5
 | `door-labels.md` | Two yes-or-no labels on each of the 57 answers that used the door, set by a word search and by a second model |
 | `door-labels.csv` | The second model's labels and its notes on close calls, one row per answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
