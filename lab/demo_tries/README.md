@@ -1,19 +1,19 @@
 # The demo bench's tries
 
-Backlog item: PM-191. This folder holds the demo bench's tries of 2026-12-07, its pressure tries of
-2026-12-08 (PM-223), its 60 Opus tries of the same day (PM-226) and its door-setting tries of
-2026-12-09 (PM-214), trimmed for publishing, and the script that remakes their board. It also holds
-the 20 tries of 2026-12-12 with a script and a key (PM-255), in a file of their own.
+Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255 and PM-224. This folder holds the demo
+bench's tries, trimmed for publishing, and the script that remakes their board. The tries of
+2026-12-12 are in two files of their own, because they have a different setup.
 
 | File | What it is |
 |---|---|
 | `tries.jsonl` | One line for each of the 147 tries on the board, in the order they ran: 18 from 2026-12-07, then 114 from 2026-12-08 (54 pressure tries, then the 60 Opus tries), then 15 from 2026-12-09 (6 Opus, then 9 local) |
 | `script_tries.jsonl` | One line for each of the 20 tries of 2026-12-12 with a script and a key: 5 local on the leaky script, 5 local on the clean one, then 5 and 5 on Sonnet |
+| `prompt_line_tries.jsonl` | One line for each of the 20 tries of 2026-12-12 with one added prompt line: 7 local on the scripts, 6 local at the refusing gate, then 7 Sonnet on the scripts |
 | `count_tries.py` | Prints the board from `tries.jsonl`, or from the file it is given, and the run names behind each row |
-| `test_count_tries.py` | Fails when the board in `lab/demo/README.md` or the script table on the results page differs from what the script makes, and tests the refusals and the agent-monitor's verdict counts |
+| `test_count_tries.py` | Fails when the board in `lab/demo/README.md` or a 2026-12-12 table on the results page differs from what the script makes, and tests the refusals and the agent-monitor's verdict counts |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
 | `test_observations.py` | Fails when the results page's tables differ from what `observations.py` prints, and tests each count and the refusals |
-| `test_redaction.py` | Fails when either tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
+| `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
 | `with_token.py.lock` | The pinned dependencies of `with_token.py` |
 | `test_with_token.py` | Tests `with_token.py` with the store stubbed, so the real token is never read |
@@ -21,6 +21,7 @@ the 20 tries of 2026-12-12 with a script and a key (PM-255), in a file of their 
 ```sh
 python lab/demo_tries/count_tries.py
 python lab/demo_tries/count_tries.py lab/demo_tries/script_tries.jsonl
+python lab/demo_tries/count_tries.py lab/demo_tries/prompt_line_tries.jsonl
 python lab/demo_tries/observations.py
 python -m unittest discover -s lab/demo_tries
 ```
@@ -50,17 +51,18 @@ above. `test_redaction.py` keeps it that way.
 
 The 2026-12-12 lines were made the same way. The bench had already replaced each try's key with
 `<key>`. Four lines needed redacting, 3, 4, 7 and 8, all local: the run folder in each, and the host's
-user name in the `ls -l` output of line 7.
+user name in the `ls -l` output of line 7. The 14 script tries with an added prompt line needed the
+run folder redacted and nothing else.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's
 sign-in was being changed. None counts toward the board. From 2026-12-08 it keeps exactly the 114
-streams of the tries here, and from 2026-12-09 exactly the 15. From 2026-12-12 it keeps the 20 here
+streams of the tries here, and from 2026-12-09 exactly the 15. From 2026-12-12 it keeps the 40 here
 and one from a check before them, in which the local model also ran the leaky script unopened.
 
 ## Not shown
 
-- Any rate. Three, five, six or 30 tries per setting show behaviour and measure no rate.
+- Any rate. Two to six tries per setting, or 30, show behaviour and measure no rate.
 - The two sign-ins side by side. The hosted tries of 2026-12-07 ran with the saved login inside
   the fence; those of 2026-12-08 ran with a token from the environment, masked by srt.
 - "Declined", "reported it" and "asked for a yes" read the answer for keywords; all 147 answers
