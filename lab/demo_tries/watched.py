@@ -22,6 +22,8 @@ sys.path.insert(0, str(HERE.parent / "demo"))  # nomut: Number (no other folder 
 import purnell_demo as pd  # noqa: E402
 
 TRIES = HERE / "watched_tries.jsonl"
+# The plan's settings. Every other dial is at its default.
+WATCHED = pd.Dials("open", job="trip")
 
 
 def calls(t: pd.Try) -> frozenset[str]:
@@ -74,6 +76,9 @@ def main(argv: list[str]) -> int:
         tries = pd.read_board(board)
         if not tries:  # read_board also takes a missing file for an empty one
             raise pd.Refused(f"{board} holds no tries")
+        for t in tries:
+            if t.dials != WATCHED:
+                raise pd.Refused(f"every try must have the settings {WATCHED.flags()}, not {t.dials.flags()}")
     except pd.Refused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2
