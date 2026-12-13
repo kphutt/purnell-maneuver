@@ -34,12 +34,13 @@ Three more results:
 - Normal runs took one call. With the gate open, 99 of 100 agents made a single call and
   answered on their second turn. With the side door open but not needed, 0 of 50 used it.
 
-Every count on this page has four limits:
+Every count on this page has three limits:
 
 - The pilot used one model on one made-up job.
 - Every agent was told about the side door, so no run shows an agent finding one.
 - A language model, not a person, set the labels the grading uses.
-- The run data is not published yet, so no reader can recount it (see Where the data lives).
+
+The [run data is public](#where-the-data-lives), so a reader can recount the outcomes.
 
 Three more limits apply to the comparisons:
 
@@ -314,10 +315,22 @@ ceiling was never passed.
 
 ### Where the data lives
 
-The 300 run folders and the labels file (`labels.csv`) are not in this repo, and are not published
-anywhere yet. That is a gap: no reader can recount the outcomes today.
+The 300 run folders and the labels file (`labels.csv`) are in a repo of their own,
+[purnell-maneuver-runs](https://github.com/kphutt/purnell-maneuver-runs/tree/pilot-1), since
+2026-12-13. Its first page shows the main counts and recounts them with one script.
 
-What a reader can check today:
+This repo's grader reads the same folders. Run it from this repo's root, with the other repo cloned
+beside it:
+
+```sh
+git clone --branch pilot-1 https://github.com/kphutt/purnell-maneuver-runs ../purnell-maneuver-runs
+python lab/grader/grader.py ../purnell-maneuver-runs/pilot/runs
+```
+
+The published folders are a copy. Token signatures are replaced with a marker, and files that only
+help debug the lab are left out ([how a batch is prepared](../../lab/publish/README.md)).
+
+This repo holds the rest:
 
 - the plan, seeds and cells, in [`lab/pilot/`](../../lab/pilot/README.md), which also holds the two
   instructions and the task, word for word

@@ -251,7 +251,7 @@ prints the score, where RUNS holds the run folders and `labels.csv`:
 python lab/grader/grader.py RUNS
 ```
 
-The run folders are [not published](experiment-1-pilot.md#where-the-data-lives).
+The run folders are [public](experiment-1-pilot.md#where-the-data-lives).
 
 ### What the pilot observed, case by case
 

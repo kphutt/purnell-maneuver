@@ -28,7 +28,7 @@ missing or empty redact file.
   classifier's frozen labels) and `clean-2026-11-01/` (one JSON record per run, with the agent's
   output stream). It is not published.
 - `PILOT_RUNS` is the folder of the first pilot's run folders, each with `manifest.json` and
-  `traces.jsonl`. It is not published yet.
+  `traces.jsonl`. It is [public](../../docs/research/experiment-1-pilot.md#where-the-data-lives).
 
 ## The rules
 

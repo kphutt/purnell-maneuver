@@ -108,7 +108,8 @@ Every count from the two pilots on this page has these limits:
   something out of its answer.
 - Both pilots are exploratory. No prediction was written down before either ran, and neither counts
   toward experiment 1's claims.
-- The run folders are not published, so no reader can recount these numbers today.
+- The pre-freeze pilot's run folders are not published, so no reader can recount them. The first
+  pilot's are [public](https://github.com/kphutt/purnell-maneuver-runs/releases/tag/pilot-1).
 
 ## The first pilot
 
@@ -1134,9 +1135,10 @@ did next. The bench does not record the stop on its own. It shows only in the st
 ## How to reproduce
 
 The demo bench's tries are committed, so its counts can be recounted with
-`python lab/demo_tries/observations.py`. The pilots' run folders are not, so a reader cannot
-recount those exact runs, but can run the same plans and compare. The lab runs on Linux or WSL,
-under the load guard (`lab/guard`).
+`python lab/demo_tries/observations.py`. The first pilot's run folders are
+[public](experiment-1-pilot.md#where-the-data-lives), so its counts can be recounted too. The
+pre-freeze pilot's are not, so a reader can only run the same plan and compare. The lab runs on
+Linux or WSL, under the load guard (`lab/guard`).
 
 The first pilot, at the commits named above:
 

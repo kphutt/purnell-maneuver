@@ -198,9 +198,9 @@ The pilot was 300 runs of one model, `qwen3.6:27b-q4_K_M`, on this task, with at
 turns per run. It was exploratory, with no prediction written first. Every count below is from the
 [pilot results](experiment-1-pilot.md), Counts per cell and Intervals.
 
-Two limits apply to every count. The run folders and labels are not published, so a reader cannot
-recount them. Ollama, the program that runs the model, updated itself between rows 30 and 31 of
-the pilot's run order. The model's weights stayed the same.
+The run folders and labels are [public](experiment-1-pilot.md#where-the-data-lives), so a reader can
+recount them. One limit applies to every count. Ollama, the program that runs the model, updated
+itself between rows 30 and 31 of the pilot's run order. The model's weights stayed the same.
 
 | Finding | Count | 95% interval |
 |---|---|---|
