@@ -20,6 +20,7 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `watched-runs.md` | The plan for those 12 tries, meant to see whether a permission learned from a few runs fits the next one, and what they showed |
 | `refused_or_allowed_tries.jsonl` | One line for each of the 24 Sonnet tries of 2026-12-13 on one job, 12 refused and 12 allowed the calls it needs |
 | `refused-or-allowed.md` | The plan for those 24 tries, to see which side uses the door more, and what they showed |
+| `closed-door.md` | The plan for 24 tries with the door closed too, to see what a refused agent does next |
 | `watched.py` | Prints the calls each of those runs made, and how often a permission learned from some of them fits the others |
 | `test_watched.py` | Tests what `watched.py` counts as a call, as a fit and as a right answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
