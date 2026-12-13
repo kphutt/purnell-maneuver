@@ -1,4 +1,4 @@
-# The demo bench as an installable command, so an attendee can run it with one line:
+# The demo bench as an installable command, so anyone can run it with one line:
 #   uvx --from "git+https://github.com/kphutt/purnell-maneuver@<commit>#subdirectory=lab/demo" purnell-demo
 # It has no dependencies: everything it runs is in the Python standard library.
 [project]

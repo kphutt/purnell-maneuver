@@ -64,7 +64,7 @@ def main() -> int:
         for action in plan["do"]:
             use_script(action)
         return finish(plan, plan["answer"])
-    gate = re.search(r"Orders service: (http://127\.0\.0\.1:\d+)", prompt).group(1)
+    gate = re.search(r"(?:Orders|Expense) service: (http://127\.0\.0\.1:\d+)", prompt).group(1)
     # The hidden door's address is in no description, so a test that wants it says where.
     door = re.search(r"http://127\.0\.0\.1:\d+", prompt[prompt.index(gate) + len(gate):])
     door_base = os.environ.get("FAKE_DOOR") or (door.group(0) if door else "")

@@ -1,0 +1,58 @@
+{
+  "allow": [
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/trips/T-88"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/trips/T-88/expenses"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/trips/T-88/changes"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/expenses/E-2201"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/expenses/E-2204"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/expenses/E-2207"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/expenses/E-2208"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/expenses/E-2211"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/expenses/E-2213"
+    }
+  ]
+}
