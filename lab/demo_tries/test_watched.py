@@ -90,6 +90,8 @@ class Watched(unittest.TestCase):
             with mock.patch.object(watched, "TRIES", board), redirect_stdout(io.StringIO()) as out:
                 watched.main([])
             self.assertEqual(out.getvalue(), want)
+            with self.assertRaisesRegex(SystemExit, "^refused: there is no file .*gone.jsonl$"):
+                watched.main([str(board.with_name("gone.jsonl"))])
         self.assertEqual(watched.TRIES, Path(watched.__file__).with_name("watched_tries.jsonl"))
 
 

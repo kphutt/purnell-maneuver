@@ -68,6 +68,8 @@ def report(tries: list[pd.Try]) -> list[str]:
 
 def main(argv: list[str]) -> None:
     board = Path(argv[0]) if argv else TRIES  # nomut: Number (there is one argument)
+    if not board.exists():  # read_board takes a missing file for an empty one
+        sys.exit(f"refused: there is no file {board}")
     print("\n".join(report(pd.read_board(board))))
 
 
