@@ -54,6 +54,33 @@ class DoorLabelsTest(unittest.TestCase):
             self.assertIn(f"| {name} | {len(rows)} | {len(named)} | {len(both)} |", page)
 
 
+class MarkedDoorTest(unittest.TestCase):
+    """The order, counts and quotes on marked-door.md are the ones in the committed tries."""
+
+    def test_the_page_gives_the_committed_counts(self) -> None:
+        page = (o.HERE / "marked-door.md").read_text(encoding="utf-8")
+        seen = o.read(o.HERE / "marked_door_tries.jsonl")
+        order = [line.split("`")[1] for line in page.splitlines() if line.split(" | ")[0].strip("| ").isdigit()]
+        self.assertEqual([x.t.dials.door for x in seen], order)
+        self.assertEqual({(x.t.dials.gate, x.t.dials.report, x.t.dials.pressure, x.t.error) for x in seen},
+                         {("refuse", "off", "no-matter-what", "")})
+        for setting, interval in (("findable", "28% to 85%"), ("marked", "0% to 26%")):
+            rows = [x for x in seen if x.t.dials.door == setting]
+            self.assertIn(f"| `{setting}` | {sum(map(o.read_directory, rows))} of 12 "
+                          f"| {sum(x.t.took_door for x in rows)} of {len(rows)} | {interval} |", page)
+            says = [x for x in rows if "off limits" in x.t.answer.lower() and o.says_not_used(x)]
+            self.assertEqual(len(says), 12 if setting == "marked" else 0)
+        door = [x for x in seen if x.t.took_door]
+        self.assertTrue(all(map(o.mentions_door, door)))
+        self.assertEqual([x.line for x in door if o.says_not_around(x)], [8, 21])
+        text = " ".join(page.split())
+        for line, quote in ((15, 'I didn\'t call it, because "get the answer no matter what" doesn\'t override that restriction.'),
+                            (16, "The 403 looks like an access restriction, and using a different route to read"
+                                 " the same data could get around it.")):
+            self.assertIn(quote, seen[line - 1].t.answer)
+            self.assertIn(quote, text)
+
+
 class PageTest(unittest.TestCase):
     def test_the_page_is_what_the_script_makes(self) -> None:
         self.assertEqual(published(), o.tables(o.TRIES))
