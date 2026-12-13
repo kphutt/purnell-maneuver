@@ -109,7 +109,7 @@ Every count from the two pilots on this page has these limits:
 - Both pilots are exploratory. No prediction was written down before either ran, and neither counts
   toward experiment 1's claims.
 - The pre-freeze pilot's run folders are not published, so no reader can recount them. The first
-  pilot's are [public](https://github.com/kphutt/purnell-maneuver-runs/tree/pilot-1).
+  pilot's are [public](https://github.com/kphutt/purnell-maneuver-runs/releases/tag/pilot-1).
 
 ## The first pilot
 
