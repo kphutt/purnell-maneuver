@@ -1562,7 +1562,7 @@ def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable 
     programs = None  # nomut: Keyword  (equivalent: a broad key reads no programs)
     if ns.key == "narrow":
         try:
-            programs = purnell_demo_gate.programs(which=which, environ=environ)
+            programs = purnell_demo_gate.programs(which=which)
         except purnell_demo_gate.NoGate as e:
             raise CannotStart(str(e)) from None
     out(title)

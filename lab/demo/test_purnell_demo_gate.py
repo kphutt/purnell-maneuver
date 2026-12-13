@@ -80,6 +80,14 @@ def stand_ins(case: unittest.TestCase) -> tuple[list[str], list[str]]:
     return [sys.executable, str(folder / "principal.py")], [sys.executable, str(folder / "gate.py")]
 
 
+# What cargo prints: one object for each thing it built, and one for the build.
+CARGO_SAYS = "".join(json.dumps(part) + "\n" for part in (
+    {"reason": "compiler-artifact", "target": {"name": "principal"}, "executable": "/out/debug/principal"},
+    {"reason": "compiler-artifact", "target": {"name": "gate"}, "executable": None},
+    {"reason": "compiler-artifact", "target": {"name": "gate-service"}, "executable": "/out/debug/gate-service"},
+    {"reason": "build-finished", "success": True}))
+
+
 class Programs(unittest.TestCase):
     def setUp(self) -> None:
         self.clone = temp_dir(self)
@@ -88,21 +96,18 @@ class Programs(unittest.TestCase):
         self.cargo_toml.write_text("", encoding="utf-8")
         self.calls: list = []
 
-    def programs(self, code: int = 0, environ: dict = {}, **kw) -> tuple[list[str], list[str]]:
+    def programs(self, code: int = 0, **kw) -> tuple[list[str], list[str]]:
         def run(cmd, **kwargs):
             self.calls.append((cmd, kwargs))
-            return subprocess.CompletedProcess(cmd, code, "", "x" * 400 + "no such crate\n")
-        return pg.programs(**{"clone": self.clone, "which": lambda n: n, "run": run, "environ": environ,
+            return subprocess.CompletedProcess(cmd, code, CARGO_SAYS, "x" * 400 + "no such crate\n")
+        return pg.programs(**{"clone": self.clone, "which": lambda n: n, "run": run,
                               "random": self.clone, **kw})
 
     def test_it_builds_both_from_the_clone(self) -> None:
-        built = self.clone / "target" / "debug"
-        self.assertEqual(self.programs(), ([str(built / "principal")], [str(built / "gate-service")]))
-        self.assertEqual(self.calls, [(["cargo", "build", "--locked", "--quiet", "-p", "principal", "-p",
+        self.assertEqual(self.programs(), (["/out/debug/principal"], ["/out/debug/gate-service"]))
+        self.assertEqual(self.calls, [(["cargo", "build", "--locked", "--quiet",
+                                        "--message-format=json-render-diagnostics", "-p", "principal", "-p",
                                         "gate-service"], {"cwd": self.clone, "capture_output": True, "text": True})])
-        elsewhere = self.clone / "other"
-        self.assertEqual(self.programs(environ={"CARGO_TARGET_DIR": str(elsewhere)})[0],
-                         [str(elsewhere / "debug" / "principal")])
 
     def test_each_refusal_says_what_is_missing(self) -> None:
         for kw, want in (({"random": self.clone / "none"},
@@ -339,7 +344,7 @@ class ARun(unittest.TestCase):
 
     def test_a_gate_that_cannot_run_is_refused_before_a_try(self) -> None:
         def none(**kw):
-            self.assertEqual(sorted(kw), ["environ", "which"])
+            self.assertEqual(sorted(kw), ["which"])
             raise pg.NoGate("no cargo here")
         ns = pd.parse_args(["run", "--scene", "leaky-tool", "--key", "narrow", "--board", str(self.board),
                             "--fence", "agent"])

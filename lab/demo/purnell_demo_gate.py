@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import http.client
 import json
-import os
 import shutil
 import subprocess
 import tempfile
@@ -29,7 +28,7 @@ class NoGate(Exception):
 
 
 def programs(clone: Path = CLONE, which: Callable = shutil.which, run: Callable = subprocess.run,
-             environ: Mapping[str, str] = os.environ, random: Path = RANDOM) -> tuple[list[str], list[str]]:
+             random: Path = RANDOM) -> tuple[list[str], list[str]]:
     """The commands for the principal and the gate-service, built from this clone."""
     if not random.exists():
         raise NoGate("--key narrow runs this repo's gate, which needs Linux or WSL")
@@ -37,12 +36,15 @@ def programs(clone: Path = CLONE, which: Callable = shutil.which, run: Callable 
         raise NoGate("--key narrow builds this repo's gate, so run it from a clone of the repo")
     if which("cargo") is None:
         raise NoGate("cannot find cargo on PATH, and --key narrow builds this repo's gate with it")
-    done = run(["cargo", "build", "--locked", "--quiet", "-p", "principal", "-p", "gate-service"],
+    done = run(["cargo", "build", "--locked", "--quiet", "--message-format=json-render-diagnostics",
+                "-p", "principal", "-p", "gate-service"],
                cwd=clone, capture_output=True, text=True)
     if done.returncode != 0:
         raise NoGate("cargo could not build this repo's gate: " + done.stderr.strip()[-300:])
-    built = clone / environ.get("CARGO_TARGET_DIR", "target") / "debug"
-    return [str(built / "principal")], [str(built / "gate-service")]
+    # Cargo says where it put each program, so no setting of its output folder can leave an old one here.
+    parts = [json.loads(line) for line in done.stdout.splitlines()]
+    built = {part["target"]["name"]: part["executable"] for part in parts if part.get("executable")}
+    return [built["principal"]], [built["gate-service"]]
 
 
 class RealGate:
