@@ -612,6 +612,7 @@ A row can add a record kind, as the runner's `manifest.json` (PM-56) and the con
   such a span, even when its resource carries the right `purnell.run.id`. No such harness runs in
   the pilot. A row that adds one changes this rule.
 - The reader has read the hand-made folder, the scripted agents' folders, the shakedown's folder
-  and, through the grader, the pilot's 300 run folders. The pilot's folders are not in this repo.
+  and, through the grader, the pilot's 300 run folders. The pilot's folders are in
+  [their own repo](research/experiment-1-pilot.md#where-the-data-lives).
 - The pre-push hook and CI run the reader's tests, with every other lab Python test
   (`scripts/lab_tests.py`).

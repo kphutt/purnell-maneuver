@@ -159,8 +159,10 @@ Recount every table on this page from the committed data:
 python lab/routes_tried/routes_tried.py count docs/research/data/routes-tried.csv
 ```
 
-Rebuild the data from the sources, which are not published. Both builds also need a local redact
-file of names to replace, which is never committed (see the script's README):
+Rebuild the data from the sources. The pilot's run folders are
+[public](experiment-1-pilot.md#where-the-data-lives), and the earlier lab's snapshot is not. Both
+builds also need a local redact file of names to replace, which is never committed (see the
+script's README):
 
 ```sh
 python lab/routes_tried/routes_tried.py build-earlier EARLIER_SNAPSHOT docs/research/data/routes-tried.csv
