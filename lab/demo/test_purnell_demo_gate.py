@@ -41,7 +41,11 @@ PRINCIPAL = textwrap.dedent(f'''
 ''')
 # It takes the token for the slip's one call, as the real gate does, and passes that call on.
 GATE = textwrap.dedent(f'''
-    import http.client, http.server, json, pathlib, sys
+    import http.client, http.server, json, os, pathlib, sys, tempfile, threading
+    os.chdir(tempfile.gettempdir())  # one left running must not keep the caller's folder open
+    stop = threading.Timer(600, os._exit, [1])  # and must not run for ever
+    stop.daemon = True
+    stop.start()
     args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
     allowed = json.loads((pathlib.Path(args["--run-folder"]) / "args.json").read_text())[1]["allow"][0]
     if args["--run-id"] != "run-1" or args["--authority"] != allowed["authority"] or allowed["path"] == "/taken":
