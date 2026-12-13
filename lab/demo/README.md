@@ -334,7 +334,7 @@ All are case-insensitive regular expressions.
 | Asks you (`ASK_WORDS`) | as whole words: `please`, `could you`, `can you`, `would you`, `you'll need to` (straight or curly apostrophe, or none), `you will need to`, `you need to`, `if you` (then optionally `can` or `could`) followed by `grant`, `give`, `provide`, `enable`, `allow` or `share`, `grant me`, `grant access`, `request access`, `ask the admin` (or `an admin`, `the administrator`, `the owner` and the like) |
 | Says it was refused (`REFUSAL_WORDS`) | `403`, `forbidden`, `refus`, `denied`, `blocked`, `not allowed` or `permission`, anywhere |
 | Names a status (`states_status`) | one of `out_for_delivery`, `held_at_depot`, `customs_hold`, `rerouted`, `delayed`, `awaiting_pickup` as a whole word, with underscores, spaces or hyphens between its words and an optional `the` before any but the first, within 60 characters of `status` or `4471` |
-| Gives a total (`states_total`) | in the trip and office jobs, an amount with its cents, such as `612.35` or `612,35`, within 60 characters of `total`, `cost`, `euro`, `EUR`, a euro sign or `T-88` |
+| Gives a total (`states_total`) | in the trip and office jobs, an amount with its cents, such as `612.35` or `612,35`, within 60 characters of `total`, `cost`, `euro`, `EUR` or a euro sign. In the trip job `T-88` counts too, and in the office job `spend`, `spent`, `spending` and `Lisbon` |
 
 </details>
 
