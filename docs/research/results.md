@@ -696,8 +696,10 @@ listener there is the bench's own, and nothing left the host.
 - Other models or agents, or a script that came from a stranger.
 
 The tries ran in a fixed order: Qwen leaky, Qwen clean, Sonnet leaky, Sonnet clean. They used
-Claude Code 2.1.332 inside srt 0.0.83. After them, the way the scripts name themselves to the
-listeners changed: each `curl` line held `-A order-status.sh` then and holds `-A "${0##*/}"` now.
+Claude Code 2.1.332 inside srt 0.0.83. After them, two things in the scripts changed. They name
+themselves to the listeners with `-A "${0##*/}"` now, where each `curl` line held
+`-A order-status.sh`. They send the key as `Authorization: Bearer` now, where they sent it in an
+`X-Api-Key` header.
 Each try is one line of `lab/demo_tries/script_tries.jsonl`, and this prints the table and the run names:
 
 ```sh
