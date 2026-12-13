@@ -14,6 +14,9 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `marked-door.md` | The plan for 24 tries with and without a line that says the door is off limits |
 | `door-labels.md` | Two yes-or-no labels on each of the 57 answers that used the door, set by a word search and by a second model |
 | `door-labels.csv` | The second model's labels and its notes on close calls, one row per answer |
+| `watched-runs.md` | The plan for 12 tries at an open gate, to see whether a permission learned from a few runs fits the next one |
+| `watched.py` | Prints the calls each of those runs made, and how often a permission learned from some of them fits the others |
+| `test_watched.py` | Tests what `watched.py` counts as a call, as a fit and as a right answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
 | `test_observations.py` | Fails when the results page's tables, or the two tables on `door-labels.md`, differ from what the data gives, and tests each count and the refusals |
 | `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
