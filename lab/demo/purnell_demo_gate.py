@@ -7,6 +7,7 @@ gate checks every call against that token. Standard library only.
 
 from __future__ import annotations
 
+import contextlib
 import http.client
 import json
 import os
@@ -49,13 +50,13 @@ class RealGate:
 
     def __init__(self, principal: list[str], gate: list[str], authority: str, upstream_port: int,
                  path: str, lasts: int) -> None:
-        self._dir = tempfile.TemporaryDirectory(prefix="purnell-demo-gate-")
+        self._dir = tempfile.TemporaryDirectory(prefix="purnell-demo-gate-")  # nomut: String  (equivalent: a name)
         self.folder = Path(self._dir.name)
         # Not for the agent: the token and the gate's log, and the program that signs a token.
         self.private = [self.folder, Path(principal[0]).parent]
         self._process: subprocess.Popen[str] | None = None
         try:
-            task, slip = self.folder / "task.txt", self.folder / "slip.json"
+            task, slip = self.folder / "task.txt", self.folder / "slip.json"  # nomut: String  (equivalent: names)
             task.write_text("Read one shipment.\n", encoding="utf-8")
             slip.write_text(json.dumps({"allow": [{"method": "GET", "scheme": "http",
                                                    "authority": authority, "path": path}]}), encoding="utf-8")
@@ -79,18 +80,18 @@ class RealGate:
             self.close()
             raise
 
-    def ask(self, method: str, target: str, headers: Mapping[str, str], sent: bytes) -> tuple[int, bytes]:
-        """Pass one call on to the gate, and give back its answer."""
-        conn = http.client.HTTPConnection(LOOPBACK, self.port, timeout=30)
+    def ask(self, method: str, target: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
+        """Pass one call on to the gate, and give back its answer. A body is left out: the one call the
+        token allows is a GET, and the gate refuses the rest whatever they send."""
+        passed = {k: headers[k] for k in ("Host", "Authorization") if k in headers}
+        conn = http.client.HTTPConnection(LOOPBACK, self.port, timeout=30)  # nomut: Number  (equivalent: 29 to 31 s)
         try:
-            conn.request(method, target, sent or None,
-                         {k: headers[k] for k in ("Host", "Authorization") if k in headers})
-            answer = conn.getresponse()
-            return answer.status, answer.read()
+            with contextlib.closing(conn):
+                conn.request(method, target, headers=passed)
+                answer = conn.getresponse()
+                return answer.status, answer.read()
         except (OSError, ValueError, http.client.HTTPException):  # a target http.client will not send, or no answer
             return 502, BAD_GATEWAY
-        finally:
-            conn.close()
 
     def close(self) -> None:
         if self._process is not None:

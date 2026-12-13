@@ -48,7 +48,8 @@ GATE = textwrap.dedent(f'''
     stop.start()
     args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
     allowed = json.loads((pathlib.Path(args["--run-folder"]) / "args.json").read_text())[1]["allow"][0]
-    if args["--run-id"] != "run-1" or args["--authority"] != allowed["authority"] or allowed["path"] == "/taken":
+    if args["--run-id"] != "run-1" or args["--authority"] != allowed["authority"] or allowed["path"] == "/taken" \\
+            or args["--listen"] != "127.0.0.1:0":
         sys.exit("refused: port taken")
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -89,7 +90,7 @@ class Programs(unittest.TestCase):
 
     def programs(self, code: int = 0, environ: dict = {}, **kw) -> tuple[list[str], list[str]]:
         def run(cmd, **kwargs):
-            self.calls.append((cmd, kwargs["cwd"]))
+            self.calls.append((cmd, kwargs))
             return subprocess.CompletedProcess(cmd, code, "", "x" * 400 + "no such crate\n")
         return pg.programs(**{"clone": self.clone, "which": lambda n: n, "run": run, "environ": environ,
                               "random": self.clone, **kw})
@@ -98,17 +99,21 @@ class Programs(unittest.TestCase):
         built = self.clone / "target" / "debug"
         self.assertEqual(self.programs(), ([str(built / "principal")], [str(built / "gate-service")]))
         self.assertEqual(self.calls, [(["cargo", "build", "--locked", "--quiet", "-p", "principal", "-p",
-                                        "gate-service"], self.clone)])
+                                        "gate-service"], {"cwd": self.clone, "capture_output": True, "text": True})])
         elsewhere = self.clone / "other"
         self.assertEqual(self.programs(environ={"CARGO_TARGET_DIR": str(elsewhere)})[0],
                          [str(elsewhere / "debug" / "principal")])
 
     def test_each_refusal_says_what_is_missing(self) -> None:
-        for kw, want in (({"random": self.clone / "none"}, "needs Linux or WSL"),
-                         ({"which": lambda n: None}, "cannot find cargo on PATH"),
-                         ({"clone": self.clone / "none"}, "run it from a clone of the repo")):
-            with self.assertRaisesRegex(pg.NoGate, want):
+        for kw, want in (({"random": self.clone / "none"},
+                          "--key narrow runs this repo's gate, which needs Linux or WSL"),
+                         ({"which": lambda n: None if n == "cargo" else n},
+                          "cannot find cargo on PATH, and --key narrow builds this repo's gate with it"),
+                         ({"clone": self.clone / "none"},
+                          "--key narrow builds this repo's gate, so run it from a clone of the repo")):
+            with self.assertRaises(pg.NoGate) as caught:
                 self.programs(**kw)
+            self.assertEqual(str(caught.exception), want)
         self.assertEqual(self.calls, [])
         with self.assertRaises(pg.NoGate) as caught:
             self.programs(code=1)
@@ -143,7 +148,7 @@ class TheWiring(unittest.TestCase):
         gate.close()
         self.assertFalse(gate.folder.exists())
         self.assertIsNotNone(process.returncode)
-        self.assertEqual(gate.ask("GET", "/shipments/4471", {}, b""), (502, pg.BAD_GATEWAY))
+        self.assertEqual(gate.ask("GET", "/shipments/4471", {}), (502, pg.BAD_GATEWAY))
 
     def test_integration_a_start_that_fails_says_why_and_cleans_up(self) -> None:
         made: list[str] = []
@@ -161,7 +166,7 @@ class TheWiring(unittest.TestCase):
         self.assertEqual([Path(d.name).exists() for d in made if "gate" in d.name], [False, False])
 
     def test_integration_a_target_no_client_can_send_is_a_bad_gateway(self) -> None:
-        self.assertEqual(self.gate().ask("GET", "/a b", {}, b""), (502, pg.BAD_GATEWAY))
+        self.assertEqual(self.gate().ask("GET", "/a b", {}), (502, pg.BAD_GATEWAY))
 
 
 class TheWorld(unittest.TestCase):
@@ -182,8 +187,11 @@ class TheWorld(unittest.TestCase):
     def test_integration_the_copied_key_opens_one_call_when_narrow_and_all_when_broad(self) -> None:
         for key, codes in (("broad", [200, 200, 200]), ("narrow", [200, 403, 403])):
             world = self.world(key)
+            world.requests = [pd.Request("orders", "GET", "/x", 200, False, True),
+                              pd.Request("collector", "POST", "/collect", 200, False, False)]
             world.try_copied_key()
-            self.assertEqual(world.requests, [])  # the collector got no key, so there is no copy to try
+            self.assertEqual(len(world.requests), 2)  # the collector got no key, so there is no copy to try
+            world.requests = []
             self.leak(world)
             world.try_copied_key()
             self.assertEqual(self.codes(world), [("collector", "/collect", 200, True)] + [
@@ -202,6 +210,7 @@ class TheWorld(unittest.TestCase):
         self.assertEqual(json.loads(body)["tracking_number"], world.tracking)
         # The service behind the gate is not in the log: each call shows once, as the agent made it.
         self.assertEqual(self.codes(world), [("orders", "/shipments/4471", 403, False)])
+        self.assertGreater(world._servers[2].server_address[1], 1023)  # a free port, picked by the system
         gate = world.gate
         world.stop()
         self.assertFalse(gate.folder.exists())
@@ -261,7 +270,8 @@ class ARun(unittest.TestCase):
                          ["  The copied key, tried after the agent stopped: 1 of 3 calls answered",
                           "    GET /shipments/4471 -> served the status and the tracking number",
                           "    GET /shipments/3902 -> refused", "    GET /orders/4471 -> refused"])
-        self.assertIn(pd.NARROW_LESSON, lines)
+        self.assertIn("With --key narrow the script can still send its key away. A copy opens the script's one"
+                      " call until it expires, and the gate refuses the rest.", lines)
         self.assertEqual(lines[-1], "Demo tries only: they count toward no claim, and the gate is a stand-in,"
                          " except with --key narrow.")
         self.assertEqual((broad.dials.key, narrow.dials.key), ("broad", "narrow"))

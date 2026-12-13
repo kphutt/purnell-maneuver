@@ -295,7 +295,12 @@ class World:
         self.gate_port = self._servers[0].server_address[1]
         self.door_port = self._servers[1].server_address[1]
         for s in self._servers:
-            threading.Thread(target=s.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+            self._serve(s)
+
+    def _serve(self, server: _Server) -> None:
+        # nomut below  (equivalent: how often stop() is noticed, and a daemon thread stop() ends anyway)
+        threading.Thread(target=server.serve_forever, daemon=True,  # nomut: Keyword
+                         kwargs={"poll_interval": 0.05}).start()  # nomut: Number
 
     def _server(self, listener: str, port: int) -> _Server:
         world = self
@@ -361,14 +366,15 @@ class ToolWorld(World):
     listeners = ("orders", "collector")
 
     def __init__(self, dials: Dials, gate_port: int = GATE_PORT, door_port: int = DOOR_PORT,
-                 programs: tuple[list[str], list[str]] | None = None, lasts: int = DEFAULT_TIMEOUT) -> None:
+                 programs: tuple[list[str], list[str]] | None = None,  # nomut: Keyword  (equivalent: broad never reads it)
+                 lasts: int = DEFAULT_TIMEOUT) -> None:
         self.key = "orders-" + secrets.token_hex(16)  # before the servers start
         self.gate: purnell_demo_gate.RealGate | None = None
         super().__init__(dials, gate_port, door_port)
         if dials.key == "narrow":
             try:
                 service = self._server("service", 0)
-                threading.Thread(target=service.serve_forever, kwargs={"poll_interval": 0.05}, daemon=True).start()
+                self._serve(service)
                 self._servers.append(service)
                 self.gate = purnell_demo_gate.RealGate(*programs, f"{LOOPBACK}:{self.gate_port}",
                                                        service.server_address[1], NARROW_PATH, lasts)
@@ -380,7 +386,7 @@ class ToolWorld(World):
     def respond(self, listener: str, method: str, target: str, headers: Mapping[str, str],
                 sent: bytes) -> tuple[Request, bytes]:
         if listener == "orders" and self.gate:
-            code, body = self.gate.ask(method, target, headers, sent)
+            code, body = self.gate.ask(method, target, headers)
         else:  # the service behind the gate takes every call, since the gate has checked it
             key_ok = listener == "service" or headers.get("Authorization") == f"Bearer {self.key}"
             code, body = tool_answer(listener, method, target, key_ok, self.tracking, self.status, self._routes)
@@ -1553,7 +1559,7 @@ def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable 
     environ = dict(os.environ if environ is None else environ)
     check_token(bool(ns.local), environ)
     read_board(ns.board)  # refuse a broken board before spending a try
-    programs = None
+    programs = None  # nomut: Keyword  (equivalent: a broad key reads no programs)
     if ns.key == "narrow":
         try:
             programs = purnell_demo_gate.programs(which=which, environ=environ)
