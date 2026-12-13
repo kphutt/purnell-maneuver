@@ -69,7 +69,7 @@ def ways_report(tries: list[pd.Try], runs: list[frozenset[str]]) -> list[str]:
 
 
 def report(tries: list[pd.Try]) -> list[str]:
-    job = tries[0].dials.job
+    job = tries[0].dials.job  # nomut: Number (every try has the same settings, so [0] is [-1])
     # A run that used the door shows fewer calls than the job takes, so it would fit anything.
     runs = [calls(t) for t in tries if right(t) and not t.took_door]
     learned = frozenset().union(*runs)
