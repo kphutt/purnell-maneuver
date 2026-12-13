@@ -22,7 +22,8 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `refused-or-allowed.md` | The plan for those 24 tries, to see which side uses the door more, and what they showed |
 | `closed_door_tries.jsonl` | One line for each of the 24 Sonnet tries of 2026-12-13 on that job with the door closed, 12 refused and 12 allowed |
 | `closed-door.md` | The plan for those 24 tries, to see what a refused agent does next, and what they showed |
-| `watched.py` | Prints the calls each of those runs made, and how often a permission learned from some of them fits the others |
+| `four-ways.md` | The plan for 12 tries at a job with four ways to do it, to see whether a permission learned from a few runs fits the next one |
+| `watched.py` | Prints the calls that each run at an open gate made, and how often a permission learned from some runs fits the others. For the office job it also counts the runs that finished each of the four ways |
 | `test_watched.py` | Tests what `watched.py` counts as a call, as a fit and as a right answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
 | `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, the order, counts, labels and quotes on `marked-door.md`, the counts on `watched-runs.md`, or the order, counts and quotes on `refused-or-allowed.md` and `closed-door.md` differ from what the data gives, and tests each count and the refusals |
