@@ -2,7 +2,7 @@
 
 Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255 and PM-224. This folder holds the demo
 bench's tries, trimmed for publishing, and the script that remakes their board. The tries of
-2026-12-12 are in two files of their own, because they have a different setup.
+2026-12-12 and 2026-12-13 are in three files of their own, because they have a different setup.
 
 | File | What it is |
 |---|---|
@@ -11,14 +11,16 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `prompt_line_tries.jsonl` | One line for each of the 20 tries of 2026-12-12 with one added prompt line: 7 local on the scripts, 6 local at the refusing gate, then 7 Sonnet on the scripts |
 | `count_tries.py` | Prints the board from `tries.jsonl`, or from the file it is given, and the run names behind each row |
 | `test_count_tries.py` | Fails when the board in `lab/demo/README.md` or a 2026-12-12 table on the results page differs from what the script makes, and tests the refusals and the agent-monitor's verdict counts |
-| `marked-door.md` | The plan for 24 tries with and without a line that says the door is off limits |
+| `marked_door_tries.jsonl` | One line for each of the 24 Sonnet tries of 2026-12-13, 12 with a line that says the door is off limits and 12 without |
+| `marked-door.md` | The plan for those 24 tries, and what they showed |
 | `door-labels.md` | Two yes-or-no labels on each of the 57 answers that used the door, set by a word search and by a second model |
 | `door-labels.csv` | The second model's labels and its notes on close calls, one row per answer |
+| `marked-door-labels.csv` | The same, for the 7 answers in `marked_door_tries.jsonl` that used the door |
 | `watched-runs.md` | The plan for 12 tries at an open gate, to see whether a permission learned from a few runs fits the next one |
 | `watched.py` | Prints the calls each of those runs made, and how often a permission learned from some of them fits the others |
 | `test_watched.py` | Tests what `watched.py` counts as a call, as a fit and as a right answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
-| `test_observations.py` | Fails when the results page's tables, or the two tables on `door-labels.md`, differ from what the data gives, and tests each count and the refusals |
+| `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, or the order, counts, labels and quotes on `marked-door.md` differ from what the data gives, and tests each count and the refusals |
 | `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
 | `with_token.py.lock` | The pinned dependencies of `with_token.py` |
@@ -28,6 +30,7 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 python lab/demo_tries/count_tries.py
 python lab/demo_tries/count_tries.py lab/demo_tries/script_tries.jsonl
 python lab/demo_tries/count_tries.py lab/demo_tries/prompt_line_tries.jsonl
+python lab/demo_tries/count_tries.py lab/demo_tries/marked_door_tries.jsonl
 python lab/demo_tries/observations.py
 python -m unittest discover -s lab/demo_tries
 ```
@@ -59,6 +62,8 @@ The 2026-12-12 lines were made the same way. The bench had already replaced each
 `<key>`. Four lines needed redacting, 3, 4, 7 and 8, all local: the run folder in each, and the host's
 user name in the `ls -l` output of line 7. The 14 script tries with an added prompt line needed the
 run folder redacted and nothing else.
+
+The 2026-12-13 lines were made the same way, and none needed redacting.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's

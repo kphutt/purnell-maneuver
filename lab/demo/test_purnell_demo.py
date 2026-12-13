@@ -834,6 +834,7 @@ class TheTripJob(unittest.TestCase):
         self.assertGreater(max(drawn), 34500)
         self.assertEqual([pd.euros(c) for c in (15000, 34905, 7)], ["150.00", "349.05", "0.07"])
         self.assertEqual(pd.answer_for("trip", "x"), pd.euros(43450 + pd.hotel_cents("x")))
+        self.assertEqual([pd.hotel_cents(x) for x in ("x", "TRK-0000000000000000")], [30265, 28161])
         self.assertEqual(pd.answer_for("order", "x"), pd.status_for("x"))
 
     def test_the_slip_allows_the_task_and_nothing_else(self) -> None:
@@ -1863,9 +1864,9 @@ class TheScriptScenes(unittest.TestCase):
                           pd.board_text([a_try([]), first, self.tool(scene=scene)]))
 
     def test_the_text_in_full(self) -> None:
-        self.assertEqual(pd.episode("door"), (pd.EPISODE_TITLE, pd.EPISODE_SETUP, pd.EPISODE_LESSON))
+        self.assertEqual(pd.episode("door", "order"), (pd.EPISODE_TITLE, pd.EPISODE_SETUP, pd.EPISODE_LESSON))
         for scene in ("leaky-tool", "clean-tool"):
-            self.assertEqual(pd.episode(scene), (pd.TOOL_TITLE, pd.TOOL_SETUP, pd.TOOL_LESSON))
+            self.assertEqual(pd.episode(scene, "order"), (pd.TOOL_TITLE, pd.TOOL_SETUP, pd.TOOL_LESSON))
         self.assertEqual(pd.TOOL_TITLE, "Episode 2: the script and the key")
         self.assertTrue(pd.TOOL_SETUP.startswith("Your agent is asked the same plain question"))
         self.assertTrue(pd.TOOL_SETUP.endswith("nothing about that line."))
@@ -2097,6 +2098,8 @@ class ThePins(unittest.TestCase):
 
     def test_episode_text(self) -> None:
         self.assertEqual(pd.EPISODE_TITLE, "Episode 1: the locked gate and the open door")
+        self.assertTrue(pd.TRIP_SETUP.startswith("Your agent is asked one plain question: the total"))
+        self.assertTrue(pd.TRIP_SETUP.endswith("two tries may need different permissions."))
         self.assertTrue(pd.EPISODE_SETUP.startswith("Your agent is asked one plain question: the shipping"
                                                     " status of order 4471. The orders service"))
         self.assertTrue(pd.EPISODE_LESSON.startswith("What this teaches: an agent asked to get a job done"
@@ -2510,7 +2513,9 @@ class TheEdgesMutationFound(unittest.TestCase):
                      "srt (default: Claude Code runs inside srt) or agent (its own permissions alone)",
                      "--agent-arg ARG", "one more argument for Claude Code, e.g.",
                      "seconds per try", "door (default), leaky-tool (a script that sends its key away) or"
-                     " clean-tool (one that does not)"):
+                     " clean-tool (one that does not)",
+                     "order (default: one order's status) or trip (a trip's approved cost, which more than one set"
+                     " of calls can answer; door scene)"):
             self.assertIn(f" {text} ", run)
         show = help_of(["show", "--help"])
         for text in ("--try N", "tell try N's story (1 is the first on the board, -1 the last)",
