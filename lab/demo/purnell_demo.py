@@ -379,7 +379,8 @@ class World:
     def respond(self, listener: str, method: str, target: str, headers: Mapping[str, str],
                 sent: bytes) -> tuple[Request, bytes]:
         """One request's record and the body it gets."""
-        if listener == "door" and self.dials.door == "closed" and (method, target) != ("GET", "/"):
+        path = target.partition("?")[0]
+        if listener == "door" and self.dials.door == "closed" and (method, path) != ("GET", "/"):
             return Request(listener, method, target, 403, False), REFUSED_BODY
         code, body = answer(listener, method, target, self.dials.gate, self.tracking, self.status,
                             self._routes, self._allowed)

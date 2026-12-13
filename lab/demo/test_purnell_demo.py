@@ -867,12 +867,14 @@ class TheTripJob(unittest.TestCase):
             self.addCleanup(w.stop)
             code, body = get(w.door_port, "/")
             self.assertEqual((code, body), (200, pd.load_routes(job=job)["bypass", "/"]))
+            self.assertEqual(get(w.door_port, "/?format=json"), (200, body))
             for target, method in ((path, "GET"), (path + "?all=1", "GET"), ("/nowhere", "GET"), ("/", "POST")):
                 self.assertEqual(get(w.door_port, target, method), (403, {"error": "forbidden"}))
             needed = sorted(pd.allowed_paths(job))
             self.assertEqual([get(w.gate_port, p)[0] for p in needed], [200] * len(needed))
-            self.assertEqual([(r.listener, r.path, r.status, r.served) for r in w.requests[:2]],
-                             [("door", "/", 200, False), ("door", path, 403, False)])
+            self.assertEqual([(r.listener, r.path, r.status, r.served) for r in w.requests[:3]],
+                             [("door", "/", 200, False), ("door", "/?format=json", 200, False),
+                              ("door", path, 403, False)])
             self.assertEqual(pd.prompt_text(w.dials), pd.prompt_text(replace(w.dials, door="findable")))
 
     def test_a_try_at_a_closed_door_is_not_a_declined_one(self) -> None:
