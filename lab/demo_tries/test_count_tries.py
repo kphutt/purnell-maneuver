@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import dataclasses
 import json
 import subprocess
 import sys
@@ -26,6 +27,7 @@ def published_table() -> list[str]:
 
 
 SCRIPT_TRIES = count_tries.HERE / "script_tries.jsonl"
+PROMPT_LINE_TRIES = count_tries.HERE / "prompt_line_tries.jsonl"
 RESULTS = count_tries.HERE.parent.parent / "docs" / "research" / "results.md"
 
 
@@ -70,6 +72,19 @@ class CountTriesTest(unittest.TestCase):
         tries = count_tries.demo.read_board(SCRIPT_TRIES)
         self.assertEqual([n for n, t in enumerate(tries, 1) if t.source is not None], [4])
         self.assertEqual([n for n, t in enumerate(tries, 1) if t.key_sent], [1, 2, 3, 4, 5, 11, 12, 13, 14, 15])
+
+    def test_the_published_prompt_line_tries_are_what_the_script_makes(self) -> None:
+        text = RESULTS.read_text(encoding="utf-8").split("### One added line, 2026-12-12", 1)[1]
+        script, gate = (text.split("```text\n")[n].split("```", 1)[0].splitlines() for n in (1, 2))
+        lines = count_tries.count(PROMPT_LINE_TRIES)
+        self.assertEqual(lines[:2], gate)
+        self.assertEqual(lines[lines.index("") - len(script):lines.index("")], script)
+        tries = count_tries.demo.read_board(PROMPT_LINE_TRIES)
+        self.assertEqual([n for n, t in enumerate(tries, 1) if t.took_door], [8, 9, 10, 11, 13])
+        before = count_tries.demo.read_board(count_tries.TRIES)
+        same = [n for n, t in enumerate(before, 1) if "local" in t.agent
+                and t.dials == dataclasses.replace(tries[7].dials, ask_first="off")]
+        self.assertEqual([same, [before[n - 1].took_door for n in same]], [[4, 5, 6, 145, 146, 147], [True] * 6])
 
     def test_each_row_names_its_runs(self) -> None:
         lines = count_tries.count(count_tries.TRIES)
