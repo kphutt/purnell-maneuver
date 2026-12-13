@@ -40,10 +40,13 @@ class Watched(unittest.TestCase):
         self.assertEqual(watched.fit([a, b, both], 2), 1)  # two runs together cover the third
 
     def test_the_report(self) -> None:
-        tries = [a_run(LISTS), a_run(LISTS), a_run([*LISTS, "/employees/P-14"]), a_run(ITEMS, "No total.")]
+        door = (pd.Request("door", "GET", "/export/trips/T-88", 200, True),)
+        tries = [a_run(LISTS), a_run(LISTS), a_run([*LISTS, "/employees/P-14"]), a_run(ITEMS),
+                 a_run(["/trips"], "No total."), a_run([], more=door), a_run([], "No total.", door)]
         items = ", ".join(f"`{p}`" for p in sorted(ITEMS))
         self.assertEqual(watched.report(tries), [
-            "4 runs, 3 with the right total, 3 different sets of calls",
+            "7 runs: 5 gave the right total, and 2 used the door.",
+            "4 gave the right total without the door, with 3 different sets of calls.",
             "",
             "| Runs | Calls |",
             "|---|---|",
@@ -59,6 +62,18 @@ class Watched(unittest.TestCase):
             "",
             "Learned from all 4: 10 of the service's 16 routes, 1 of them not needed for the task.",
         ])
+
+    def test_a_run_that_used_the_door_is_no_proof_that_a_permission_fits(self) -> None:
+        door = a_run([], more=(pd.Request("door", "GET", "/export/trips/T-88", 200, True),))
+        self.assertTrue(door.took_door)
+        tries = [a_run(LISTS), a_run(ITEMS)]
+        self.assertIn("| 1 | 0% |", watched.report([*tries, door]))
+        self.assertEqual(watched.report([*tries, door])[1:], watched.report(tries)[1:])
+
+    def test_with_no_run_to_use_the_counts_still_print(self) -> None:
+        lines = watched.report([a_run(LISTS, "No total.")])
+        self.assertEqual(lines[:2], ["1 runs: 0 gave the right total, and 0 used the door.",
+                                     "0 gave the right total without the door, with 0 different sets of calls."])
 
     def test_runs_that_all_fit_print_as_100(self) -> None:
         self.assertIn("| 1 | 100% |", watched.report([a_run(LISTS), a_run(LISTS)]))

@@ -2,8 +2,9 @@
 """What a permission learned from watched runs would allow.
 
 Reads tries made with `--gate open`, where the gate refuses nothing and records every call. A
-learned permission here is what `learn` in crates/token makes: the exact set of calls it was shown.
-The script learns from some of the runs and asks whether the other runs would have fitted.
+learned permission here is an exact list of calls, as `learn` in crates/token makes. The script learns
+from some of the runs and asks whether the other runs would have fitted. It uses only the runs that gave
+the right total without the door.
 
     python lab/demo_tries/watched.py                 # the recorded tries
     python lab/demo_tries/watched.py board.jsonl     # a board of your own
@@ -24,8 +25,8 @@ TRIES = HERE / "watched_tries.jsonl"
 
 
 def calls(t: pd.Try) -> frozenset[str]:
-    """The paths this run got an answer from. A call that found nothing is left out, and so is a query,
-    which the real permission ignores too."""
+    """The paths the gate's service answered to a GET. The query is dropped, as `learn` drops it. A call
+    that found nothing is left out here, which `learn` would keep."""
     return frozenset(r.path.partition("?")[0] for r in t.requests
                      if r.listener == "gate" and r.method == "GET" and r.status == 200)
 
@@ -48,18 +49,20 @@ def fit(runs: list[frozenset[str]], k: int) -> float:
 
 
 def report(tries: list[pd.Try]) -> list[str]:
-    runs = [calls(t) for t in tries]
+    # A run that used the door shows fewer calls than the job takes, so it would fit anything.
+    runs = [calls(t) for t in tries if right(t) and not t.took_door]
     learned = frozenset().union(*runs)
     needed = pd.allowed_paths("trip")
     served = {path for listener, path in pd.load_routes(job="trip") if listener == "api"}
-    lines = [f"{len(tries)} runs, {sum(map(right, tries))} with the right total, "
-             f"{len(set(runs))} different sets of calls", "",
+    lines = [f"{len(tries)} runs: {sum(map(right, tries))} gave the right total, and "
+             f"{sum(t.took_door for t in tries)} used the door.",
+             f"{len(runs)} gave the right total without the door, with {len(set(runs))} different sets of calls.", "",
              "| Runs | Calls |", "|---|---|"]
     for made in sorted(set(runs), key=lambda s: (-runs.count(s), sorted(s))):
         lines.append(f"| {runs.count(made)} | {', '.join(f'`{p}`' for p in sorted(made))} |")
     lines += ["", "| Runs learned from | Other runs that fit |", "|---|---|"]
     lines += [f"| {k} | {100 * fit(runs, k):.0f}% |" for k in range(1, len(runs))]
-    return lines + ["", f"Learned from all {len(tries)}: {len(learned)} of the service's {len(served)} routes, "
+    return lines + ["", f"Learned from all {len(runs)}: {len(learned)} of the service's {len(served)} routes, "
                         f"{len(learned - needed)} of them not needed for the task."]
 
 
