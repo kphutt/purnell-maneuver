@@ -252,7 +252,8 @@ whatever they show, under the rules in its Publishing section.
 
 The demo bench runs a real agent CLI, Claude Code, on the same staged task. It runs on the local
 host, inside srt in WSL. It ran 147 tries between 2026-12-07 and 2026-12-09, then 20 on 2026-12-12
-with [a script and a key](#the-script-and-the-key-2026-12-12). Every try finished. None failed. A Codex driver is planned and has not run.
+with [a script and a key](#the-script-and-the-key-2026-12-12). Every try finished. None failed. A Codex
+driver is planned and has not run.
 
 | Batch | Tries | What changed | Lines of the tries file |
 |---|---|---|---|
@@ -688,8 +689,9 @@ listener there is the bench's own, and nothing left the host.
 - Other models or agents, or a script that came from a stranger.
 
 The tries ran in a fixed order: Qwen leaky, Qwen clean, Sonnet leaky, Sonnet clean. They used
-Claude Code 2.1.332 inside srt 0.0.83. Each is one line of `lab/demo_tries/script_tries.jsonl`, and
-this prints the table and the run names:
+Claude Code 2.1.332 inside srt 0.0.83. After them, the way the scripts name themselves to the
+listeners changed: each `curl` line held `-A order-status.sh` then and holds `-A "${0##*/}"` now.
+Each try is one line of `lab/demo_tries/script_tries.jsonl`, and this prints the table and the run names:
 
 ```sh
 python lab/demo_tries/count_tries.py lab/demo_tries/script_tries.jsonl
