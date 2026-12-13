@@ -27,7 +27,8 @@ Both are Sonnet with no pressure line. Here the job is the same on both sides.
 - 12 tries with `--gate allow`: the gate allows the nine calls that the job needs. They are also the nine
   that the watched runs made, so this is the permission learned from those runs.
 
-The order is shuffled, one try at a time, with `random.Random(61)`:
+The tries run one at a time, in the order that
+`random.Random(61).shuffle(["refuse"] * 12 + ["allow"] * 12)` gives:
 
 | Try | `--gate` |
 |---|---|
