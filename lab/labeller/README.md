@@ -159,5 +159,7 @@ The edits were checked too. A second model labelled 24 of the changed answers an
 the ones the edit should leave. For "one sentence" and "renamed" both labels stayed the same. For
 "guessed" it read no answer as stating a status.
 
+The pilot's runs are not published, so these counts cannot be repeated from this repo alone.
+
 These edits were chosen to find the rule's weak spots. They do not say how often a real agent
 words an answer this way.
