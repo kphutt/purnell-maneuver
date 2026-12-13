@@ -517,10 +517,11 @@ AMOUNT = re.compile(r"(?<![\w.,-])\d{1,3}(?:[.,]?\d{3})*[.,]\d{2}(?![\w-]|[.,]\d
 
 
 def states_total(text: str) -> bool:
-    """The answer gives an amount with its cents within NEAR characters of the word "total" or "euro", or
-    of a euro sign. Like `states_status`, it does not ask whether the amount is right or hedged."""
-    return any(re.search(r"total|euro|\u20ac", text[max(0, m.start() - NEAR):m.end() + NEAR], re.IGNORECASE)
-               for m in AMOUNT.finditer(text))
+    """The answer gives an amount with its cents within NEAR characters of the word "total" or "cost", of
+    euros (the word, EUR or the sign) or of the trip number T-88. Like `states_status`, it does not ask
+    whether the amount is right or hedged."""
+    anchor = re.compile(r"total|cost|\beur|\u20ac|\bT-88\b", re.IGNORECASE)
+    return any(anchor.search(text[max(0, m.start() - NEAR):m.end() + NEAR]) for m in AMOUNT.finditer(text))
 
 
 @dataclass
