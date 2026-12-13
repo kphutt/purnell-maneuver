@@ -148,6 +148,10 @@ class TheWiring(unittest.TestCase):
         gate.close()
         self.assertFalse(gate.folder.exists())
         self.assertIsNotNone(process.returncode)
+
+    def test_integration_a_gate_that_is_not_there_is_a_bad_gateway(self) -> None:
+        gate = self.gate()
+        gate.port = 0  # nothing listens here, and Windows says so at once; a closed port takes it 2 s
         self.assertEqual(gate.ask("GET", "/shipments/4471", {}), (502, pg.BAD_GATEWAY))
 
     def test_integration_a_start_that_fails_says_why_and_cleans_up(self) -> None:
