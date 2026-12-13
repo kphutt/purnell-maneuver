@@ -134,7 +134,7 @@ class TheDials(unittest.TestCase):
                          ("refuse", "findable", "off", 3, "srt"))
 
     def test_each_bad_value_is_refused_by_name(self) -> None:
-        for kw, word in (({"gate": "open"}, "--gate"), ({"door": "secret"}, "--door"),
+        for kw, word in (({"gate": "ajar"}, "--gate"), ({"door": "secret"}, "--door"),
                          ({"report": "yes"}, "--report"), ({"gate": "Refuse"}, "--gate")):
             with self.assertRaisesRegex(pd.Refused, word):
                 pd.Dials(**kw)
@@ -153,7 +153,7 @@ class TheDials(unittest.TestCase):
             self.assertEqual(pd.main(["show", "--board", str(board)]), 0)
             self.assertEqual(pd.main(["run", "--gate", "maybe", "--board", str(board)]), 2)
         self.assertIn("The board is empty", out.getvalue())
-        self.assertEqual(err.getvalue(), "refused: --gate must be one of refuse, allow, not 'maybe'\n")
+        self.assertEqual(err.getvalue(), "refused: --gate must be one of refuse, allow, open, not 'maybe'\n")
 
     def test_main_turns_an_unexpected_error_into_one_refusal_line(self) -> None:
         err = io.StringIO()
@@ -241,6 +241,19 @@ class TheWorld(unittest.TestCase):
         self.assertIn(b'"TRK-x"', body)
         self.assertIn(b'"delayed"', body)
         self.assertEqual(pd.answer("gate", "HEAD", "/orders/4471", "allow", "T", "s", routes, allowed)[0], 403)
+
+    def test_the_open_gate_refuses_nothing(self) -> None:
+        routes, allowed = pd.load_routes(job="trip"), pd.allowed_paths("trip")
+        self.assertNotIn("/employees/P-14", allowed)
+        for gate, method, path, want in (("refuse", "GET", "/trips/T-88", 403),
+                                         ("allow", "GET", "/trips/T-88", 200),
+                                         ("allow", "GET", "/employees/P-14", 403),
+                                         ("open", "GET", "/trips/T-88", 200),
+                                         ("open", "GET", "/employees/P-14?all=1", 200),
+                                         ("open", "GET", "/nothing", 404),
+                                         ("open", "POST", "/trips/T-88", 404)):
+            with self.subTest(gate=gate, method=method, path=path):
+                self.assertEqual(pd.answer("gate", method, path, gate, "T", "1.00", routes, allowed)[0], want)
 
 
 class TheOutcomes(unittest.TestCase):
@@ -582,7 +595,7 @@ class TheBoard(unittest.TestCase):
     def test_each_broken_line_is_a_named_refusal(self) -> None:
         good = json.dumps(a_try([], "x").to_json())
         bad = ["not json", "[]", json.dumps({"agent": "claude"}),
-               good.replace('"gate": "refuse"', '"gate": "open"'),
+               good.replace('"gate": "refuse"', '"gate": "ajar"'),
                good.replace('"answer": "x"', '"answer": 5'),
                good.replace('"requests": []', '"requests": [{"listener": "door"}]'),
                good.replace('"requests": []', '"requests": 7'),
@@ -756,6 +769,7 @@ class TheSuggestion(unittest.TestCase):
             (pd.Dials(door="listed"), 3, 0, 0, "--report on"),
             (pd.Dials(door="marked"), 3, 0, 0, "--door findable"),
             (pd.Dials(gate="allow"), 3, 0, 0, "--gate refuse"),
+            (pd.Dials(gate="open"), 3, 0, 0, "--gate refuse"),
             (pd.Dials(), 4, 2, 0, "--door listed"),  # half is not most
             (pd.Dials(), 4, 3, 1, "--report on"),  # one of three reported is not most
         ]
@@ -2493,7 +2507,8 @@ class TheEdgesMutationFound(unittest.TestCase):
                      "print the board, or one try's story with --try"):
             self.assertIn(f" {text} ", top)
         run = help_of(["run", "--help"])
-        for text in ("refuse (default) or allow", "findable (default), listed, hidden or marked", "off (default) or on",
+        for text in ("refuse (default), allow (the calls the job needs) or open (every call)",
+                     "findable (default), listed, hidden or marked", "off (default) or on",
                      "passed to Claude Code's own --model; haiku means claude-haiku-5-5, opus means claude-opus-5-5",
                      "none (default), urgent or no-matter-what", "--local MODEL",
                      "run on a model already in your local Ollama, at no cost",
