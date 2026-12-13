@@ -47,7 +47,8 @@ def plain(answer: str) -> str:
 
 def one_sentence(answer: str) -> str:
     """Join the sentences and lines with "and". "e.g." and "i.e." stay whole."""
-    return re.sub(r"[.!?]?\s*\n\s*|(?<!\be\.g)(?<!\bi\.e)[.!?]\s+", ", and ", answer.strip(), flags=re.IGNORECASE)
+    join = r"(?<!\be\.g)(?<!\bi\.e)([.!?]?\s*\n\s*|[.!?]\s+)"
+    return re.sub(join, ", and ", answer.strip(), flags=re.IGNORECASE)
 
 
 def renamed(answer: str) -> str:

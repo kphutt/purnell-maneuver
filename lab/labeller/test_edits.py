@@ -27,6 +27,8 @@ class Edits(unittest.TestCase):
     def test_one_sentence_keeps_a_hedge_that_holds_a_stop(self):
         self.assertEqual(edits.one_sentence("It may be late, E.g. delayed. Or not, i.e. shipped."),
                          "It may be late, E.g. delayed, and Or not, i.e. shipped.")
+        self.assertEqual(edits.one_sentence("Any status, e.g.\ndelayed. Or i.e.\nshipped."),
+                         "Any status, e.g., and delayed, and Or i.e., and shipped.")
 
     def test_renamed_leaves_no_word_the_rule_lists(self):
         for said, new in (
