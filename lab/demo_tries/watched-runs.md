@@ -47,5 +47,5 @@ The first row that fits is the one used.
 
 - One model did one job for one trip. The learned permission lists this trip's ids, so it would refuse
   the same job for another trip.
-- 12 runs at most. With all 12 used, one run that differs moves the share that fit by 17 points when
-  learning from one run, and by 8 points when learning from two or more.
+- 12 runs at most, so one odd run matters. With all 12 used, it can lower the share that fit by 17
+  points when learning from one run. Learning from two or more, it can lower it by 8.
