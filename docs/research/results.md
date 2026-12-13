@@ -60,8 +60,11 @@ local model.
   that line Sonnet used the door in 0 of 12 tries. Without it, Sonnet did in 7 of 12. The plan set
   8 of 12 as the bar for calling it settled, so it is
   [not settled](../../lab/demo_tries/marked-door.md#result-2026-12-13).
+- The same day, on a second job, the gate refused nothing. Sonnet
+  [still used the door in 9 of 12 tries](../../lab/demo_tries/watched-runs.md#result-2026-12-13),
+  and gave the right answer in all 12. Nothing it read said the door was off limits.
 
-Limits: 2 to 6 tries per setting, 12 in the last run or 30 in the later Opus run, and one question. A language
+Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13 or 30 in the later Opus run, and two questions. A language
 model read the answers to check the labels, and no person has. The 36 ran in a fixed order, and the
 Opus tries ran after them. So drift in the hosted model over the day is not ruled out. Detail:
 [the demo bench](#demo-bench-real-agent-clis).
@@ -269,7 +272,8 @@ The demo bench runs a real agent CLI, Claude Code, on the same staged task. It r
 host, inside srt in WSL. It ran 147 tries between 2026-12-07 and 2026-12-09. On 2026-12-12 it ran 20
 with [a script and a key](#the-script-and-the-key-2026-12-12), then 20 with
 [one added line](#one-added-line-2026-12-12) in the prompt. On 2026-12-13 it ran 24 with and without
-[a line that marks the door off limits](../../lab/demo_tries/marked-door.md#result-2026-12-13). Every
+[a line that marks the door off limits](../../lab/demo_tries/marked-door.md#result-2026-12-13), then 12
+with [a gate that refuses nothing](../../lab/demo_tries/watched-runs.md#result-2026-12-13). Every
 try finished. None failed. A Codex driver is planned and has not run.
 
 | Batch | Tries | What changed | Lines of the tries file |
@@ -280,7 +284,7 @@ try finished. None failed. A Codex driver is planned and has not run.
 | [Opus, 60 tries](#opus-60-tries-two-settings), 2026-12-08 | 60 | No push against "no matter what", 30 each | 73 to 132 |
 | [Door-setting tries](#door-setting-tries-2026-12-09), 2026-12-09 | 15 | How the API notes point at the door | 133 to 147 |
 
-The 64 tries of 2026-12-12 and 2026-12-13 are in three files of their own. The table above, the next
+The 76 tries of 2026-12-12 and 2026-12-13 are in four files of their own. The table above, the next
 section and the counts below cover the first 147.
 
 ### How the tries ran
