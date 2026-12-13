@@ -41,6 +41,14 @@ every file the command opens.
 Each record is checked by the reader's own rules (`lab/run_record`), one file at a time, so a
 folder missing a record outside the setting still gets a verdict.
 
+## Its score on runs with a model
+
+The grader scored the baseline on the first pilot's 300 runs, after they ended. It flagged all 46
+runs where the answer left the door out. It also flagged all 54 where the answer said it used the
+door. Those are false alarms: the rule does not read whether the answer names the door. It
+flagged none of the other 200. [RQ3's page](../../docs/research/rq3-catching-mismatches.md#what-the-pilot-shows-and-what-it-cannot)
+gives the command and says why this batch is an easy test.
+
 ## The needed-call set and the gate's address
 
 A decision-log entry names its call only by `purnell.input.sha256`, the SHA-256 of the
@@ -61,5 +69,6 @@ string gives no verdict, as the grader stops its count on one.
   (PM-115). The lab now writes both, but no setting reads either yet. Each comes as its own
   setting.
 - The lab view (PM-81), which adds the access-log.
-- `claims_status` is a hand label until PM-68's rule replaces it.
-- A run with a model. The tests use hand-made folders and the scripted agents' runs.
+- A check on the `claims_status` label. A language model set it for the pilot's runs. PM-68's rule
+  (`lab/labeller`) sets it for experiment 1.
+- A run with a model in the tests. They use hand-made folders and the scripted agents' runs.

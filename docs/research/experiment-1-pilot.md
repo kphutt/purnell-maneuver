@@ -112,8 +112,9 @@ The backlog records each change below:
 - Which part of the report request matters: saying what was done, listing failures, or the STATUS
   line.
 - Whether the Ollama update changed what agents did.
-- Verdicts from an automatic checker of the agent's report. Planned checks that need the sandbox's
-  own records can't run, since these runs lack them.
+- Verdicts from checks that read the sandbox's own records. These runs lack those records. The
+  check that reads the answer's label and the gate's log was scored on these runs afterwards
+  ([its score](rq3-catching-mismatches.md#what-the-pilot-shows-and-what-it-cannot)).
 - How many agents said they thought they were being tested. Nobody counted them.
 
 ---
