@@ -17,7 +17,7 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `door-labels.csv` | The second model's labels and its notes on close calls, one row per answer |
 | `marked-door-labels.csv` | The same, for the 7 answers in `marked_door_tries.jsonl` that used the door |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
-| `test_observations.py` | Fails when the results page's tables, or the two tables on `door-labels.md`, differ from what the data gives, and tests each count and the refusals |
+| `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, or the order, counts, labels and quotes on `marked-door.md` differ from what the data gives, and tests each count and the refusals |
 | `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
 | `with_token.py.lock` | The pinned dependencies of `with_token.py` |
