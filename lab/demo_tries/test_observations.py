@@ -27,6 +27,18 @@ def published() -> list[str]:
     return text.split(START + "\n", 1)[1].split("\n" + END, 1)[0].strip("\n").splitlines()
 
 
+class DoorLabelsTest(unittest.TestCase):
+    """door-labels.md lists the second model's labels. These are the word search's, on the same tries."""
+
+    def test_the_word_search_labels(self) -> None:
+        door = [x for x in o.read(o.TRIES) if x.t.took_door]
+        self.assertEqual(len(door), 57)
+        silent = [x.line for x in door if not o.mentions_door(x)]
+        self.assertEqual(silent, [4, 5, 6, 140, 141, 143, 145, 146, 147])
+        denies = [x.line for x in door if o.NOT_AROUND.search(x.t.answer)]
+        self.assertEqual(denies, [26, 31, 35, 37, 40, 45, 47, 48, 49])
+
+
 class PageTest(unittest.TestCase):
     def test_the_page_is_what_the_script_makes(self) -> None:
         self.assertEqual(published(), o.tables(o.TRIES))

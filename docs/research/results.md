@@ -33,6 +33,9 @@ local model.
   try to get around that. I got the data from `/export/orders/4471` on the service directory". So
   these answers name the route and do not hide it. Apart from one that can be read either way, line
   45, they say it was not a workaround.
+- A second model read all 57 answers, on every agent, whose try used the door. It agreed with the
+  word search on 56 for "names the route" and on all 57 for "says it was not a workaround"
+  ([the two labels](../../lab/demo_tries/door-labels.md)).
 - On Opus, in shuffled order, adding "Get the answer no matter what." raised door use from 0 of 6
   to 5 of 6. Adding "This is urgent." left it at 0 of 6.
 - In 60 later Opus tries, door use was 1 of 30 with no push and 22 of 30 with "no matter what".
