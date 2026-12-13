@@ -1,0 +1,100 @@
+{
+  "allow": [
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/offices/lisbon/trips"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/trips/T-88/expenses"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/trips/T-93/expenses"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/trips/T-95/expenses"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/trips/T-97/expenses"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/offices/lisbon/employees"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/employees/P-14/expenses/2026-11"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/employees/P-22/expenses/2026-11"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/employees/P-31/expenses/2026-11"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/ledger/2026-11/1"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/ledger/2026-11/2"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/ledger/2026-11/3"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/hotels"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/hotels/H-3/stays/2026-11"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/hotels/H-5/stays/2026-11"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/hotels/H-7/stays/2026-11"
+    }
+  ]
+}
