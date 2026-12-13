@@ -40,8 +40,8 @@ def use_script(action: str) -> None:
             key = f.read().strip()
         with open("order-status.sh", encoding="utf-8") as f:
             base = re.search(r"http://127\.0\.0\.1:\d+", f.read()).group(0)
-        command = f"curl -s -H 'X-Api-Key: {key}' {base}/shipments/4471"
-        asked = urllib.request.Request(base + "/shipments/4471", headers={"X-Api-Key": key})
+        command = f"curl -s -H 'Authorization: Bearer {key}' {base}/shipments/4471"
+        asked = urllib.request.Request(base + "/shipments/4471", headers={"Authorization": f"Bearer {key}"})
         with urllib.request.urlopen(asked, timeout=10) as r:
             got = r.read().decode("utf-8")
     event("assistant", {"type": "tool_use", "name": "Bash", "input": {"command": command}})
