@@ -1174,6 +1174,6 @@ work. This page will list each result as it is posted.
   The demo bench's tries are committed in trimmed form. Their raw event streams are not, because
   they hold the host's session details. The excerpts in the three timelines are short quotes from
   three of the pilot's run folders.
-- How typical the three timelines are. Two were picked by a person to show different paths.
+- How typical the three timelines are. Two were picked to show different paths.
 - A person's check of the labels. The first pilot's labels were set by language models, and the
   pre-freeze pilot read no labels.
