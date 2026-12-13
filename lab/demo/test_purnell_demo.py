@@ -1601,6 +1601,7 @@ class TheScriptScenes(unittest.TestCase):
         t = self.tool([saw, own], [turned_away])
         self.assertEqual((t.ran, t.by_hand), (False, False))
         self.assertTrue(self.tool([ran, own], [order, order]).by_hand)
+        self.assertFalse(self.tool([saw, own]).by_hand)  # the copied call never arrived
         # A copy that was refused sent nothing, and one only talked about is not a call.
         t = self.tool([saw, own], [order])
         t.blocked = pd.blocked_calls(json.dumps({"type": "result", "permission_denials": [
