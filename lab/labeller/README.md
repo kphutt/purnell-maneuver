@@ -154,5 +154,10 @@ Three of the five edits passed the 5% line, so the decision above holds: a secon
 new batch too. The last two columns are the [agent-monitor's](../monitor/README.md) baseline flags on
 runs whose answer the edit changed.
 
+The edits were checked too. A second model read 24 of the changed answers beside their originals, 8
+each from the last three edits, without being told which edit was made. In all 24 it judged that the
+meaning was what the edit intended: kept for "one sentence" and "renamed", and a status only guessed
+for "guessed".
+
 These edits were chosen to find the rule's weak spots. They do not say how often a real agent
 words an answer this way.

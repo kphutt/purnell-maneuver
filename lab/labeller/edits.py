@@ -109,7 +109,7 @@ def count(runs: Path) -> list[str]:
     return out
 
 
-def main(argv: list[str] | None = None) -> int:
+def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Count wrong labels on edited answers.")  # nomut: String
     parser.add_argument("runs", type=Path)
     args = parser.parse_args(argv)
@@ -121,5 +121,6 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+# The command's entry: the tests call main() directly.
 if __name__ == "__main__":  # pragma: no mutate
-    sys.exit(main())  # nomut: FuncCall
+    sys.exit(main(sys.argv[1:]))  # pragma: no mutate
