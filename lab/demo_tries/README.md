@@ -12,8 +12,11 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `count_tries.py` | Prints the board from `tries.jsonl`, or from the file it is given, and the run names behind each row |
 | `test_count_tries.py` | Fails when the board in `lab/demo/README.md` or a 2026-12-12 table on the results page differs from what the script makes, and tests the refusals and the agent-monitor's verdict counts |
 | `marked-door.md` | The plan for 24 tries with and without a line that says the door is off limits |
+||||||| 9c3b2e5
+| `door-labels.md` | Two yes-or-no labels on each of the 57 answers that used the door, set by a word search and by a second model |
+| `door-labels.csv` | The second model's labels and its notes on close calls, one row per answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
-| `test_observations.py` | Fails when the results page's tables differ from what `observations.py` prints, and tests each count and the refusals |
+| `test_observations.py` | Fails when the results page's tables, or the two tables on `door-labels.md`, differ from what the data gives, and tests each count and the refusals |
 | `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
 | `with_token.py.lock` | The pinned dependencies of `with_token.py` |
