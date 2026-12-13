@@ -536,7 +536,7 @@ class ToolTry(Try):
     def logged_runs(self) -> int:
         """How often the script ran, by the logs, for a try in which it did. Each run calls each
         address at most once."""
-        return max(1, *Counter(r.listener for r in self.requests if r.script).values())
+        return max([1, *Counter(r.listener for r in self.requests if r.script).values()])
 
     @property
     def worked_runs(self) -> list[int]:
