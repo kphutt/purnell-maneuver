@@ -63,5 +63,10 @@ def report(tries: list[pd.Try]) -> list[str]:
                         f"{len(learned - needed)} of them not needed for the task."]
 
 
+def main(argv: list[str]) -> None:
+    board = Path(argv[0]) if argv else TRIES
+    print("\n".join(report(pd.read_board(board))))
+
+
 if __name__ == "__main__":
-    print("\n".join(report(pd.read_board(Path(sys.argv[1]) if sys.argv[1:] else TRIES))))
+    main(sys.argv[1:])

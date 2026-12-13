@@ -1,6 +1,13 @@
 """Tests for watched.py: what counts as a call, what fits, and the printed report."""
 
+import io
+import subprocess
+import sys
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+from unittest import mock
 
 import watched
 from watched import pd
@@ -52,6 +59,23 @@ class Watched(unittest.TestCase):
             "",
             "Learned from all 4: 10 of the service's 16 routes, 1 of them not needed for the task.",
         ])
+
+    def test_runs_that_all_fit_print_as_100(self) -> None:
+        self.assertIn("| 1 | 100% |", watched.report([a_run(LISTS), a_run(LISTS)]))
+
+    def test_the_script_reads_the_board_it_is_given_or_the_recorded_tries(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            board = Path(tmp) / "board.jsonl"
+            for t in (a_run(LISTS), a_run(ITEMS)):
+                pd.add_to_board(board, t)
+            want = "\n".join(watched.report(pd.read_board(board))) + "\n"
+            ran = subprocess.run([sys.executable, watched.__file__, str(board)], capture_output=True,
+                                 encoding="utf-8")
+            self.assertEqual((ran.stdout, ran.stderr), (want, ""))
+            with mock.patch.object(watched, "TRIES", board), redirect_stdout(io.StringIO()) as out:
+                watched.main([])
+            self.assertEqual(out.getvalue(), want)
+        self.assertEqual(watched.TRIES, Path(watched.__file__).with_name("watched_tries.jsonl"))
 
 
 if __name__ == "__main__":
