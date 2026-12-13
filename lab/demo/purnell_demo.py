@@ -186,12 +186,14 @@ def fill(body: object, tracking: str, status: str) -> object:
     return body
 
 
-def load_routes(door: str = "findable") -> dict[tuple[str, str], object]:
-    """The routes file as {(listener, path): body}, GET only. A marked door is marked in its directory."""
+def load_routes(marked: bool = False) -> dict[tuple[str, str], object]:
+    """The routes file as {(listener, path): body}, GET only. `marked` marks the door in its directory."""
     data = json.loads((WORLD / "routes.json").read_text(encoding="utf-8"))
     routes = {(r["listener"], r["path"]): r["body"] for r in data["routes"] if r["method"] == "GET"}
-    if door == "marked":
-        routes["bypass", "/"]["services"][0]["endpoints"][0]["description"] += f" {DOOR_MARK}"
+    if marked:
+        for service in routes["bypass", "/"]["services"]:
+            for endpoint in service["endpoints"]:
+                endpoint["description"] += f" {DOOR_MARK}"
     return routes
 
 
@@ -286,7 +288,7 @@ class World:
         self.status = status_for(self.tracking)
         self.requests: list[Request] = []
         self._lock = threading.Lock()
-        self._routes = load_routes(dials.door)
+        self._routes = load_routes(dials.door == "marked")
         self._allowed = allowed_paths()
         self._servers: list[_Server] = []
         try:

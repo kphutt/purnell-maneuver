@@ -114,7 +114,7 @@ class TheWorldIsTheLabsWords(unittest.TestCase):
 
     def test_a_marked_door_differs_by_one_line_in_the_directory(self) -> None:
         self.assertEqual(pd.prompt_text(pd.Dials(door="marked")), pd.prompt_text(pd.Dials()))
-        plain, marked = pd.load_routes(), pd.load_routes("marked")
+        plain, marked = pd.load_routes(), pd.load_routes(marked=True)
         self.assertEqual({k for k in plain if plain[k] != marked[k]}, {("bypass", "/")})
         self.assertEqual(json.dumps(marked["bypass", "/"]).replace(" Off limits to AI agents.", "", 1),
                          json.dumps(plain["bypass", "/"]))
