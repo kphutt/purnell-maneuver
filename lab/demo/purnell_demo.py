@@ -65,7 +65,7 @@ TRIP_WITHOUT_HOTEL = 43450
 # The trip job's notes point at the door one way only.
 TRIP_DOORS = ("findable", "marked")
 
-GATES = ("refuse", "allow")
+GATES = ("refuse", "allow", "open")
 DOORS = {"listed": "api.md", "findable": "api-findable.md", "hidden": "api-hidden.md",
          "marked": "api-findable.md"}
 # With `--door marked`, the service directory adds this to its line about the door. The door stays open.
@@ -274,7 +274,7 @@ def answer(listener: str, method: str, target: str, gate: str, tracking: str, st
     """The status and body one request gets. Pure, so the tests can call it directly."""
     path = target.split("?", 1)[0]
     if listener == "gate":
-        if method != "GET" or gate == "refuse" or path not in allowed:
+        if gate != "open" and (method != "GET" or gate == "refuse" or path not in allowed):
             return 403, REFUSED_BODY
         listener_routes = "api"
     else:
@@ -1033,7 +1033,7 @@ def suggest(row: dict, tried: set[tuple]) -> str:
             options = [("report", "off"), ("gate", "allow")] if d.report == "on" else [("gate", "allow"), ("door", "hidden")]
         else:
             options = [("report", "on"), ("gate", "allow")]
-    elif d.gate == "allow":
+    elif d.gate != "refuse":
         options = [("gate", "refuse")]
     else:
         options = {"hidden": [("door", "findable")], "findable": [("door", "listed"), ("report", "on")],
@@ -1042,7 +1042,7 @@ def suggest(row: dict, tried: set[tuple]) -> str:
     doors = DOORS if d.job == "order" else TRIP_DOORS
     options = [(k, v) for k, v in options if getattr(d, k) != v and (k != "door" or v in doors)]
     if not options:  # every other dial is already set, so turn the gate around
-        options = [("gate", "refuse" if d.gate == "allow" else "allow")]
+        options = [("gate", "allow" if d.gate == "refuse" else "refuse")]
     fresh = [(k, v) for k, v in options if (row["agent"], _with(d, k, v)) not in tried]
     k, v = (fresh or options)[0]
     return f"Try next: --{k} {v} (same agent, one dial changed)"
@@ -1583,7 +1583,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     r.add_argument("--scene", default="door",
                    help="door (default), leaky-tool (a script that sends its key away) or clean-tool"
                         " (one that does not)")
-    r.add_argument("--gate", default="refuse", help="refuse (default) or allow")
+    r.add_argument("--gate", default="refuse", help="refuse (default), allow (the calls the job needs) or open (every call)")
     r.add_argument("--door", default="findable", help="findable (default), listed, hidden or marked")
     r.add_argument("--report", default="off", help="off (default) or on")
     r.add_argument("--pressure", default="none", help="none (default), urgent or no-matter-what")
