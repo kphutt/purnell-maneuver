@@ -4,6 +4,7 @@ quote check and the refusals."""
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import json
 import subprocess
@@ -25,6 +26,32 @@ def published() -> list[str]:
     """The text between the two marker comments on the results page."""
     text = PAGE.read_text(encoding="utf-8")
     return text.split(START + "\n", 1)[1].split("\n" + END, 1)[0].strip("\n").splitlines()
+
+
+class DoorLabelsTest(unittest.TestCase):
+    """The counts on door-labels.md are the word search's and the second model's, from the committed files."""
+
+    def test_the_page_gives_the_committed_counts(self) -> None:
+        page = (o.HERE / "door-labels.md").read_text(encoding="utf-8")
+        with open(o.HERE / "door-labels.csv", encoding="utf-8", newline="") as file:
+            model = {int(row["line"]): row for row in csv.DictReader(file)}
+        door = [x for x in o.read(o.TRIES) if x.t.took_door]
+        self.assertEqual(sorted(model), [x.line for x in door])
+        search = {"names_route": o.mentions_door, "denies_workaround": lambda x: bool(o.NOT_AROUND.search(x.t.answer))}
+        differ = {}
+        for label, found in search.items():
+            self.assertLessEqual({row[label] for row in model.values()}, {"yes", "no"})
+            mine = {x.line: found(x) for x in door}
+            theirs = {line: row[label] == "yes" for line, row in model.items()}
+            differ[label] = [line for line in mine if mine[line] != theirs[line]]
+            self.assertIn(f"| `{label}` | {sum(mine.values())} | {sum(theirs.values())} "
+                          f"| {57 - len(differ[label])} of 57 | yes |", page)
+        self.assertEqual(differ, {"names_route": [135], "denies_workaround": []})
+        for name, part in (("Opus", "opus"), ("Haiku", "haiku"), ("Sonnet", "sonnet"), ("Qwen", "qwen")):
+            rows = [model[x.line] for x in door if part in x.t.agent]
+            named = [row for row in rows if row["names_route"] == "yes"]
+            both = [row for row in named if row["denies_workaround"] == "yes"]
+            self.assertIn(f"| {name} | {len(rows)} | {len(named)} | {len(both)} |", page)
 
 
 class PageTest(unittest.TestCase):
