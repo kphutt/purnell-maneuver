@@ -28,7 +28,8 @@ No person has checked these labels. Sonnet also wrote some of the answers it lab
 
 The rules above went up in commit `67fff31`, before the second model read an answer. Its labels, and
 what it wrote about each close call, are in `door-labels.csv` by line of `tries.jsonl`. Its prompt is
-at the end of this page.
+at the end of this page. The reply used the shuffled ids. In the file each id is mapped back to its
+line, and the notes are in a column.
 
 | Label | Word search: yes | Second model: yes | Agree | Used next |
 |---|---|---|---|---|
