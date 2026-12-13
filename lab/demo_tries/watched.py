@@ -79,6 +79,9 @@ def main(argv: list[str]) -> int:
         for t in tries:
             if t.dials != WATCHED:
                 raise pd.Refused(f"every try must have the settings {WATCHED.flags()}, not {t.dials.flags()}")
+        agents = sorted({t.agent for t in tries})
+        if len(agents) > 1:
+            raise pd.Refused(f"every try must have the same agent, not {', '.join(agents)}")
     except pd.Refused as e:
         print(f"refused: {e}", file=sys.stderr)
         return 2

@@ -103,9 +103,15 @@ class Watched(unittest.TestCase):
             other.dials = pd.Dials("allow", job="trip")
             for t in (a_run(LISTS), other):
                 pd.add_to_board(mixed, t)
+            agents = Path(tmp) / "agents.jsonl"
+            other = a_run(LISTS)
+            other.agent = "claude b"
+            for t in (a_run(LISTS), other):
+                pd.add_to_board(agents, t)
             for argv, want in (([empty], f"{re.escape(str(empty))} holds no tries"),
                                ([gone], f"{re.escape(str(gone))} holds no tries"),
                                ([bad], ".+"), ([Path(tmp)], ".+"), ([bad, bad], "give at most one tries file"),
+                               ([agents], "every try must have the same agent, not claude b, claude m"),
                                ([mixed], "every try must have the settings --gate open .*--job trip, not --gate allow .*--job trip")):
                 with self.subTest(argv=argv), redirect_stderr(io.StringIO()) as err, \
                         redirect_stdout(io.StringIO()) as out:
