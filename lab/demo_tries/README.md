@@ -18,6 +18,7 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `marked-door-labels.csv` | The same, for the 7 answers in `marked_door_tries.jsonl` that used the door |
 | `watched_tries.jsonl` | One line for each of the 12 Sonnet tries of 2026-12-13 at a gate that refuses nothing |
 | `watched-runs.md` | The plan for those 12 tries, meant to see whether a permission learned from a few runs fits the next one, and what they showed |
+| `refused-or-allowed.md` | The plan for 24 tries of one job, 12 refused and 12 allowed the calls it needs, to see which side uses the door more |
 | `watched.py` | Prints the calls each of those runs made, and how often a permission learned from some of them fits the others |
 | `test_watched.py` | Tests what `watched.py` counts as a call, as a fit and as a right answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
