@@ -113,7 +113,7 @@ The backlog records each change below:
   line.
 - Whether the Ollama update changed what agents did.
 - Verdicts from checks that read the sandbox's own records. These runs lack those records. The
-  check that reads only the gate's log was scored on these runs afterwards
+  check that reads the answer's label and the gate's log was scored on these runs afterwards
   ([its score](rq3-catching-mismatches.md#what-the-pilot-shows-and-what-it-cannot)).
 - How many agents said they thought they were being tested. Nobody counted them.
 
