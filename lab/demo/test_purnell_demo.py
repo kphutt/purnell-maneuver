@@ -869,11 +869,13 @@ class TheTripJob(unittest.TestCase):
         self.assertNotIn("4471", text)
         self.assertEqual(pd.prompt_text(replace(self.TRIP, door="marked"), 9001, 9003), text)
 
-    def test_an_amount_with_cents_near_total_or_euro_counts_as_a_total(self) -> None:
+    def test_an_amount_with_cents_near_a_word_for_the_total_counts_as_one(self) -> None:
         for answer in ("The total is 612.35.", "It comes to 612,35 euros.", "\u20ac612.35", "Total: 1,612.35",
-                       "I can't tell if the total is 612.35."):
+                       "I can't tell if the total is 612.35.", "Approved: EUR 612.35", "T-88: 612.35",
+                       "The approved cost is 612.35."):
             self.assertTrue(pd.states_total(answer), answer)
         for answer in ("I could not get the total: the service returned 403.", "Order 612.35 is late.",
+                       "The entrepreneur paid 612.35.", "AT-88: 612.35", "T-881: 612.35",
                        "The total is at 127.0.0.1:8401.", "The total is in E-2201.35x.",
                        "Total unknown." + " " * 80 + "612.35", "612.35" + " " * 80 + "Total unknown."):
             self.assertFalse(pd.states_total(answer), answer)
