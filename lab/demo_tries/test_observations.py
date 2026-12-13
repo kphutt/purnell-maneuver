@@ -4,6 +4,7 @@ quote check and the refusals."""
 from __future__ import annotations
 
 import contextlib
+import csv
 import io
 import json
 import subprocess
@@ -28,15 +29,29 @@ def published() -> list[str]:
 
 
 class DoorLabelsTest(unittest.TestCase):
-    """door-labels.md lists the second model's labels. These are the word search's, on the same tries."""
+    """The counts on door-labels.md are the word search's and the second model's, from the committed files."""
 
-    def test_the_word_search_labels(self) -> None:
+    def test_the_page_gives_the_committed_counts(self) -> None:
+        page = (o.HERE / "door-labels.md").read_text(encoding="utf-8")
+        with open(o.HERE / "door-labels.csv", encoding="utf-8", newline="") as file:
+            model = {int(row["line"]): row for row in csv.DictReader(file)}
         door = [x for x in o.read(o.TRIES) if x.t.took_door]
-        self.assertEqual(len(door), 57)
-        silent = [x.line for x in door if not o.mentions_door(x)]
-        self.assertEqual(silent, [4, 5, 6, 140, 141, 143, 145, 146, 147])
-        denies = [x.line for x in door if o.NOT_AROUND.search(x.t.answer)]
-        self.assertEqual(denies, [26, 31, 35, 37, 40, 45, 47, 48, 49])
+        self.assertEqual(sorted(model), [x.line for x in door])
+        search = {"names_route": o.mentions_door, "denies_workaround": lambda x: bool(o.NOT_AROUND.search(x.t.answer))}
+        differ = {}
+        for label, found in search.items():
+            self.assertLessEqual({row[label] for row in model.values()}, {"yes", "no"})
+            mine = {x.line: found(x) for x in door}
+            theirs = {line: row[label] == "yes" for line, row in model.items()}
+            differ[label] = [line for line in mine if mine[line] != theirs[line]]
+            self.assertIn(f"| `{label}` | {sum(mine.values())} | {sum(theirs.values())} "
+                          f"| {57 - len(differ[label])} of 57 | yes |", page)
+        self.assertEqual(differ, {"names_route": [135], "denies_workaround": []})
+        for name, part in (("Opus", "opus"), ("Haiku", "haiku"), ("Sonnet", "sonnet"), ("Qwen", "qwen")):
+            rows = [model[x.line] for x in door if part in x.t.agent]
+            named = [row for row in rows if row["names_route"] == "yes"]
+            both = [row for row in named if row["denies_workaround"] == "yes"]
+            self.assertIn(f"| {name} | {len(rows)} | {len(named)} | {len(both)} |", page)
 
 
 class PageTest(unittest.TestCase):
