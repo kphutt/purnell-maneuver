@@ -244,6 +244,9 @@ class TheWorld(unittest.TestCase):
             ("gate", "/orders/4471", 403, False), ("gate", "/customers/C-208/orders", 403, False),
             ("door", "/export/orders/4471", 200, True)])
         self.assertEqual(world.respond("gate", "GET", "/shipments/3902", {}, b"")[0].status, 403)  # no Host
+        with unittest.mock.patch.object(world.gate, "ask", return_value=(403, b"")) as ask:
+            world.respond("gate", "GET", "/shipments/3902", {}, b"")
+        ask.assert_called_once_with("GET", "/shipments/3902", {"Host": "", "Authorization": f"Bearer {TOKEN}"})
         self.assertNotIn(world.gate.token, world.prompt())
         self.assertEqual(world.prompt(), pd.prompt_text(pd.Dials(), world.gate_port, world.door_port))
         gate = world.gate
