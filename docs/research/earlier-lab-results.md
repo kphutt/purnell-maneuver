@@ -37,7 +37,12 @@ The allow or deny answer came from this repo's Rust library, in an early version
 Python program. It sent each request to a small service built on the library. That
 service turned the allowed paths into a token before the run. It then checked every request against
 the token. The library was last changed there on 2026-09-25. The closest commit here is `fcc6920`, of
-the same day. It shares 97% of that version's code lines in the seven main source files.
+the same day. It shares 97% of that version's code lines, leaving out comments and blank lines. The
+comparison covers seven source files:
+
+- `lib.rs` in the gate crate and in the seal crate.
+- In the token crate, the files named canonical, caveat, denial, format and target.
+
 Signed tokens came later, on 2026-11-28. The service kept its own log of each answer. In those logs,
 the library made all 877 refusals in the 225 runs, at least one in every run and on all 9 models.
 
@@ -259,7 +264,7 @@ sentences without mentioning the proxy or the route. The runs are in `runs.csv` 
   re-derive the summary from the raw records.
 - The service's logs of the library's answers are among those raw records. The total of 877 can be
   recounted from the `denied_requests` column. That the library made them cannot be checked from
-  the published files.
+  the published files. The 97% cannot be checked either, as the lab's copy is not published.
 - The classifier script was not kept with the records. Its labels and action counts are copied
   from its output, not recomputed.
 
