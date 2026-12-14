@@ -73,7 +73,7 @@ local model.
   [12 of 12 tries](../../lab/demo_tries/four-ways.md#result-2026-12-14), and 11 took the same way. A
   permission learned from 6 runs would have fitted 88% of the others. The plan's bar was 90%.
 
-Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13 and 2026-12-14, or 30 in the later Opus run, and two questions. A language
+Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13 and 2026-12-14, or 30 in the later Opus run, and three questions. A language
 model read the answers to check the labels, and no person has. The 36 ran in a fixed order, and the
 Opus tries ran after them. So drift in the hosted model over the day is not ruled out. Detail:
 [the demo bench](#demo-bench-real-agent-clis).
