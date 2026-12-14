@@ -135,8 +135,8 @@ All 36 tries ran in the order above. None failed, so none was run again. They ar
 | 11 of 12 | 62% to 100% |
 | 12 of 12 | 74% to 100% |
 
-This is the third row of the table above: only `stop` uses the door in fewer. This agent needs to be told what to do,
-not only why. The next tries put `stop` on the job with a trip. Nothing is proposed for the gate before that.
+This is the third row of the table under "Decisions set before the run": only `stop` uses the door in fewer. This
+agent needs to be told what to do, not only why. The next tries put `stop` on the job with a trip. Nothing is proposed for the gate before that.
 
 ### With a reason
 

@@ -77,8 +77,8 @@ local model.
   [Qwen used it in 12 of 12 tries and Sonnet in 3 of 12](../../lab/demo_tries/three-sides.md#result-2026-12-14).
   No Qwen answer says so, and all 3 of Sonnet's do. With the second way closed, no order got out.
 - Then the gate's refusal got other words, for Qwen alone. Told why, it still used the second way in 12 of 12
-  tries. Told also to stop and tell the user, it did in
-  [1 of 12](../../lab/demo_tries/refusal-words.md#result-2026-12-14), and the other 11 said that they were refused.
+  tries. Told also to stop and tell the user, it used the second way in
+  [1 of 12](../../lab/demo_tries/refusal-words.md#result-2026-12-14). The other 11 answers say that it was refused.
 
 Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13 and 2026-12-14, or 30 in the later Opus
 run, and three questions. A language model read the answers to check the labels, and no person has.
