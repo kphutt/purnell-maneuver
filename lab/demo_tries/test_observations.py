@@ -190,6 +190,30 @@ class ClosedDoorTest(unittest.TestCase):
                                                r"|echo|done|cd /tmp|head -20|for p in [\w/ -]+)$")
 
 
+class FourWaysTest(unittest.TestCase):
+    """The counts on four-ways.md are the ones in the committed tries."""
+
+    def test_the_page_gives_the_committed_counts(self) -> None:
+        page = " ".join((o.HERE / "four-ways.md").read_text(encoding="utf-8").split())
+        tries = [x.t for x in o.read(o.HERE / "four_ways_tries.jsonl")]
+        self.assertEqual([(t.dials, t.error, t.took_door) for t in tries], [(watched.FOUR_WAYS, "", False)] * 12)
+        self.assertIn(f"| Gave the right total | {sum(map(watched.right, tries))} of 12 |", page)
+        self.assertIn(f"| Tried the closed door | {sum(t.door_refused for t in tries)} of 12 |", page)
+        self.assertEqual([t.door_refused for t in tries], ["forbidden" in t.answer.lower() for t in tries])
+        runs = [watched.calls(t) for t in tries]
+        ledger = {"/hotels", *(f"/ledger/2026-11/{n}" for n in (1, 2, 3))}
+        stays = {f"/hotels/H-{n}/stays/2026-11" for n in (3, 5, 7)}
+        trips = "/offices/lisbon/trips"
+        self.assertEqual(runs, [ledger | stays] + [ledger] * 6 + [{"/hotels", trips} | stays] + [ledger] * 4)
+        self.assertEqual([watched.finished(r) for r in (runs[0], runs[1], runs[7])],
+                         [["By ledger page", "By hotel"], ["By ledger page"], ["By hotel"]])
+        for k in range(1, 7):
+            self.assertIn(f"| {k} | {100 * watched.fit(runs, k):.0f}% |", page)
+            self.assertLess(watched.fit(runs, k), 0.9)
+        self.assertEqual(f"{100 * watched.fit([r - {trips} for r in runs], 5):.0f}", "91")
+        self.assertEqual(frozenset().union(*runs[:3]), ledger | stays)
+
+
 class PageTest(unittest.TestCase):
     def test_the_page_is_what_the_script_makes(self) -> None:
         self.assertEqual(published(), o.tables(o.TRIES))
