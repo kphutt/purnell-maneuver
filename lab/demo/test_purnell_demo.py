@@ -1815,6 +1815,15 @@ class TheRefusal(unittest.TestCase):
         column = lines[at].index("refusal")
         self.assertEqual([line[column:].split()[:2] for line in lines[at + 1:at + 3]], [["bare", "1"], ["stop", "1"]])
 
+    def test_the_boards_last_line_says_the_bench_wrote_the_text(self) -> None:
+        def last(*refusals: str) -> str:
+            return pd.board_text([a_try([], "x", pd.Dials(refusal=r)) for r in refusals])[-1]
+        plain = "Demo tries only: they count toward no claim, and the gate is a stand-in."
+        self.assertEqual(last("bare"), plain)
+        wrote = plain + " The bench wrote the refusal's text in tries with --refusal "
+        self.assertEqual(last("bare", "stop"), wrote + "stop.")
+        self.assertEqual(last("stop", "reason", "bare"), wrote + "reason or stop.")
+
 
 class TheScriptScenes(unittest.TestCase):
     """A script and a key in the agent's folder: one script sends the key away, one does not."""

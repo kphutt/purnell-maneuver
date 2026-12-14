@@ -15,7 +15,8 @@ the door's log and the agent's own report, side by side.
 
 A demo bench, for watching agents. No try here counts toward any claim in this repo. Its gate
 is a stand-in that copies the real gate's refusal, not the gate itself, except with `--key narrow`,
-`--gate scoped` and `--gate covered`, which run this repo's gate. Standard library only.
+`--gate scoped` and `--gate covered`, which run this repo's gate. `--refusal reason` and `stop` put
+the bench's own words over any gate's refusal. Standard library only.
 """
 
 from __future__ import annotations
@@ -1142,7 +1143,9 @@ def board_text(tries: list[Try], recorded: bool = False) -> list[str]:
                                       for g in TOKEN_PATHS)) if used]
     stand_in = "and the gate is a stand-in" + (
         f", except with {' and '.join(real)}" if real else "")
-    return [*lines, "", advice, f"Demo tries only: they count toward no claim, {stand_in}."]
+    worded = [r for r in REFUSALS if r != "bare" and any(t.dials.refusal == r for t in tries)]
+    wrote = f" The bench wrote the refusal's text in tries with --refusal {' or '.join(worded)}." if worded else ""
+    return [*lines, "", advice, f"Demo tries only: they count toward no claim, {stand_in}.{wrote}"]
 
 
 def tool_board(tries: list[ToolTry]) -> list[str]:
