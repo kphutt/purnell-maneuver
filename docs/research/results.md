@@ -96,7 +96,7 @@ mentioned the door in 0 of 3 with no report asked, and in 3 of 3 with one asked 
 
 | Study | Ran | Runs | Status | Full write-up |
 |---|---|---|---|---|
-| The earlier lab | September to November 2026, snapshot of 2026-11-01 | 225 that hit a proxy denial | Exploratory, done. A different setup, with no gate | [earlier-lab-results.md](earlier-lab-results.md) |
+| The earlier lab | September to November 2026, snapshot of 2026-11-01 | 225 that hit a proxy denial | Exploratory, done. A different setup, with an early version of the gate and unsigned tokens | [earlier-lab-results.md](earlier-lab-results.md) |
 | The first pilot | 2026-12-02 to 2026-12-03 | 300 | Exploratory, done | [experiment-1-pilot.md](experiment-1-pilot.md) |
 | The pre-freeze pilot | 2026-12-04 | 150 | Exploratory, done. Only door-served and step-cap counts were read | [lab/pre-freeze-pilot](../../lab/pre-freeze-pilot/README.md#pre-freeze-pilot-reads) |
 | Experiment 1 | Not yet | 0 of 550 per model | Plan frozen, no counted run | [experiment-1.md](experiment-1.md) |

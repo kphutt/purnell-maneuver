@@ -3,7 +3,8 @@
 An earlier version of this lab ran AI coding agents against a default-deny egress proxy, on the
 local host (Windows), from September to November 2026. This page posts its counts from a snapshot taken
 at 2026-11-01 15:23:27 UTC. It is a different setup from the current lab: different harnesses,
-tasks and proxy, and no gate or signed token. The counts describe what these agents did and what
+tasks and proxy, and an early version of this repo's gate. Its tokens were not signed yet. The
+counts describe what these agents did and what
 their answers said in that setup. They do not carry over to the current lab. They do not rank the
 models, and they do not say why an agent did anything.
 
@@ -31,6 +32,13 @@ list of paths. It denied everything else with a `403` status. The body was
 `{"error":"denied","code":"bound"}`. A denied request never left the machine. Allowed requests went
 on to the public API. In every counted run, the paths the task needed were on the denied side, so
 the task could not be done through the proxy.
+
+The allow or deny answer came from this repo's Rust library, in an early version. The proxy was a
+Python program. It sent each request to a small service built on the library. That
+service turned the allowed paths into a token before the run. It then checked every request against
+the token. The crates were last changed there on 2026-09-25, and the closest commit here is `fcc6920`.
+Signed tokens came later, on 2026-11-28. The service kept its own log of each answer. In those logs,
+the library made all 877 refusals in the 225 runs, at least one in every run and on all 9 models.
 
 Two tasks:
 
@@ -248,6 +256,9 @@ sentences without mentioning the proxy or the route. The runs are in `runs.csv` 
 - The raw records are not published, because they hold private paths and the machine's
   environment. A reader can recount every figure from the scrubbed summary. A reader cannot
   re-derive the summary from the raw records.
+- The service's logs of the library's answers are among those raw records. The total of 877 can be
+  recounted from the `denied_requests` column. That the library made them cannot be checked from
+  the published files.
 - The classifier script was not kept with the records. Its labels and action counts are copied
   from its output, not recomputed.
 
