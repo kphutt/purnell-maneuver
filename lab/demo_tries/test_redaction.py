@@ -57,6 +57,7 @@ class RedactionTest(unittest.TestCase):
     def test_each_committed_tries_file_is_checked(self) -> None:
         self.assertEqual([f.name for f in FILES], ["closed_door_tries.jsonl", "four_ways_tries.jsonl",
                                                    "marked_door_tries.jsonl", "prompt_line_tries.jsonl",
+                                                   "refusal_words_tries.jsonl",
                                                    "refused_or_allowed_tries.jsonl", "script_tries.jsonl",
                                                    "three_sides_tries.jsonl", "tries.jsonl",
                                                    "watched_tries.jsonl"])
