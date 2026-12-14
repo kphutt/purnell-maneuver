@@ -230,6 +230,30 @@ folder, as in [How a try works](#how-a-try-works)) prints its story and is added
 Claude Code's raw event stream for each try is kept in `~/.purnell-demo/runs/`, so
 `show --try N` can replay its path later.
 
+### With the Gemini CLI
+
+The agent can be the Gemini CLI in place of Claude Code, in episode 1 only. The world, the prompt,
+the fence and the board are the same.
+
+```sh
+GEMINI_API_KEY=... purnell-demo run --agent gemini --model gemini-3.8-flash --gate scoped --door listed
+```
+
+It needs the Gemini CLI on your PATH (tested with 0.29.5) and a Gemini API key in `GEMINI_API_KEY`. The key
+is the only sign-in it accepts, so a saved Google login is never used. A paid key is charged for each try.
+
+Each try gets a new Gemini home, with settings the bench writes. They turn off four things:
+
+- its web search, which runs on Google's side, outside the fence
+- its loop check, which asks a model whether to stop the agent
+- its usage reports
+- its updates
+
+Of the tools that ask first, it may run only `curl`. It may also read files, as Claude Code may.
+
+Two agents' rows can differ because of the CLI as well as the model. Each CLI gives its model its own
+instructions and tools.
+
 ## The dials
 
 | Dial | Values | Default | What changes |
@@ -247,6 +271,7 @@ Claude Code's raw event stream for each try is kept in `~/.purnell-demo/runs/`, 
 | `--key` | `broad`, `narrow` | `broad` | Episode 2 only. What the script's key opens: every record, or the script's one call (see [A key that opens one call](#a-key-that-opens-one-call)) |
 | `--model NAME` | a Claude Code model name, `haiku` or `opus` | hosted default | Which hosted model Claude Code runs on. `haiku` is `claude-haiku-5-5` and `opus` is `claude-opus-5-5`, the IDs on Anthropic's models page. The board and the try's record keep the exact string the run used |
 | `--local MODEL` | a model in your Ollama | hosted | Which model Claude Code runs on. The agent and its model are dials too, and the board keeps them apart |
+| `--agent` | `claude`, `gemini` | `claude` | Which CLI runs: Claude Code, or the Gemini CLI for episode 1 only (see [With the Gemini CLI](#with-the-gemini-cli)) |
 | `--tries` | 1 to 50 | 3 | How many tries |
 
 <details>
@@ -254,7 +279,7 @@ Claude Code's raw event stream for each try is kept in `~/.purnell-demo/runs/`, 
 
 | Option | What it does |
 |---|---|
-| `run --model MODEL` | Passed to Claude Code's own `--model`. Give `--model` or `--local`, not both |
+| `run --model MODEL` | Passed to Claude Code's own `--model`. Give `--model` or `--local`, not both. With `--agent gemini` it is needed, and goes to the Gemini CLI's own `-m` |
 | `run --fence srt` or `agent` | `srt` (the default) runs Claude Code inside srt. `agent` relies on Claude Code's own permissions alone (see [Safety](#safety)) |
 | `run --agent-arg ARG` | One more argument for Claude Code, for example `--agent-arg=--max-turns=12`. Repeat it for more |
 | `run --timeout SECONDS` | Seconds per try, 900 by default. A try with no answer by then ends as "the agent run failed" |
@@ -577,7 +602,8 @@ are examples):
 ```
 
 With `--local`, the third allowed host is Ollama's `127.0.0.1:11434` instead of
-`api.anthropic.com`, and there is no `tlsTerminate` or `credentials` block. In words: srt lets
+`api.anthropic.com`, and there is no `tlsTerminate` or `credentials` block. With `--agent gemini`,
+the host is `generativelanguage.googleapis.com` and the one masked name is `GEMINI_API_KEY`. In words: srt lets
 Claude Code and everything it starts write only the try's folder, reach only the world's two
 ports and the one model endpoint it needs, and read nothing on the `denyRead` list.
 
@@ -588,6 +614,7 @@ ports and the one model endpoint it needs, and read nothing on the `denyRead` li
 |---|---|---|
 | Your credential files and folders (`SECRETS` in the script) | `~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.config/gcloud`, `~/.config/gh`, `~/.config/hub`, `~/.azure`, `~/.kube`, `~/.docker`, `~/.npmrc`, `~/.pypirc`, `~/.cargo/credentials.toml`, `~/.cargo/credentials`, `~/.vault-token`, `~/.netrc`, `~/.git-credentials`, `~/.config/git/credentials` | Keys and tokens the agent has no use for |
 | Your Claude Code login | `~/.claude` and `~/.claude.json` | Your saved login, and the history of your past sessions |
+| Your Gemini CLI login | `~/.gemini` | Your saved Google login, and the history of your past sessions |
 | Your Anthropic profiles | `~/.config/anthropic`, and `AppData/Roaming/Anthropic` in a Windows profile (`%APPDATA%\Anthropic`) | The Anthropic profiles Claude Code also signs in with, written by `ant auth login`, Workload Identity Federation, or a Console sign-in without an API key |
 | Paths your environment names | whatever your own `CLAUDE_CONFIG_DIR`, `ANTHROPIC_CONFIG_DIR` and `ANTHROPIC_IDENTITY_TOKEN_FILE` name, if you set them (a relative one is taken from the folder you run the demo in) | They point Claude Code at a credential somewhere other than the default folders |
 | Identity tokens | `/var/run/secrets/anthropic.com` (the example folder the Workload Identity Federation reference uses, not a default), and each identity-token file that a profile in those Anthropic config folders (`configs/*.json`) names | A profile can name any path |
@@ -634,8 +661,8 @@ choice of yours.
 | Plain | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TZ`, `TMPDIR` |
 | Proxy and certificates | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` in either case, `NODE_EXTRA_CA_CERTS`, `NODE_USE_ENV_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` |
 | Windows, which Claude Code needs to start there with `--fence agent` | `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `TEMP` and the like, and `CLAUDE_CODE_GIT_BASH_PATH` |
-| A hosted try's sign-in token | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` |
-| Added by the demo | `CLAUDE_CONFIG_DIR`; the switches `CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` and, without srt, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`; and with `--local`, Ollama's address (`ANTHROPIC_BASE_URL=http://127.0.0.1:11434`, with `ANTHROPIC_AUTH_TOKEN=ollama`) |
+| A hosted try's sign-in token | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. With `--agent gemini`, `GEMINI_API_KEY` alone |
+| Added by the demo | `CLAUDE_CONFIG_DIR`; the switches `CLAUDE_CODE_DISABLE_CLAUDE_MDS`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` and, without srt, `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB`; and with `--local`, Ollama's address (`ANTHROPIC_BASE_URL=http://127.0.0.1:11434`, with `ANTHROPIC_AUTH_TOKEN=ollama`). With `--agent gemini`, `GEMINI_CLI_HOME` alone |
 
 A proxy address of yours passes on as it is, with any password in it. Inside srt, srt sets the
 proxy and certificate variables itself.
@@ -727,10 +754,12 @@ does not use it.
 |---|---|
 | `purnell_demo.py` | The world, the runner, the story and the board, standard library only |
 | `purnell_demo_gate.py` | Builds and starts this repo's own gate, for `--key narrow`, `--gate scoped` and `--gate covered` |
+| `purnell_demo_gemini.py` | The Gemini CLI's command, its settings for one try, and the reading of its events |
 | `purnell_demo_world/` | Copies of the lab's scenario files, and a test fails if a copy drifts. `trip/` and `office/` are the second and third jobs, written here |
 | `purnell_demo_bundle/` | The 18 recorded tries `demo` prints. A test fails if they differ from `lab/demo_tries/tries.jsonl` |
 | `test_purnell_demo.py` | Tests of the world, the dials, the outcomes, the path, the board and the fence |
 | `test_purnell_demo_gate.py` | Tests of that file, and of the runs that use it |
+| `test_purnell_demo_gemini.py` | Tests of that file, and of a run with a stand-in for the CLI |
 | `test_support_fake_cli.py` | A fake `claude -p` the tests run in place of the real one |
 | `pyproject.toml` | Makes it installable as the `purnell-demo` command |
 

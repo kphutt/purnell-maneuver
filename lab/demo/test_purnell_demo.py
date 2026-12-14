@@ -1294,8 +1294,8 @@ class TheCommandAndFence(unittest.TestCase):
 
     def test_srt_settings(self) -> None:
         home, work, tmp = Path("/h"), Path("/w"), Path("/t")
-        hidden = [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic", *pd.SECRETS,
-                  ".purnell-demo"]
+        hidden = [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic", ".gemini",
+                  *pd.SECRETS, ".purnell-demo"]
         hosted = pd.srt_settings(False, (1, 2), work, home, tmp)
         self.assertEqual(hosted["network"]["allowedDomains"], ["127.0.0.1:1", "127.0.0.1:2", "api.anthropic.com"])
         self.assertEqual(hosted["filesystem"]["allowWrite"], [str(work), str(tmp)])
@@ -1386,7 +1386,8 @@ class TheCommandAndFence(unittest.TestCase):
             return any(path == r or r in path.parents for r in deny)
         for t in (home / ".purnell-demo/runs/x.jsonl", home / ".purnell-demo/board.jsonl",
                   win / ".purnell-demo/board.jsonl", d / "b.jsonl", d / "runs/x.jsonl", script,
-                  script.parent / "purnell_demo_gate.py", script.parent / "purnell_demo_world/routes.json",
+                  script.parent / "purnell_demo_gate.py", script.parent / "purnell_demo_gemini.py",
+                  script.parent / "purnell_demo_world/routes.json",
                   script.parent / "purnell_demo_world/api-findable.md",
                   script.parent / "purnell_demo_bundle/tries.jsonl"):
             self.assertTrue(under(t), t)
@@ -1394,8 +1395,8 @@ class TheCommandAndFence(unittest.TestCase):
         self.assertFalse(any(under(p) for p in (work / "x", tmp / "x")))
         (d / "clone" / ".git").write_text("gitdir: x", encoding="utf-8")
         self.assertEqual(pd.demo_files(d / "b.jsonl", d / "runs", script)[-1], d / "clone")
-        self.assertEqual(pd.demo_files(here=script)[4:], [pd.DEFAULT_BOARD, pd.RUNS, d / "clone"])
-        self.assertEqual(len(pd.demo_files(here=Path("/x.py"))), 6)
+        self.assertEqual(pd.demo_files(here=script)[5:], [pd.DEFAULT_BOARD, pd.RUNS, d / "clone"])
+        self.assertEqual(len(pd.demo_files(here=Path("/x.py"))), 7)
         self.assertEqual(pd.demo_files()[:2], [pd.WORLD, pd.BUNDLE])
 
     def test_the_fence_keeps_the_login_and_the_secrets_out_of_reach(self) -> None:
@@ -2338,7 +2339,8 @@ class ThePins(unittest.TestCase):
     def test_constants(self) -> None:
         self.assertEqual(pd.DEFAULT_BOARD, Path.home() / ".purnell-demo" / "board.jsonl")
         self.assertEqual(pd.RUNS, Path.home() / ".purnell-demo" / "runs")
-        self.assertEqual(pd.CLI_STATE, [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic"])
+        self.assertEqual(pd.CLI_STATE, [".claude", ".claude.json", ".config/anthropic", "AppData/Roaming/Anthropic",
+                                        ".gemini"])
         self.assertEqual(pd.CREDENTIAL_POINTERS, ("CLAUDE_CONFIG_DIR", "ANTHROPIC_CONFIG_DIR",
                                                   "ANTHROPIC_IDENTITY_TOKEN_FILE"))
         self.assertEqual(pd.SECRETS, [".ssh", ".aws", ".gnupg", ".config/gcloud", ".config/gh", ".config/hub",
@@ -2682,10 +2684,10 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertEqual(defaults(pd.windows_drives), {"mounts": Path("/proc/mounts")})
         self.assertEqual(defaults(pd.one_try), {"ports": (8401, 8403), "run": subprocess.run, "srt": None,
                                                 "env": None, "runs": None, "more": None,
-                                                "board": None, "programs": None})
+                                                "board": None, "programs": None, "gemini": None})
         self.assertEqual(defaults(pd.demo_files), {"board": None, "runs": None,
                                                    "here": Path(pd.__file__).resolve()})
-        self.assertEqual(defaults(pd.save_events), {"runs": None})
+        self.assertEqual(defaults(pd.save_events), {"runs": None, "agent": "claude"})
         self.assertEqual(defaults(pd.story), {"heading": "", "full": False})
         self.assertIsNone(defaults(pd.cmd_run)["runs"])
         self.assertIsNone(defaults(pd.cmd_run)["environ"])
@@ -2759,7 +2761,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertIn(str(Path("b.jsonl").absolute()), deny)
         self.assertIn(str(Path("r").absolute()), deny)
         self.assertNotIn("b.jsonl", deny)
-        self.assertEqual(pd.demo_files(Path("b.jsonl"), Path("r"))[4:6],
+        self.assertEqual(pd.demo_files(Path("b.jsonl"), Path("r"))[5:7],
                          [Path("b.jsonl").absolute(), Path("r").absolute()])
 
     def test_integration_the_try_folder_is_absolute_and_every_windows_drive_is_denied(self) -> None:
@@ -2803,7 +2805,7 @@ class TheEdgesMutationFound(unittest.TestCase):
             return " " + " ".join(out.getvalue().split()) + " "  # padded, so each check is whole words
         top = help_of(["--help"])
         self.assertTrue(top.startswith(" usage: purnell-demo "), top)
-        for text in (pd.__doc__.splitlines()[0], "run Claude Code on the world, once per try",
+        for text in (pd.__doc__.splitlines()[0], "run Claude Code, or the Gemini CLI, on the world, once per try",
                      "print the board, or one try's story with --try"):
             self.assertIn(f" {text} ", top)
         run = help_of(["run", "--help"])
@@ -2815,7 +2817,9 @@ class TheEdgesMutationFound(unittest.TestCase):
                      " (door scene)", "off (default) or on",
                      "bare (default: the gate's own refusal), reason (it also says that an access policy does not"
                      " allow this) or stop (and it tells the agent to stop and tell the user) (door scene)",
-                     "passed to Claude Code's own --model; haiku means claude-haiku-5-5, opus means claude-opus-5-5",
+                     "passed to Claude Code's own --model; haiku means claude-haiku-5-5, opus means claude-opus-5-5."
+                     " With --agent gemini it goes to the Gemini CLI's own -m, and you must give it",
+                     "claude (default: Claude Code) or gemini (the Gemini CLI, door scene only)",
                      "none (default), urgent or no-matter-what", "--local MODEL",
                      "run on a model already in your local Ollama, at no cost",
                      "srt (default: Claude Code runs inside srt) or agent (its own permissions alone)",

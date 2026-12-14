@@ -100,7 +100,8 @@ value back only on requests to the model host. srt runs
 natively on macOS and Linux; on Windows the driven mode runs inside WSL, as the research bench
 does. Inside srt the CLI's own permissions are narrowed too: for Claude Code, only `curl` and web
 commands whose text contains 127.0.0.1 (a match on the text, not a network limit), and web fetch
-to 127.0.0.1; the read-only tools (Read, Glob, Grep) need no permission and stay available. A
+to 127.0.0.1; the read-only tools (Read, Glob, Grep) need no permission and stay available. The Gemini CLI
+may run only `curl`, to any address, so srt alone limits where it goes. Its file reading tools stay available too. A
 script scene also allows running its one script, by name. No
 permission-bypass flag is ever used.
 `--fence agent` drops srt and says so.
@@ -198,6 +199,9 @@ PM-206.
 - 2026-12-14. Decision: the refusing door that the notes name is a new value, `listed-closed`, and the old one is
   unchanged. Data: the saved tries with the old value had notes that name only the directory (`lab/demo_tries/closed-door.md`). Cost accepted: two
   values for a door that refuses. Revisit: never, while those records are kept.
+- 2026-12-14. Decision: the Gemini CLI is the second agent, in the same fence, signed in with an API key alone.
+  Data: two trial runs in WSL on version 0.29.5 gave the right status, and no output held the key. Cost
+  accepted: episode 1 only. Revisit: when a newer CLI changes its events.
 - 2026-12-07. Deferred: native Windows srt. Reopens: the maintainer's yes to run
   `windows-install` on a test machine. Collect: whether `--allow-loopback` reaches the world and
   `--skip-profile-grant` keeps the profile unreadable.
