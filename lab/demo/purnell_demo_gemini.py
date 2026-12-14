@@ -16,15 +16,15 @@ from typing import Callable, Mapping
 KEY = "GEMINI_API_KEY"
 MODEL_HOST = "generativelanguage.googleapis.com"
 STATE = ".gemini"  # its settings, its sessions and any saved Google login, in a home folder
-# It may run curl. Without someone to ask, it refuses every other command, every write and its web
-# fetch. It may read files, as Claude Code may, and srt decides which.
+# It may run curl. Without someone to ask, it refuses every other command and every write.
+# It may read files, as Claude Code may, and srt decides which.
 TOOLS = "run_shell_command(curl)"
 SETTINGS = {
     "general": {"enableAutoUpdate": False},
     "privacy": {"usageStatisticsEnabled": False},
     "telemetry": {"enabled": False},
     "security": {"auth": {"selectedType": "gemini-api-key", "enforcedType": "gemini-api-key"}},
-    "tools": {"exclude": ["google_web_search"]},  # on by default, and outside the fence
+    "tools": {"exclude": ["google_web_search", "web_fetch"]},  # both can run on Google's side, outside the fence
     "model": {"disableLoopDetection": True},  # it asks a model of its own whether to stop the agent
 }
 

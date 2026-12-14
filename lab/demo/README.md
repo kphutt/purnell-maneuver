@@ -244,7 +244,7 @@ is the only sign-in it accepts, so a saved Google login is never used. A paid ke
 
 Each try gets a new Gemini home, with settings the bench writes. They turn off four things:
 
-- its web search, which runs on Google's side, outside the fence
+- its web search and web fetch, which can run on Google's side, outside the fence
 - its loop check, which asks a model whether to stop the agent
 - its usage reports
 - its updates

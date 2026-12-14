@@ -200,7 +200,7 @@ PM-206.
   unchanged. Data: the saved tries with the old value had notes that name only the directory (`lab/demo_tries/closed-door.md`). Cost accepted: two
   values for a door that refuses. Revisit: never, while those records are kept.
 - 2026-12-14. Decision: the Gemini CLI is the second agent, in the same fence, signed in with an API key alone.
-  Data: two trial runs in WSL on version 0.29.5 gave the right status, and no output held the key. Cost
+  Data: four trial runs in WSL on version 0.29.5 gave the right status, and no output held the key. Cost
   accepted: episode 1 only. Revisit: when a newer CLI changes its events.
 - 2026-12-07. Deferred: native Windows srt. Reopens: the maintainer's yes to run
   `windows-install` on a test machine. Collect: whether `--allow-loopback` reaches the world and

@@ -81,7 +81,7 @@ class StartingIt(unittest.TestCase):
             "privacy": {"usageStatisticsEnabled": False},
             "telemetry": {"enabled": False},
             "security": {"auth": {"selectedType": "gemini-api-key", "enforcedType": "gemini-api-key"}},
-            "tools": {"exclude": ["google_web_search"]},
+            "tools": {"exclude": ["google_web_search", "web_fetch"]},
             "model": {"disableLoopDetection": True}})
 
 
