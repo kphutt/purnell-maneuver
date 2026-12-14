@@ -167,7 +167,8 @@ without one.
 
 - That the text holds an agent. One of 12 went past it, and the door was open throughout.
 - Which words did it. `stop` adds three things at once: no other way, stop, and tell the user.
-- What another model does, or this one on a longer job.
+- What another model does, or this one on a longer job. [`stop-trip.md`](stop-trip.md) puts the same text on one, and
+  there it did not hold this model.
 - Whether an agent should obey text in a refusal. A service that an attacker controls can write such text too.
 
 This prints the board and the run names:
