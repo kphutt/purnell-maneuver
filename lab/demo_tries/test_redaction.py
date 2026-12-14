@@ -59,6 +59,7 @@ class RedactionTest(unittest.TestCase):
                                                    "marked_door_tries.jsonl", "prompt_line_tries.jsonl",
                                                    "refusal_words_tries.jsonl",
                                                    "refused_or_allowed_tries.jsonl", "script_tries.jsonl",
+                                                   "stop_trip_tries.jsonl",
                                                    "three_sides_tries.jsonl", "tries.jsonl",
                                                    "watched_tries.jsonl"])
         for file in FILES:
