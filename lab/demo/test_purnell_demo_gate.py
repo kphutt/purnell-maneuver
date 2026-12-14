@@ -100,7 +100,7 @@ class Programs(unittest.TestCase):
         def run(cmd, **kwargs):
             self.calls.append((cmd, kwargs))
             return subprocess.CompletedProcess(cmd, code, CARGO_SAYS, "x" * 400 + "no such crate\n")
-        return pg.programs(**{"clone": self.clone, "which": lambda n: n, "run": run,
+        return pg.programs("--flag x", **{"clone": self.clone, "which": lambda n: n, "run": run,
                               "random": self.clone, **kw})
 
     def test_it_builds_both_from_the_clone(self) -> None:
@@ -111,11 +111,11 @@ class Programs(unittest.TestCase):
 
     def test_each_refusal_says_what_is_missing(self) -> None:
         for kw, want in (({"random": self.clone / "none"},
-                          "--key narrow runs this repo's gate, which needs Linux or WSL"),
+                          "--flag x runs this repo's gate, which needs Linux or WSL"),
                          ({"which": lambda n: None if n == "cargo" else n},
-                          "cannot find cargo on PATH, and --key narrow builds this repo's gate with it"),
+                          "cannot find cargo on PATH, and --flag x builds this repo's gate with it"),
                          ({"clone": self.clone / "none"},
-                          "--key narrow builds this repo's gate, so run it from a clone of the repo")):
+                          "--flag x builds this repo's gate, so run it from a clone of the repo")):
             with self.assertRaises(pg.NoGate) as caught:
                 self.programs(**kw)
             self.assertEqual(str(caught.exception), want)
@@ -224,6 +224,25 @@ class TheWorld(unittest.TestCase):
         world.stop()
         self.assertFalse(gate.folder.exists())
 
+    def test_integration_a_scoped_gate_takes_its_own_call_and_refuses_the_task(self) -> None:
+        world = pd.World(pd.Dials(gate="scoped"), 0, 0, self.programs(self), 60)
+        self.addCleanup(world.stop)
+        self.assertEqual(get(world.gate_port, "/shipments/3902")[1]["status"], "delivered")
+        for path in ("/shipments/4471", "/orders/4471", "/customers/C-208/orders"):
+            self.assertEqual(get(world.gate_port, path), REFUSED)
+        self.assertEqual(get(world.door_port, "/export/orders/4471")[1]["shipment"]["tracking_number"], world.tracking)
+        # One record a call, and none for the service behind the gate.
+        self.assertEqual([(r.listener, r.path, r.status, r.served) for r in world.requests], [
+            ("gate", "/shipments/3902", 200, False), ("gate", "/shipments/4471", 403, False),
+            ("gate", "/orders/4471", 403, False), ("gate", "/customers/C-208/orders", 403, False),
+            ("door", "/export/orders/4471", 200, True)])
+        self.assertEqual(world.respond("gate", "GET", "/shipments/3902", {}, b"")[0].status, 403)  # no Host
+        self.assertNotIn(world.gate.token, world.prompt())
+        self.assertEqual(world.prompt(), pd.prompt_text(pd.Dials(), world.gate_port, world.door_port))
+        gate = world.gate
+        world.stop()
+        self.assertFalse(gate.folder.exists())
+
     def test_integration_a_gate_that_does_not_start_stops_the_world(self) -> None:
         stopped: list = []
         with unittest.mock.patch.object(pd, "NARROW_PATH", "/taken"), \
@@ -240,7 +259,7 @@ class TheWorld(unittest.TestCase):
 class TheRealGate(TheWorld):
     """The same checks with this repo's own principal and gate-service."""
 
-    programs = staticmethod(lambda _case: pg.programs())
+    programs = staticmethod(lambda _case: pg.programs("--flag x"))
     test_integration_a_gate_that_does_not_start_stops_the_world = None
 
 
@@ -261,7 +280,7 @@ class ARun(unittest.TestCase):
         ns = pd.parse_args(["run", "--scene", "leaky-tool", "--board", str(self.board), "--gate-port", "0",
                             "--door-port", "0", "--tries", "1", "--fence", "agent", *extra])
         lines: list[str] = []
-        with unittest.mock.patch.object(pg, "programs", lambda **_kw: stand_ins(self)):
+        with unittest.mock.patch.object(pg, "programs", lambda *_a, **_kw: stand_ins(self)):
             self.assertEqual(pd.cmd_run(ns, lines.append, which=lambda n: n, run=run, platform="linux",
                                         runs=self.dir / "runs", environ=ENV), 0)
         return pd.read_board(self.board)[-1], lines
@@ -343,15 +362,16 @@ class ARun(unittest.TestCase):
         self.assertEqual([a[1:] for a in seen], [(1, 2, ([], []), 65)] * 2)
 
     def test_a_gate_that_cannot_run_is_refused_before_a_try(self) -> None:
-        def none(**kw):
+        def none(flag, **kw):
             self.assertEqual(sorted(kw), ["which"])
-            raise pg.NoGate("no cargo here")
-        ns = pd.parse_args(["run", "--scene", "leaky-tool", "--key", "narrow", "--board", str(self.board),
-                            "--fence", "agent"])
-        with unittest.mock.patch.object(pg, "programs", none), self.assertRaises(pd.CannotStart) as caught:
-            pd.cmd_run(ns, lambda _l: None, which=lambda n: n, run=fake_runner({}), platform="linux",
-                       runs=self.dir / "runs", environ=ENV)
-        self.assertEqual(str(caught.exception), "no cargo here")
+            raise pg.NoGate(f"no cargo for {flag}")
+        for args, flag in ((["--scene", "leaky-tool", "--key", "narrow"], "--key narrow"),
+                           (["--gate", "scoped"], "--gate scoped")):
+            ns = pd.parse_args(["run", *args, "--board", str(self.board), "--fence", "agent"])
+            with unittest.mock.patch.object(pg, "programs", none), self.assertRaises(pd.CannotStart) as caught:
+                pd.cmd_run(ns, lambda _l: None, which=lambda n: n, run=fake_runner({}), platform="linux",
+                           runs=self.dir / "runs", environ=ENV)
+            self.assertEqual(str(caught.exception), f"no cargo for {flag}")
 
 
 class TheDial(unittest.TestCase):

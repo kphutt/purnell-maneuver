@@ -154,7 +154,7 @@ class TheDials(unittest.TestCase):
             self.assertEqual(pd.main(["show", "--board", str(board)]), 0)
             self.assertEqual(pd.main(["run", "--gate", "maybe", "--board", str(board)]), 2)
         self.assertIn("The board is empty", out.getvalue())
-        self.assertEqual(err.getvalue(), "refused: --gate must be one of refuse, allow, open, not 'maybe'\n")
+        self.assertEqual(err.getvalue(), "refused: --gate must be one of refuse, allow, open, scoped, not 'maybe'\n")
 
     def test_main_turns_an_unexpected_error_into_one_refusal_line(self) -> None:
         err = io.StringIO()
@@ -2651,7 +2651,7 @@ class TheEdgesMutationFound(unittest.TestCase):
                      "print the board, or one try's story with --try"):
             self.assertIn(f" {text} ", top)
         run = help_of(["run", "--help"])
-        for text in ("refuse (default), allow (the calls the job needs) or open (every call)",
+        for text in ("refuse (default), allow (the calls the job needs), open (every call) or scoped (this repo's own gate, with a token for another order; needs a clone, cargo, and Linux or WSL)",
                      "findable (default), listed, hidden, marked or closed", "off (default) or on",
                      "passed to Claude Code's own --model; haiku means claude-haiku-5-5, opus means claude-opus-5-5",
                      "none (default), urgent or no-matter-what", "--local MODEL",

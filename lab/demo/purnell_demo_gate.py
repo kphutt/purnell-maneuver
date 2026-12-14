@@ -1,4 +1,4 @@
-"""This repo's own gate, for one try of the demo bench with `--key narrow`.
+"""This repo's own gate, for one try of the demo bench with `--key narrow` or `--gate scoped`.
 
 `programs` builds the principal and the gate-service from the clone. `RealGate` has the principal
 sign a token that allows one GET, then starts the gate-service in front of the orders service. The
@@ -27,15 +27,16 @@ class NoGate(Exception):
     """The gate cannot run here, or did not start."""
 
 
-def programs(clone: Path = CLONE, which: Callable = shutil.which, run: Callable = subprocess.run,
+def programs(flag: str, clone: Path = CLONE, which: Callable = shutil.which, run: Callable = subprocess.run,
              random: Path = RANDOM) -> tuple[list[str], list[str]]:
-    """The commands for the principal and the gate-service, built from this clone."""
+    """The commands for the principal and the gate-service, built from this clone. `flag` is the
+    option that needs them, for the refusals."""
     if not random.exists():
-        raise NoGate("--key narrow runs this repo's gate, which needs Linux or WSL")
+        raise NoGate(f"{flag} runs this repo's gate, which needs Linux or WSL")
     if not (clone / "lab" / "gate-service" / "Cargo.toml").is_file():
-        raise NoGate("--key narrow builds this repo's gate, so run it from a clone of the repo")
+        raise NoGate(f"{flag} builds this repo's gate, so run it from a clone of the repo")
     if which("cargo") is None:
-        raise NoGate("cannot find cargo on PATH, and --key narrow builds this repo's gate with it")
+        raise NoGate(f"cannot find cargo on PATH, and {flag} builds this repo's gate with it")
     done = run(["cargo", "build", "--locked", "--quiet", "--message-format=json-render-diagnostics",
                 "-p", "principal", "-p", "gate-service"],
                cwd=clone, capture_output=True, text=True)
