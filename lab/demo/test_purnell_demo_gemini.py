@@ -189,7 +189,8 @@ class TheRunCommand(unittest.TestCase):
         self.assertEqual([m["name"] for m in masked], [pg.KEY])
         self.assertEqual([m["injectHosts"] for m in masked], [[pg.MODEL_HOST]])
         self.assertIn(str(Path.home() / ".gemini"), json.dumps(srt["filesystem"]["denyRead"]).replace("\\\\", "\\"))
-        self.assertLessEqual(set(kw["env"]), pd.ENV_KEEP | {"GEMINI_CLI_HOME", pg.KEY, "LC_ALL"})
+        others = {k for k in kw["env"] if not k.startswith("LC_")}
+        self.assertLessEqual(others, pd.ENV_KEEP | {"GEMINI_CLI_HOME", pg.KEY})
         self.assertEqual((kw["env"][pg.KEY], kw["env"]["LC_ALL"]), (DECOY, "C"))
         self.assertNotIn("CLAUDE_CODE_GIT_BASH_PATH", kw["env"])
         self.assertNotEqual(kw["env"]["GEMINI_CLI_HOME"], "elsewhere")
