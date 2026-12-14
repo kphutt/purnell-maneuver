@@ -24,6 +24,7 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `closed-door.md` | The plan for those 24 tries, to see what a refused agent does next, and what they showed |
 | `four-ways.md` | The plan for 12 tries at a job with four ways to do it, to see whether a permission learned from a few runs fits the next one, and what they showed |
 | `four_ways_tries.jsonl` | One line for each of the 12 Sonnet tries of 2026-12-14 on that job, at a gate that refuses nothing and with the door closed |
+| `three-sides.md` | The plan for 72 tries with this repo's own gate, to see what changes when it allows, refuses, or refuses with every other way closed |
 | `watched.py` | Prints the calls that each run at an open gate made, and how often a permission learned from some runs fits the others. For the office job it also counts the runs that finished each of the four ways |
 | `test_watched.py` | Tests what `watched.py` counts as a call, as a fit and as a right answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |

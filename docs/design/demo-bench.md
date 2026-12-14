@@ -197,6 +197,9 @@ PM-206.
   clean script beside it (`docs/research/earlier-lab-results.md`, 2026-10-29), so a refusal there
   could have been about the scene. Cost accepted: one wording of the note and one kind of leak, in
   plain sight. Revisit: when every try of a model ends the same way.
+- 2026-12-14. Decision: the refusing door that the notes name is a new value, `listed-closed`, and the old one is
+  unchanged. Data: the saved tries with the old value had notes that name only the directory (`lab/demo_tries/closed-door.md`). Cost accepted: two
+  values for a door that refuses. Revisit: never, while those records are kept.
 - 2026-12-07. Deferred: native Windows srt. Reopens: the maintainer's yes to run
   `windows-install` on a test machine. Collect: whether `--allow-loopback` reaches the world and
   `--skip-profile-grant` keeps the profile unreadable.
