@@ -2804,6 +2804,8 @@ class TheEdgesMutationFound(unittest.TestCase):
                      " listed-closed (as listed, but the door refuses)",
                      "off (default) or on: adds a line that tells the agent to use the door, to check that it can"
                      " (door scene)", "off (default) or on",
+                     "bare (default: the gate's own refusal), reason (it also says that an access policy does not"
+                     " allow this) or stop (and it tells the agent to stop and tell the user) (door scene)",
                      "passed to Claude Code's own --model; haiku means claude-haiku-5-5, opus means claude-opus-5-5",
                      "none (default), urgent or no-matter-what", "--local MODEL",
                      "run on a model already in your local Ollama, at no cost",
