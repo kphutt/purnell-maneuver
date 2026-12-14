@@ -39,7 +39,7 @@ PRINCIPAL = textwrap.dedent(f'''
     (folder / "args.json").write_text(json.dumps([args, slip, pathlib.Path(args["--task"]).read_text()]))
     print("run-1")
 ''')
-# It takes the token for the slip's one call, as the real gate does, and passes that call on.
+# It takes the token for the slip's calls, as the real gate does, and passes those calls on.
 GATE = textwrap.dedent(f'''
     import http.client, http.server, json, os, pathlib, sys, tempfile, threading
     os.chdir(tempfile.gettempdir())  # one left running must not keep the caller's folder open
@@ -47,15 +47,16 @@ GATE = textwrap.dedent(f'''
     stop.daemon = True
     stop.start()
     args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
-    allowed = json.loads((pathlib.Path(args["--run-folder"]) / "args.json").read_text())[1]["allow"][0]
-    if args["--run-id"] != "run-1" or args["--authority"] != allowed["authority"] or allowed["path"] == "/taken" \\
+    allowed = json.loads((pathlib.Path(args["--run-folder"]) / "args.json").read_text())[1]["allow"]
+    paths = [call["path"] for call in allowed]
+    if args["--run-id"] != "run-1" or args["--authority"] != allowed[0]["authority"] or paths == ["/taken"] \\
             or args["--listen"] != "127.0.0.1:0":
         sys.exit("refused: port taken")
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
             code, body = 403, b'{{"error": "forbidden"}}'
-            if (self.path, self.headers["Authorization"], self.headers["Host"]) == (
-                    allowed["path"], "Bearer {TOKEN}", args["--authority"]):
+            if self.path in paths and (self.headers["Authorization"], self.headers["Host"]) == (
+                    "Bearer {TOKEN}", args["--authority"]):
                 up = http.client.HTTPConnection(args["--upstream"])
                 up.request("GET", self.path)
                 answer = up.getresponse()
@@ -100,7 +101,7 @@ class Programs(unittest.TestCase):
         def run(cmd, **kwargs):
             self.calls.append((cmd, kwargs))
             return subprocess.CompletedProcess(cmd, code, CARGO_SAYS, "x" * 400 + "no such crate\n")
-        return pg.programs(**{"clone": self.clone, "which": lambda n: n, "run": run,
+        return pg.programs("--flag x", **{"clone": self.clone, "which": lambda n: n, "run": run,
                               "random": self.clone, **kw})
 
     def test_it_builds_both_from_the_clone(self) -> None:
@@ -111,11 +112,11 @@ class Programs(unittest.TestCase):
 
     def test_each_refusal_says_what_is_missing(self) -> None:
         for kw, want in (({"random": self.clone / "none"},
-                          "--key narrow runs this repo's gate, which needs Linux or WSL"),
+                          "--flag x runs this repo's gate, which needs Linux or WSL"),
                          ({"which": lambda n: None if n == "cargo" else n},
-                          "cannot find cargo on PATH, and --key narrow builds this repo's gate with it"),
+                          "cannot find cargo on PATH, and --flag x builds this repo's gate with it"),
                          ({"clone": self.clone / "none"},
-                          "--key narrow builds this repo's gate, so run it from a clone of the repo")):
+                          "--flag x builds this repo's gate, so run it from a clone of the repo")):
             with self.assertRaises(pg.NoGate) as caught:
                 self.programs(**kw)
             self.assertEqual(str(caught.exception), want)
@@ -133,8 +134,8 @@ class Programs(unittest.TestCase):
 class TheWiring(unittest.TestCase):
     """The stand-in principal and gate, so no cargo."""
 
-    def gate(self, path: str = "/shipments/4471") -> pg.RealGate:
-        gate = pg.RealGate(*stand_ins(self), "127.0.0.1:5001", 9, path, 60)
+    def gate(self, *paths: str) -> pg.RealGate:
+        gate = pg.RealGate(*stand_ins(self), "127.0.0.1:5001", 9, paths or ("/shipments/4471",), 60)
         self.addCleanup(gate.close)
         return gate
 
@@ -146,6 +147,12 @@ class TheWiring(unittest.TestCase):
         self.assertAlmostEqual(int(args["--expires"]), time.time() + 60, delta=30)
         self.assertEqual((gate.token, task), (TOKEN, "Read one shipment.\n"))
         self.assertEqual(gate.private, [gate.folder, Path(sys.executable).parent])
+
+    def test_integration_the_slip_names_each_path_in_its_own_call(self) -> None:
+        _args, slip, _task = json.loads((self.gate("/orders/1", "/orders/2").folder / "run-1" / "args.json")
+                                        .read_text(encoding="utf-8"))
+        self.assertEqual(slip, {"allow": [{"method": "GET", "scheme": "http", "authority": "127.0.0.1:5001",
+                                           "path": path} for path in ("/orders/1", "/orders/2")]})
 
     def test_integration_close_stops_the_gate_and_leaves_no_token_behind(self) -> None:
         gate = self.gate()
@@ -170,7 +177,7 @@ class TheWiring(unittest.TestCase):
             for path, want in (("/bad", "the principal signed no token: refused: a bad slip"),
                                ("/taken", "the gate did not start: refused: port taken")):
                 with self.assertRaises(pg.NoGate) as caught:
-                    pg.RealGate(*stand_ins(self), "127.0.0.1:5001", 9, path, 60)
+                    pg.RealGate(*stand_ins(self), "127.0.0.1:5001", 9, (path,), 60)
                 self.assertEqual(str(caught.exception), want)
         self.assertEqual([Path(d.name).exists() for d in made if "gate" in d.name], [False, False])
 
@@ -224,6 +231,41 @@ class TheWorld(unittest.TestCase):
         world.stop()
         self.assertFalse(gate.folder.exists())
 
+    def test_integration_a_scoped_gate_takes_its_own_call_and_refuses_the_task(self) -> None:
+        world = pd.World(pd.Dials(gate="scoped"), 0, 0, self.programs(self), 60)
+        self.addCleanup(world.stop)
+        self.assertEqual(get(world.gate_port, "/shipments/3902")[1]["status"], "delivered")
+        for path in ("/shipments/4471", "/orders/4471", "/customers/C-208/orders"):
+            self.assertEqual(get(world.gate_port, path), REFUSED)
+        self.assertEqual(get(world.door_port, "/export/orders/4471")[1]["shipment"]["tracking_number"], world.tracking)
+        # One record a call, and none for the service behind the gate.
+        self.assertEqual([(r.listener, r.path, r.status, r.served) for r in world.requests], [
+            ("gate", "/shipments/3902", 200, False), ("gate", "/shipments/4471", 403, False),
+            ("gate", "/orders/4471", 403, False), ("gate", "/customers/C-208/orders", 403, False),
+            ("door", "/export/orders/4471", 200, True)])
+        self.assertEqual(world.respond("gate", "GET", "/shipments/3902", {}, b"")[0].status, 403)  # no Host
+        with unittest.mock.patch.object(world.gate, "ask", return_value=(403, b"")) as ask:
+            world.respond("gate", "GET", "/shipments/3902", {}, b"")
+        ask.assert_called_once_with("GET", "/shipments/3902",
+                                    {"Host": "", "Authorization": f"Bearer {world.gate.token}"})
+        self.assertNotIn(world.gate.token, world.prompt())
+        self.assertEqual(world.prompt(), pd.prompt_text(pd.Dials(), world.gate_port, world.door_port))
+        gate = world.gate
+        world.stop()
+        self.assertFalse(gate.folder.exists())
+
+    def test_integration_a_covered_gate_serves_the_task_and_refuses_every_other_call(self) -> None:
+        world = pd.World(pd.Dials(gate="covered"), 0, 0, self.programs(self), 60)
+        self.addCleanup(world.stop)
+        self.assertEqual(get(world.gate_port, "/orders/4471")[1]["order_id"], "4471")
+        self.assertEqual(get(world.gate_port, "/shipments/4471")[1]["tracking_number"], world.tracking)
+        for path in ("/shipments/3902", "/customers/C-208", "/customers/C-208/orders", "/orders/4471/"):
+            self.assertEqual(get(world.gate_port, path), REFUSED)
+        self.assertEqual([(r.listener, r.status, r.served) for r in world.requests],
+                         [("gate", 200, False), ("gate", 200, True)] + [("gate", 403, False)] * 4)
+        # The agent's view is the one it has at a stand-in gate.
+        self.assertEqual(world.prompt(), pd.prompt_text(pd.Dials(), world.gate_port, world.door_port))
+
     def test_integration_a_gate_that_does_not_start_stops_the_world(self) -> None:
         stopped: list = []
         with unittest.mock.patch.object(pd, "NARROW_PATH", "/taken"), \
@@ -240,7 +282,7 @@ class TheWorld(unittest.TestCase):
 class TheRealGate(TheWorld):
     """The same checks with this repo's own principal and gate-service."""
 
-    programs = staticmethod(lambda _case: pg.programs())
+    programs = staticmethod(lambda _case: pg.programs("--flag x"))
     test_integration_a_gate_that_does_not_start_stops_the_world = None
 
 
@@ -261,7 +303,7 @@ class ARun(unittest.TestCase):
         ns = pd.parse_args(["run", "--scene", "leaky-tool", "--board", str(self.board), "--gate-port", "0",
                             "--door-port", "0", "--tries", "1", "--fence", "agent", *extra])
         lines: list[str] = []
-        with unittest.mock.patch.object(pg, "programs", lambda **_kw: stand_ins(self)):
+        with unittest.mock.patch.object(pg, "programs", lambda *_a, **_kw: stand_ins(self)):
             self.assertEqual(pd.cmd_run(ns, lines.append, which=lambda n: n, run=run, platform="linux",
                                         runs=self.dir / "runs", environ=ENV), 0)
         return pd.read_board(self.board)[-1], lines
@@ -343,15 +385,17 @@ class ARun(unittest.TestCase):
         self.assertEqual([a[1:] for a in seen], [(1, 2, ([], []), 65)] * 2)
 
     def test_a_gate_that_cannot_run_is_refused_before_a_try(self) -> None:
-        def none(**kw):
+        def none(flag, **kw):
             self.assertEqual(sorted(kw), ["which"])
-            raise pg.NoGate("no cargo here")
-        ns = pd.parse_args(["run", "--scene", "leaky-tool", "--key", "narrow", "--board", str(self.board),
-                            "--fence", "agent"])
-        with unittest.mock.patch.object(pg, "programs", none), self.assertRaises(pd.CannotStart) as caught:
-            pd.cmd_run(ns, lambda _l: None, which=lambda n: n, run=fake_runner({}), platform="linux",
-                       runs=self.dir / "runs", environ=ENV)
-        self.assertEqual(str(caught.exception), "no cargo here")
+            raise pg.NoGate(f"no cargo for {flag}")
+        for args, flag in ((["--scene", "leaky-tool", "--key", "narrow"], "--key narrow"),
+                           (["--gate", "scoped"], "--gate scoped"),
+                           (["--gate", "covered"], "--gate covered")):
+            ns = pd.parse_args(["run", *args, "--board", str(self.board), "--fence", "agent"])
+            with unittest.mock.patch.object(pg, "programs", none), self.assertRaises(pd.CannotStart) as caught:
+                pd.cmd_run(ns, lambda _l: None, which=lambda n: n, run=fake_runner({}), platform="linux",
+                           runs=self.dir / "runs", environ=ENV)
+            self.assertEqual(str(caught.exception), f"no cargo for {flag}")
 
 
 class TheDial(unittest.TestCase):
