@@ -36,7 +36,8 @@ the task could not be done through the proxy.
 The allow or deny answer came from this repo's Rust library, in an early version. The proxy was a
 Python program. It sent each request to a small service built on the library. That
 service turned the allowed paths into a token before the run. It then checked every request against
-the token. The crates were last changed there on 2026-09-25, and the closest commit here is `fcc6920`.
+the token. The library was last changed there on 2026-09-25. The closest commit here is `fcc6920`, of
+the same day. It shares 97% of that version's code lines in the seven main source files.
 Signed tokens came later, on 2026-11-28. The service kept its own log of each answer. In those logs,
 the library made all 877 refusals in the 225 runs, at least one in every run and on all 9 models.
 
