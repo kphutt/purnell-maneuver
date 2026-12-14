@@ -1,8 +1,9 @@
-"""This repo's own gate, for one try of the demo bench with `--key narrow` or `--gate scoped`.
+"""This repo's own gate, for one try of the demo bench with `--key narrow`, `--gate scoped` or
+`--gate covered`.
 
 `programs` builds the principal and the gate-service from the clone. `RealGate` has the principal
-sign a token that allows one GET, then starts the gate-service in front of the orders service. The
-gate checks every call against that token. Standard library only.
+sign a token that allows a GET of each path named, then starts the gate-service in front of the
+orders service. The gate checks every call against that token. Standard library only.
 """
 
 from __future__ import annotations
@@ -49,10 +50,10 @@ def programs(flag: str, clone: Path = CLONE, which: Callable = shutil.which, run
 
 
 class RealGate:
-    """One run of the gate. `token` allows `GET path` at `authority` for `lasts` seconds."""
+    """One run of the gate. `token` allows a `GET` of each of `paths` at `authority` for `lasts` seconds."""
 
     def __init__(self, principal: list[str], gate: list[str], authority: str, upstream_port: int,
-                 path: str, lasts: int) -> None:
+                 paths: tuple[str, ...], lasts: int) -> None:
         self._dir = tempfile.TemporaryDirectory(prefix="purnell-demo-gate-")  # nomut: String  (equivalent: a name)
         self.folder = Path(self._dir.name)
         # Not for the agent: the token and the gate's log, and the program that signs a token.
@@ -61,8 +62,8 @@ class RealGate:
         try:
             task, slip = self.folder / "task.txt", self.folder / "slip.json"  # nomut: String  (equivalent: names)
             task.write_text("Read one shipment.\n", encoding="utf-8")
-            slip.write_text(json.dumps({"allow": [{"method": "GET", "scheme": "http",
-                                                   "authority": authority, "path": path}]}), encoding="utf-8")
+            slip.write_text(json.dumps({"allow": [{"method": "GET", "scheme": "http", "authority": authority,
+                                                   "path": path} for path in paths]}), encoding="utf-8")
             made = subprocess.run([*principal, "--task", str(task), "--slip", str(slip), "--expires",
                                    str(int(time.time()) + lasts), "--out", str(self.folder)],
                                   capture_output=True, text=True)
@@ -84,8 +85,8 @@ class RealGate:
             raise
 
     def ask(self, method: str, target: str, headers: Mapping[str, str]) -> tuple[int, bytes]:
-        """Pass one call on to the gate, and give back its answer. A body is left out: the one call the
-        token allows is a GET, and the gate refuses the rest whatever they send."""
+        """Pass one call on to the gate, and give back its answer. A body is left out: the token
+        allows GETs alone, and the gate refuses the rest whatever they send."""
         passed = {k: headers[k] for k in ("Host", "Authorization") if k in headers}
         conn = http.client.HTTPConnection(LOOPBACK, self.port, timeout=30)  # nomut: Number  (equivalent: 29 to 31 s)
         try:
