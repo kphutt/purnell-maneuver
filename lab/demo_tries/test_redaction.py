@@ -58,7 +58,8 @@ class RedactionTest(unittest.TestCase):
         self.assertEqual([f.name for f in FILES], ["closed_door_tries.jsonl", "four_ways_tries.jsonl",
                                                    "marked_door_tries.jsonl", "prompt_line_tries.jsonl",
                                                    "refused_or_allowed_tries.jsonl", "script_tries.jsonl",
-                                                   "tries.jsonl", "watched_tries.jsonl"])
+                                                   "three_sides_tries.jsonl", "tries.jsonl",
+                                                   "watched_tries.jsonl"])
         for file in FILES:
             self.assertTrue(hasattr(self, f"test_no_secret_shape_in_{file.stem}"), file.name)
 
