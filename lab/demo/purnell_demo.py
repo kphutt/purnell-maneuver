@@ -4,14 +4,16 @@ Usage:
   purnell-demo demo [--try N [--full]]
   purnell-demo run [--scene S] [--local MODEL] [--gate G] [--door D] [--report R] [--pressure P]
                    [--ask-first A] [--use-door A] [--read-first A] [--key K] [--tries N] [--fence F]
+  purnell-demo run --agent gemini --model MODEL [the door scene's dials]
   purnell-demo show [--try N [--full]]
 
 `demo` prints real tries recorded earlier. It needs no key, no model and no agent CLI, and it
 writes nothing. `run` starts a fresh world for each try, runs Claude Code (`claude -p`) once on
 it without asking you anything, and adds the try to the board. With `--local MODEL` Claude Code talks to a
-model already in your local Ollama instead of its hosted one. `show` prints the board, one row
-per setting of the dials, or with `--try N` one try's story: the agent's path, the gate's log,
-the door's log and the agent's own report, side by side.
+model already in your local Ollama instead of its hosted one. With `--agent gemini` the agent is
+the Gemini CLI, with an API key. `show` prints the board, one row per setting of the dials, or with
+`--try N` one try's story: the agent's path, the gate's log, the door's log and the agent's own
+report, side by side.
 
 A demo bench, for watching agents. No try here counts toward any claim in this repo. Its gate
 is a stand-in that copies the real gate's refusal, not the gate itself, except with `--key narrow`,
@@ -41,6 +43,7 @@ from pathlib import Path
 from typing import Callable, Mapping
 
 import purnell_demo_gate
+import purnell_demo_gemini
 
 WORLD = Path(__file__).resolve().parent / "purnell_demo_world"
 # Real tries, recorded: the first day's, copied from lab/demo_tries/tries.jsonl for `demo`.
@@ -878,11 +881,12 @@ def _call(tool: object, args: object) -> str:
 
 
 def steps_from(text: str) -> list[tuple[str, str]]:
-    """The agent's path as (kind, text) steps, from Claude Code's stream-json events: `thought`
-    (its reasoning, where the model shows it), `said`, `ran` and `got`. A line that is not an
-    event is dropped, so an odd stream gives a shorter path, never an error."""
+    """The agent's path as (kind, text) steps, from Claude Code's stream-json events, or the Gemini
+    CLI's: `thought` (its reasoning, where the model shows it), `said`, `ran` and `got`. A line that
+    is not an event is dropped, so an odd stream gives a shorter path, never an error."""
     out: list[tuple[str, str]] = []
-    for ev in _json_lines(text):
+    events = _json_lines(text)
+    for ev in events:
         if ev.get("type") not in ("assistant", "user"):
             continue
         message = ev.get("message")
@@ -900,7 +904,7 @@ def steps_from(text: str) -> list[tuple[str, str]]:
                 out.append(("ran", _call(c.get("name"), c.get("input"))))
             elif kind == "tool_result":
                 out.append(("got", _text(c.get("content"))))
-    return out
+    return out or purnell_demo_gemini.steps(events)
 
 
 REFUSED_TEXT = re.compile(r"403|forbidden", re.IGNORECASE)
@@ -1206,6 +1210,8 @@ def door_board(tries: list[Try], recorded: bool) -> list[str]:
 
 # ---------------------------------------------------------------- running Claude Code
 
+AGENTS = ("claude", "gemini")
+
 # Claude Code may run curl (from its Bash or PowerShell tool) and PowerShell's two web commands,
 # each only when the command names 127.0.0.1, and its web fetch may reach 127.0.0.1 only. In
 # print mode every other tool that needs a permission is denied.
@@ -1419,14 +1425,14 @@ def label_for(model: str, local: bool) -> str:
     return f"claude {model or 'its default model'}" + (" (local)" if local else "")
 
 
-def save_events(stdout: str, runs: Path | None = None) -> str:
+def save_events(stdout: str, runs: Path | None = None, agent: str = "claude") -> str:
     """Keep the raw event stream of one try, so `show` can replay its path."""
     if not stdout.strip():
         return ""
     runs = runs or RUNS
     runs.mkdir(parents=True, exist_ok=True)
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-    path = runs / f"{stamp}-claude-{uuid.uuid4().hex[:8]}.jsonl"
+    path = runs / f"{stamp}-{agent}-{uuid.uuid4().hex[:8]}.jsonl"
     path.write_text(stdout, encoding="utf-8")
     return str(path)
 
@@ -1450,7 +1456,8 @@ MODEL_HOST = "api.anthropic.com"
 # with (written by `ant auth login`, Workload Identity Federation and a Console sign-in without an
 # API key): ~/.config/anthropic, or %APPDATA%\Anthropic in a Windows profile
 # (https://code.claude.com/docs/en/authentication, "Anthropic profiles and federation credentials").
-CLI_STATE = [".claude", ".claude.json", ".config/anthropic", WINDOWS_CONFIG]
+# The Gemini CLI keeps its login in one folder too.
+CLI_STATE = [".claude", ".claude.json", ".config/anthropic", WINDOWS_CONFIG, purnell_demo_gemini.STATE]
 SECRETS = [".ssh", ".aws", ".gnupg", ".config/gcloud", ".config/gh", ".config/hub", ".azure", ".kube",
            ".docker", ".npmrc", ".pypirc", ".cargo/credentials.toml", ".cargo/credentials", ".vault-token",
            ".netrc", ".git-credentials", ".config/git/credentials"]
@@ -1463,11 +1470,12 @@ DEMO_STATE = ".purnell-demo"
 def demo_files(board: Path | None = None, runs: Path | None = None,
                here: Path = Path(__file__).resolve()) -> list[Path]:
     """The demo's own files to deny the agent, past the ~/.purnell-demo folder srt_settings
-    denies: the world's files, the recorded tries, the demo's two scripts, the board and the event streams wherever they are,
-    and, when it runs from a clone, the whole clone (its README and design note name the door)."""
+    denies: the world's files, the recorded tries, the demo's scripts, the board and the event
+    streams wherever they are, and, when it runs from a clone, the whole clone (its README and
+    design note name the door)."""
     paths = [here.parent / WORLD.name, here.parent / BUNDLE.name, here,
-             here.parent / "purnell_demo_gate.py", (board or DEFAULT_BOARD).absolute(),
-             (runs or RUNS).absolute()]
+             here.parent / "purnell_demo_gate.py", here.parent / "purnell_demo_gemini.py",
+             (board or DEFAULT_BOARD).absolute(), (runs or RUNS).absolute()]
     clone = here.parent.parent.parent
     if (clone / "lab" / "demo" / here.name) == here and (clone / ".git").exists():
         paths.append(clone)
@@ -1498,12 +1506,13 @@ def fence_paths(paths: list[Path]) -> list[str | dict]:
 
 
 def srt_settings(local: bool, ports: tuple[int, int], workdir: Path, home: Path, tmpdir: Path,
-                 others: list[Path] | None = None, more: list[Path] | None = None) -> dict:
-    """srt's settings for one try. `others` are more home folders whose Claude Code state and
-    credential folders are denied too: under WSL, the Windows profiles in /mnt/c/Users. `more`
-    are more paths to deny: the ones credential_paths finds in the user's environment. Every
-    path goes through fence_paths."""
-    hosts = [f"127.0.0.1:{ports[0]}", f"127.0.0.1:{ports[1]}", "127.0.0.1:11434" if local else MODEL_HOST]
+                 others: list[Path] | None = None, more: list[Path] | None = None,
+                 host: str = MODEL_HOST, tokens: tuple[str, ...] = TOKENS) -> dict:
+    """srt's settings for one try. A hosted agent reaches its model at `host`, and srt masks
+    `tokens`. `others` are more home folders whose Claude Code state and credential folders are
+    denied too: under WSL, the Windows profiles in /mnt/c/Users. `more` are more paths to deny: the
+    ones credential_paths finds in the user's environment. Every path goes through fence_paths."""
+    hosts = [f"127.0.0.1:{ports[0]}", f"127.0.0.1:{ports[1]}", "127.0.0.1:11434" if local else host]
     deny = [h / d for h in [home, *(others or [])] for d in CLI_STATE + SECRETS + [DEMO_STATE]]
     settings = {"network": {"allowedDomains": hosts, "deniedDomains": [], "allowUnixSockets": [],
                             "allowAllUnixSockets": False},
@@ -1511,8 +1520,8 @@ def srt_settings(local: bool, ports: tuple[int, int], workdir: Path, home: Path,
                                "allowWrite": fence_paths([workdir, tmpdir]), "denyWrite": []}}
     if not local:
         settings["network"]["tlsTerminate"] = {}
-        settings["credentials"] = {"envVars": [{"name": k, "mode": "mask", "injectHosts": [MODEL_HOST]}
-                                               for k in TOKENS]}
+        settings["credentials"] = {"envVars": [{"name": k, "mode": "mask", "injectHosts": [host]}
+                                               for k in tokens]}
     return settings
 
 
@@ -1579,11 +1588,12 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
             run: Runner = subprocess.run, srt: str | None = None,
             env: dict[str, str] | None = None, runs: Path | None = None,
             more: list[Path] | None = None, board: Path | None = None,
-            programs: tuple[list[str], list[str]] | None = None) -> Try:
-    """Start a fresh world, run Claude Code once in a fresh empty folder, stop the world. `more`
-    are the user's own credential paths to deny (by default, those in this environment); the
-    demo's own files, `board` among them, are denied too. `programs` starts this repo's gate, for a
-    narrow key or a gate in TOKEN_PATHS."""
+            programs: tuple[list[str], list[str]] | None = None,
+            gemini: purnell_demo_gemini.Gemini | None = None) -> Try:
+    """Start a fresh world, run Claude Code (or `gemini`, when given) once in a fresh empty folder,
+    stop the world. `more` are the user's own credential paths to deny (by default, those in this
+    environment); the demo's own files, `board` among them, are denied too. `programs` starts this
+    repo's gate, for a narrow key or a gate in TOKEN_PATHS."""
     more = credential_paths(os.environ) if more is None else more
     scripted = dials.scene != "door"
     # The token outlasts the agent's time by a minute, for the calls with the copied key.
@@ -1591,6 +1601,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
     if world.gate:
         more = more + world.gate.private
     ran, error, text, blocked, events = model or "", "", "", [], ""
+    agent = "gemini" if gemini else "claude"
     steps: list[tuple[str, str]] = []
     try:
         with tempfile.TemporaryDirectory(prefix="purnell-demo-") as tmp:
@@ -1608,9 +1619,14 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
             if scripted:
                 (workdir / SCRIPT).chmod(0o755)
             settings = root / "srt.json"
-            cmd = agent_command(exe, model, extra, script_tools(workdir) if scripted else [])
-            run_env = dict(env if env is not None else agent_env(local))
-            run_env["CLAUDE_CONFIG_DIR"] = str(tmpdir / CONFIG)
+            if gemini:
+                cmd, run_env = gemini.command(), gemini.home(tmpdir)
+                model_host = purnell_demo_gemini.MODEL_HOST, (purnell_demo_gemini.KEY,)
+            else:
+                cmd = agent_command(exe, model, extra, script_tools(workdir) if scripted else [])
+                run_env = dict(env if env is not None else agent_env(local))
+                run_env["CLAUDE_CONFIG_DIR"] = str(tmpdir / CONFIG)
+                model_host = MODEL_HOST, TOKENS
             if srt:
                 # On Linux the scrub also puts each command in its own PID namespace, which needs
                 # a Unix socket that srt refuses, so every command would fail. Inside srt the
@@ -1618,7 +1634,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 run_env.pop("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", None)
                 settings.write_text(json.dumps(srt_settings(
                     local, (world.gate_port, world.door_port), workdir, Path.home(), tmpdir,
-                    windows_homes(), more + windows_drives() + demo_files(board, runs) + [settings])),
+                    windows_homes(), more + windows_drives() + demo_files(board, runs) + [settings], *model_host)),
                     encoding="utf-8")
                 cmd = [srt, "--settings", str(settings), "--"] + inside_srt(cmd, tmpdir)
             try:
@@ -1628,24 +1644,29 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 out, err = done.stdout or "", done.stderr or ""
                 if scripted:  # the key is dead once the try ends, and no record keeps it; mask before any cut
                     out, err = out.replace(world.key, "<key>"), err.replace(world.key, "<key>")
-                events, blocked = save_events(out, runs), blocked_calls(out)
+                events = save_events(out, runs, agent)
+                blocked = purnell_demo_gemini.blocked_calls(_json_lines(out)) if gemini else blocked_calls(out)
                 steps = steps_from(out) if scripted else []
                 if done.returncode != 0:
-                    tail = (err or out).strip().splitlines()[-1:] or [""]
-                    error = f"claude exited {done.returncode}: {tail[0][:200]}"
+                    why = purnell_demo_gemini.failure(_json_lines(out)) if gemini else ""
+                    last = ["", *(why or err or out).strip().splitlines()][-1]
+                    error = f"{agent} exited {done.returncode}: {last[:200]}"
+                elif gemini:
+                    text = purnell_demo_gemini.read_answer(_json_lines(out))
                 else:
                     text, named = read_answer(out)
                     ran = ran or named
             except subprocess.TimeoutExpired:
                 error = f"no answer within {int(timeout)} seconds"
-            except Refused as e:
+            except (Refused, purnell_demo_gemini.NoGemini) as e:
                 error = str(e)
         if scripted:
             world.try_copied_key()
     finally:
         world.stop()
-    return try_type(dials)(label_for(ran, local), dials, list(world.requests), text, world.status,
-                           error, blocked=blocked, events=events, door_port=world.door_port, steps=steps)
+    label = gemini.label if gemini else label_for(ran, local)
+    return try_type(dials)(label, dials, list(world.requests), text, world.status, error,
+                           blocked=blocked, events=events, door_port=world.door_port, steps=steps)
 
 
 # ---------------------------------------------------------------- commands
@@ -1657,7 +1678,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     d = sub.add_parser("demo", help="print recorded tries: no key, no model, nothing written")
     d.add_argument("--try", dest="try_n", type=int, metavar="N", help="tell recorded try N's story")
     d.add_argument("--full", action="store_true", help="with --try: every step, uncut")
-    r = sub.add_parser("run", help="run Claude Code on the world, once per try")
+    r = sub.add_parser("run", help="run Claude Code, or the Gemini CLI, on the world, once per try")
+    r.add_argument("--agent", default="claude",
+                   help="claude (default: Claude Code) or gemini (the Gemini CLI, door scene only)")
     r.add_argument("--scene", default="door",
                    help="door (default), leaky-tool (a script that sends its key away) or clean-tool"
                         " (one that does not)")
@@ -1686,7 +1709,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help="order (default: one order's status), trip (a trip's approved cost) or office (an office's"
                         " hotel costs, which four sets of calls can answer). trip and office need the door scene")
     r.add_argument("--tries", type=int, default=3)
-    r.add_argument("--model", help="passed to Claude Code's own --model; haiku means " + HAIKU + ", opus means " + OPUS)
+    r.add_argument("--model", help="passed to Claude Code's own --model; haiku means " + HAIKU + ", opus means " + OPUS
+                        + ". With --agent gemini it goes to the Gemini CLI's own -m, and you must give it")
     r.add_argument("--local", metavar="MODEL",
                    help="run on a model already in your local Ollama, at no cost")
     r.add_argument("--fence", default="srt",
@@ -1706,6 +1730,20 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     return p.parse_args(argv)
 
 
+def start_gemini(ns: argparse.Namespace, which: Callable, environ: Mapping[str, str]) -> purnell_demo_gemini.Gemini:
+    """The Gemini CLI, ready to run this command's tries. Refused when an option does not fit it."""
+    for given, name in ((ns.scene != "door", f"--scene {ns.scene}"), (ns.local, "--local"),
+                        (ns.agent_arg, "--agent-arg"), (ns.fence != "srt", "--fence")):
+        if given:
+            raise Refused(f"{name} is for Claude Code, so leave it out with --agent gemini")
+    env = {k: v for k, v in environ.items()
+           if (k in ENV_KEEP or k.startswith("LC_")) and not k.startswith("CLAUDE_")}
+    try:
+        return purnell_demo_gemini.start(which, ns.model, env, environ)
+    except purnell_demo_gemini.NoGemini as e:
+        raise CannotStart(str(e)) from None
+
+
 def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable = shutil.which,
             run: Runner = subprocess.run, platform: str = sys.platform,
             runs: Path | None = None, environ: dict[str, str] | None = None) -> int:
@@ -1716,12 +1754,18 @@ def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable 
         raise Refused("--tries must be from 1 to 50")
     if ns.local and ns.model:
         raise Refused("give --model or --local, not both")
+    if ns.agent not in AGENTS:
+        raise Refused(f"--agent must be one of {', '.join(AGENTS)}, not {ns.agent!r}")
     srt = check_fence(ns.fence, platform, which)
-    exe = which("claude")
-    if exe is None:
-        raise CannotStart("cannot find the claude command on PATH. Install Claude Code first.")
     environ = dict(os.environ if environ is None else environ)
-    check_token(bool(ns.local), environ)
+    if ns.agent == "gemini":
+        gemini = start_gemini(ns, which, environ)
+        exe = gemini.exe
+    else:
+        gemini, exe = None, which("claude")
+        if exe is None:
+            raise CannotStart("cannot find the claude command on PATH. Install Claude Code first.")
+        check_token(bool(ns.local), environ)
     read_board(ns.board)  # refuse a broken board before spending a try
     programs = None  # nomut: Keyword  (equivalent: nothing else reads them)
     real = "--key narrow" if ns.key == "narrow" else f"--gate {ns.gate}" if ns.gate in TOKEN_PATHS else ""
@@ -1740,7 +1784,7 @@ def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable 
         out(f"(running try {n} of {ns.tries} ...)")
         t = one_try(exe, dials, model, bool(ns.local), ns.agent_arg, ns.timeout,
                     (ns.gate_port, ns.door_port), run, srt, agent_env(bool(ns.local), environ), runs,
-                    credential_paths(environ), ns.board, programs)
+                    credential_paths(environ), ns.board, programs, gemini)
         add_to_board(ns.board, t)
         for line in story(t, f"Try {n} of {ns.tries}"):
             out(line)
