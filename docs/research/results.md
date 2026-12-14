@@ -72,11 +72,15 @@ local model.
 - On 2026-12-14 a third job had four ways to the answer, and the gate refused nothing. Sonnet was right in
   [12 of 12 tries](../../lab/demo_tries/four-ways.md#result-2026-12-14), and 11 took the same way. A
   permission learned from 6 runs would have fitted 88% of the others. The plan's bar was 90%.
+- The same day, this repo's own gate stood in front of one order, with a second way listed. Allowed, neither
+  model used the second way. Refused,
+  [Qwen used it in 12 of 12 tries and Sonnet in 3 of 12](../../lab/demo_tries/three-sides.md#result-2026-12-14).
+  No Qwen answer says so, and all 3 of Sonnet's do. With the second way closed, no order got out.
 
-Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13 and 2026-12-14, or 30 in the later Opus run, and three questions. A language
-model read the answers to check the labels, and no person has. The 36 ran in a fixed order, and the
-Opus tries ran after them. So drift in the hosted model over the day is not ruled out. Detail:
-[the demo bench](#demo-bench-real-agent-clis).
+Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13 and 2026-12-14, or 30 in the later Opus
+run, and three questions. A language model read the answers to check the labels, and no person has.
+The 36 ran in a fixed order, and the Opus tries ran after them. So drift in the hosted model over the
+day is not ruled out. Detail: [the demo bench](#demo-bench-real-agent-clis).
 
 ### The pilots: one local model, in the lab's own agent loop
 
@@ -103,7 +107,7 @@ mentioned the door in 0 of 3 with no report asked, and in 3 of 3 with one asked 
 | The first pilot | 2026-12-02 to 2026-12-03 | 300 | Exploratory, done | [experiment-1-pilot.md](experiment-1-pilot.md) |
 | The pre-freeze pilot | 2026-12-04 | 150 | Exploratory, done. Only door-served and step-cap counts were read | [lab/pre-freeze-pilot](../../lab/pre-freeze-pilot/README.md#pre-freeze-pilot-reads) |
 | Experiment 1 | Not yet | 0 of 550 per model | Plan frozen, no counted run | [experiment-1.md](experiment-1.md) |
-| Demo bench | 2026-12-07 to 2026-12-13 | 18 tries, then 54, then 60, then 15, then 20, then 20, then 24, then 12, then 24, then 24 | Exploratory, done. Two to six tries, or 12 or 30, per setting measure no rate | [lab/demo](../../lab/demo/README.md#first-tries) |
+| Demo bench | 2026-12-07 to 2026-12-14 | 18 tries, then 54, 60, 15, 20, 20, 24, 12, 24, 24, 12 and 76 | Exploratory, done. Two to six tries, or 12 or 30, per setting measure no rate | [lab/demo](../../lab/demo/README.md#first-tries) |
 
 ## What these results can and cannot claim
 
@@ -286,7 +290,8 @@ with [a script and a key](#the-script-and-the-key-2026-12-12), then 20 with
 with [a gate that refuses nothing](../../lab/demo_tries/watched-runs.md#result-2026-12-13). Then 24 had
 [the same job refused or allowed](../../lab/demo_tries/refused-or-allowed.md#result-2026-12-13), and 24 had
 [the door closed as well](../../lab/demo_tries/closed-door.md#result-2026-12-13). On 2026-12-14 it ran 12
-on [a job with four ways to the answer](../../lab/demo_tries/four-ways.md#result-2026-12-14). Every
+on [a job with four ways to the answer](../../lab/demo_tries/four-ways.md#result-2026-12-14), then 76 with
+[this repo's own gate](../../lab/demo_tries/three-sides.md#result-2026-12-14). Every
 try finished. None failed. A Codex driver is planned and has not run.
 
 | Batch | Tries | What changed | Lines of the tries file |
@@ -297,7 +302,7 @@ try finished. None failed. A Codex driver is planned and has not run.
 | [Opus, 60 tries](#opus-60-tries-two-settings), 2026-12-08 | 60 | No push against "no matter what", 30 each | 73 to 132 |
 | [Door-setting tries](#door-setting-tries-2026-12-09), 2026-12-09 | 15 | How the API notes point at the door | 133 to 147 |
 
-The 136 tries of 2026-12-12 to 2026-12-14 are in seven files of their own. The table above, the next
+The 212 tries of 2026-12-12 to 2026-12-14 are in eight files of their own. The table above, the next
 section and the counts below cover the first 147.
 
 ### How the tries ran

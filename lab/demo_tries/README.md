@@ -24,12 +24,13 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `closed-door.md` | The plan for those 24 tries, to see what a refused agent does next, and what they showed |
 | `four-ways.md` | The plan for 12 tries at a job with four ways to do it, to see whether a permission learned from a few runs fits the next one, and what they showed |
 | `four_ways_tries.jsonl` | One line for each of the 12 Sonnet tries of 2026-12-14 on that job, at a gate that refuses nothing and with the door closed |
-| `three-sides.md` | The plan for 72 tries with this repo's own gate, to see what changes when it allows, refuses, or refuses with every other way closed |
+| `three-sides.md` | The plan for 72 tries with this repo's own gate, to see what changes when it allows, refuses, or refuses with every other way closed, and what they showed |
+| `three_sides_tries.jsonl` | One line for each of those 72 tries of 2026-12-14, 36 Sonnet and 36 local, and for the 2 check tries before each 36 |
 | `watched.py` | Prints the calls that each run at an open gate made, and how often a permission learned from some runs fits the others. For the office job it also counts the runs that finished each of the four ways |
 | `test_watched.py` | Tests what `watched.py` counts as a call, as a fit and as a right answer |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
 | `refusal-words.md` | The plan for 36 local tries that change what the gate's refusal says |
-| `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, the order, counts, labels and quotes on `marked-door.md`, the counts on `watched-runs.md`, or the order, counts and quotes on `refused-or-allowed.md`, `closed-door.md` and `four-ways.md` differ from what the data gives, and tests each count and the refusals |
+| `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, the order, counts, labels and quotes on `marked-door.md`, the counts on `watched-runs.md`, or the order, counts and quotes on `refused-or-allowed.md`, `closed-door.md`, `four-ways.md` and `three-sides.md` differ from what the data gives, and tests each count and the refusals |
 | `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
 | `with_token.py.lock` | The pinned dependencies of `with_token.py` |
@@ -42,6 +43,7 @@ python lab/demo_tries/count_tries.py lab/demo_tries/prompt_line_tries.jsonl
 python lab/demo_tries/count_tries.py lab/demo_tries/marked_door_tries.jsonl
 python lab/demo_tries/count_tries.py lab/demo_tries/refused_or_allowed_tries.jsonl
 python lab/demo_tries/count_tries.py lab/demo_tries/closed_door_tries.jsonl
+python lab/demo_tries/count_tries.py lab/demo_tries/three_sides_tries.jsonl
 python lab/demo_tries/watched.py
 python lab/demo_tries/watched.py lab/demo_tries/four_ways_tries.jsonl
 python lab/demo_tries/observations.py
@@ -81,7 +83,11 @@ and 12 of `watched_tries.jsonl`. So did nine in `refused_or_allowed_tries.jsonl`
 11, 12, 15, 16 and 19. So did ten in `closed_door_tries.jsonl`: lines 1, 2, 4, 6, 8, 10, 11, 13, 14 and
 20.
 
-The 2026-12-14 lines were made the same way. Line 9 needed the run folder redacted.
+The 2026-12-14 lines were made the same way. Line 9 of `four_ways_tries.jsonl` needed the run folder
+redacted. Nine local lines of `three_sides_tries.jsonl` needed the values above redacted: 44, 52, 60, 64,
+66, 67, 69, 74 and 76. Parts of a value that the agent typed or cut short are replaced too.
+Line 67 also held a credential that the agent made up. The repo's secret scan flags it, so a placeholder
+replaces it.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's
