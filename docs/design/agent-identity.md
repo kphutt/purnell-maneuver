@@ -97,8 +97,8 @@ issuer identifier follows the same rule from [RFC 8414 §2](https://www.rfc-edit
    presenter is that agent (Part 5).
 5. **The authorization server checks the grant.** Among other checks, it refuses the grant unless:
    - the `typ` is `oauth-wag+jwt` (§5.1, §6.1);
-   - the grant matches a registration (and the authorization server has set its registrations up so
-     that no grant can match two), by its `iss` compared exactly and, where the
+   - the grant matches exactly one registration (the authorization server must set its registrations
+     up so that no grant can match two, or it could not tell which keys to use), by its `iss` compared exactly and, where the
      registration names a tenant claim (below), that claim's value (§6.1, §6.3);
    - the signature verifies under that registration's keys, and never under a key, or a link to a key,
      that the grant itself carries (§6.1). Otherwise anyone could sign a grant with their own key and
@@ -134,8 +134,10 @@ sequenceDiagram
 An authorization server tells agents apart by the signer and the agent id **together**, and must never
 key its records on the agent id alone (§4). Two signers can each have an agent called `agent-1`, and
 they are different agents. The same goes for `jti`: each signer makes its own, so two signers' grants
-can carry the same one. The authorization server reads a grant's `sub` and `jti` only as values of
-the registration the grant matched (§6.1); with tenants (below), one signer can have several.
+can carry the same one. So the authorization server reads a grant's `sub` and `jti` only inside
+the registration the grant matched (§6.1): `agent-1` under one registration and `agent-1` under
+another are different agents. A signer shared by several customers (below) has one registration per
+customer, so the same holds between them.
 
 One wrinkle: a hosted platform may sign grants for many customers under one issuer identifier. Then
 each customer's slice, called a **tenant**, gets its own registration, told apart by a claim naming
@@ -368,7 +370,7 @@ token.
 | The `typ` must be exactly `oauth-wag+jwt`. The draft's §6.1 compares `typ` as a media type under RFC 7515 §4.1.9, so `application/oauth-wag+jwt` and other letter cases also conform. | The lab's own signer is the only one, and it always writes the exact form. A real signer may not. |
 | A refusal at the token endpoint tells the agent only the OAuth error code (§7), such as `invalid_grant`. The draft says it SHOULD also carry an `error_description` saying who must act to fix it (the authorization server's administrator, or the platform), and, where an action can fix it, an `error_uri` linking to how. The lab sends neither. Each refusal's own name goes in the decision-log. | The gate's other refusals tell the agent nothing today, and a detailed refusal would change what the agent under test sees. The draft itself notes that error responses tell any presenter which signers are trusted (§10). |
 | Stricter than the draft, and allowed by it: the lifetime cap, refusing a reused `jti`, refusing a grant issued before the gate started, and an access token that expires no later than the grant. | Each bounds what a copied credential is worth (Part 5). The cost of single use: whoever presents a copied grant first gets the access token, and the real agent's request is refused. |
-| Stricter than the draft and its base RFCs, among others (lab flow step 4 has the full list): times must be whole seconds (RFC 7519 allows fractions), clocks get no allowance, an `iat` in the future is refused (an unmet `nbf` is refused everywhere; the lab only removes the allowance RFC 7519 permits), and any `crit` header is refused (RFC 7515 refuses only extensions the reader does not understand), and so is a `cty` or a header carrying or pointing at a key (the draft only says never to use such a key); a duplicate field name is refused, the stricter of the two options RFC 7515 §4 and RFC 7519 §4 allow (the other keeps the last copy); a request for a `scope` is refused (RFC 6749 allows one); and an `aud` list is refused even with a single entry. | The lab's own signer meets all of them. A grant from another signer that follows the draft could still be refused. |
+| Stricter than the draft and its base RFCs, among others (lab flow step 4 has the full list): times must be whole seconds (RFC 7519 allows fractions), clocks get no allowance, an `iat` in the future is refused (RFC 7519 sets no rule for it), and an `nbf` still in the future is refused with no allowance (RFC 7519 lets a reader allow a little clock difference), and any `crit` header is refused (RFC 7515 refuses only extensions the reader does not understand), and so is a `cty` or a header carrying or pointing at a key (the draft only says never to use such a key); a duplicate field name is refused, the stricter of the two options RFC 7515 §4 and RFC 7519 §4 allow (the other keeps the last copy); a request for a `scope` is refused (RFC 6749 allows one); and an `aud` list is refused even with a single entry. | The lab's own signer meets all of them. A grant from another signer that follows the draft could still be refused. |
 | The access token is a `Bearer` token, but the header that carries it, and the run's token, are PM-241's choice, and a refused call keeps today's refusal, with no `WWW-Authenticate` challenge, which [RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3) requires (MUST). If PM-241 carries the access token anywhere other than the three places RFC 6750 §2 defines (the `Authorization: Bearer` header, a form-body `access_token`, or the discouraged query parameter), that also departs from RFC 6750 §2. | The run's token already travels on every call, and a detailed refusal would change what the agent under test sees. |
 
 ### What this buys, and what it does not
