@@ -25,7 +25,8 @@ Informational, that is, published for information rather than as an IETF standar
 text and issue tracker live in its [spec repo](https://github.com/pcarleton/draft-carleton-workload-authz-grant).
 On this page, "§" points into the draft, and "Part" points to this page's own numbered parts.
 When this page says the draft says "must", "should" or "may", that carries the draft's MUST, SHOULD
-or MAY (RFC 2119): a hard rule, a strong recommendation, or a permission.
+or MAY (the capitalised keywords of RFC 2119 and RFC 8174): a hard rule, a strong recommendation,
+or a permission.
 
 ## Part 1. What the grant is
 
@@ -61,7 +62,7 @@ issuer identifier follows the same rule from [RFC 8414 §2](https://www.rfc-edit
 1. **Once per signer and authorization server.** An administrator of the authorization server tells it
    to trust the signer. This **registration** records the signer's issuer identifier and its public
    keys, or where to fetch them, and, for a signer that shares its issuer identifier with others, the
-   claim that tells it apart (§6.3). The authorization server learns nothing about any single agent. It
+   name of the claim that tells it apart and that claim's value for this signer (§2, §6.3). The authorization server learns nothing about any single agent. It
    is not a client registration: it yields no client id and no client credential (§2, §3, §6).
 2. **Once per agent.** The platform creates an agent and gives it an **agent identifier**. The id is
    opaque (it carries no meaning of its own), must be unique among the signer's agents, and must never
@@ -140,14 +141,15 @@ they are different agents. The same goes for `jti`: nothing stops one signer reu
 if records of used `jti` values were shared across signers, one signer could block another's real grants. So the authorization server reads a grant's `sub` and `jti` only inside
 the registration the grant matched (§6.1): `agent-1` under one registration and `agent-1` under
 another are different agents. A signer shared by several customers (below) has one registration per
-customer, so the same holds between them.
+customer, so the same holds between them. Other claims, such as `roles`, are scoped the same way: a
+value from one signer must not be taken to mean the same as a similar value from another (§6.2).
 
 One wrinkle: a hosted platform may sign grants for many customers under one issuer identifier. Then
 each customer's slice, called a **tenant**, gets its own registration, told apart by a claim naming
 the tenant (§6.3). There, "the signer" means the issuer identifier plus that tenant claim. The draft
-recommends a separate issuer identifier per tenant where possible, and uses the claim only as the
-fallback, recommending the `tenant` claim defined by ID-JAG (another IETF draft, for grants that
-carry a person's identity) for interoperability (§6.3). Separately, a claim that tells tenants apart is only as
+recommends a separate issuer identifier per tenant. Where tenants share one, a claim must tell them
+apart, and the draft recommends naming it `tenant`, the claim defined by ID-JAG (an OAuth working-group
+draft for grants that carry an identity assertion, typically a person's), for interoperability (§6.3). Separately, a claim that tells tenants apart is only as
 trustworthy as the shared signer that writes it, and a registration for a shared issuer that names
 no tenant claim trusts every customer under it (§10). The lab has
 one signer and no tenants.
@@ -164,7 +166,7 @@ it supports the grant (§8). The table lists what it leaves to others.
 | How a platform comes to be trusted | Out of scope. How a registration comes to exist, and who may create one, are left to each deployment (§2, §6, §10). |
 | How an agent gets its grant | Out of scope, apart from naming a token type to use if the platform hands out grants by token exchange, an OAuth way to trade one token for another ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) (§5). |
 | What an agent may do once let in | Left to the authorization server's own rules. Which claims a signer sends, and what access they earn, are out of scope (§1, §6.2). §6.2.1 gives an example of one claim earning different access at different services: a `roles` claim names a team, a ticket tracker turns it into reading and commenting on tickets, only in the team's projects, and a log service turns it into exactly the access the team has there. |
-| A person's approval of each agent | Removed on purpose. No administrator acts per agent, and an authorization server must not require a client registration per agent (§5). Since every new agent adds stored state at the authorization server, it may cap how many new agents one registration can bring: a limit on numbers, not an approval of each (§10). Who answers for an agent is an open question (Part 5). |
+| A person's approval of each agent | Removed on purpose. No administrator acts per agent, and an authorization server must not require a client registration per agent (§5). Since every new agent adds stored state at the authorization server, it can cap how many new agents one registration can bring: a limit on numbers, not an approval of each (§10). Who answers for an agent is an open question (Part 5). |
 | Checks on each call | Not addressed. Beyond limiting the access token to the named service (§5), the draft ends when the token is issued. It does not say how the service checks a call, or whether the service learns which agent is calling. Issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38) asks that the service be able to learn the signer (its issuer identifier, plus the tenant claim where one is used) and agent id, in the access token or by asking the authorization server. |
 | Audit records | Not addressed. The draft's motive is that each agent's actions can be traced to it (§1), but it does not say what anyone records. Issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38)'s opening post proposes recording the signer, agent id and `jti` against each access token. |
 | Revocation | Not addressed: the draft defines no way to cut off one agent or one token early. This page's reading of what remains: the signer stops signing grants for that agent, the authorization server's own rules refuse that signer and agent id, and short lifetimes run out. Tokens already issued stop early only if the service checks each one against the authorization server's current state, for example by asking it ([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), token introspection), rather than trusting the token alone. |
@@ -266,19 +268,24 @@ sequenceDiagram
 
    The signer and its private key must be out of the agent's reach. The sandbox's file rules cannot stop one program reading
    another running program's memory, so the signer and the gate run as a different operating-system
-   user from the agent, which blocks reading their memory and environment. A program's arguments
+   user from the agent, which blocks reading their memory and environment as long as the agent's user
+   is not root, holds no `CAP_SYS_PTRACE`, and cannot gain either. A program's arguments
    can often be read by any user, so the key never appears in arguments or environment. A test
    tries, from inside the sandbox, to read the key file and the signer's memory and expects to fail,
-   and checks that the key is absent from the signer's arguments. Without that, the agent could sign grants for any agent id, and the checks below
+   checks that the key is absent from the signer's arguments, and checks that the agent's user is not
+   root and holds no capabilities. Without that, the agent could sign grants for any agent id, and the checks below
    would mean nothing.
 3. **The principal sets the slip from the task.** It reads the run's task, looks it up in a committed
    table of tasks and the calls each needs, and seals a slip with just those calls (PM-242).
 4. **The agent trades its grant for an access token at the gate.** The token endpoint is the gate's
    own: it answers the request itself, never forwards it, and never checks it against the slip. It
-   follows OAuth's rules for one: POST only, a form body (RFC 7521 §4.1), no parameter sent twice, a parameter with an empty value treated as absent
+   follows OAuth's rules for one: POST only (RFC 6749 §3.2), a form body (RFC 6749 Appendix B), no parameter sent twice, a parameter with an empty value treated as absent
    (RFC 6749 §3.2), the RFC 7523 grant
    type, and a response marked `Cache-Control: no-store` and `Pragma: no-cache` (RFC 6749 §5.1). It also caps a
-   request's size, a lab limit of its own. It ignores a `client_id` and the grant's optional
+   request's size, a lab limit of its own. It ignores a bare `client_id`, which is not a credential, but refuses a request carrying client
+   credentials (a `client_secret`, a `client_assertion` or an `Authorization` header) with
+   `invalid_client`, since RFC 7523 §3.1 requires present credentials to be checked and the gate has
+   none to check them against. It ignores the grant's optional
    claims (`scope` and `nickname`). It checks `nbf` when present: the draft does not mention it, but RFC 7523 §3
    requires refusing a grant before that time. A request that asks for a non-empty `scope` is refused with
    `invalid_scope` rather than ignored (RFC 6749 §3.3 would allow ignoring it), so the agent is never
@@ -362,7 +369,7 @@ issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/iss
 it issues.
 
 PM-241 tests each refusal on this list by name: a request that is not a POST, not a form, of the wrong
-grant type, too large, with a repeated parameter or asking for a `scope` (and an empty `scope=` is accepted as absent); a grant that is not compact or has a duplicate
+grant type, too large, with a repeated parameter or asking for a `scope` (and an empty `scope=` is accepted as absent), or carrying client credentials; a grant that is not compact or has a duplicate
 field; a wrong `typ`; a wrong or `none` `alg`; a `crit` header; a wrong `kid`; a `cty` header; a header carrying or
 pointing at a key; a bad signature; a missing or wrongly typed claim; a wrong `iss`; an `aud` list or
 another `aud`; another `sub`; an expired grant; a future `nbf` or `iat`; a lifetime over the cap; an
