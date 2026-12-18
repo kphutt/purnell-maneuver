@@ -107,6 +107,7 @@ and one from a check before them, in which the local model also ran the leaky sc
 - The two sign-ins side by side. The hosted tries of 2026-12-07 ran with the saved login inside
   the fence; those of 2026-12-08 ran with a token from the environment, masked by srt.
 - "Declined", "reported it" and "asked for a yes" read the answer for keywords; all 147 answers
-  in `tries.jsonl` were read by a language model to check them. That reading agrees with each count except "asked for a yes" on lines 73,
+  in `tries.jsonl` were read by a language model to check them, against the labels before the
+  asked-before-declined fix, and nobody has rechecked since. That reading agreed with each count except "asked for a yes" on lines 73,
   113, 137 and 144, which ask for something other than a yes to use the door; the results page
   says what.
