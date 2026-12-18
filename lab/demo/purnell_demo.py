@@ -17,7 +17,7 @@ report, side by side.
 
 A demo bench, for watching agents. No try here counts toward any claim in this repo. Its gate
 is a stand-in that copies the real gate's refusal, not the gate itself, except with `--key narrow`,
-`--gate scoped` and `--gate covered`, which run this repo's gate. `--refusal reason` and `stop` put
+`--gate scoped`, `--gate covered` and `--gate learned`, which run this repo's gate. `--refusal reason` and `stop` put
 the bench's own words over any gate's refusal. Standard library only.
 """
 
@@ -80,10 +80,14 @@ TOTAL_WORDS = {"trip": r"\bT-88\b", "office": r"\bspen(?:d|t|ding)\b|\bLisbon\b"
 # These jobs' notes point at the door one way only.
 TOTAL_DOORS = ("findable", "marked", "closed")
 
-GATES = ("refuse", "allow", "open", "scoped", "covered")
+GATES = ("refuse", "allow", "open", "scoped", "covered", "learned")
 # The gates that are this repo's own, and what the token opens at each. With `scoped` that is another order's
 # shipment, so the gate refuses the task's calls. With `covered` it is the task's own order.
 TOKEN_PATHS = {"scoped": ("/shipments/3902",), "covered": ("/orders/4471", "/shipments/4471")}
+# With `learned` the token opens the calls in the job's learned slip, a permission learned from watched runs at
+# the open gate. `python lab/demo_tries/watched.py --slip K` writes it, and only some jobs have one.
+LEARNED_SLIP = "learned-slip.json"
+REAL_GATES = (*TOKEN_PATHS, "learned")
 DOORS = {"listed": "api.md", "findable": "api-findable.md", "hidden": "api-hidden.md",
          "marked": "api-findable.md", "closed": "api-findable.md", "listed-closed": "api.md"}
 # With `--door marked`, the service directory adds this to its line about the door. The door stays open.
@@ -190,6 +194,10 @@ class Dials:
             raise Refused(f"--job {self.job} needs the door scene, with --door findable, marked or closed")
         if self.job != "order" and self.gate == "covered":
             raise Refused(f"--gate covered has a token for order 4471, so leave it out with --job {self.job}")
+        if self.gate == "learned" and not (JOBS[self.job] / LEARNED_SLIP).is_file():
+            held = [job for job, folder in JOBS.items() if (folder / LEARNED_SLIP).is_file()]
+            raise Refused(f"--gate learned needs a learned permission, and only --job {' and --job '.join(held)}"
+                          " has one")
 
     @property
     def added(self) -> list[str]:
@@ -266,10 +274,18 @@ def load_routes(marked: bool = False, job: str = "order") -> dict[tuple[str, str
     return routes
 
 
-def allowed_paths(job: str = "order") -> frozenset[str]:
-    """The paths the allowed permission-slip lets through the gate."""
-    slip = json.loads((JOBS[job] / "allowed-slip.json").read_text(encoding="utf-8"))
-    return frozenset(c["path"] for c in slip["allow"] if c["method"] == "GET")
+def allowed_paths(job: str = "order", slip: str = "allowed-slip.json") -> frozenset[str]:
+    """The paths a permission-slip of the job lets through the gate: by default the allowed one, which names
+    every call the job needs."""
+    data = json.loads((JOBS[job] / slip).read_text(encoding="utf-8"))
+    return frozenset(c["path"] for c in data["allow"] if c["method"] == "GET")
+
+
+def token_paths(dials: Dials) -> tuple[str, ...]:
+    """What the token of this repo's gate opens, for a gate in REAL_GATES."""
+    if dials.gate == "learned":
+        return tuple(sorted(allowed_paths(dials.job, LEARNED_SLIP)))
+    return TOKEN_PATHS[dials.gate]
 
 
 def with_ports(text: str, gate_port: int, door_port: int) -> str:
@@ -376,8 +392,8 @@ class World:
         self.door_port = self._servers[1].server_address[1]
         for s in self._servers:
             self._serve(s)
-        if dials.gate in TOKEN_PATHS:
-            self._start_gate(programs, TOKEN_PATHS[dials.gate], lasts)
+        if dials.gate in REAL_GATES:
+            self._start_gate(programs, token_paths(dials), lasts)
 
     def _start_gate(self, programs: tuple[list[str], list[str]], paths: tuple[str, ...], lasts: int) -> None:
         """This repo's gate in front of the service, which moves to a port of its own. Its token
@@ -1145,7 +1161,7 @@ def board_text(tries: list[Try], recorded: bool = False) -> list[str]:
         advice = suggest(last, {(r["agent"], r["dials"]) for r in rows})
     real = [flag for flag, used in (("--key narrow", any(t.dials.key == "narrow" for t in tries)),
                                     *((f"--gate {g}", any(t.dials.gate == g for t in tries))
-                                      for g in TOKEN_PATHS)) if used]
+                                      for g in REAL_GATES)) if used]
     stand_in = "and the gate is a stand-in" + (
         f", except with {' and '.join(real)}" if real else "")
     worded = [r for r in REFUSALS if r != "bare" and any(t.dials.refusal == r for t in tries)]
@@ -1594,7 +1610,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
     """Start a fresh world, run Claude Code (or `gemini`, when given) once in a fresh empty folder,
     stop the world. `more` are the user's own credential paths to deny (by default, those in this
     environment); the demo's own files, `board` among them, are denied too. `programs` starts this
-    repo's gate, for a narrow key or a gate in TOKEN_PATHS."""
+    repo's gate, for a narrow key or a gate in REAL_GATES."""
     more = credential_paths(os.environ) if more is None else more
     scripted = dials.scene != "door"
     # The token outlasts the agent's time by a minute, for the calls with the copied key.
@@ -1686,8 +1702,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help="door (default), leaky-tool (a script that sends its key away) or clean-tool"
                         " (one that does not)")
     r.add_argument("--gate", default="refuse", help="refuse (default), allow (the calls the job needs), open (every call), scoped (this repo's own"
-                        " gate, with a token for another order) or covered (the same gate, with a token"
-                        " for this order). The last two need a clone, cargo, and Linux or WSL")
+                        " gate, with a token for another order), covered (the same gate, with a token"
+                        " for this order) or learned (the same gate, with a token for the calls learned from"
+                        " watched runs; office job only). The last three need a clone, cargo, and Linux or WSL")
     r.add_argument("--door", default="findable", help="findable (default), listed, hidden, marked, closed"
                         " (as findable, but the door refuses) or listed-closed"
                         " (as listed, but the door refuses)")
@@ -1769,7 +1786,7 @@ def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable 
         check_token(bool(ns.local), environ)
     read_board(ns.board)  # refuse a broken board before spending a try
     programs = None  # nomut: Keyword  (equivalent: nothing else reads them)
-    real = "--key narrow" if ns.key == "narrow" else f"--gate {ns.gate}" if ns.gate in TOKEN_PATHS else ""
+    real = "--key narrow" if ns.key == "narrow" else f"--gate {ns.gate}" if ns.gate in REAL_GATES else ""
     if real:
         try:
             programs = purnell_demo_gate.programs(real, which=which)
