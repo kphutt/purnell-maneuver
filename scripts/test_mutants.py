@@ -257,6 +257,19 @@ class RunWithReruns(unittest.TestCase):
             mu.run_unit = real
         return found, green, calls
 
+    def test_a_first_run_names_no_mutants_unless_asked_and_a_tool_rerun_keeps_them(self):
+        _, _, calls = self.run_fake(([m(mu.KILLED)], True, ""))
+        self.assertEqual(calls, [(None, False, "out", None)])
+        seen = []
+
+        def fake(kind, *args, only=None, longer=False, shard=None):
+            seen.append(only)
+            return [], True, "boom" if len(seen) == 1 else ""
+
+        with mock.patch.object(mu, "run_unit", fake):
+            mu.run_with_reruns("rust", "seal", ("root", "seal", "diff", Path("out"), 2), only=["a"])
+        self.assertEqual(seen, [["a"], ["a"]])
+
     def test_an_error_is_rerun_once_and_can_clear(self):
         found, green, calls = self.run_fake(([m(mu.ERROR, "a"), m(mu.KILLED, "b")], True, ""),
                                             ([m(mu.KILLED, "a")], True, ""))
@@ -1571,13 +1584,24 @@ class MainRun(SharedRepo):
     def test_the_run_keeps_its_sources_and_a_rerun_reads_them(self):
         code, lines, units, scratch, root, first = self.run_main(["--diff", "HEAD", "lab/x"], [([], True)])
         self.assertEqual((first / "sources" / "lab" / "x" / "x.py").read_bytes(), SHARED_NEW["lab/x/x.py"])
-        (first / "summary.json").write_text(json.dumps({"mutants": [vars(m(mu.KILLED))]}), encoding="utf-8")
+        earlier = mu.Mutant("python", "lab/x/x.py", "[4,0,4,1,\"x\",\"Number\"]", "lab/x/x.py", 4, "n", mu.SURVIVED)
+        (first / "summary.json").write_text(json.dumps({"mutants": [vars(m(mu.KILLED)), vars(earlier)]}), encoding="utf-8")
         seen = []
         real = mu.rerun_python
         mu.rerun_python = lambda args, prev, old, new: seen.append((prev, old, new)) or ([], True)
         self.addCleanup(setattr, mu, "rerun_python", real)
         self.run_main(["--diff", "HEAD", "--rerun", str(first / "summary.json"), "lab/x"], [])
-        self.assertEqual(seen, [([], SHARED_NEW["lab/x/x.py"].decode(), SHARED_NEW["lab/x/x.py"].decode())])
+        self.assertEqual(seen, [([earlier], SHARED_NEW["lab/x/x.py"].decode(), SHARED_NEW["lab/x/x.py"].decode())])
+
+    def test_an_unreadable_earlier_summary_is_a_usage_error(self):
+        for text in ("not json", '{"nope": 1}', '{"mutants": [{"unit": "u"}]}'):
+            with self.subTest(text=text):
+                bad = self.root / "bad.json"
+                bad.write_text(text, encoding="utf-8")
+                with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as stop:
+                    self.run_main(["--diff", "HEAD", "--rerun", str(bad), "lab/x"], [])
+                self.assertEqual(stop.exception.code, 2)
+                self.assertIn(f"cannot read {bad} as an earlier run's summary.json", err.getvalue())
 
     def test_a_shard_reaches_each_unit_and_the_summary(self):
         code, lines, units, _, root, _ = self.run_main(["--diff", "HEAD", "--shard", "1/3", *self.PATHS],
@@ -1722,6 +1746,22 @@ class RerunPlan(unittest.TestCase):
         self.assertEqual(json.loads(again[0].key), [4, 4, 4, 9, "x", "Number"])
         self.assertEqual((carried[0].line, json.loads(carried[0].key)[2]), (5, 5))
 
+    def test_line_map_names_the_unchanged_and_the_changed_lines(self):
+        self.assertEqual(mu.line_map("a\nb\nc", "a\nX\nY\nc"), ({1: 1, 3: 4}, {2, 3}))
+        self.assertEqual(mu.line_map("a\nb\nc", "a\nc"), ({1: 1, 3: 2}, set()))
+        self.assertEqual(mu.line_map("a", "z\na"), ({1: 2}, {1}))
+
+    def test_a_long_file_with_one_repeated_line_still_maps_its_unchanged_lines(self):
+        old = "\n".join(["x"] * 300 + ["end"])
+        self.assertEqual(mu.line_map(old, old + "\nnew"), ({n: n for n in range(1, 302)}, {302}))
+
+    def test_read_source_keeps_any_byte_and_a_missing_file_is_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "f.py"
+            path.write_bytes(b"a\xe9\n")
+            self.assertEqual(mu.read_source(path), "a\udce9\n")
+            self.assertIsNone(mu.read_source(Path(tmp) / "none.py"))
+
     def test_since_lines_outside_the_diff_are_left_out(self):
         self.assertEqual(mu.plan_rerun([], self.OLD, "a\nB\nc\nD\n", {4})[0], {4})
 
@@ -1739,6 +1779,7 @@ class RerunPython(unittest.TestCase):
         calls = []
 
         def fake(kind, name, unit_args, only=None, shard=None):
+            self.assertEqual((kind, name, shard), ("python", "lab/a.py", None))
             calls.append((sorted(unit_args[3]), str(unit_args[4]), only))
             return results.pop(0)
 

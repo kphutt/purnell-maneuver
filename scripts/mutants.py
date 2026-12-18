@@ -422,6 +422,11 @@ def line_map(old: str, new: str) -> tuple[dict[int, int], set[int]]:
     return mapping, since
 
 
+def read_source(path: Path) -> str | None:
+    """A file's text with its bytes kept whatever they are, or None when it is missing."""
+    return path.read_bytes().decode("utf-8", errors="surrogateescape") if path.is_file() else None
+
+
 def plan_rerun(prev: list[Mutant], old: str | None, new: str, diff_lines: set[int]):
     """Split an earlier run's mutants for one Python file into (lines changed since, mutants to test
     again, mutants carried over). Both lists hold mutants moved to their lines in the new source.
@@ -812,11 +817,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         for kind, name, unit_args in units:
             if args.rerun and kind == "python":
-                before = args.rerun.parent / "sources" / name
-                found, green = rerun_python(
-                    unit_args, [m for m in earlier.get(name, []) if m.tool == "python"],
-                    before.read_bytes().decode("utf-8", errors="surrogateescape") if before.is_file() else None,
-                    (root / name).read_bytes().decode("utf-8", errors="surrogateescape"))
+                found, green = rerun_python(unit_args, earlier.get(name, []),
+                                            read_source(args.rerun.parent / "sources" / name), read_source(root / name))
             else:
                 found, green = run_with_reruns(kind, name, unit_args, shard=args.shard)
             mutants.extend(found)
