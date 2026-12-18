@@ -1752,8 +1752,8 @@ class RerunPlan(unittest.TestCase):
         self.assertEqual(mu.line_map("a", "z\na"), ({1: 2}, {1}))
 
     def test_a_long_file_with_one_repeated_line_still_maps_its_unchanged_lines(self):
-        old = "\n".join(["x"] * 300 + ["end"])
-        self.assertEqual(mu.line_map(old, old + "\nnew"), ({n: n for n in range(1, 302)}, {302}))
+        old = "\n".join(["x"] * 300)
+        self.assertEqual(mu.line_map(old, "y\n" + old), ({n: n + 1 for n in range(1, 301)}, {1}))
 
     def test_read_source_keeps_any_byte_and_a_missing_file_is_none(self):
         with tempfile.TemporaryDirectory() as tmp:
