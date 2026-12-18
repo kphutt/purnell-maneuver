@@ -58,7 +58,8 @@ issuer identifier follows the same rule from [RFC 8414 §2](https://www.rfc-edit
 
 1. **Once per signer and authorization server.** An administrator of the authorization server tells it
    to trust the signer. This **registration** records the signer's issuer identifier and its public
-   keys, or where to fetch them. The authorization server learns nothing about any single agent. It
+   keys, or where to fetch them, and, for a signer that shares its issuer identifier with others, the
+   claim that tells it apart (§6.3). The authorization server learns nothing about any single agent. It
    is not a client registration: it yields no client id and no secret (§2, §3, §6).
 2. **Once per agent.** The platform creates an agent and gives it an **agent identifier**. The id is
    opaque (it carries no meaning of its own), must be unique among the signer's agents, and must never
@@ -133,8 +134,8 @@ sequenceDiagram
 
 An authorization server tells agents apart by the signer and the agent id **together**, and must never
 key its records on the agent id alone (§4). Two signers can each have an agent called `agent-1`, and
-they are different agents. The same goes for `jti`: each signer makes its own, so two signers' grants
-can carry the same one. So the authorization server reads a grant's `sub` and `jti` only inside
+they are different agents. The same goes for `jti`: nothing stops one signer reusing another's `jti` values, so
+if records of used `jti` values were shared across signers, one signer could block another's real grants. So the authorization server reads a grant's `sub` and `jti` only inside
 the registration the grant matched (§6.1): `agent-1` under one registration and `agent-1` under
 another are different agents. A signer shared by several customers (below) has one registration per
 customer, so the same holds between them.
@@ -271,14 +272,14 @@ sequenceDiagram
    table of tasks and the calls each needs, and seals a slip with just those calls (PM-242).
 4. **The agent trades its grant for an access token at the gate.** The token endpoint is the gate's
    own: it answers the request itself, never forwards it, and never checks it against the slip. It
-   follows OAuth's rules for one: POST only, a form body, no parameter sent twice, a parameter with an empty value treated as absent
+   follows OAuth's rules for one: POST only, a form body (RFC 7523 §2.1), no parameter sent twice, a parameter with an empty value treated as absent
    (RFC 6749 §3.2), the RFC 7523 grant
    type, and a response marked `Cache-Control: no-store` and `Pragma: no-cache` (RFC 6749 §5.1). It also caps a
    request's size, a lab limit of its own. It ignores a `client_id` and the grant's optional
    claims (`scope` and `nickname`). It checks `nbf` when present: the draft does not mention it, but RFC 7523 §3
    requires refusing a grant before that time. A request that asks for a non-empty `scope` is refused with
-   `invalid_scope`, because the slip, not OAuth scope, decides what the agent may do, so a requested
-   scope could never be honoured. The gate then checks the grant in a fixed order, and reads
+   `invalid_scope` rather than ignored (RFC 6749 §3.3 would allow ignoring it), so the agent is never
+   told it holds a scope: the slip, not OAuth scope, decides what the agent may do. The gate then checks the grant in a fixed order, and reads
    none of the grant's claims until the signature passes, as the library's own token check already does.
    That works because the lab trusts one signer; a gate trusting several would have to pick the key
    from the unchecked `iss` (and tenant claim) first, as the draft's §6.1 does, and then perhaps a key
@@ -294,7 +295,7 @@ sequenceDiagram
      key to check. Letting the header pick the algorithm opens two known attacks: a grant marked `none`
      (unsigned) would pass, and, in the attack called algorithm confusion, one marked as a shared-secret algorithm, where one key both signs and
      checks, could be "signed" by anyone using the public key as that secret
-     ([RFC 8725 §2.1, §3.1](https://www.rfc-editor.org/rfc/rfc8725#section-3.1)). There is no `crit`
+     ([RFC 8725 §2.1](https://www.rfc-editor.org/rfc/rfc8725#section-2.1), [§3.1](https://www.rfc-editor.org/rfc/rfc8725#section-3.1)). There is no `crit`
      (a list of extensions the reader must understand). Any `kid` (key id) equals the test key's id.
      A header that carries a key or points at one (`jwk`, `jku`, `x5c`, `x5u`) is refused, and so is a
      `cty` (which declares the payload's content type; in a JWT it marks a nested JWT). A certificate thumbprint (`x5t`, `x5t#S256`) is
