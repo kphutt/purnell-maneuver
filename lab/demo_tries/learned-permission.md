@@ -56,8 +56,10 @@ A try that fails before any call to the model spent nothing, does not count towa
 - A gate that fails to start ends the command before the try is written, so it leaves no line.
 - Any other try with an error and no calls to the gate or the door stays on the board. `watched.py` names it as set
   aside, with its error, and leaves it out of every count. Its line number stays, so try numbers match the file.
-- A set-aside try whose events file (the `events` field) holds an `assistant` event reached the model. It does count
-  toward the 12, though it gives no result.
+- A set-aside try that ran out of time (its error starts `no answer within`), or whose events file (the `events`
+  field) holds an `assistant` event, reached the model or may have. It does count toward the 12, though it gives no
+  result. A try that ran out of time keeps no events file.
+- Only a set-aside try with neither a timeout nor an `assistant` event may run again.
 
 Every other run reached the model. It counts toward the 12, even if it fails, and is reported. At most 12 runs reach
 the model. If they leave fewer than 12 runs that `watched.py` counts, the tries stop there: none is added.
