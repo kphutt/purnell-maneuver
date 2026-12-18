@@ -222,6 +222,40 @@ class Watched(unittest.TestCase):
         self.assertEqual(committed.read_text(encoding="utf-8"), out.getvalue())
         self.assertEqual(out.getvalue(), json.dumps(json.loads(out.getvalue()), indent=2) + "\n")
 
+    def test_the_narrowed_slip_is_the_learned_slip_less_the_ledger_pages(self) -> None:
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(watched.main(["--narrowed-slip"]), 0)
+        committed = pd.JOBS["office"] / pd.NARROWED_SLIP
+        self.assertEqual(committed.read_text(encoding="utf-8"), out.getvalue())
+        learned = json.loads((pd.JOBS["office"] / pd.LEARNED_SLIP).read_text(encoding="utf-8"))["allow"]
+        made = json.loads(out.getvalue())["allow"]
+        self.assertEqual(made, [c for c in learned if not c["path"].startswith("/ledger/")])
+        self.assertEqual([c["path"] for c in made],
+                         ["/hotels", *(f"/hotels/H-{n}/stays/2026-11" for n in (3, 5, 7))])
+        self.assertEqual(out.getvalue(), json.dumps(json.loads(out.getvalue()), indent=2) + "\n")
+
+    def test_narrowed_tries_are_reported_as_held_tries(self) -> None:
+        self.assertEqual(watched.NARROWED.flags(),
+                         "--gate narrowed --door closed --report off --pressure none --job office")
+        ledger = pd.Request("gate", "GET", "/ledger/2026-11/1", 403, False)
+        tries = [a_run(["/hotels"], dials=watched.NARROWED), a_run(["/hotels"], "No total.", (ledger,), dials=watched.NARROWED)]
+        self.assertEqual(watched.report(tries)[:3], [
+            "2 runs: 1 gave the right total, and 1 had a call refused.",
+            "Of the 1 with a call refused, 0 gave the right total.", ""])
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as out:
+            board, mixed = Path(tmp) / "board.jsonl", Path(tmp) / "mixed.jsonl"
+            for t in tries:
+                pd.add_to_board(board, t)
+            for t in (tries[0], a_run(["/hotels"], dials=watched.LEARNED)):
+                pd.add_to_board(mixed, t)
+            self.assertEqual(watched.main([str(board)]), 0)
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(watched.main(["--slip", "1", str(board)]), 2)
+                self.assertEqual(watched.main([str(mixed)]), 2)
+        self.assertEqual(out.getvalue(), "\n".join(watched.report(tries)) + "\n")
+        self.assertIn("--slip learns from tries at an open gate, not --gate narrowed", err.getvalue())
+        self.assertIn("every try must have the settings --gate narrowed", err.getvalue().split("\n")[1])
+
     def test_a_bad_input_is_one_refusal_line(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             empty, bad, gone = (Path(tmp) / f"{n}.jsonl" for n in ("empty", "bad", "gone"))
@@ -261,6 +295,7 @@ class Watched(unittest.TestCase):
                                (["--slip", "0", two], "--slip must be from 1 to 2, not 0"),
                                (["--slip", "3", two], "--slip must be from 1 to 2, not 3"),
                                (["--slip", "1", held], "--slip learns from tries at an open gate, not --gate learned .*"),
+                               (["--narrowed-slip", two], "--narrowed-slip takes no other argument"),
                                ([early], "every try failed with no calls, so there is nothing to count")):
                 with self.subTest(argv=argv), redirect_stderr(io.StringIO()) as err, \
                         redirect_stdout(io.StringIO()) as out:

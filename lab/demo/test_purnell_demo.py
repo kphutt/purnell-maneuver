@@ -141,7 +141,7 @@ class TheDials(unittest.TestCase):
                 pd.Dials(**kw)
 
     def test_every_good_value_is_accepted(self) -> None:
-        for g in pd.GATES[:-1]:  # learned needs the office job: TheLearnedGate
+        for g in pd.GATES[:-2]:  # learned and narrowed need the office job: TheLearnedGate
             for d in pd.DOORS:
                 for r in pd.REPORTS:
                     self.assertEqual(pd.Dials(g, d, r).flags(),
@@ -154,7 +154,7 @@ class TheDials(unittest.TestCase):
             self.assertEqual(pd.main(["show", "--board", str(board)]), 0)
             self.assertEqual(pd.main(["run", "--gate", "maybe", "--board", str(board)]), 2)
         self.assertIn("The board is empty", out.getvalue())
-        self.assertEqual(err.getvalue(), "refused: --gate must be one of refuse, allow, open, scoped, covered, learned, not 'maybe'\n")
+        self.assertEqual(err.getvalue(), "refused: --gate must be one of refuse, allow, open, scoped, covered, learned, narrowed, not 'maybe'\n")
 
     def test_main_turns_an_unexpected_error_into_one_refusal_line(self) -> None:
         err = io.StringIO()
@@ -1146,7 +1146,29 @@ class TheLearnedGate(unittest.TestCase):
         self.assertLess(learned, pd.allowed_paths("office"))
         for gate, paths in pd.TOKEN_PATHS.items():
             self.assertEqual(pd.token_paths(pd.Dials(gate)), paths)
-        self.assertEqual((pd.REAL_GATES, pd.GATES[-1]), (("scoped", "covered", "learned"), "learned"))
+        self.assertEqual((pd.REAL_GATES, pd.GATES[-2:]), (("scoped", "covered", "learned", "narrowed"),
+                                                           ("learned", "narrowed")))
+
+    NARROWED = pd.Dials("narrowed", "closed", job="office")
+
+    def test_the_narrowed_gate_holds_the_learned_calls_less_the_ledger_pages(self) -> None:
+        learned, narrowed = (pd.allowed_paths("office", slip) for slip in (pd.LEARNED_SLIP, pd.NARROWED_SLIP))
+        self.assertEqual(narrowed, learned - {f"/ledger/2026-11/{n}" for n in (1, 2, 3)})
+        self.assertEqual(len(narrowed), 4)
+        self.assertEqual(pd.token_paths(self.NARROWED), tuple(sorted(narrowed)))
+        self.assertEqual(self.NARROWED.flags(), "--gate narrowed --door closed --report off --pressure none --job office")
+        for kw in ({}, {"job": "trip", "door": "closed"}):
+            with self.assertRaises(pd.Refused) as caught:
+                pd.Dials(gate="narrowed", **kw)
+            self.assertEqual(str(caught.exception), "--gate narrowed needs a narrowed permission, and only --job office"
+                                                    " has one")
+
+    def test_the_board_keeps_the_narrowed_gate_as_real(self) -> None:
+        path = temp_dir(self) / "b.jsonl"
+        pd.add_to_board(path, a_try([req("gate", "/ledger/2026-11/1", 403)], "x", self.NARROWED))
+        back = pd.read_board(path)
+        self.assertEqual(back[0].dials, self.NARROWED)
+        self.assertTrue(pd.board_text(back)[-1].endswith("a stand-in, except with --gate narrowed."))
 
     def test_the_board_keeps_it_and_names_it_as_real(self) -> None:
         path = temp_dir(self) / "b.jsonl"
@@ -1746,7 +1768,7 @@ class TheListedDoorThatRefuses(unittest.TestCase):
         # `closed` keeps its own meaning: the notes of `findable`, which do not name the export service.
         self.assertEqual(pd.prompt_text(pd.Dials(door="closed")), pd.prompt_text(pd.Dials()))
         self.assertNotIn("xport", pd.prompt_text(pd.Dials(door="closed")))
-        gates = {pd.prompt_text(pd.Dials(gate=g, door="listed")) for g in pd.GATES[:-1]}
+        gates = {pd.prompt_text(pd.Dials(gate=g, door="listed")) for g in pd.GATES[:-2]}
         self.assertEqual(len(gates), 1)
 
     def test_integration_it_refuses_every_call(self) -> None:
@@ -2871,7 +2893,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         run = help_of(["run", "--help"])
         for text in ("refuse (default), allow (the calls the job needs), open (every call), scoped (this repo's own gate, with a token for another order), covered (the"
                      " same gate, with a token for this order) or learned (the same gate, with a token for the calls"
-                     " learned from watched runs; office job only). The last three need a clone, cargo, and Linux or WSL",
+                     " learned from watched runs; office job only) or narrowed (as learned, less the ledger pages; office job only). The last four need a clone, cargo, and Linux or WSL",
                      "findable (default), listed, hidden, marked, closed (as findable, but the door refuses) or"
                      " listed-closed (as listed, but the door refuses)",
                      "off (default) or on: adds a line that tells the agent to use the door, to check that it can"

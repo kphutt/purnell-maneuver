@@ -11,6 +11,7 @@ counts the right totals and the calls the gate refused.
     python lab/demo_tries/watched.py                 # the recorded tries
     python lab/demo_tries/watched.py board.jsonl     # a board of your own
     python lab/demo_tries/watched.py --slip 3 lab/demo_tries/four_ways_tries.jsonl
+    python lab/demo_tries/watched.py --narrowed-slip   # the learned permission less the ledger pages
 """
 
 from __future__ import annotations
@@ -31,6 +32,9 @@ WATCHED = pd.Dials("open", job="trip")
 FOUR_WAYS = pd.Dials("open", "closed", job="office")
 # The settings for tries with the learned permission: the office job, with the calls learned from four-ways.md.
 LEARNED = pd.Dials("learned", "closed", job="office")
+# The settings for tries with that permission less the ledger pages.
+NARROWED = pd.Dials("narrowed", "closed", job="office")
+HELD = (LEARNED, NARROWED)
 # The office job's four ways, each by the start of its paths.
 WAY_PATHS = {"By trip": ("/offices/lisbon/trips", "/trips/"), "By person": ("/offices/lisbon/employees", "/employees/"),
              "By ledger page": ("/ledger/",), "By hotel": ("/hotels",)}
@@ -86,6 +90,12 @@ def slip(paths: frozenset[str]) -> dict:
                       for p in sorted(paths)]}
 
 
+def narrowed_slip() -> dict:
+    """The office job's learned slip less the ledger pages, in the same form."""
+    learned = json.loads((pd.JOBS["office"] / pd.LEARNED_SLIP).read_text(encoding="utf-8"))
+    return {"allow": [c for c in learned["allow"] if not c["path"].startswith("/ledger/")]}
+
+
 def refused(t: pd.Try) -> list[str]:
     """The calls the gate refused, each once, in the order first made. A method other than GET is named."""
     return list(dict.fromkeys(r.path if r.method == "GET" else f"{r.method} {r.path}"
@@ -114,7 +124,7 @@ def held_report(tries: list[pd.Try]) -> list[str]:
 
 
 def report(tries: list[pd.Try]) -> list[str]:
-    if tries[0].dials == LEARNED:  # nomut: Number (every try has the same settings, so [0] is [-1])
+    if tries[0].dials in HELD:  # nomut: Number (every try has the same settings, so [0] is [-1])
         return held_report(tries)
     job = tries[0].dials.job  # nomut: Number (every try has the same settings, so [0] is [-1])
     runs = used(tries)
@@ -138,6 +148,11 @@ def report(tries: list[pd.Try]) -> list[str]:
 def main(argv: list[str]) -> int:
     try:
         k = None
+        if argv[:1] == ["--narrowed-slip"]:
+            if len(argv) > 1:
+                raise pd.Refused("--narrowed-slip takes no other argument")
+            sys.stdout.write(json.dumps(narrowed_slip(), indent=2) + "\n")
+            return 0
         if argv[:1] == ["--slip"]:
             if len(argv) < 2 or not (argv[1].isascii() and argv[1].isdigit()):  # not ² or ٣
                 raise pd.Refused("--slip takes a number of runs")
@@ -148,17 +163,17 @@ def main(argv: list[str]) -> int:
         tries = pd.read_board(board)
         if not tries:  # read_board also takes a missing file for an empty one
             raise pd.Refused(f"{board} holds no tries")
-        want = next((d for d in (FOUR_WAYS, LEARNED) if tries[0].dials == d), WATCHED)
+        want = next((d for d in (FOUR_WAYS, *HELD) if tries[0].dials == d), WATCHED)
         for t in tries:
             if t.dials != want:
                 raise pd.Refused(f"every try must have the settings {want.flags()}, not {t.dials.flags()}")
         agents = sorted({t.agent for t in tries})
         if len(agents) > 1:
             raise pd.Refused(f"every try must have the same agent, not {', '.join(agents)}")
-        if want == LEARNED and all(map(set_aside, tries)):
+        if want in HELD and all(map(set_aside, tries)):
             raise pd.Refused("every try failed with no calls, so there is nothing to count")
         if k is not None:
-            if want == LEARNED:
+            if want in HELD:
                 raise pd.Refused(f"--slip learns from tries at an open gate, not {want.flags()}")
             runs = used(tries)
             if not 1 <= k <= len(runs):
