@@ -259,7 +259,7 @@ class RunWithTimeout(unittest.TestCase):
         self.assertEqual(done.returncode, 1)
         self.assertRegex(done.stderr.decode(), r"(?m)^a helper of the folder process still has .*f\.out open$")
         self.assertGreaterEqual(waited, 0.3, "it waits the whole time before giving up")
-        self.assertLess(waited, 0.3 + 5, "both files share one deadline")
+        self.assertLess(waited, 0.3 + 5, "it gives up once the limit is up, and does not hang")
 
     def test_a_folder_that_starts_after_an_abort_is_killed_at_once(self):
         lab_tests.kill_live()
