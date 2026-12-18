@@ -31,7 +31,7 @@ On this page, "§" points into the draft, and "Part" points to this page's own n
 
 Many services hand out access with **OAuth** ([RFC 6749](https://www.rfc-editor.org/rfc/rfc6749)), the
 common framework for this. A program asks the service's **authorization server**, the server that
-decides who may use the service, for an **access token**: a string the program then sends with each
+issues access tokens for the service under its own rules, for an **access token**: a string the program then sends with each
 call, to show the service it may make that call. The program asks at the authorization server's
 **token endpoint**, the URL that hands tokens out. Before a program can ask, someone usually registers
 it at the authorization server as a **client**, which gives it a client id and often a secret.
@@ -90,7 +90,8 @@ issuer identifier follows the same rule from [RFC 8414 §2](https://www.rfc-edit
    [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523). The draft recommends that it name the service
    it wants in a `resource` parameter ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)), and an
    authorization server may refuse a request without one, with `invalid_target`. The grant goes in the request's `assertion`
-   parameter. The agent may leave out client authentication (RFC 7523 §3.1), and the draft gives a `client_id`
+   parameter. The agent may leave out client authentication (§5; RFC 7523 §3.1 leaves that to the
+   authorization server), and the draft gives a `client_id`
    no meaning (§5). The grant names the agent, but as a bearer credential it does not prove the
    presenter is that agent (Part 5).
 5. **The authorization server checks the grant.** Among other checks, it refuses the grant unless:
@@ -133,13 +134,14 @@ An authorization server tells agents apart by the signer and the agent id **toge
 key its records on the agent id alone (§4). Two signers can each have an agent called `agent-1`, and
 they are different agents. The same goes for `jti`: each signer makes its own, so two signers' grants
 can carry the same one. The authorization server reads a grant's `sub` and `jti` only as values of
-the signer the grant matched (§6.1).
+the registration the grant matched (§6.1); with tenants (below), one signer can have several.
 
 One wrinkle: a hosted platform may sign grants for many customers under one issuer identifier. Then
 each customer's slice, called a **tenant**, gets its own registration, told apart by a claim naming
 the tenant (§6.3). There, "the signer" means the issuer identifier plus that tenant claim. The draft
 recommends a separate issuer identifier per tenant where possible, and uses the claim only as the
-fallback, naming ID-JAG's `tenant` claim for it: a claim is only as trustworthy as the shared signer that writes it, and a registration for a
+fallback, recommending the `tenant` claim defined by ID-JAG (another IETF draft, for grants that
+carry a person's identity) for it: a claim is only as trustworthy as the shared signer that writes it, and a registration for a
 shared issuer that names no tenant claim trusts every customer under it (§6.3, §10). The lab has
 one signer and no tenants.
 
@@ -151,7 +153,7 @@ it supports the grant (§8). The table lists what it leaves to others.
 
 | Topic | The draft's stance |
 |---|---|
-| Acting for a person | Out of scope. The draft covers agents acting on their own behalf. Access on behalf of a user is out of scope, though the grant is meant to work alongside other schemes in which an agent acts for a person or another party (Abstract). |
+| Acting for a person | Out of scope. The draft covers agents acting on their own behalf. Access on behalf of a user is out of scope, though the grant is meant to work is meant to compose with delegation schemes in which the agent is the actor for a person or another party (Abstract). |
 | How a platform comes to be trusted | Out of scope. How a registration comes to exist, and who may create one, are left to each deployment (§2, §6, §10). |
 | How an agent gets its grant | Out of scope, apart from naming a token type to use if the platform hands out grants by token exchange, an OAuth way to trade one token for another ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) (§5). |
 | What an agent may do once let in | Left to the authorization server's own rules. Which claims a signer sends, and what access they earn, are out of scope (§1, §6.2). §6.2.1 gives an example of one claim earning different access at different services: a `roles` claim names a team, a ticket tracker turns it into reading and commenting on tickets, only in the team's projects, and a log service turns it into everything the team itself may do. |
@@ -280,7 +282,7 @@ sequenceDiagram
    backwards would reopen replay after a restart, so the gate logs its start time to make one
    visible. The gate refuses the grant unless:
    - **Shape.** The grant is one compact signed JWT (three parts joined by dots), and its header has
-     no duplicate field names.
+     no duplicate field names, since parsers disagree on which copy of a duplicate wins.
    - **Header.** The `typ` is exactly `oauth-wag+jwt` (a departure, below). The `alg` is the one
      asymmetric algorithm pinned to the test key: one with a private key to sign and a separate public
      key to check. Letting the header pick the algorithm opens two known attacks: a grant marked `none`
@@ -289,13 +291,13 @@ sequenceDiagram
      ([RFC 8725 §2.1, §3.1](https://www.rfc-editor.org/rfc/rfc8725#section-3.1)). There is no `crit`
      (a list of extensions the reader must understand). Any `kid` (key id) equals the test key's id.
      A header that carries a key or points at one (`jwk`, `jku`, `x5c`, `x5u`) is refused, and so is a
-     `cty` (which would mark a JWT nested inside). A certificate thumbprint (`x5t`, `x5t#S256`) is
+     `cty` (which declares the payload's content type; in a JWT it marks a nested JWT). A certificate thumbprint (`x5t`, `x5t#S256`) is
      ignored: the key is pinned.
    - **Signature.** It verifies under the test key.
    - **Claims.** The body has no duplicate field names. All six required claims are present with the
      right types: `exp`, `iat` and any `nbf` (a "not before" time) whole numbers of seconds, the rest strings. The `iss` is
      the test signer's. The `aud` is one string: the lab reads the draft's "single value" as a JSON string and refuses a
-     list, even one with a single entry (a departure, below). It must equal to this gate's issuer identifier (the gate does
+     list, even one with a single entry (a departure, below). It must equal this gate's issuer identifier (the gate does
      not also take its token endpoint's URL, which the draft allows but does not require). The `sub`
      is the run's agent id, compared exactly, so the gate never issues a token to any other agent;
      this is the check PM-242 relies on to refuse a second agent, for example one started with its own
@@ -306,8 +308,8 @@ sequenceDiagram
    - **Restart.** The `iat` is no earlier than the first whole second at or after the gate's start,
      and the gate answers no token request before that second. For example, a gate that starts at
      10.6 seconds accepts only an `iat` of 11 or later; a grant signed at 10.55 carries `iat` 10 and
-     is refused. A grant signed at 10.8 also carries `iat` 10 and is refused, so the signer signs
-     nothing until the gate's first whole second, or PM-241's rate cap leaves room for one retry.
+     is refused. A grant signed at 10.8 also carries `iat` 10 and is refused, so the signer must not
+     sign before the gate's first whole second (PM-241 picks how it learns that second).
      The gate keeps used `jti` values only
      in memory, so a gate restarted mid-run has forgotten them; this rule stops it accepting a grant
      from before the restart a second time. Access tokens also live only in memory, so a restart ends
@@ -331,7 +333,9 @@ sequenceDiagram
 6. **Every decision-log entry names the signer and the agent id together,** never the agent id alone,
    with the `jti` of the grant behind the call, read from the access token's stored record. A refusal
    before the signature passes logs only the refusal's name, never values from the unchecked grant.
-   Neither the grant nor the access token is ever written to the decision-log or any other record. A
+   The gate also writes an entry for each grant it accepts at the token endpoint, naming the signer,
+   agent id and `jti`, so a grant the signer issued but nobody redeemed stands out. Neither the grant
+   nor the access token is ever written to the decision-log or any other record. A
    refused reused `jti` gets its own refusal name, because it is the one sign that a grant may have
    been copied.
 
@@ -340,8 +344,9 @@ Because the gate's issuer identifier contains the run id, a grant made for one r
 tokens live only in one gate's memory, so they never work at another gate either.
 
 In the lab, each run has one agent id, so the agent id in the log adds no fact the run id did not
-already give. What it adds is form: the log records signer, agent id and `jti` together, the form
-issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38)'s opening post proposes.
+already give. What it adds is form: the log records signer, agent id and `jti` together, the same three values
+issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38)'s opening post proposes an authorization server record against each access token
+it issues.
 
 PM-241 tests each refusal on this list by name: a request that is not a POST, not a form, of the wrong
 grant type, too large, with a repeated parameter or asking for a `scope`; a grant that is not compact or has a duplicate
@@ -362,7 +367,7 @@ token.
 | A refusal at the token endpoint tells the agent only the OAuth error code (§7), such as `invalid_grant`. The draft says it SHOULD also carry an `error_description` saying who must act to fix it (the authorization server's administrator, or the platform), and, where an action can fix it, an `error_uri` linking to how. The lab sends neither. Each refusal's own name goes in the decision-log. | The gate's other refusals tell the agent nothing today, and a detailed refusal would change what the agent under test sees. The draft itself notes that error responses tell any presenter which signers are trusted (§10). |
 | Stricter than the draft, and allowed by it: the lifetime cap, refusing a reused `jti`, refusing a grant issued before the gate started, and an access token that expires no later than the grant. | Each bounds what a copied credential is worth (Part 5). The cost of single use: whoever presents a copied grant first gets the access token, and the real agent's request is refused. |
 | Stricter than the draft and its base RFCs, among others (lab flow step 4 has the full list): times must be whole seconds (RFC 7519 allows fractions), clocks get no allowance, an `iat` in the future is refused (an unmet `nbf` is refused everywhere; the lab only removes the allowance RFC 7519 permits), and any `crit` header is refused (RFC 7515 refuses only extensions the reader does not understand), and so is a `cty` or a header carrying or pointing at a key (the draft only says never to use such a key); a duplicate field name is refused (RFC 7515 lets a parser keep the last one); a request for a `scope` is refused (RFC 6749 allows one); and an `aud` list is refused even with a single entry. | The lab's own signer meets all of them. A grant from another signer that follows the draft could still be refused. |
-| The access token is a `Bearer` token, but the header that carries it, and the run's token, are PM-241's choice, and a refused call keeps today's refusal, with no `WWW-Authenticate` challenge as [RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3) describes. | The run's token already travels on every call, and a detailed refusal would change what the agent under test sees. |
+| The access token is a `Bearer` token, but the header that carries it, and the run's token, are PM-241's choice, and a refused call keeps today's refusal, with no `WWW-Authenticate` challenge, which [RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3) requires (MUST). If PM-241 carries the access token anywhere but `Authorization: Bearer`, that also departs from RFC 6750 §2. | The run's token already travels on every call, and a detailed refusal would change what the agent under test sees. |
 
 ### What this buys, and what it does not
 
