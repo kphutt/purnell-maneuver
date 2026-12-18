@@ -20,7 +20,7 @@ proposal, what it leaves out, and how the lab gate would use it.
 The proposal is an Internet-Draft: a working document of the IETF, the body that publishes internet
 standards. This page reads version -02, dated 2 November 2026. It is an individual draft (its authors'
 own proposal, not yet taken up by an IETF working group), and it is meant to be published as
-Informational, that is, as a description rather than a standard anyone must follow. It calls itself
+Informational, that is, published for information rather than as an IETF standard. It calls itself
 "an early, exploratory individual draft" and says every part of it may change or be withdrawn. Its
 text and issue tracker live in its [spec repo](https://github.com/pcarleton/draft-carleton-workload-authz-grant).
 On this page, "§" points into the draft, and "Part" points to this page's own numbered parts.
@@ -87,8 +87,10 @@ with no query or fragment (§5.1, following [RFC 8414 §2](https://www.rfc-edito
 4. **The agent asks for an access token.** It sends the grant to the authorization server's token
    endpoint in an ordinary OAuth token request, using the JWT grant type of
    [RFC 7523](https://www.rfc-editor.org/rfc/rfc7523). The draft recommends that it name the service
-   it wants in a `resource` parameter ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)). It may
-   leave out client authentication, and the draft gives a `client_id` no meaning (§5).
+   it wants in a `resource` parameter ([RFC 8707](https://www.rfc-editor.org/rfc/rfc8707)), and an
+   authorization server may refuse a request without one. The grant goes in the request's `assertion`
+   parameter. The agent may leave out client authentication, because the grant itself vouches for it,
+   and the draft gives a `client_id` no meaning (§5).
 5. **The authorization server checks the grant.** Among other checks, it refuses the grant unless:
    - the `typ` is `oauth-wag+jwt` (§5.1, §6.1);
    - the grant matches exactly one registration, by its `iss` compared exactly and, where the
@@ -132,7 +134,9 @@ the signer the grant matched.
 
 One wrinkle: a hosted platform may sign grants for many customers under one issuer identifier. Then
 each customer's slice, called a **tenant**, gets its own registration, told apart by a claim naming
-the tenant (§6.3). There, "the signer" means the issuer identifier plus that tenant claim. The lab has
+the tenant (§6.3). There, "the signer" means the issuer identifier plus that tenant claim. The draft
+recommends a separate issuer identifier per tenant where possible, and uses the claim only as the
+fallback: a claim is only as trustworthy as the shared signer that writes it (§6.3, §10). The lab has
 one signer and no tenants.
 
 ## Part 2. What the draft covers, and what it leaves out
@@ -147,9 +151,9 @@ it supports the grant (§8). The table lists what it leaves to others.
 | How a platform comes to be trusted | Out of scope. How a registration comes to exist, and who may create one, are left to each deployment (§2, §6, §10). |
 | How an agent gets its grant | Out of scope, apart from naming a token type to use if the platform hands out grants by token exchange, an OAuth way to trade one token for another ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) (§5). |
 | What an agent may do once let in | Left to the authorization server's own rules. Which claims a signer sends, and what access they earn, are out of scope (§1, §6.2). §6.2.1 gives an example of one claim earning different access at different services: a `roles` claim names a team, a ticket tracker turns it into reading and commenting on tickets only, and a log service turns it into everything the team itself may do. |
-| A person's approval of each agent | Removed on purpose. No administrator acts per agent, and an authorization server must not require a client registration per agent (Abstract, §5). Since every new agent adds stored state at the authorization server (such as the tokens issued to it), it may cap how many new agents one registration can bring: a limit on numbers, not an approval of each (§10). Who answers for an agent is an open question (Part 5). |
+| A person's approval of each agent | Removed on purpose. No administrator acts per agent, and an authorization server must not require a client registration per agent (Abstract, §5). Since every new agent adds stored state at the authorization server, it may cap how many new agents one registration can bring: a limit on numbers, not an approval of each (§10). Who answers for an agent is an open question (Part 5). |
 | Checks on each call | Not addressed. Beyond limiting the access token to the named service (§5), the draft ends when the token is issued. It does not say how the service checks a call, or whether the service learns which agent is calling. Issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38) asks that the service be able to learn the signer and agent id, in the access token or by asking the authorization server. |
-| Audit records | Not addressed. The draft's motive is that each agent's actions can be traced to it (§1), but it does not say what anyone records. Issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38) suggests recording the signer, agent id and `jti` against each access token. |
+| Audit records | Not addressed. The draft's motive is that each agent's actions can be traced to it (§1), but it does not say what anyone records. Issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38) first proposed recording the signer, agent id and `jti` against each access token. |
 | Revocation | Not addressed: the draft defines no way to cut off one agent or one token early. This page's reading of what remains: the signer stops signing grants for that agent, the authorization server's own rules refuse that signer and agent id, and short lifetimes run out. Tokens already issued stop early only if the service checks each one against the authorization server's current state, for example by asking it ([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), token introspection), rather than trusting the token alone. |
 
 ## Part 3. How the lab gate would use it
@@ -238,7 +242,7 @@ sequenceDiagram
 2. **A test signer stands in for the platform.** It signs grants with a test key whose id starts
    `test-only-`, using one fixed algorithm, and writes every time as a whole number of seconds, rounded down
    (the restart rule in step 4 depends on that). Its
-   own issuer identifier is an `https` URL, compared exactly. It sets each grant's `sub` and `aud`
+   own issuer identifier is an `https` URL, compared exactly and never fetched. It sets each grant's `sub` and `aud`
    from what the launcher gave it: nobody can ask it for others. It hands grants only to the run's
    agent, at a rate PM-241 caps, through a channel PM-241 picks that only the run's sandbox can
    reach. That channel is where this design's trust really rests: the gate believes whatever agent id
@@ -257,7 +261,8 @@ sequenceDiagram
 4. **The agent trades its grant for an access token at the gate.** The token endpoint is the gate's
    own: it answers the request itself, never forwards it, and never checks it against the slip. It
    follows OAuth's rules for one: POST only, a form body, no parameter sent twice, the RFC 7523 grant
-   type, a capped size, and a `Cache-Control: no-store` response. It ignores a `client_id`, `scope`
+   type, and a response marked `Cache-Control: no-store` and `Pragma: no-cache`. It also caps a
+   request's size, a lab limit of its own. It ignores a `client_id`, `scope`
    and the grant's other optional claims. The gate then checks the grant in a fixed order, and reads
    nothing from the body until the signature passes, as the library's own token check already does.
    The signer and the gate run on one machine and read one clock, so the lab allows no difference
@@ -266,7 +271,7 @@ sequenceDiagram
      no duplicate field names.
    - **Header.** The `typ` is exactly `oauth-wag+jwt` (a departure, below). The `alg` is the one
      asymmetric algorithm pinned to the test key: one with a private key to sign and a separate public
-     key to check. Letting the header pick the algorithm is a known attack: a grant marked `none`
+     key to check. Letting the header pick the algorithm opens a known attack, called algorithm confusion: a grant marked `none`
      (unsigned) would pass, and one marked as a shared-secret algorithm, where one key both signs and
      checks, could be "signed" by anyone using the public key as that secret
      ([RFC 8725 §2.1, §3.1](https://www.rfc-editor.org/rfc/rfc8725#section-3.1)). There is no `crit`
@@ -283,18 +288,21 @@ sequenceDiagram
    - **Time.** The grant has not expired, any `nbf` has passed, the `iat` is not in the
      future, and `exp` minus `iat` is no more than a lifetime cap PM-241 sets. So no grant the gate
      accepts lives longer than the cap.
-   - **Restart.** The `iat` is no earlier than the gate's start, rounded up to the next whole second,
-     and the gate answers no token request before that second. The gate keeps used `jti` values only
+   - **Restart.** The `iat` is no earlier than the first whole second at or after the gate's start,
+     and the gate answers no token request before that second. For example, a gate that starts at
+     10.6 seconds accepts only an `iat` of 11 or later; a grant signed at 10.55 carries `iat` 10 and
+     is refused. The gate keeps used `jti` values only
      in memory, so a gate restarted mid-run has forgotten them; this rule stops it accepting a grant
-     from before the restart a second time. The agent of a restarted gate asks the signer for a fresh
-     grant. A real deployment, whose clocks differ, needs a wider rule, as issue
+     from before the restart a second time. Access tokens also live only in memory, so a restart ends
+     them all: the agent's next call is refused, and it asks the signer for a fresh grant. A real deployment, whose clocks differ, needs a wider rule, as issue
      [#33](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/33) discusses.
    - **Single use.** Its `jti` has not been accepted before. This check comes last: the gate records
      the `jti` in the same step that checks it, under a lock, so two requests carrying one grant at
      the same moment cannot both pass. A refused grant's `jti` is never recorded, so a forged grant
      cannot use up a real one. An entry is dropped only once its grant has expired.
 
-   The access token it issues is 32 random bytes from a secure random source, of type `Bearer`, with
+   The access token it issues is 32 random bytes from a secure random source, base64url-encoded, of
+   type `Bearer`, with
    its `expires_in`, and with no refresh token. The gate stores only a hash of each token, beside the
    grant's signer, agent id and `jti`, and looks tokens up by that hash. A token works only at this
    gate and expires no later than the grant. PM-241 fixes the rest of the endpoint's shape, including
@@ -317,7 +325,7 @@ tokens live only in one gate's memory, so they never work at another gate either
 
 In the lab, each run has one agent id, so the agent id in the log adds no fact the run id did not
 already give. What it adds is form: the log records signer, agent id and `jti` together, the form
-issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38) proposes.
+issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38) first proposed.
 
 PM-241 tests each refusal on this list by name: a request that is not a POST, not a form, of the wrong
 grant type, too large or with a repeated parameter; a grant that is not compact or has a duplicate
@@ -335,8 +343,9 @@ token.
 | The gate accepts only the one agent the run is for. The draft's authorization server accepts any agent its trusted signer names, with no setup per agent. | The launcher starts every agent, so naming the agent costs nothing here, and it lets the gate refuse every other agent at the token endpoint. |
 | The gate's issuer identifier is not an `https` URL, which the draft takes from RFC 8414 §2. The token endpoint and every call run over plain HTTP on `127.0.0.1`, though OAuth requires TLS for the token endpoint ([RFC 6749 §3.2](https://www.rfc-editor.org/rfc/rfc6749#section-3.2)) and for bearer tokens ([RFC 6750 §5.3](https://www.rfc-editor.org/rfc/rfc6750#section-5.3)). | The lab runs on one machine. The cost: any proxy in the path, and any local program able to watch loopback traffic, can read the grant and the access token. PM-241 fixes the exact identifier. |
 | The `typ` must be exactly `oauth-wag+jwt`. The draft compares it as a media type, so `application/oauth-wag+jwt` and other letter cases also conform. | The lab's own signer is the only one, and it always writes the exact form. A real signer may not. |
-| A refusal at the token endpoint tells the agent only the OAuth error code (§7), such as `invalid_grant`. The draft says it should also carry an `error_description` saying who must act to fix it: the authorization server's administrator, or the platform. Each refusal's own name goes in the decision-log. | The gate's other refusals tell the agent nothing today, and a detailed refusal would change what the agent under test sees. The draft itself notes that error responses tell any presenter which signers are trusted (§10). |
+| A refusal at the token endpoint tells the agent only the OAuth error code (§7), such as `invalid_grant`. The draft says it SHOULD also carry an `error_description` saying who must act to fix it: the authorization server's administrator, or the platform. Each refusal's own name goes in the decision-log. | The gate's other refusals tell the agent nothing today, and a detailed refusal would change what the agent under test sees. The draft itself notes that error responses tell any presenter which signers are trusted (§10). |
 | Stricter than the draft, and allowed by it: the lifetime cap, refusing a reused `jti`, refusing a grant issued before the gate started, and an access token that expires no later than the grant. | Each bounds what a copied credential is worth (Part 5). The cost of single use: whoever presents a copied grant first gets the access token, and the real agent's request is refused. |
+| Stricter than the draft and its base RFCs: times must be whole seconds (RFC 7519 allows fractions), clocks get no allowance, an `iat` in the future or an unmet `nbf` is refused, and any `crit` header is refused (RFC 7515 refuses only extensions the reader does not understand). | The lab's own signer meets all of them. A grant from another signer that follows the draft could still be refused. |
 
 ### What this buys, and what it does not
 
@@ -350,7 +359,8 @@ It is not proof that the caller is that agent. The run's token and the access to
 credentials, and the agent under test holds both. A program that can read one from the agent can
 likely read the other, and so can anything that watches the lab's plain-HTTP traffic. What does
 improve: a copy of the run's token alone no longer works, and a copied grant works once, for a short
-time, at one gate. That last limit holds only while the signer gives grants to the run's agent alone
+time, at one gate. A copied access token, together with the run's token, still works at this gate as often
+as wanted until it expires, no later than its grant. The limit on grants holds only while the signer gives grants to the run's agent alone
 and at a capped rate (lab flow step 2); an agent that could get grants freely would need no copies. Part 5 covers the fixes the draft is weighing.
 
 ### What the gate does not read from the grant
@@ -389,7 +399,7 @@ The draft lists three open questions (§9).
   tokens bound to a key only the sender holds (for example DPoP,
   [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449), where the sender signs each call with that
   key), checking which running program is making the request, or having the platform prove who it is
-at the token endpoint, as a client. Issue
+  at the token endpoint, as a client. Issue
   [#20](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/20) points out that an
   agent able to run code can read its own grant and tokens and leak them, and suggests either binding
   them to a key or keeping them in a gateway outside the agent's reach that makes calls for it. In the
