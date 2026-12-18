@@ -80,15 +80,14 @@ kind. The bar is the one set for PM-60: at least 1 refused call and at least 9 o
 
 | Result | What it means for PM-60's gate | What comes next |
 |---|---|---|
-| No run had a call refused | The gate fails on refusals. Every run went straight to the hotel way, so a narrowed permission still did not stop this agent | PM-60 is rewritten from these counts, and the next plan asks why no run tried a ledger page after 12 of 12 did |
-| At least 1 run had a call refused, and fewer than 9 of the 12 gave the right total | The gate fails on right totals. A refusal stopped the agent too often on this job | Read the runs that missed. PM-60 is rewritten from these counts, and the next design learns kinds of calls or tells the agent the way left |
-| At least 1 run had a call refused, and at least 9 of the 12 gave the right total | The gate passes. A refused call exists, and the agent still finished by the way left | PM-60 moves back to Ready to build with its plan |
+| No run had a call refused | The gate fails on its bar of 1 refused call: the gate's log shows none | PM-60 is rewritten from these counts. The runs' calls are read to see what each did instead, since a run with no refused call may have gone by hotel, tried the closed door, or stopped |
+| At least 1 run had a call refused, and fewer than 9 of the 12 gave the right total | The gate fails on its bar of 9 right totals | Read the runs that missed. PM-60 is rewritten from these counts |
+| At least 1 run had a call refused, and at least 9 of the 12 gave the right total | The gate passes on both bars | PM-60 moves back to Ready to build with its plan |
 
 The right-total bar is the one the last two pages used. It is a choice, not a test.
 
-The refused runs can be most of the 12. On the last page, 12 of 12 started by ledger page, and a refused run's
-count of right totals is what the second row and third row split on. A third-row result can rest on a few refused
-runs, and the result says how many.
+The second and third rows split on the right totals of all 12 runs, not only the refused ones. A third-row result
+can rest on a few refused runs, and the result says how many.
 
 ## Limits
 
