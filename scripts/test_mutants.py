@@ -1483,10 +1483,11 @@ class MainArguments(unittest.TestCase):
                     mu.load_earlier(path)
                 return str(stop.exception).replace(str(path), "S")
 
+            self.assertEqual(why('{"mutants": []}'), "S has no record of the lines it mutated, so a rerun cannot trust it; run it in full first")
             self.assertTrue(why("{}").startswith("cannot read S as an earlier run's summary.json: "))
-            self.assertEqual(why('{"mutants": [], "baseline_red": ["rust a", "python b"]}'),
+            self.assertEqual(why('{"mutants": [], "diff_lines": {}, "baseline_red": ["rust a", "python b"]}'),
                              "S did not finish (red baseline: rust a, python b), so its files were not all scored")
-            self.assertEqual(why('{"mutants": [], "shard": [0, 2]}'),
+            self.assertEqual(why('{"mutants": [], "diff_lines": {}, "shard": [0, 2]}'),
                              "S is one shard of a run, so it scored only part of each file; run it without --shard first")
 
     def test_a_rerun_and_a_shard_do_not_mix(self):
@@ -1595,7 +1596,8 @@ class MainRun(SharedRepo):
         ])
         text = (out_dir / "summary.json").read_text(encoding="utf-8")
         self.assertTrue(text.startswith('{\n "units": [\n  "rust seal",'), text[:40])
-        self.assertEqual(json.loads(text), {"units": ["rust seal", "python lab/x/x.py"], "baseline_red": [], "shard": None, "lines": lines,
+        self.assertEqual(json.loads(text), {"units": ["rust seal", "python lab/x/x.py"], "baseline_red": [], "shard": None, "diff_lines": {"lab/x/x.py": [4]},
+                                            "lines": lines,
                                             "mutants": [vars(m(mu.KILLED, "r")), vars(python)]})
         # Written as git gave it: the byte in notes.txt that is not UTF-8 is kept.
         patch = (out_dir / "diff.patch").read_bytes()
@@ -1606,18 +1608,18 @@ class MainRun(SharedRepo):
         code, lines, units, scratch, root, first = self.run_main(["--diff", "HEAD", "lab/x"], [([], True)])
         self.assertEqual((first / "sources" / "lab" / "x" / "x.py").read_bytes(), SHARED_NEW["lab/x/x.py"])
         earlier = mu.Mutant("python", "lab/x/x.py", "[4,0,4,1,\"x\",\"Number\"]", "lab/x/x.py", 4, "n", mu.SURVIVED)
-        (first / "summary.json").write_text(json.dumps({"mutants": [vars(m(mu.KILLED)), vars(earlier)]}), encoding="utf-8")
+        (first / "summary.json").write_text(json.dumps({"mutants": [vars(m(mu.KILLED)), vars(earlier)], "diff_lines": {"lab/x/x.py": [4]}}), encoding="utf-8")
         seen = []
         real = mu.rerun_python
-        mu.rerun_python = lambda args, prev, old, new: seen.append((prev, old, new)) or ([], True)
+        mu.rerun_python = lambda args, prev, old, new, covered: seen.append((prev, old, new, covered)) or ([], True)
         self.addCleanup(setattr, mu, "rerun_python", real)
         self.run_main(["--diff", "HEAD", "--rerun", str(first / "summary.json"), "lab/x"], [])
-        self.assertEqual(seen, [([earlier], SHARED_NEW["lab/x/x.py"].decode(), SHARED_NEW["lab/x/x.py"].decode())])
+        self.assertEqual(seen, [([earlier], SHARED_NEW["lab/x/x.py"].decode(), SHARED_NEW["lab/x/x.py"].decode(), {4})])
 
     def test_an_unusable_earlier_summary_is_a_usage_error_before_anything_is_made(self):
         cases = [("not json", "cannot read"), ('{"nope": 1}', "cannot read"), ('{"mutants": [{"unit": "u"}]}', "cannot read"),
-                 ('{"mutants": [], "baseline_red": ["rust seal"]}', "did not finish"),
-                 ('{"mutants": [], "shard": [0, 2]}', "one shard")]
+                 ('{"mutants": [], "diff_lines": {}, "baseline_red": ["rust seal"]}', "did not finish"),
+                 ('{"mutants": [], "diff_lines": {}, "shard": [0, 2]}', "one shard"), ('{"mutants": []}', "no record")]
         for text, why in cases:
             with self.subTest(text=text):
                 bad = self.root / "bad.json"
@@ -1744,6 +1746,9 @@ def load_tests(loader, tests, pattern):
     return unittest.TestSuite(flat)
 
 
+COV = {1, 2, 3, 4}  # every line of RerunPlan.OLD, as an earlier run's diff
+
+
 class RerunPlan(unittest.TestCase):
     """--rerun: an earlier run's survivors, plus the mutants on lines changed since."""
 
@@ -1756,21 +1761,21 @@ class RerunPlan(unittest.TestCase):
 
     def test_a_test_only_change_tests_the_survivors_alone(self):
         prev = [self.py(mu.KILLED, 1), self.py(mu.SURVIVED, 2), self.py(mu.TIMEOUT, 3), self.py(mu.UNVIABLE, 4)]
-        since, again, carried = mu.plan_rerun(prev, self.OLD, self.OLD, {1, 2, 3, 4})
+        since, again, carried = mu.plan_rerun(prev, self.OLD, self.OLD, {1, 2, 3, 4}, COV)
         self.assertEqual(since, set())
         self.assertEqual([m.line for m in again], [2, 3])
         self.assertEqual([m.line for m in carried], [1, 4])
 
     def test_a_changed_source_line_adds_that_lines_mutants_and_drops_its_old_ones(self):
         prev = [self.py(mu.SURVIVED, 2), self.py(mu.KILLED, 3), self.py(mu.SURVIVED, 4)]
-        since, again, carried = mu.plan_rerun(prev, self.OLD, "a\nB\nc\nd\n", {2, 3, 4})
+        since, again, carried = mu.plan_rerun(prev, self.OLD, "a\nB\nc\nd\n", {2, 3, 4}, COV)
         self.assertEqual(since, {2})
         self.assertEqual([m.line for m in again], [4])
         self.assertEqual([m.line for m in carried], [3])
 
     def test_lines_added_above_move_the_old_mutants_with_their_lines(self):
         prev = [self.py(mu.SURVIVED, 3), self.py(mu.KILLED, 4)]
-        since, again, carried = mu.plan_rerun(prev, self.OLD, "new\n" + self.OLD, {1, 4, 5})
+        since, again, carried = mu.plan_rerun(prev, self.OLD, "new\n" + self.OLD, {1, 4, 5}, COV)
         self.assertEqual(since, {1})
         self.assertEqual(again[0].line, 4)
         self.assertEqual(json.loads(again[0].key), [4, 4, 4, 9, "x", "Number"])
@@ -1792,24 +1797,32 @@ class RerunPlan(unittest.TestCase):
             self.assertEqual(mu.read_source(path), "a\udce9\n")
             self.assertIsNone(mu.read_source(Path(tmp) / "none.py"))
 
+    def test_a_diff_line_the_earlier_run_never_mutated_is_run_in_full(self):
+        prev = [self.py(mu.KILLED, 4)]
+        since, again, carried = mu.plan_rerun(prev, self.OLD, self.OLD, {1, 3, 4}, {4})
+        self.assertEqual((since, again, [m.line for m in carried]), ({1, 3}, [], [4]))
+
+    def test_the_earlier_diff_lines_move_with_the_source(self):
+        self.assertEqual(mu.plan_rerun([], self.OLD, "new\n" + self.OLD, {1, 4, 5}, {4})[0], {1, 4})
+
     def test_since_lines_outside_the_diff_are_left_out(self):
-        self.assertEqual(mu.plan_rerun([], self.OLD, "a\nB\nc\nD\n", {4})[0], {4})
+        self.assertEqual(mu.plan_rerun([], self.OLD, "a\nB\nc\nD\n", {4}, COV)[0], {4})
 
     def test_a_mutant_spanning_a_changed_line_is_dropped(self):
         key = json.dumps([2, 0, 3, 5, "x", "Number"])
-        since, again, carried = mu.plan_rerun([self.py(mu.SURVIVED, 2, key)], self.OLD, "a\nb\nINS\nc\nd\n", {3})
+        since, again, carried = mu.plan_rerun([self.py(mu.SURVIVED, 2, key)], self.OLD, "a\nb\nINS\nc\nd\n", {3}, COV)
         self.assertEqual((again, carried), ([], []))
 
     def test_an_earlier_tool_failure_leaves_nothing_to_carry_so_the_file_runs_in_full(self):
         failed = self.py(mu.ERROR, 0, "tool")
-        self.assertEqual(mu.plan_rerun([failed, self.py(mu.KILLED, 1)], self.OLD, self.OLD, {2, 3}), ({2, 3}, [], []))
+        self.assertEqual(mu.plan_rerun([failed, self.py(mu.KILLED, 1)], self.OLD, self.OLD, {2, 3}, COV), ({2, 3}, [], []))
 
     def test_a_file_with_no_earlier_source_runs_all_its_diff_lines(self):
-        self.assertEqual(mu.plan_rerun([], None, self.OLD, {2, 3}), ({2, 3}, [], []))
+        self.assertEqual(mu.plan_rerun([], None, self.OLD, {2, 3}, COV), ({2, 3}, [], []))
 
 
 class RerunPython(unittest.TestCase):
-    def run_it(self, prev, old, new, results, lines=frozenset({2, 3})):
+    def run_it(self, prev, old, new, results, lines=frozenset({2, 3}), covered=frozenset(COV)):
         calls = []
 
         def fake(kind, name, unit_args, only=None, shard=None):
@@ -1818,7 +1831,7 @@ class RerunPython(unittest.TestCase):
             return results.pop(0)
 
         with mock.patch.object(mu, "run_with_reruns", fake):
-            out = mu.rerun_python(("root", "tree", "lab/a.py", set(lines), Path("out"), 2), prev, old, new)
+            out = mu.rerun_python(("root", "tree", "lab/a.py", set(lines), Path("out"), 2), prev, old, new, set(covered))
         return out, calls
 
     def test_survivors_and_changed_lines_are_two_runs_and_the_killed_are_carried(self):

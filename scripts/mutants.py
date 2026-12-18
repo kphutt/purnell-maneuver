@@ -422,21 +422,26 @@ def line_map(old: str, new: str) -> tuple[dict[int, int], set[int]]:
     return mapping, since
 
 
-def load_earlier(path: Path) -> dict[str, list[Mutant]]:
-    """An earlier run's mutants by unit. Refuses a run that did not score every file in full."""
+def load_earlier(path: Path) -> tuple[dict[str, list[Mutant]], dict[str, set[int]]]:
+    """An earlier run's mutants by unit, and the lines it mutated in each Python file. Refuses a
+    run that did not score every file in full or did not record those lines."""
     try:
         run = json.loads(path.read_text(encoding="utf-8"))
         by_unit: dict[str, list[Mutant]] = {}
         for item in run["mutants"]:
             by_unit.setdefault(item["unit"], []).append(Mutant(**item))
         red, shard = run.get("baseline_red"), run.get("shard")
+        covered = {name: {int(n) for n in lines} for name, lines in run.get("diff_lines", {}).items()} \
+            if "diff_lines" in run else None
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
         raise ValueError(f"cannot read {path} as an earlier run's summary.json: {err}") from err
     if red:
         raise ValueError(f"{path} did not finish (red baseline: {', '.join(red)}), so its files were not all scored")
     if shard:
         raise ValueError(f"{path} is one shard of a run, so it scored only part of each file; run it without --shard first")
-    return by_unit
+    if covered is None:
+        raise ValueError(f"{path} has no record of the lines it mutated, so a rerun cannot trust it; run it in full first")
+    return by_unit, covered
 
 
 def read_source(path: Path) -> str | None:
@@ -444,16 +449,18 @@ def read_source(path: Path) -> str | None:
     return path.read_bytes().decode("utf-8", errors="surrogateescape") if path.is_file() else None
 
 
-def plan_rerun(prev: list[Mutant], old: str | None, new: str, diff_lines: set[int]):
+def plan_rerun(prev: list[Mutant], old: str | None, new: str, diff_lines: set[int], covered: set[int]):
     """Split an earlier run's mutants for one Python file into (lines changed since, mutants to test
     again, mutants carried over). Both lists hold mutants moved to their lines in the new source.
-    A mutant on a changed line is dropped: the changed-lines run makes it again."""
+    A mutant on a changed line is dropped: the changed-lines run makes it again. A diff line whose
+    old line the earlier run did not mutate (`covered` holds the lines it did) counts as changed."""
     if old is None:
         return set(diff_lines), [], []
     if any(m.key == "tool" for m in prev):  # a tool failure left no mutants to carry
         return set(diff_lines), [], []
     mapping, since = line_map(old, new)
-    since &= diff_lines
+    was_covered = {mapping[n] for n in covered if n in mapping}
+    since = (since | (diff_lines - was_covered)) & diff_lines
     again, carried = [], []
     for mutant in prev:
         key = json.loads(mutant.key)
@@ -466,10 +473,10 @@ def plan_rerun(prev: list[Mutant], old: str | None, new: str, diff_lines: set[in
     return since, again, carried
 
 
-def rerun_python(unit_args: tuple, prev: list[Mutant], old: str | None, new: str) -> tuple[list[Mutant], bool]:
+def rerun_python(unit_args: tuple, prev: list[Mutant], old: str | None, new: str, covered: set[int]) -> tuple[list[Mutant], bool]:
     """One file's rerun: its survivors in one run, the lines changed since in another."""
     root, tree, unit, lines, out, jobs = unit_args
-    since, again, carried = plan_rerun(prev, old, new, lines)
+    since, again, carried = plan_rerun(prev, old, new, lines, covered)
     survivor_lines = {n for m in again for n in range(json.loads(m.key)[0], json.loads(m.key)[2] + 1)}
     merged = {m.key: m for m in carried}
     fresh: dict[str, Mutant] = {}
@@ -775,9 +782,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.rerun and args.shard:
         parser.error("--rerun and --shard cannot be used together: a rerun covers whole files")
     earlier: dict[str, list[Mutant]] = {}
+    covered: dict[str, set[int]] = {}
     if args.rerun:
         try:
-            earlier = load_earlier(args.rerun)
+            earlier, covered = load_earlier(args.rerun)
         except ValueError as err:
             parser.error(str(err))
 
@@ -838,7 +846,8 @@ def main(argv: list[str] | None = None) -> int:
         for kind, name, unit_args in units:
             if args.rerun and kind == "python":
                 found, green = rerun_python(unit_args, earlier.get(name, []),
-                                            read_source(args.rerun.parent / "sources" / name), read_source(root / name))
+                                            read_source(args.rerun.parent / "sources" / name), read_source(root / name),
+                                            covered.get(name, set()))
             else:
                 found, green = run_with_reruns(kind, name, unit_args, shard=args.shard)
             mutants.extend(found)
@@ -857,6 +866,7 @@ def main(argv: list[str] | None = None) -> int:
         lines[0] = _short(f"{lines[0]} (shard {args.shard[0]}/{args.shard[1]})", WIDTH)
     (out_dir / "summary.json").write_text(
         json.dumps({"units": names, "baseline_red": red, "shard": list(args.shard) if args.shard else None,
+                    "diff_lines": {f: sorted(changed[f]) for f in py_files},
                     "lines": lines, "mutants": [asdict(m) for m in mutants]}, indent=1),
         encoding="utf-8",
     )

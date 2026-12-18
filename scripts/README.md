@@ -44,6 +44,9 @@ covers the whole file; this assumes the tests were only added to, not weakened. 
 changed source line gets all its mutants. Rust crates run in full. A run that did not score every file in full (a red baseline, or a `--shard`
 run) cannot be a base for `--rerun`, and `--rerun` cannot be combined with `--shard`; both stop with
 exit 2. A file whose earlier result was a tool failure runs in full.
+Each summary records the lines it mutated in each Python file (`diff_lines`). A rerun with a wider
+diff, such as another base, mutates every diff line the earlier run did not cover, and a summary
+without that record is refused.
 
 ### Install
 
