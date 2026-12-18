@@ -21,7 +21,7 @@ path = "src/main.rs"
 [dependencies]
 # `client` forwards an allowed call to the test-API over the same HTTP/1 stack. It adds
 # `want` and `try-lock`, which have no build script and no proc-macro.
-hyper = { version = "=1.13.0", default-features = false, features = ["http1", "server", "client"] }
+hyper = { version = "=1.13.1", default-features = false, features = ["http1", "server", "client"] }
 hyper-util = { version = "=0.1.21", default-features = false, features = ["server", "tokio"] }
 tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net", "io-util", "time"] }
 # hyper's own body helpers: a whole body in memory, and a size limit on one read.
