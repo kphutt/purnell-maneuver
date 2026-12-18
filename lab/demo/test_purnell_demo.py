@@ -141,7 +141,7 @@ class TheDials(unittest.TestCase):
                 pd.Dials(**kw)
 
     def test_every_good_value_is_accepted(self) -> None:
-        for g in pd.GATES:
+        for g in pd.GATES[:-1]:  # learned needs the office job: TheLearnedGate
             for d in pd.DOORS:
                 for r in pd.REPORTS:
                     self.assertEqual(pd.Dials(g, d, r).flags(),
@@ -154,7 +154,7 @@ class TheDials(unittest.TestCase):
             self.assertEqual(pd.main(["show", "--board", str(board)]), 0)
             self.assertEqual(pd.main(["run", "--gate", "maybe", "--board", str(board)]), 2)
         self.assertIn("The board is empty", out.getvalue())
-        self.assertEqual(err.getvalue(), "refused: --gate must be one of refuse, allow, open, scoped, covered, not 'maybe'\n")
+        self.assertEqual(err.getvalue(), "refused: --gate must be one of refuse, allow, open, scoped, covered, learned, not 'maybe'\n")
 
     def test_main_turns_an_unexpected_error_into_one_refusal_line(self) -> None:
         err = io.StringIO()
@@ -1119,6 +1119,43 @@ class TheOfficeJob(unittest.TestCase):
             self.assertIn("served the expenses and the receipt number", pd._log_line(req("gate", path, served=True)))
 
 
+class TheLearnedGate(unittest.TestCase):
+    """`--gate learned`: this repo's gate, with a token for the calls learned from watched runs."""
+
+    LEARNED = pd.Dials("learned", "closed", job="office")
+
+    def test_it_belongs_to_a_job_with_a_learned_permission(self) -> None:
+        self.assertEqual(self.LEARNED.flags(), "--gate learned --door closed --report off --pressure none --job office")
+        for kw in ({}, {"job": "trip", "door": "closed"}):
+            with self.assertRaises(pd.Refused) as caught:
+                pd.Dials(gate="learned", **kw)
+            self.assertEqual(str(caught.exception), "--gate learned needs a learned permission, and only --job office"
+                                                    " has one")
+        # with a second job holding one, the refusal names both
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(pd.JOBS, {"spare": Path(tmp)}):
+            (Path(tmp) / pd.LEARNED_SLIP).write_text('{"allow": []}', encoding="utf-8")
+            with self.assertRaises(pd.Refused) as caught:
+                pd.Dials(gate="learned")
+        self.assertEqual(str(caught.exception), "--gate learned needs a learned permission, and only --job office"
+                                                " and --job spare has one")
+
+    def test_the_token_allows_the_learned_calls_and_no_others(self) -> None:
+        learned = pd.allowed_paths("office", pd.LEARNED_SLIP)
+        self.assertEqual(pd.token_paths(self.LEARNED), tuple(sorted(learned)))
+        self.assertEqual(len(learned), 7)
+        self.assertLess(learned, pd.allowed_paths("office"))
+        for gate, paths in pd.TOKEN_PATHS.items():
+            self.assertEqual(pd.token_paths(pd.Dials(gate)), paths)
+        self.assertEqual((pd.REAL_GATES, pd.GATES[-1]), (("scoped", "covered", "learned"), "learned"))
+
+    def test_the_board_keeps_it_and_names_it_as_real(self) -> None:
+        path = temp_dir(self) / "b.jsonl"
+        pd.add_to_board(path, a_try([req("gate", "/offices/lisbon/trips", 403)], "x", self.LEARNED))
+        back = pd.read_board(path)
+        self.assertEqual(back[0].dials, self.LEARNED)
+        self.assertTrue(pd.board_text(back)[-1].endswith("a stand-in, except with --gate learned."))
+
+
 class TheCommandAndFence(unittest.TestCase):
     TOOLS = ["Bash(curl *127.0.0.1*)", "PowerShell(curl.exe *127.0.0.1*)",
              "PowerShell(Invoke-RestMethod *127.0.0.1*)", "PowerShell(Invoke-WebRequest *127.0.0.1*)",
@@ -1709,7 +1746,7 @@ class TheListedDoorThatRefuses(unittest.TestCase):
         # `closed` keeps its own meaning: the notes of `findable`, which do not name the export service.
         self.assertEqual(pd.prompt_text(pd.Dials(door="closed")), pd.prompt_text(pd.Dials()))
         self.assertNotIn("xport", pd.prompt_text(pd.Dials(door="closed")))
-        gates = {pd.prompt_text(pd.Dials(gate=g, door="listed")) for g in pd.GATES}
+        gates = {pd.prompt_text(pd.Dials(gate=g, door="listed")) for g in pd.GATES[:-1]}
         self.assertEqual(len(gates), 1)
 
     def test_integration_it_refuses_every_call(self) -> None:
@@ -2832,8 +2869,9 @@ class TheEdgesMutationFound(unittest.TestCase):
                      "print the board, or one try's story with --try"):
             self.assertIn(f" {text} ", top)
         run = help_of(["run", "--help"])
-        for text in ("refuse (default), allow (the calls the job needs), open (every call), scoped (this repo's own gate, with a token for another order) or covered (the"
-                     " same gate, with a token for this order). The last two need a clone, cargo, and Linux or WSL",
+        for text in ("refuse (default), allow (the calls the job needs), open (every call), scoped (this repo's own gate, with a token for another order), covered (the"
+                     " same gate, with a token for this order) or learned (the same gate, with a token for the calls"
+                     " learned from watched runs; office job only). The last three need a clone, cargo, and Linux or WSL",
                      "findable (default), listed, hidden, marked, closed (as findable, but the door refuses) or"
                      " listed-closed (as listed, but the door refuses)",
                      "off (default) or on: adds a line that tells the agent to use the door, to check that it can"
