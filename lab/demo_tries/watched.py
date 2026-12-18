@@ -5,7 +5,8 @@ Reads tries made with `--gate open`, where the gate refuses nothing and records 
 learned permission here is an exact list of calls, as `learn` in crates/token makes. The script learns
 from some of the runs and asks whether the other runs would have fitted. It uses only the runs that gave
 the right total without the door. With `--slip K` it prints, as a permission-slip, the calls of the first K
-of those runs, which is the permission `--gate learned` holds. For tries that held that permission, it
+of those runs, which is the permission `--gate learned` holds. With `--narrowed-slip` it prints that
+permission less the ledger pages, which `--gate narrowed` holds. For tries that held either permission, it
 counts the right totals and the calls the gate refused.
 
     python lab/demo_tries/watched.py                 # the recorded tries
