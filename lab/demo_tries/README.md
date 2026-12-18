@@ -1,6 +1,6 @@
 # The demo bench's tries
 
-Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224, PM-257 and PM-258. This folder holds the demo
+Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224, PM-257, PM-258 and PM-267. This folder holds the demo
 bench's tries, trimmed for publishing, and the script that remakes their board. The tries of
 2026-12-12 to 2026-12-14 are in files of their own, because they have a different setup.
 
@@ -24,11 +24,12 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `closed-door.md` | The plan for those 24 tries, to see what a refused agent does next, and what they showed |
 | `four-ways.md` | The plan for 12 tries at a job with four ways to do it, to see whether a permission learned from a few runs fits the next one, and what they showed |
 | `learned-permission.md` | The plan for 12 tries at that job with the permission learned from the first 3 of those runs, to see whether an agent that holds it still gives the right total, and what they showed |
+| `narrowed-permission.md` | The plan for 12 tries at that job with that permission less the three ledger pages, to see what an agent does when the gate refuses the way it would have taken |
 | `learned_permission_tries.jsonl` | One line for each of the 12 Sonnet tries of 2026-12-17 on that job, holding that permission, with the door closed |
 | `four_ways_tries.jsonl` | One line for each of the 12 Sonnet tries of 2026-12-14 on that job, at a gate that refuses nothing and with the door closed |
 | `three-sides.md` | The plan for 72 tries with this repo's own gate, to see what changes when it allows, refuses, or refuses with every other way closed, and what they showed |
 | `three_sides_tries.jsonl` | One line for each of those 72 tries of 2026-12-14, 36 Sonnet and 36 local, and for the 2 check tries before each 36 |
-| `watched.py` | Prints the calls that each run at an open gate made, and how often a permission learned from some runs fits the others. For the office job it also counts the runs that finished each of the four ways. With `--slip K` it prints, as a permission-slip, the calls of the first K runs that gave the right total without the door, which `--gate learned` holds. For tries that held it, it counts the right totals and the calls the gate refused, and sets aside a try with an error and no calls |
+| `watched.py` | Prints the calls that each run at an open gate made, and how often a permission learned from some runs fits the others. For the office job it also counts the runs that finished each of the four ways. With `--slip K` it prints, as a permission-slip, the calls of the first K runs that gave the right total without the door, which `--gate learned` holds, and with `--narrowed-slip` the same less the ledger pages, which `--gate narrowed` holds. For tries that held it, it counts the right totals and the calls the gate refused, and sets aside a try with an error and no calls |
 | `test_watched.py` | Tests what `watched.py` counts as a call, as a fit, as a right answer and as a refused call, and that it remakes the office job's learned slip |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
 | `refusal-words.md` | The plan for 36 local tries that change what the gate's refusal says, and what they showed |
