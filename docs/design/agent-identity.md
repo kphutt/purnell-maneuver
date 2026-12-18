@@ -17,9 +17,9 @@ signed note naming it, and trades that note for an access token at the authoriza
 proposal's motivating case, though it covers any program a platform runs. This page explains the
 proposal, what it leaves out, and how the lab gate would use it.
 
-The proposal is an Internet-Draft: a working document of the IETF, the body that publishes internet
+The proposal is an Internet-Draft: a working document of the IETF, the body that develops internet
 standards. This page reads version -02, dated 2 November 2026. It is an individual draft (its authors'
-own proposal, not yet taken up by an IETF working group), and it is meant to be published as
+own proposal, not taken up by an IETF working group), and it is meant to be published as
 Informational, that is, published for information rather than as an IETF standard. It calls itself
 "an early, exploratory individual draft" and says every part of it may change or be withdrawn. Its
 text and issue tracker live in its [spec repo](https://github.com/pcarleton/draft-carleton-workload-authz-grant).
@@ -63,7 +63,7 @@ issuer identifier follows the same rule from [RFC 8414 §2](https://www.rfc-edit
    to trust the signer. This **registration** records the signer's issuer identifier and its public
    keys, or where to fetch them, and, for a signer that shares its issuer identifier with others, the
    name of the claim that tells it apart and that claim's value for this signer (§2, §6.3). The authorization server learns nothing about any single agent. It
-   is not a client registration: it yields no client id and no client credential (§2, §3, §6).
+   is not a client registration: it yields no client id and no client credential (§2, §6).
 2. **Once per agent.** The platform creates an agent and gives it an **agent identifier**. The id is
    opaque (it carries no meaning of its own), must be unique among the signer's agents, and must never
    be reused for a different agent. It is compared exactly, case included. Nothing is sent to the
@@ -147,7 +147,7 @@ value from one signer must not be taken to mean the same as a similar value from
 One wrinkle: a hosted platform may sign grants for many customers under one issuer identifier. Then
 each customer's slice, called a **tenant**, gets its own registration, told apart by a claim naming
 the tenant (§6.3). There, "the signer" means the issuer identifier plus that tenant claim. The draft
-recommends a separate issuer identifier per tenant. Where tenants share one, a claim must tell them
+recommends a separate issuer identifier per tenant. Where tenants share one, a claim in the grant tells them
 apart, and the draft recommends naming it `tenant`, the claim defined by ID-JAG (an OAuth working-group
 draft for a JWT grant an identity provider issues in exchange for a person's identity assertion), for interoperability (§6.3). Separately, a claim that tells tenants apart is only as
 trustworthy as the shared signer that writes it, and a registration for a shared issuer that names
@@ -266,10 +266,10 @@ sequenceDiagram
    only, never the grant itself, outside anything the agent can read, so a grant issued but never
    redeemed shows up. A long run asks for a fresh grant before its access token expires.
 
-   The signer and its private key must be out of the agent's reach. The sandbox's file rules cannot stop one program reading
-   another running program's memory, so the signer and the gate run as a different operating-system
-   user from the agent, and the agent must have no way to gain the privilege that would let it read
-   another user's processes (PM-241 states how the sandbox ensures that). A program's arguments
+   The signer and its private key must be out of the agent's reach. The sandbox's file rules do not cover the system calls that let one
+   program read another's memory, which Linux allows between programs of the same user, so the signer and the gate run as a different operating-system
+   user from the agent, and the agent must have no way to gain root or `CAP_SYS_PTRACE`, for example through a setuid
+   program or sudo (PM-241 states how the sandbox ensures that). A program's arguments
    can often be read by any user, so the key never appears in arguments or environment. A test
    tries, from inside the sandbox, to read the key file and the signer's memory and expects to fail,
    and checks that the key is absent from the signer's arguments. Without that, the agent could sign grants for any agent id, and the checks below
@@ -305,7 +305,7 @@ sequenceDiagram
    - **Header.** The `typ` is exactly `oauth-wag+jwt` (a departure, below). The `alg` is the one
      asymmetric algorithm pinned to the test key: one with a private key to sign and a separate public
      key to check. Letting the header pick the algorithm opens two known attacks: a grant marked `none`
-     (unsigned) would pass, and, in the attack called algorithm confusion, one marked as a shared-secret algorithm, where one key both signs and
+     (unsigned) could pass at a verifier that trusts the header's `alg`, and, in the attack called algorithm confusion, one marked as a shared-secret algorithm, where one key both signs and
      checks, could be "signed" by anyone using the public key as that secret
      ([RFC 8725 §2.1](https://www.rfc-editor.org/rfc/rfc8725#section-2.1), [§3.1](https://www.rfc-editor.org/rfc/rfc8725#section-3.1)). There is no `crit`
      (a list of extensions the reader must understand). Any `kid` (key id) equals the test key's id.
@@ -349,7 +349,8 @@ sequenceDiagram
    what it does with `resource`.
 5. **Each call carries the run's token and the access token.** The gate refuses a call with no access
    token, a malformed one, one it did not issue, or one that has expired. Every access token this gate issued came from a grant
-   naming the run's one agent id, so a known token ties the call to that agent id. Then the gate
+   naming the run's one agent id, so a known token ties the call to a grant that named that agent id,
+   though not to the program presenting it (see "What this buys"). Then the gate
    decides the call against the slip, as it does today, and removes the access token before it sends
    an allowed call on to the service.
 6. **Every decision-log entry names the signer and the agent id together,** never the agent id alone,
@@ -389,7 +390,7 @@ token.
 | A refusal at the token endpoint tells the agent only the OAuth error code (§7), such as `invalid_grant`. The draft says it SHOULD also carry an `error_description` saying who must act to fix it (the authorization server's administrator, or the platform), and, where an action can fix it, an `error_uri` linking to how. The lab sends neither. Each refusal's own name goes in the decision-log. | The gate's other refusals tell the agent nothing today, and a detailed refusal would change what the agent under test sees. The draft itself notes that error responses tell any presenter which signers are trusted (§10). |
 | Stricter than the draft, and allowed by it: the lifetime cap, refusing a reused `jti`, refusing a grant issued before the gate started, and an access token that expires no later than the grant. | Each bounds what a copied credential is worth (Part 5). The cost of single use: whoever presents a copied grant first gets the access token, and the real agent's request is refused. |
 | Stricter than the draft and its base RFCs, among others (lab flow step 4 has the full list): times must be whole seconds (RFC 7519 allows fractions), clocks get no allowance, an `iat` in the future is refused (RFC 7519 sets no rule for it), a future `nbf` gets no clock allowance (RFC 7519 lets a reader allow a little), and any `crit` header is refused (RFC 7515 refuses only extensions the reader does not understand), and so is a `cty` or a header carrying or pointing at a key (the draft only says never to use such a key); a request for a `scope` is refused (RFC 6749 allows one); and an `aud` list is refused even with a single entry. Where the RFCs offer a choice, the lab takes the stricter one: a duplicate field name is refused (RFC 7515 §4 and RFC 7519 §4 also let a parser keep the last copy). | The lab's own signer meets all of them. A grant from another signer that follows the draft could still be refused. |
-| The access token is a `Bearer` token, but the header that carries it, and the run's token, are PM-241's choice, and a refused call keeps today's refusal, with no `WWW-Authenticate` challenge, which [RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3) requires (MUST). If PM-241 carries the access token anywhere other than the three places RFC 6750 §2 defines (the `Authorization: Bearer` header, a form-body `access_token`, or the discouraged query parameter), that also departs from RFC 6750 §2. | The run's token already travels on every call, and a detailed refusal would change what the agent under test sees. |
+| The access token is a `Bearer` token, but the header that carries it, and the run's token, are PM-241's choice, and a refused call keeps today's refusal, with no `WWW-Authenticate` challenge, which [RFC 6750 §3](https://www.rfc-editor.org/rfc/rfc6750#section-3) requires (MUST). RFC 6750 §2.1 also requires a resource server to accept the token in an `Authorization: Bearer` header; if the gate does not accept it there, that departs from §2.1. | The run's token already travels on every call, and a detailed refusal would change what the agent under test sees. |
 
 ### What this buys, and what it does not
 
