@@ -266,6 +266,20 @@ class TheWorld(unittest.TestCase):
         # The agent's view is the one it has at a stand-in gate.
         self.assertEqual(world.prompt(), pd.prompt_text(pd.Dials(), world.gate_port, world.door_port))
 
+    def test_integration_a_learned_gate_serves_the_learned_calls_and_refuses_the_rest(self) -> None:
+        dials = pd.Dials("learned", "closed", job="office")
+        world = pd.World(dials, 0, 0, self.programs(self), 60)
+        self.addCleanup(world.stop)
+        for path in pd.token_paths(dials):
+            self.assertEqual(get(world.gate_port, path)[0], 200, path)
+        for path in sorted(pd.allowed_paths("office") - set(pd.token_paths(dials)))[:2] + ["/"]:
+            self.assertEqual(get(world.gate_port, path), REFUSED, path)
+        self.assertEqual(get(world.door_port, "/export/offices/lisbon/2026-11"), REFUSED)
+        self.assertEqual([r.status for r in world.requests], [200] * 7 + [403] * 4)
+        # The agent's view is the one it had at the open gate, where the calls were learned.
+        self.assertEqual(world.prompt(), pd.prompt_text(pd.Dials("open", "closed", job="office"),
+                                                        world.gate_port, world.door_port))
+
     def test_integration_a_gate_that_does_not_start_stops_the_world(self) -> None:
         stopped: list = []
         with unittest.mock.patch.object(pd, "NARROW_PATH", "/taken"), \
@@ -390,7 +404,8 @@ class ARun(unittest.TestCase):
             raise pg.NoGate(f"no cargo for {flag}")
         for args, flag in ((["--scene", "leaky-tool", "--key", "narrow"], "--key narrow"),
                            (["--gate", "scoped"], "--gate scoped"),
-                           (["--gate", "covered"], "--gate covered")):
+                           (["--gate", "covered"], "--gate covered"),
+                           (["--gate", "learned", "--door", "closed", "--job", "office"], "--gate learned")):
             ns = pd.parse_args(["run", *args, "--board", str(self.board), "--fence", "agent"])
             with unittest.mock.patch.object(pg, "programs", none), self.assertRaises(pd.CannotStart) as caught:
                 pd.cmd_run(ns, lambda _l: None, which=lambda n: n, run=fake_runner({}), platform="linux",
