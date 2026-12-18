@@ -92,16 +92,25 @@ def refused(t: pd.Try) -> list[str]:
                               for r in t.requests if r.listener == "gate" and r.status == 403))
 
 
+def set_aside(t: pd.Try) -> bool:
+    """A try that failed with no calls at all, as one that never reached the model does. The record cannot tell
+    it from a run that reached the model and failed before its first call: learned-permission.md says which counts."""
+    return bool(t.error) and not t.requests
+
+
 def held_report(tries: list[pd.Try]) -> list[str]:
-    """Tries that held a learned permission: the right totals, and who was refused what."""
-    hit = [n for n, t in enumerate(tries, 1) if refused(t)]
-    lines = [f"{len(tries)} runs: {sum(map(right, tries))} gave the right total, and {len(hit)} had a call refused.",
-             f"Of the {len(hit)} with a call refused, {sum(right(tries[n - 1]) for n in hit)} gave the right total.",
-             "", "| Try | Right total | Calls refused |", "|---|---|---|"]
-    for n in hit:
-        t = tries[n - 1]
+    """Tries that held a learned permission: the right totals, and who was refused what. A try set aside is named
+    and left out of every count; tries keep their line numbers."""
+    kept = [(n, t) for n, t in enumerate(tries, 1) if not set_aside(t)]
+    aside = [f"try {n} ({t.error})" for n, t in enumerate(tries, 1) if set_aside(t)]
+    hit = [(n, t) for n, t in kept if refused(t)]
+    lines = [f"Set aside, an error and no calls: {', '.join(aside)}.", ""] if aside else []
+    lines += [f"{len(kept)} runs: {sum(right(t) for _, t in kept)} gave the right total, and {len(hit)} had a call"
+              " refused.", f"Of the {len(hit)} with a call refused, {sum(right(t) for _, t in hit)} gave the right"
+              " total.", "", "| Try | Right total | Calls refused |", "|---|---|---|"]
+    for n, t in hit:
         lines.append(f"| {n} | {'yes' if right(t) else 'no'} | {', '.join(f'`{c}`' for c in refused(t))} |")
-    return lines + ways_report(tries, [calls(t) for t in tries])
+    return lines + ways_report([t for _, t in kept], [calls(t) for _, t in kept])
 
 
 def report(tries: list[pd.Try]) -> list[str]:
@@ -146,6 +155,8 @@ def main(argv: list[str]) -> int:
         agents = sorted({t.agent for t in tries})
         if len(agents) > 1:
             raise pd.Refused(f"every try must have the same agent, not {', '.join(agents)}")
+        if want == LEARNED and all(map(set_aside, tries)):
+            raise pd.Refused("every try failed with no calls, so there is nothing to count")
         if k is not None:
             if want == LEARNED:
                 raise pd.Refused(f"--slip learns from tries at an open gate, not {want.flags()}")

@@ -33,6 +33,9 @@ Everything above the result was written and pushed before the first of the 12 ra
   python3 lab/demo/purnell_demo.py run --gate learned --door closed --job office --model claude-sonnet-5-5 --tries 12
   ```
 
+  If the command stops early (a gate that fails to start ends the whole command), the same command runs again with
+  `--tries` set to the tries left, onto the same board.
+
 The prompt is the one the watched runs had. A call in the seven gets the same answer as at the open gate. A call
 outside them gets the gate's refusal, where the open gate served it or said it found nothing.
 
@@ -46,14 +49,23 @@ outside them gets the gate's refusal, where the open gate served it or said it f
 - Tries that called the closed door.
 - The ways each run finished, as the last page defines them.
 
-Each count carries its exact 95% interval, as `interval` in `lab/pilot/second_reading.py` gives it. A try that
-fails before any call to the model (the setup or the gate fails to start) spent nothing, does not count toward the 12,
-and may run again. A run that reached the model counts, even if it fails, and is reported. If the 12 runs that reached
-the model leave fewer than 12 usable results, the tries stop there and the result reports that; none is added.
+Each count carries its exact 95% interval, as `interval` in `lab/pilot/second_reading.py` gives it.
+
+A try that fails before any call to the model spent nothing, does not count toward the 12, and may run again:
+
+- A gate that fails to start ends the command before the try is written, so it leaves no line.
+- Any other try with an error and no calls to the gate or the door stays on the board. `watched.py` names it as set
+  aside, with its error, and leaves it out of every count. Its line number stays, so try numbers match the file.
+- A set-aside try whose events file (the `events` field) holds an `assistant` event reached the model. It does count
+  toward the 12, though it gives no result.
+
+Every other run reached the model. It counts toward the 12, even if it fails, and is reported. At most 12 runs reach
+the model. If they leave fewer than 12 runs that `watched.py` counts, the tries stop there: none is added.
 
 ## Decisions set before the run
 
-The first row that fits is the one used.
+The rows read the runs `watched.py` counts. The first row that fits is the one used. If fewer than 12 runs are
+counted, the result gives the counts and names no row.
 
 | Result | What it means | What comes next |
 |---|---|---|
@@ -76,8 +88,9 @@ have no refused run, and the second row is used. That is a guess, not a test.
 
 ## Done when
 
-A Result section below gives, for the 12 tries, how many gave the right total, how many had a call refused, and how
-many of those gave the right total, and names the decision row that fits. The tries are committed as
+A Result section below gives, for the runs `watched.py` counts, how many gave the right total, how many had a call
+refused, and how many of those gave the right total. It names the decision row that fits, or none if fewer than 12
+are counted, and each try set aside, with its error. The tries are committed as
 `lab/demo_tries/learned_permission_tries.jsonl`, and this prints the same counts:
 
 ```sh
