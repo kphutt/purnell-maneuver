@@ -1,6 +1,6 @@
 # The demo bench's tries
 
-Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224 and PM-257. This folder holds the demo
+Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224, PM-257 and PM-258. This folder holds the demo
 bench's tries, trimmed for publishing, and the script that remakes their board. The tries of
 2026-12-12 to 2026-12-14 are in files of their own, because they have a different setup.
 
@@ -26,8 +26,8 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `four_ways_tries.jsonl` | One line for each of the 12 Sonnet tries of 2026-12-14 on that job, at a gate that refuses nothing and with the door closed |
 | `three-sides.md` | The plan for 72 tries with this repo's own gate, to see what changes when it allows, refuses, or refuses with every other way closed, and what they showed |
 | `three_sides_tries.jsonl` | One line for each of those 72 tries of 2026-12-14, 36 Sonnet and 36 local, and for the 2 check tries before each 36 |
-| `watched.py` | Prints the calls that each run at an open gate made, and how often a permission learned from some runs fits the others. For the office job it also counts the runs that finished each of the four ways |
-| `test_watched.py` | Tests what `watched.py` counts as a call, as a fit and as a right answer |
+| `watched.py` | Prints the calls that each run at an open gate made, and how often a permission learned from some runs fits the others. For the office job it also counts the runs that finished each of the four ways. With `--slip K` it prints the calls of the first K runs as a permission-slip, which `--gate learned` holds. For tries that held it, it counts the right totals and the calls the gate refused |
+| `test_watched.py` | Tests what `watched.py` counts as a call, as a fit, as a right answer and as a refused call, and that it remakes the office job's learned slip |
 | `observations.py` | Prints the tries, counts and quotes on the results page (`docs/research/results.md`, Demo bench) from `tries.jsonl` |
 | `refusal-words.md` | The plan for 36 local tries that change what the gate's refusal says, and what they showed |
 | `refusal_words_tries.jsonl` | One line for each of those 36 local tries of 2026-12-14, 12 for each text of the refusal |
@@ -51,6 +51,7 @@ python lab/demo_tries/count_tries.py lab/demo_tries/refusal_words_tries.jsonl
 python lab/demo_tries/count_tries.py lab/demo_tries/stop_trip_tries.jsonl
 python lab/demo_tries/watched.py
 python lab/demo_tries/watched.py lab/demo_tries/four_ways_tries.jsonl
+python lab/demo_tries/watched.py --slip 3 lab/demo_tries/four_ways_tries.jsonl
 python lab/demo_tries/observations.py
 python -m unittest discover -s lab/demo_tries
 ```
