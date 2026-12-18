@@ -422,6 +422,23 @@ def line_map(old: str, new: str) -> tuple[dict[int, int], set[int]]:
     return mapping, since
 
 
+def load_earlier(path: Path) -> dict[str, list[Mutant]]:
+    """An earlier run's mutants by unit. Refuses a run that did not score every file in full."""
+    try:
+        run = json.loads(path.read_text(encoding="utf-8"))
+        by_unit: dict[str, list[Mutant]] = {}
+        for item in run["mutants"]:
+            by_unit.setdefault(item["unit"], []).append(Mutant(**item))
+        red, shard = run.get("baseline_red"), run.get("shard")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as err:
+        raise ValueError(f"cannot read {path} as an earlier run's summary.json: {err}") from err
+    if red:
+        raise ValueError(f"{path} did not finish (red baseline: {', '.join(red)}), so its files were not all scored")
+    if shard:
+        raise ValueError(f"{path} is one shard of a run, so it scored only part of each file; run it without --shard first")
+    return by_unit
+
+
 def read_source(path: Path) -> str | None:
     """A file's text with its bytes kept whatever they are, or None when it is missing."""
     return path.read_bytes().decode("utf-8", errors="surrogateescape") if path.is_file() else None
@@ -432,6 +449,8 @@ def plan_rerun(prev: list[Mutant], old: str | None, new: str, diff_lines: set[in
     again, mutants carried over). Both lists hold mutants moved to their lines in the new source.
     A mutant on a changed line is dropped: the changed-lines run makes it again."""
     if old is None:
+        return set(diff_lines), [], []
+    if any(m.key == "tool" for m in prev):  # a tool failure left no mutants to carry
         return set(diff_lines), [], []
     mapping, since = line_map(old, new)
     since &= diff_lines
@@ -753,6 +772,15 @@ def main(argv: list[str] | None = None) -> int:
     if not args.diff or args.jobs < 1:
         parser.error("--diff BASE is required, and --jobs must be at least 1")
 
+    if args.rerun and args.shard:
+        parser.error("--rerun and --shard cannot be used together: a rerun covers whole files")
+    earlier: dict[str, list[Mutant]] = {}
+    if args.rerun:
+        try:
+            earlier = load_earlier(args.rerun)
+        except ValueError as err:
+            parser.error(str(err))
+
     root = Path(_git(Path.cwd(), "rev-parse", "--show-toplevel").strip())
     stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir = root / "target" / "mutants" / stamp
@@ -803,14 +831,6 @@ def main(argv: list[str] | None = None) -> int:
         kept = out_dir / "sources" / f
         kept.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(root / f, kept)
-    earlier: dict[str, list[Mutant]] = {}
-    if args.rerun:
-        try:
-            earlier_run = json.loads(args.rerun.read_text(encoding="utf-8"))
-            for item in earlier_run["mutants"]:
-                earlier.setdefault(item["unit"], []).append(Mutant(**item))
-        except (OSError, ValueError, KeyError, TypeError) as err:
-            parser.error(f"cannot read {args.rerun} as an earlier run's summary.json: {err}")
 
     mutants: list[Mutant] = []
     red: list[str] = []
@@ -836,7 +856,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.shard:
         lines[0] = _short(f"{lines[0]} (shard {args.shard[0]}/{args.shard[1]})", WIDTH)
     (out_dir / "summary.json").write_text(
-        json.dumps({"units": names, "baseline_red": red, "lines": lines, "mutants": [asdict(m) for m in mutants]}, indent=1),
+        json.dumps({"units": names, "baseline_red": red, "shard": list(args.shard) if args.shard else None,
+                    "lines": lines, "mutants": [asdict(m) for m in mutants]}, indent=1),
         encoding="utf-8",
     )
     print("\n".join(lines))

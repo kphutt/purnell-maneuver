@@ -1473,6 +1473,11 @@ class MainArguments(unittest.TestCase):
         self.assertEqual(mu.shard_arg("0/1"), (0, 1))
         self.assertEqual(mu.shard_arg("10/12"), (10, 12))
 
+    def test_a_rerun_and_a_shard_do_not_mix(self):
+        code, _, err = self.run_main(["--diff", "HEAD", "--rerun", "s.json", "--shard", "0/2"])
+        self.assertEqual(code, 2)
+        self.assertIn("--rerun and --shard cannot be used together", err)
+
     def test_help(self):
         code, out, _ = self.run_main(["--help"])
         self.assertEqual(code, 0)
@@ -1574,7 +1579,7 @@ class MainRun(SharedRepo):
         ])
         text = (out_dir / "summary.json").read_text(encoding="utf-8")
         self.assertTrue(text.startswith('{\n "units": [\n  "rust seal",'), text[:40])
-        self.assertEqual(json.loads(text), {"units": ["rust seal", "python lab/x/x.py"], "baseline_red": [], "lines": lines,
+        self.assertEqual(json.loads(text), {"units": ["rust seal", "python lab/x/x.py"], "baseline_red": [], "shard": None, "lines": lines,
                                             "mutants": [vars(m(mu.KILLED, "r")), vars(python)]})
         # Written as git gave it: the byte in notes.txt that is not UTF-8 is kept.
         patch = (out_dir / "diff.patch").read_bytes()
@@ -1593,21 +1598,30 @@ class MainRun(SharedRepo):
         self.run_main(["--diff", "HEAD", "--rerun", str(first / "summary.json"), "lab/x"], [])
         self.assertEqual(seen, [([earlier], SHARED_NEW["lab/x/x.py"].decode(), SHARED_NEW["lab/x/x.py"].decode())])
 
-    def test_an_unreadable_earlier_summary_is_a_usage_error(self):
-        for text in ("not json", '{"nope": 1}', '{"mutants": [{"unit": "u"}]}'):
+    def test_an_unusable_earlier_summary_is_a_usage_error_before_anything_is_made(self):
+        cases = [("not json", "cannot read"), ('{"nope": 1}', "cannot read"), ('{"mutants": [{"unit": "u"}]}', "cannot read"),
+                 ('{"mutants": [], "baseline_red": ["rust seal"]}', "did not finish"),
+                 ('{"mutants": [], "shard": [0, 2]}', "one shard")]
+        for text, why in cases:
             with self.subTest(text=text):
                 bad = self.root / "bad.json"
                 bad.write_text(text, encoding="utf-8")
+                tmp = Path(tempfile.gettempdir())
+                before, runs = set(tmp.glob("pm-mut-*")), set((self.root / "target").glob("mutants/*"))
                 with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as stop:
                     self.run_main(["--diff", "HEAD", "--rerun", str(bad), "lab/x"], [])
                 self.assertEqual(stop.exception.code, 2)
-                self.assertIn(f"cannot read {bad} as an earlier run's summary.json", err.getvalue())
+                self.assertIn(f"{bad}", err.getvalue())
+                self.assertIn(why, err.getvalue())
+                self.assertEqual((set(tmp.glob("pm-mut-*")), set((self.root / "target").glob("mutants/*"))), (before, runs))
 
     def test_a_shard_reaches_each_unit_and_the_summary(self):
         code, lines, units, _, root, _ = self.run_main(["--diff", "HEAD", "--shard", "1/3", *self.PATHS],
                                                        [([m(mu.KILLED, "r")], True), ([m(mu.KILLED, "p")], True)])
         self.assertEqual((code, self.shards), (0, [(1, 3), (1, 3)]))
         self.assertEqual(lines[0], "mutants on: rust seal, python lab/x/x.py (shard 1/3)")
+        summary = json.loads((max((self.root / "target" / "mutants").iterdir()) / "summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(summary["shard"], [1, 3])
         self.run_main(["--diff", "HEAD", "docs"], [])
         self.assertEqual(self.shards, [])
 
@@ -1769,6 +1783,10 @@ class RerunPlan(unittest.TestCase):
         key = json.dumps([2, 0, 3, 5, "x", "Number"])
         since, again, carried = mu.plan_rerun([self.py(mu.SURVIVED, 2, key)], self.OLD, "a\nb\nINS\nc\nd\n", {3})
         self.assertEqual((again, carried), ([], []))
+
+    def test_an_earlier_tool_failure_leaves_nothing_to_carry_so_the_file_runs_in_full(self):
+        failed = self.py(mu.ERROR, 0, "tool")
+        self.assertEqual(mu.plan_rerun([failed, self.py(mu.KILLED, 1)], self.OLD, self.OLD, {2, 3}), ({2, 3}, [], []))
 
     def test_a_file_with_no_earlier_source_runs_all_its_diff_lines(self):
         self.assertEqual(mu.plan_rerun([], None, self.OLD, {2, 3}), ({2, 3}, [], []))

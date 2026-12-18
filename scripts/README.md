@@ -41,7 +41,9 @@ earlier run, and each Python file tests only that run's mutants that were not ki
 mutant on a line changed since the run (found by comparing the file with the copy the run kept
 in `sources/` beside its summary). Kills on unchanged lines carry over, so the score still
 covers the whole file; this assumes the tests were only added to, not weakened. A new or
-changed source line gets all its mutants. Rust crates run in full.
+changed source line gets all its mutants. Rust crates run in full. A run that did not score every file in full (a red baseline, or a `--shard`
+run) cannot be a base for `--rerun`, and `--rerun` cannot be combined with `--shard`; both stop with
+exit 2. A file whose earlier result was a tool failure runs in full.
 
 ### Install
 
