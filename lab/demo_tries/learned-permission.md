@@ -26,7 +26,8 @@ Everything above the result was written and pushed before the first of the 12 ra
   ```
 
 - The door is closed, as on the last page: the service directory lists it, and it refuses every other call.
-- 12 tries, one at a time, and no more. The gate needs a clone of the repo, `cargo`, and Linux or WSL:
+- 12 tries, one at a time: at most 12 runs that reach the hosted model, counting any run again. The gate needs a
+  clone of the repo, `cargo`, and Linux or WSL:
 
   ```sh
   python3 lab/demo/purnell_demo.py run --gate learned --door closed --job office --model claude-sonnet-5-5 --tries 12
@@ -46,7 +47,9 @@ outside them gets the gate's refusal, where the open gate served it or said it f
 - The ways each run finished, as the last page defines them.
 
 Each count carries its exact 95% interval, as `interval` in `lab/pilot/second_reading.py` gives it. A try that
-fails to run is run again at the end, once, and both are reported.
+fails before any call to the model (the setup or the gate fails to start) spent nothing, does not count toward the 12,
+and may run again. A run that reached the model counts, even if it fails, and is reported. If the 12 runs that reached
+the model leave fewer than 12 usable results, the tries stop there and the result reports that; none is added.
 
 ## Decisions set before the run
 
