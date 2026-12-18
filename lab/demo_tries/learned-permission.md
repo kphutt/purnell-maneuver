@@ -61,8 +61,8 @@ The first row that fits is the one used.
 
 The bar of 9 runs is the last page's. It is a choice, not a test.
 
-If runs stray as often as the watched runs did, 1 in 12, then about 35% of batches of 12 have no refused run, and
-the second row is used. That is a guess, not a test.
+If runs stray as often as the 9 watched runs it was not learned from did, 1 in 9, then about 24% of batches of 12
+have no refused run, and the second row is used. That is a guess, not a test.
 
 ## Limits
 

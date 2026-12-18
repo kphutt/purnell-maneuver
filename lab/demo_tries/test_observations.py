@@ -360,7 +360,10 @@ class LearnedPermissionTest(unittest.TestCase):
         self.assertEqual(frozenset().union(*runs[:3]), seven)
         self.assertEqual([n for n, r in enumerate(runs, 1) if not r <= seven], [8])
         self.assertIn(f"Of the 9 watched runs it was not learned from, {sum(r <= seven for r in runs[3:])} made", page)
-        self.assertIn(f"about {100 * (11 / 12) ** 12:.0f}% of batches of 12 have no refused run", page)
+        # the rate of straying is taken from the runs the permission was not learned from: 1 in 9
+        stray = sum(not r <= seven for r in runs[3:])
+        self.assertIn(f"as the {len(runs) - 3} watched runs it was not learned from did, {stray} in {len(runs) - 3}, then"
+                      f" about {100 * (1 - stray / (len(runs) - 3)) ** 12:.0f}% of batches of 12 have no refused run", page)
         self.assertIn("python lab/demo_tries/watched.py lab/demo_tries/learned_permission_tries.jsonl", page)
 
 
