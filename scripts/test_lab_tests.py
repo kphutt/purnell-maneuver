@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -123,6 +124,78 @@ class Main(unittest.TestCase):
         self.assertEqual(err, f"no test folders found under {lab}\n")
 
 
+class HeldOutputFile(unittest.TestCase):
+    def test_one_folder_whose_file_a_helper_never_releases_fails_and_the_run_goes_on(self):
+        real = os.replace
+
+        def replace(src, dst):
+            if Path(src).name == "b.err":
+                raise PermissionError(32, "in use")
+            return real(src, dst)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": PASSING, "b": PASSING, "c": PASSING})
+            with mock.patch.object(lab_tests.sys, "platform", "win32"), \
+                    mock.patch.object(lab_tests.os, "replace", replace), \
+                    mock.patch.object(lab_tests, "RELEASE_WAIT", 0.1):
+                code, out, err = run_main(Path(tmp))
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED: lab/b\n", err)
+        self.assertIn("--run-folder lab/c", out)
+
+    def test_a_file_that_cannot_be_deleted_at_the_end_does_not_hide_the_summary(self):
+        real = os.unlink
+
+        def unlink(path, *args, **kwargs):
+            if Path(path).name == "b.err":
+                raise PermissionError(32, "in use")
+            return real(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": PASSING, "b": PASSING})
+            with mock.patch.object(lab_tests.os, "unlink", unlink):
+                code, out, err = run_main(Path(tmp))
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("all 2 lab test folders passed", out)
+
+
+class HeldFileResult(unittest.TestCase):
+    def test_a_folder_that_exits_but_leaves_its_file_held_fails_with_its_own_output_and_the_reason(self):
+        talker = [sys.executable, "-c", "import sys; print('OUT'); print('ERR', file=sys.stderr)"]
+        real = os.replace
+
+        def replace(src, dst):
+            if Path(src).suffix == ".err":
+                raise PermissionError(32, "in use")
+            return real(src, dst)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(lab_tests.sys, "platform", "win32"), \
+                mock.patch.object(lab_tests.os, "replace", replace), mock.patch.object(lab_tests, "RELEASE_WAIT", 0.1):
+            done = lab_tests.run_with_timeout(talker, Path(tmp), 30, Path(tmp) / "f", "lab/x")
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout.decode().strip(), "OUT")
+        lines = done.stderr.decode().splitlines()
+        self.assertEqual(lines[0], "ERR")
+        self.assertRegex(lines[1], r"^a helper of the folder process still has .*f\.err open$")
+
+
+class SharedDeadline(unittest.TestCase):
+    def test_two_files_share_one_wait_not_one_each(self):
+        started = time.monotonic()
+        free_out_at = started + 0.2  # the first file is let go just before the limit
+
+        def is_free(path):
+            return path.name == "f.out" and time.monotonic() > free_out_at
+
+        with mock.patch.object(lab_tests.sys, "platform", "win32"), mock.patch.object(lab_tests, "is_free", is_free), \
+                mock.patch.object(lab_tests, "RELEASE_WAIT", 0.3):
+            with self.assertRaisesRegex(RuntimeError, r"f\.err open$"):
+                lab_tests.wait_released(Path("f.out"), Path("f.err"))
+        waited = time.monotonic() - started
+        self.assertGreaterEqual(waited, 0.3)
+        self.assertLess(waited, 0.45, "a second 0.3 s wait for the second file would end near 0.5 s")
+
+
 class Workers(unittest.TestCase):
     def test_never_more_than_the_cap_or_the_cpus_or_the_folders(self):
         with mock.patch.object(lab_tests.os, "cpu_count", return_value=64):
@@ -153,22 +226,10 @@ class RunWithTimeout(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.remove_folder)
+        self.addCleanup(self.tmp.cleanup)
         self.stem = Path(self.tmp.name) / "f"
         lab_tests.ABORTED.clear()
         self.addCleanup(lab_tests.ABORTED.clear)
-
-    def remove_folder(self):
-        """Windows can keep a killed child's output file open for a moment. SLEEP outlasts the 10 s
-        this waits, so a child that was never killed still fails the test."""
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                return self.tmp.cleanup()
-            except PermissionError:
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.05)
 
     def test_a_timeout_reaps_the_process_reports_code_1_and_leaves_nothing_live(self):
         seen = []
@@ -179,6 +240,41 @@ class RunWithTimeout(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertIsNotNone(seen[0].returncode, "the killed process is waited for")
         self.assertEqual(lab_tests.LIVE, set())
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows blocks a delete on an open file")
+    def test_the_output_files_are_free_to_delete_when_it_returns_though_a_killed_helper_lets_go_late(self):
+        real, held = lab_tests.kill_tree, []
+
+        def kill_and_leave_a_helper_holding_the_files(process):
+            real(process)
+            for suffix, seconds in ((".out", 1.0), (".err", 0.2)):  # a killed tree's helper not yet gone
+                handle = open(self.stem.with_suffix(suffix), "ab")
+                held.append(handle)
+                threading.Timer(seconds, handle.close).start()
+
+        with mock.patch.object(lab_tests, "kill_tree", side_effect=kill_and_leave_a_helper_holding_the_files):
+            lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 1, self.stem, "lab/x")
+        for suffix in (".out", ".err"):
+            self.stem.with_suffix(suffix).unlink()
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows blocks a delete on an open file")
+    def test_a_helper_that_never_lets_go_fails_the_folder_with_a_message_naming_the_file(self):
+        real, held, killed_at = lab_tests.kill_tree, [], []
+
+        def kill_and_leave_a_helper_holding_the_files(process):
+            real(process)
+            killed_at.append(time.monotonic())
+            held.extend(open(self.stem.with_suffix(s), "ab") for s in (".out", ".err"))
+
+        self.addCleanup(lambda: [h.close() for h in held])
+        with mock.patch.object(lab_tests, "kill_tree", side_effect=kill_and_leave_a_helper_holding_the_files), \
+                mock.patch.object(lab_tests, "RELEASE_WAIT", 0.3):
+            done = lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 1, self.stem, "lab/x")
+        waited = time.monotonic() - killed_at[0]
+        self.assertEqual(done.returncode, 1)
+        self.assertRegex(done.stderr.decode(), r"(?m)^a helper of the folder process still has .*f\.out open$")
+        self.assertGreaterEqual(waited, 0.3, "it waits the whole time before giving up")
+        self.assertLess(waited, 0.3 + 5, "it gives up once the limit is up, and does not hang")
 
     def test_a_folder_that_starts_after_an_abort_is_killed_at_once(self):
         lab_tests.kill_live()

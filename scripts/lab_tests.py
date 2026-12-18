@@ -85,6 +85,36 @@ def kill_tree(process: subprocess.Popen) -> None:
     process.kill()
 
 
+# How long to wait for a finished folder's helpers to let go of its output files.
+RELEASE_WAIT = 30.0
+
+
+def wait_released(*paths: Path) -> None:
+    """Wait, within one shared RELEASE_WAIT, until nothing else has any of `paths` open.
+
+    Windows refuses to delete or rename an open file, and a killed folder's helpers (children of the test that were not the folder process itself) can
+    outlive `process.wait()` for a moment: `taskkill` only asks for the exit, and under load the
+    helper still holds the folder's inherited output handle when the temp folder is cleaned up.
+    Renaming a file onto itself changes nothing and fails exactly while another handle is open.
+    Elsewhere an open file can be deleted, so there is nothing to wait for."""
+    if sys.platform != "win32":
+        return
+    deadline = time.monotonic() + RELEASE_WAIT
+    for path in paths:
+        while not is_free(path):
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"a helper of the folder process still has {path} open")
+            time.sleep(0.02)
+
+
+def is_free(path: Path) -> bool:
+    try:
+        os.replace(path, path)
+    except PermissionError:
+        return False
+    return True
+
+
 def run_with_timeout(
     command: list[str], cwd: Path, timeout: float, stem: Path, name: str
 ) -> subprocess.CompletedProcess:
@@ -114,8 +144,16 @@ def run_with_timeout(
         finally:
             with LIVE_LOCK:
                 LIVE.discard(process)
+    held = None
+    try:
+        wait_released(out_file, err_file)
+    except RuntimeError as error:  # fail this folder, with what it printed, and let the run go on
+        held = error
     stdout, stderr = out_file.read_bytes(), err_file.read_bytes()
     code = process.returncode
+    if held is not None:
+        stderr += f"{held}{chr(10)}".encode()
+        code = 1
     if timed_out:
         stderr += f"TIMED OUT: {name} ran over {timeout:g} s and was stopped{chr(10)}".encode()
         code = 1
@@ -285,7 +323,8 @@ def main(
     ABORTED.clear()
     failed = []
     timings: list[dict] = []
-    with tempfile.TemporaryDirectory() as tmp:
+    # A file a helper still holds cannot be deleted on Windows; leave it, so the summary still prints.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
 
         def run(folder: Path) -> tuple[Path, str, subprocess.CompletedProcess, Path]:
             rel = folder.relative_to(root).as_posix()
