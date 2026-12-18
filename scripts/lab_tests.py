@@ -85,6 +85,30 @@ def kill_tree(process: subprocess.Popen) -> None:
     process.kill()
 
 
+# How long to wait for a finished folder's helpers to let go of its output files.
+RELEASE_WAIT = 30.0
+
+
+def wait_released(path: Path) -> None:
+    """Wait until nothing else has `path` open. Windows refuses to delete or rename an open file, and
+    a killed folder's helpers (children of the test that were not the folder process itself) can
+    outlive `process.wait()` for a moment: `taskkill` only asks for the exit, and under load the
+    helper still holds the folder's inherited output handle when the temp folder is cleaned up.
+    Renaming a file onto itself changes nothing and fails exactly while another handle is open.
+    Elsewhere an open file can be deleted, so there is nothing to wait for."""
+    if sys.platform != "win32":
+        return
+    deadline = time.monotonic() + RELEASE_WAIT
+    while True:
+        try:
+            os.replace(path, path)
+            return
+        except PermissionError:
+            if time.monotonic() > deadline:
+                raise RuntimeError(f"a helper of the folder process still has {path} open") from None
+            time.sleep(0.02)
+
+
 def run_with_timeout(
     command: list[str], cwd: Path, timeout: float, stem: Path, name: str
 ) -> subprocess.CompletedProcess:
@@ -114,6 +138,8 @@ def run_with_timeout(
         finally:
             with LIVE_LOCK:
                 LIVE.discard(process)
+    wait_released(out_file)
+    wait_released(err_file)
     stdout, stderr = out_file.read_bytes(), err_file.read_bytes()
     code = process.returncode
     if timed_out:

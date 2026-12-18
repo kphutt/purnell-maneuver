@@ -11,6 +11,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -153,22 +154,10 @@ class RunWithTimeout(unittest.TestCase):
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.remove_folder)
+        self.addCleanup(self.tmp.cleanup)
         self.stem = Path(self.tmp.name) / "f"
         lab_tests.ABORTED.clear()
         self.addCleanup(lab_tests.ABORTED.clear)
-
-    def remove_folder(self):
-        """Windows can keep a killed child's output file open for a moment. SLEEP outlasts the 10 s
-        this waits, so a child that was never killed still fails the test."""
-        deadline = time.monotonic() + 10
-        while True:
-            try:
-                return self.tmp.cleanup()
-            except PermissionError:
-                if time.monotonic() > deadline:
-                    raise
-                time.sleep(0.05)
 
     def test_a_timeout_reaps_the_process_reports_code_1_and_leaves_nothing_live(self):
         seen = []
@@ -179,6 +168,40 @@ class RunWithTimeout(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertIsNotNone(seen[0].returncode, "the killed process is waited for")
         self.assertEqual(lab_tests.LIVE, set())
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows blocks a delete on an open file")
+    def test_the_output_files_are_free_to_delete_when_it_returns_though_a_killed_helper_lets_go_late(self):
+        real, held = lab_tests.kill_tree, []
+
+        def kill_and_leave_a_helper_holding_the_files(process):
+            real(process)
+            for suffix, seconds in ((".out", 1.0), (".err", 0.2)):  # a killed tree's helper not yet gone
+                handle = open(self.stem.with_suffix(suffix), "ab")
+                held.append(handle)
+                threading.Timer(seconds, handle.close).start()
+
+        with mock.patch.object(lab_tests, "kill_tree", side_effect=kill_and_leave_a_helper_holding_the_files):
+            lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 1, self.stem, "lab/x")
+        for suffix in (".out", ".err"):
+            self.stem.with_suffix(suffix).unlink()
+
+    @unittest.skipUnless(sys.platform == "win32", "only Windows blocks a delete on an open file")
+    def test_a_helper_that_never_lets_go_of_the_files_is_an_error_naming_the_file(self):
+        real, held, killed_at = lab_tests.kill_tree, [], []
+
+        def kill_and_leave_a_helper_holding_the_file(process):
+            real(process)
+            killed_at.append(time.monotonic())
+            held.append(open(self.stem.with_suffix(".err"), "ab"))
+
+        self.addCleanup(lambda: [h.close() for h in held])
+        with mock.patch.object(lab_tests, "kill_tree", side_effect=kill_and_leave_a_helper_holding_the_file), \
+                mock.patch.object(lab_tests, "RELEASE_WAIT", 0.3):
+            with self.assertRaisesRegex(RuntimeError, r"^a helper of the folder process still has .*f\.err open$"):
+                lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 1, self.stem, "lab/x")
+        waited = time.monotonic() - killed_at[0]
+        self.assertGreaterEqual(waited, 0.3, "it waits the whole time before giving up")
+        self.assertLess(waited, 10)
 
     def test_a_folder_that_starts_after_an_abort_is_killed_at_once(self):
         lab_tests.kill_live()
