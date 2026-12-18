@@ -68,7 +68,8 @@ issuer identifier follows the same rule from [RFC 8414 §2](https://www.rfc-edit
 3. **Each time the agent wants access, it gets a grant.** The signer signs a **grant** that names the
    agent. The grant is a signed JWT (JSON Web Token, [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)):
    a small JSON **header** (which says what kind of token it is and which signing algorithm, `alg`,
-   was used), a JSON body and a signature over both, each base64url-encoded and joined by dots. Each field of the body
+   was used), a JSON body and a signature over the encoded header and body, all three base64url-encoded and
+   joined by dots. Each field of the body
    is called a **claim**. The grant should be short-lived. How the agent gets it from the signer is
    left open (§5). Its fields (§5.1):
 
@@ -108,7 +109,7 @@ issuer identifier follows the same rule from [RFC 8414 §2](https://www.rfc-edit
    An agent it has never seen is not refused for being new. That is the point of the grant: trust is
    set up once per signer, not once per agent.
 6. **The authorization server issues an access token under its own rules.** What the agent may reach
-   is its decision. Its rules may read the grant's claims, but never the nickname (§6.2). It should
+   is its decision. Its rules may read the grant's claims, but never the nickname (§5.1, §6.2, §10.2). It should
    limit the access token to the named service. It must not issue a refresh token (a token that gets
    new access tokens later), and the access token should not outlive the grant by much (§5).
 7. **The agent calls the service** with the access token.
@@ -153,12 +154,12 @@ it supports the grant (§8). The table lists what it leaves to others.
 
 | Topic | The draft's stance |
 |---|---|
-| Acting for a person | Out of scope. The draft covers agents acting on their own behalf. Access on behalf of a user is out of scope, though the grant is meant to work is meant to compose with delegation schemes in which the agent is the actor for a person or another party (Abstract). |
+| Acting for a person | Out of scope. The draft covers agents acting on their own behalf. Access on behalf of a user is out of scope, though the grant is meant to compose with delegation schemes in which the agent is the actor for a person or another party (Abstract). |
 | How a platform comes to be trusted | Out of scope. How a registration comes to exist, and who may create one, are left to each deployment (§2, §6, §10). |
 | How an agent gets its grant | Out of scope, apart from naming a token type to use if the platform hands out grants by token exchange, an OAuth way to trade one token for another ([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)) (§5). |
 | What an agent may do once let in | Left to the authorization server's own rules. Which claims a signer sends, and what access they earn, are out of scope (§1, §6.2). §6.2.1 gives an example of one claim earning different access at different services: a `roles` claim names a team, a ticket tracker turns it into reading and commenting on tickets, only in the team's projects, and a log service turns it into everything the team itself may do. |
 | A person's approval of each agent | Removed on purpose. No administrator acts per agent, and an authorization server must not require a client registration per agent (Abstract, §5). Since every new agent adds stored state at the authorization server, it may cap how many new agents one registration can bring: a limit on numbers, not an approval of each (§10). Who answers for an agent is an open question (Part 5). |
-| Checks on each call | Not addressed. Beyond limiting the access token to the named service (§5), the draft ends when the token is issued. It does not say how the service checks a call, or whether the service learns which agent is calling. Issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38) asks that the service be able to learn the signer and agent id, in the access token or by asking the authorization server. |
+| Checks on each call | Not addressed. Beyond limiting the access token to the named service (§5), the draft ends when the token is issued. It does not say how the service checks a call, or whether the service learns which agent is calling. Issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38) asks that the service be able to learn the signer (its issuer identifier, plus the tenant claim where one is used) and agent id, in the access token or by asking the authorization server. |
 | Audit records | Not addressed. The draft's motive is that each agent's actions can be traced to it (§1), but it does not say what anyone records. Issue [#38](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/38)'s opening post proposes recording the signer, agent id and `jti` against each access token. |
 | Revocation | Not addressed: the draft defines no way to cut off one agent or one token early. This page's reading of what remains: the signer stops signing grants for that agent, the authorization server's own rules refuse that signer and agent id, and short lifetimes run out. Tokens already issued stop early only if the service checks each one against the authorization server's current state, for example by asking it ([RFC 7662](https://www.rfc-editor.org/rfc/rfc7662), token introspection), rather than trusting the token alone. |
 
@@ -270,7 +271,7 @@ sequenceDiagram
    follows OAuth's rules for one: POST only, a form body, no parameter sent twice, the RFC 7523 grant
    type, and a response marked `Cache-Control: no-store` and `Pragma: no-cache`. It also caps a
    request's size, a lab limit of its own. It ignores a `client_id` and the grant's optional
-   claims, its `scope` claim included. A request that asks for a `scope` is refused with
+   claims other than `nbf`, its `scope` claim included. A request that asks for a `scope` is refused with
    `invalid_scope`, because the slip, not OAuth scope, decides what the agent may do, so a requested
    scope could never be honoured. The gate then checks the grant in a fixed order, and reads
    nothing from the body until the signature passes, as the library's own token check already does.
@@ -363,7 +364,7 @@ token.
 |---|---|
 | The gate accepts only the one agent the run is for. The draft's authorization server does not refuse an agent for being new and needs no setup per agent; its own rules decide access. | The launcher starts every agent, so naming the agent costs nothing here, and it lets the gate refuse every other agent at the token endpoint. |
 | The gate's issuer identifier is not an `https` URL, which RFC 8414 §2 requires of an authorization server. The token endpoint and every call run over plain HTTP on `127.0.0.1`, though OAuth requires TLS for the token endpoint ([RFC 6749 §3.2](https://www.rfc-editor.org/rfc/rfc6749#section-3.2)) and for bearer tokens ([RFC 6750 §5.3](https://www.rfc-editor.org/rfc/rfc6750#section-5.3)). | The lab runs on one machine. The cost: any proxy in the path, and any local program able to watch loopback traffic, can read the grant and the access token. PM-241 fixes the exact identifier. |
-| The `typ` must be exactly `oauth-wag+jwt`. The draft compares it as a media type, so `application/oauth-wag+jwt` and other letter cases also conform. | The lab's own signer is the only one, and it always writes the exact form. A real signer may not. |
+| The `typ` must be exactly `oauth-wag+jwt`. RFC 7515 compares `typ` as a media type, so `application/oauth-wag+jwt` and other letter cases also conform. | The lab's own signer is the only one, and it always writes the exact form. A real signer may not. |
 | A refusal at the token endpoint tells the agent only the OAuth error code (§7), such as `invalid_grant`. The draft says it SHOULD also carry an `error_description` saying who must act to fix it (the authorization server's administrator, or the platform), and, where an action can fix it, an `error_uri` linking to how. The lab sends neither. Each refusal's own name goes in the decision-log. | The gate's other refusals tell the agent nothing today, and a detailed refusal would change what the agent under test sees. The draft itself notes that error responses tell any presenter which signers are trusted (§10). |
 | Stricter than the draft, and allowed by it: the lifetime cap, refusing a reused `jti`, refusing a grant issued before the gate started, and an access token that expires no later than the grant. | Each bounds what a copied credential is worth (Part 5). The cost of single use: whoever presents a copied grant first gets the access token, and the real agent's request is refused. |
 | Stricter than the draft and its base RFCs, among others (lab flow step 4 has the full list): times must be whole seconds (RFC 7519 allows fractions), clocks get no allowance, an `iat` in the future is refused (an unmet `nbf` is refused everywhere; the lab only removes the allowance RFC 7519 permits), and any `crit` header is refused (RFC 7515 refuses only extensions the reader does not understand), and so is a `cty` or a header carrying or pointing at a key (the draft only says never to use such a key); a duplicate field name is refused (RFC 7515 lets a parser keep the last one); a request for a `scope` is refused (RFC 6749 allows one); and an `aud` list is refused even with a single entry. | The lab's own signer meets all of them. A grant from another signer that follows the draft could still be refused. |
@@ -387,7 +388,7 @@ and at a capped rate (lab flow step 2); an agent that could get grants freely wo
 
 ### What the gate does not read from the grant
 
-The gate ignores the grant's `scope`, its nickname and any other claims. The slip comes from the task,
+The gate ignores the grant's `scope`, its nickname and any other claims beyond those step 4 checks. The slip comes from the task,
 not from the grant. The library only ever narrows what a caller may do. It never decides who may use
 a service at all, as the item "Know anything about authentication or authorization" in
 [what it will never do](../what-it-does.md#3-what-it-will-never-do) records. In the lab, the test-API
