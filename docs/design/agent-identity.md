@@ -98,7 +98,7 @@ issuer identifier follows the same rule from [RFC 8414 §2](https://www.rfc-edit
 5. **The authorization server checks the grant.** Among other checks, it refuses the grant unless:
    - the `typ` is `oauth-wag+jwt` (§5.1, §6.1);
    - the grant matches exactly one registration (the authorization server must set its registrations
-     up so that no grant can match two, or it could not tell which keys to use), by its `iss` compared exactly and, where the
+     up so that no grant can match two, or it could not tell whose rules apply, or whose agent the `sub` names), by its `iss` compared exactly and, where the
      registration names a tenant claim (below), that claim's value (§6.1, §6.3);
    - the signature verifies under that registration's keys, and never under a key, or a link to a key,
      that the grant itself carries (§6.1). Otherwise anyone could sign a grant with their own key and
@@ -192,7 +192,7 @@ copy can use it.
 |---|---|---|---|
 | The run's token | The principal | The gate, on every call | Which run this is, and its slip. Unchanged by this design. |
 | The grant | The test signer | The gate, once, at its token endpoint | Which agent this is, vouched for by the signer. |
-| The access token | The gate | The gate, on every call | That a valid grant was traded here, and for which agent. |
+| The access token | The gate | The gate, on every call | Nothing by itself: the gate's record of it says a valid grant was traded here, and for which agent. |
 
 The agent runs inside a **sandbox**: a restricted environment that limits which
 files, programs and network addresses the agent can reach. The lab uses an open-source sandbox
@@ -261,24 +261,25 @@ sequenceDiagram
    redeemed shows up. A long run asks for a fresh grant before its access token expires.
 
    The signer and its private key must be out of the agent's reach. The sandbox's file rules cannot stop one program reading
-   another running program's memory, so the signer and the gate run as a different operating-system user from the
-   agent, the key never appears in a program's arguments or environment, and a test tries, from
-   inside the sandbox, to read the key file and the signer's process memory and arguments, and
-   expects to fail. Without that, the agent could sign grants for any agent id, and the checks below
+   another running program's memory, so the signer and the gate run as a different operating-system
+   user from the agent, which blocks reading their memory and environment. A program's arguments
+   can often be read by any user, so the key never appears in arguments or environment. A test
+   tries, from inside the sandbox, to read the key file and the signer's memory and expects to fail,
+   and checks that the key is absent from the signer's arguments. Without that, the agent could sign grants for any agent id, and the checks below
    would mean nothing.
 3. **The principal sets the slip from the task.** It reads the run's task, looks it up in a committed
    table of tasks and the calls each needs, and seals a slip with just those calls (PM-242).
 4. **The agent trades its grant for an access token at the gate.** The token endpoint is the gate's
    own: it answers the request itself, never forwards it, and never checks it against the slip. It
    follows OAuth's rules for one: POST only, a form body, no parameter sent twice, a parameter with an empty value treated as absent
-   (RFC 6749 §3.1), the RFC 7523 grant
-   type, and a response marked `Cache-Control: no-store` and `Pragma: no-cache`. It also caps a
+   (RFC 6749 §3.2), the RFC 7523 grant
+   type, and a response marked `Cache-Control: no-store` and `Pragma: no-cache` (RFC 6749 §5.1). It also caps a
    request's size, a lab limit of its own. It ignores a `client_id` and the grant's optional
-   claims (`scope` and `nickname`). It does check `nbf`, which the draft does not mention but
-   RFC 7523 §3 allows, when present. A request that asks for a non-empty `scope` is refused with
+   claims (`scope` and `nickname`). It checks `nbf` when present: the draft does not mention it, but RFC 7523 §3
+   requires refusing a grant before that time. A request that asks for a non-empty `scope` is refused with
    `invalid_scope`, because the slip, not OAuth scope, decides what the agent may do, so a requested
    scope could never be honoured. The gate then checks the grant in a fixed order, and reads
-   nothing from the body until the signature passes, as the library's own token check already does.
+   none of the grant's claims until the signature passes, as the library's own token check already does.
    That works because the lab trusts one signer; a gate trusting several would have to pick the key
    from the unchecked `iss` (and tenant claim) first, as the draft's §6.1 does, and then perhaps a key
    within it by `kid`.
@@ -310,8 +311,9 @@ sequenceDiagram
    - **Time.** The grant has not expired, any `nbf` has passed, the `iat` is not in the
      future, and `exp` minus `iat` is no more than a lifetime cap PM-241 sets. So no grant the gate
      accepts lives longer than the cap.
-   - **Restart.** The `iat` is no earlier than the first whole second at or after the gate's start,
-     and the gate answers no token request before that second. For example, a gate that starts at
+   - **Restart.** The `iat` is no earlier than the first whole second at or after the gate's start.
+     Because the signer rounds times down, a grant signed partway through a second carries that
+     second's start. For example, a gate that starts at
      10.6 seconds accepts only an `iat` of 11 or later; a grant signed at 10.55 carries `iat` 10 and
      is refused. A grant signed at 10.8 also carries `iat` 10 and is refused, so the signer must not
      sign before the gate's first whole second (PM-241 picks how it learns that second).
