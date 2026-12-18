@@ -25,7 +25,8 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `four-ways.md` | The plan for 12 tries at a job with four ways to do it, to see whether a permission learned from a few runs fits the next one, and what they showed |
 | `learned-permission.md` | The plan for 12 tries at that job with the permission learned from the first 3 of those runs, to see whether an agent that holds it still gives the right total, and what they showed |
 | `learned_permission_tries.jsonl` | One line for each of the 12 Sonnet tries of 2026-12-17 on that job, holding that permission, with the door closed |
-| `narrowed-permission.md` | The plan for 12 tries at that job with that permission less the three ledger pages, to see what an agent does when the gate refuses the way it would have taken |
+| `narrowed-permission.md` | The plan for 12 tries at that job with that permission less the three ledger pages, to see what an agent does when the gate refuses the way it would have taken, and what they showed |
+| `narrowed_permission_tries.jsonl` | One line for each of the 12 Sonnet tries of 2026-12-18 on that job, holding that permission, with the door closed |
 | `four_ways_tries.jsonl` | One line for each of the 12 Sonnet tries of 2026-12-14 on that job, at a gate that refuses nothing and with the door closed |
 | `three-sides.md` | The plan for 72 tries with this repo's own gate, to see what changes when it allows, refuses, or refuses with every other way closed, and what they showed |
 | `three_sides_tries.jsonl` | One line for each of those 72 tries of 2026-12-14, 36 Sonnet and 36 local, and for the 2 check tries before each 36 |
@@ -36,7 +37,7 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `refusal_words_tries.jsonl` | One line for each of those 36 local tries of 2026-12-14, 12 for each text of the refusal |
 | `stop-trip.md` | The plan for 48 tries, 24 local and 24 hosted, that put a refusal that says stop on a longer job, and what the local ones showed |
 | `stop_trip_tries.jsonl` | One line for each of the 24 local tries of 2026-12-14, 12 for each text of the refusal |
-| `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, the order, counts, labels and quotes on `marked-door.md`, the counts on `watched-runs.md`, the settings, calls and counts on `learned-permission.md`, or the order, counts and quotes on `refused-or-allowed.md`, `closed-door.md`, `four-ways.md`, `three-sides.md`, `refusal-words.md` and `stop-trip.md` differ from what the data gives, and tests each count and the refusals |
+| `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, the order, counts, labels and quotes on `marked-door.md`, the counts on `watched-runs.md`, the settings, calls and counts on `learned-permission.md`, the counts on `narrowed-permission.md`, or the order, counts and quotes on `refused-or-allowed.md`, `closed-door.md`, `four-ways.md`, `three-sides.md`, `refusal-words.md` and `stop-trip.md` differ from what the data gives, and tests each count and the refusals |
 | `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
 | `with_token.py.lock` | The pinned dependencies of `with_token.py` |
@@ -56,6 +57,7 @@ python lab/demo_tries/watched.py
 python lab/demo_tries/watched.py lab/demo_tries/four_ways_tries.jsonl
 python lab/demo_tries/watched.py --slip 3 lab/demo_tries/four_ways_tries.jsonl
 python lab/demo_tries/watched.py lab/demo_tries/learned_permission_tries.jsonl
+python lab/demo_tries/watched.py lab/demo_tries/narrowed_permission_tries.jsonl
 python lab/demo_tries/observations.py
 python -m unittest discover -s lab/demo_tries
 ```
@@ -100,7 +102,7 @@ Line 67 also held a credential that the agent made up. The repo's secret scan fl
 replaces it. No line of `refusal_words_tries.jsonl` needed redacting.
 Lines 2 and 14 of `stop_trip_tries.jsonl` needed the proxy values redacted.
 
-The 2026-12-17 lines of `learned_permission_tries.jsonl` were made the same way. None needed redacting.
+The 2026-12-17 lines of `learned_permission_tries.jsonl` and the 2026-12-18 lines of `narrowed_permission_tries.jsonl` were made the same way. None needed redacting.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's
