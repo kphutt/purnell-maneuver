@@ -1469,8 +1469,9 @@ class MainArguments(unittest.TestCase):
         self.assertIn("paths limit the diff to these paths options:", out)
         self.assertIn("--diff BASE mutate the lines changed since the merge base with BASE --jobs JOBS parallel builds "
                       "or test runs (default 2) --shard K/N run only shard K of N (K from 0), so a long run splits into "
-                      "runs under a time cap", out)
-        self.assertTrue(out.endswith("under a time cap"), out[-40:])
+                      "runs under a time cap --rerun SUMMARY test only the survivors of the run that wrote this summary.json, "
+                      "plus the mutants on lines changed since", out)
+        self.assertTrue(out.endswith("lines changed since"), out[-40:])
         self.assertNotIn("--unittest", out)
 
     def test_unittest_runs_one_folder_and_stops_at_the_first_failure(self):
@@ -1566,6 +1567,17 @@ class MainRun(SharedRepo):
         patch = (out_dir / "diff.patch").read_bytes()
         self.assertEqual(patch, mu.git_diff(root, "HEAD", self.PATHS).encode("utf-8", errors="surrogateescape"))
         self.assertIn(b"\n+\xe9\n", patch)
+
+    def test_the_run_keeps_its_sources_and_a_rerun_reads_them(self):
+        code, lines, units, scratch, root, first = self.run_main(["--diff", "HEAD", "lab/x"], [([], True)])
+        self.assertEqual((first / "sources" / "lab" / "x" / "x.py").read_bytes(), SHARED_NEW["lab/x/x.py"])
+        (first / "summary.json").write_text(json.dumps({"mutants": [vars(m(mu.KILLED))]}), encoding="utf-8")
+        seen = []
+        real = mu.rerun_python
+        mu.rerun_python = lambda args, prev, old, new: seen.append((prev, old, new)) or ([], True)
+        self.addCleanup(setattr, mu, "rerun_python", real)
+        self.run_main(["--diff", "HEAD", "--rerun", str(first / "summary.json"), "lab/x"], [])
+        self.assertEqual(seen, [([], SHARED_NEW["lab/x/x.py"].decode(), SHARED_NEW["lab/x/x.py"].decode())])
 
     def test_a_shard_reaches_each_unit_and_the_summary(self):
         code, lines, units, _, root, _ = self.run_main(["--diff", "HEAD", "--shard", "1/3", *self.PATHS],
@@ -1676,6 +1688,91 @@ def load_tests(loader, tests, pattern):
     # A stable sort keeps each class's tests together, so setUpClass runs once per class.
     flat.sort(key=lambda t: getattr(t, "STARTS_PROCESSES", False))
     return unittest.TestSuite(flat)
+
+
+class RerunPlan(unittest.TestCase):
+    """--rerun: an earlier run's survivors, plus the mutants on lines changed since."""
+
+    @staticmethod
+    def py(status, line, key=None):
+        key = key or json.dumps([line, 4, line, 9, "x", "Number"])
+        return mu.Mutant("python", "lab/a.py", key, "lab/a.py", line, "Number -> 'x'", status)
+
+    OLD = "a\nb\nc\nd\n"
+
+    def test_a_test_only_change_tests_the_survivors_alone(self):
+        prev = [self.py(mu.KILLED, 1), self.py(mu.SURVIVED, 2), self.py(mu.TIMEOUT, 3), self.py(mu.UNVIABLE, 4)]
+        since, again, carried = mu.plan_rerun(prev, self.OLD, self.OLD, {1, 2, 3, 4})
+        self.assertEqual(since, set())
+        self.assertEqual([m.line for m in again], [2, 3])
+        self.assertEqual([m.line for m in carried], [1, 4])
+
+    def test_a_changed_source_line_adds_that_lines_mutants_and_drops_its_old_ones(self):
+        prev = [self.py(mu.SURVIVED, 2), self.py(mu.KILLED, 3), self.py(mu.SURVIVED, 4)]
+        since, again, carried = mu.plan_rerun(prev, self.OLD, "a\nB\nc\nd\n", {2, 3, 4})
+        self.assertEqual(since, {2})
+        self.assertEqual([m.line for m in again], [4])
+        self.assertEqual([m.line for m in carried], [3])
+
+    def test_lines_added_above_move_the_old_mutants_with_their_lines(self):
+        prev = [self.py(mu.SURVIVED, 3), self.py(mu.KILLED, 4)]
+        since, again, carried = mu.plan_rerun(prev, self.OLD, "new\n" + self.OLD, {1, 4, 5})
+        self.assertEqual(since, {1})
+        self.assertEqual(again[0].line, 4)
+        self.assertEqual(json.loads(again[0].key), [4, 4, 4, 9, "x", "Number"])
+        self.assertEqual((carried[0].line, json.loads(carried[0].key)[2]), (5, 5))
+
+    def test_since_lines_outside_the_diff_are_left_out(self):
+        self.assertEqual(mu.plan_rerun([], self.OLD, "a\nB\nc\nD\n", {4})[0], {4})
+
+    def test_a_mutant_spanning_a_changed_line_is_dropped(self):
+        key = json.dumps([2, 0, 3, 5, "x", "Number"])
+        since, again, carried = mu.plan_rerun([self.py(mu.SURVIVED, 2, key)], self.OLD, "a\nb\nINS\nc\nd\n", {3})
+        self.assertEqual((again, carried), ([], []))
+
+    def test_a_file_with_no_earlier_source_runs_all_its_diff_lines(self):
+        self.assertEqual(mu.plan_rerun([], None, self.OLD, {2, 3}), ({2, 3}, [], []))
+
+
+class RerunPython(unittest.TestCase):
+    def run_it(self, prev, old, new, results, lines=frozenset({2, 3})):
+        calls = []
+
+        def fake(kind, name, unit_args, only=None, shard=None):
+            calls.append((sorted(unit_args[3]), str(unit_args[4]), only))
+            return results.pop(0)
+
+        with mock.patch.object(mu, "run_with_reruns", fake):
+            out = mu.rerun_python(("root", "tree", "lab/a.py", set(lines), Path("out"), 2), prev, old, new)
+        return out, calls
+
+    def test_survivors_and_changed_lines_are_two_runs_and_the_killed_are_carried(self):
+        s, k = RerunPlan.py(mu.SURVIVED, 3), RerunPlan.py(mu.KILLED, 1)
+        fresh_s, fresh_c = RerunPlan.py(mu.KILLED, 3), RerunPlan.py(mu.SURVIVED, 2, "c")
+        (found, green), calls = self.run_it([s, k], RerunPlan.OLD, "a\nB\nc\nd\n",
+                                            [([fresh_c], True), ([fresh_s], True)])
+        self.assertTrue(green)
+        self.assertEqual(calls, [([2], str(Path("out-since")), None), ([3], str(Path("out-survivors")), [s.key])])
+        self.assertEqual(sorted((m.line, m.status) for m in found), [(1, mu.KILLED), (2, mu.SURVIVED), (3, mu.KILLED)])
+
+    def test_a_test_only_change_runs_only_the_survivors(self):
+        s = RerunPlan.py(mu.SURVIVED, 3)
+        (found, _), calls = self.run_it([s], RerunPlan.OLD, RerunPlan.OLD, [([RerunPlan.py(mu.KILLED, 3)], True)])
+        self.assertEqual([c[2] for c in calls], [[s.key]])
+        self.assertEqual([m.status for m in found], [mu.KILLED])
+
+    def test_a_survivor_the_run_never_reports_has_no_result(self):
+        s = RerunPlan.py(mu.SURVIVED, 3)
+        (found, _), _ = self.run_it([s], RerunPlan.OLD, RerunPlan.OLD, [([], True)])
+        self.assertEqual([(m.status, m.detail) for m in found], [(mu.MISSING, "no result")])
+
+    def test_a_red_baseline_scores_nothing(self):
+        (found, green), _ = self.run_it([RerunPlan.py(mu.SURVIVED, 3)], RerunPlan.OLD, RerunPlan.OLD, [([], False)])
+        self.assertEqual((found, green), ([], False))
+
+    def test_nothing_to_run_carries_the_killed(self):
+        (found, green), calls = self.run_it([RerunPlan.py(mu.KILLED, 3)], RerunPlan.OLD, RerunPlan.OLD, [])
+        self.assertEqual((len(found), green, calls), (1, True, []))
 
 
 if __name__ == "__main__":

@@ -36,6 +36,13 @@ into N runs: `--shard 0/2`, then `--shard 1/2` (for N of 3: `0/3`, `1/3`, `2/3`)
 list in `in_diff`), so the shards share the slow mutants evenly. Each shard is scored on its
 own; the code is fully checked only when every shard has run.
 
+`--rerun SUMMARY` makes a re-run cheap after a review round. Give it the `summary.json` of an
+earlier run, and each Python file tests only that run's mutants that were not killed, plus every
+mutant on a line changed since the run (found by comparing the file with the copy the run kept
+in `sources/` beside its summary). Kills on unchanged lines carry over, so the score still
+covers the whole file; this assumes the tests were only added to, not weakened. A new or
+changed source line gets all its mutants. Rust crates run in full.
+
 ### Install
 
 ```sh

@@ -1,6 +1,6 @@
 """Run mutation tests on the code a diff changes, and print a summary of at most 10 lines.
 
-Usage: python scripts/mutants.py --diff BASE [--jobs N] [--shard K/N] [PATH ...]
+Usage: python scripts/mutants.py --diff BASE [--jobs N] [--shard K/N] [--rerun SUMMARY] [PATH ...]
 
 The diff runs from the merge base of BASE and HEAD to the working tree, limited to the
 PATHs if any are given. Each changed Rust crate gets one cargo-mutants run on its changed
@@ -21,6 +21,10 @@ The rules, which `scripts/test_mutants.py` tests:
   three times the limit.
 - A mutant with no result counts as not killed. The score reads "at least X%".
 - A mutant that does not compile is unviable: it is counted but not scored.
+- `--rerun SUMMARY` takes an earlier run's `summary.json` and, for each Python file, tests only
+  that run's mutants that were not killed plus every mutant on a line changed since the run
+  (each run keeps the files it mutated in `sources/` beside its summary). The earlier kills
+  on unchanged lines carry over, so the score covers the whole file. Rust crates run in full.
 
 Exit codes: 0 every scored mutant killed, 1 a mutant survived, timed out or has no result,
 2 usage error, 3 an error or a red baseline (no score), 4 nothing was mutated and scored
@@ -32,6 +36,7 @@ from __future__ import annotations
 import argparse
 import copy
 import datetime
+import difflib
 import errno
 import json
 import math
@@ -43,7 +48,7 @@ import sys
 import tempfile
 import traceback
 import unittest
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 KILLED = "killed"
@@ -404,6 +409,59 @@ def run_rust(root: Path, unit: str, diff_path: Path, out: Path, jobs: int, only:
 # ---------------------------------------------------------------- Python: poodle
 
 
+def line_map(old: str, new: str) -> tuple[dict[int, int], set[int]]:
+    """Map each unchanged old line number to its new one, and list the new lines that are added or changed."""
+    mapping: dict[int, int] = {}
+    since: set[int] = set()
+    ops = difflib.SequenceMatcher(None, old.split("\n"), new.split("\n"), autojunk=False).get_opcodes()
+    for tag, i1, i2, j1, j2 in ops:
+        if tag == "equal":
+            mapping.update((i + 1, j1 + i - i1 + 1) for i in range(i1, i2))
+        else:
+            since.update(range(j1 + 1, j2 + 1))
+    return mapping, since
+
+
+def plan_rerun(prev: list[Mutant], old: str | None, new: str, diff_lines: set[int]):
+    """Split an earlier run's mutants for one Python file into (lines changed since, mutants to test
+    again, mutants carried over). Both lists hold mutants moved to their lines in the new source.
+    A mutant on a changed line is dropped: the changed-lines run makes it again."""
+    if old is None:
+        return set(diff_lines), [], []
+    mapping, since = line_map(old, new)
+    since &= diff_lines
+    again, carried = [], []
+    for mutant in prev:
+        key = json.loads(mutant.key)
+        first, last = key[0], key[2]
+        if not all(n in mapping for n in range(first, last + 1)) or mapping[last] - mapping[first] != last - first:
+            continue
+        moved = json.dumps([mapping[first], key[1], mapping[last], key[3], key[4], key[5]])
+        moved_mutant = replace(mutant, key=moved, line=mapping[first])
+        (carried if mutant.status in (KILLED, UNVIABLE) else again).append(moved_mutant)
+    return since, again, carried
+
+
+def rerun_python(unit_args: tuple, prev: list[Mutant], old: str | None, new: str) -> tuple[list[Mutant], bool]:
+    """One file's rerun: its survivors in one run, the lines changed since in another."""
+    root, tree, unit, lines, out, jobs = unit_args
+    since, again, carried = plan_rerun(prev, old, new, lines)
+    survivor_lines = {n for m in again for n in range(json.loads(m.key)[0], json.loads(m.key)[2] + 1)}
+    merged = {m.key: m for m in carried}
+    fresh: dict[str, Mutant] = {}
+    for tag, run_lines, only in (("since", since, None), ("survivors", survivor_lines, [m.key for m in again])):
+        if not run_lines:
+            continue
+        found, green = run_with_reruns("python", unit, (root, tree, unit, run_lines, Path(f"{out}-{tag}"), jobs), only=only)
+        if not green:
+            return [], False
+        fresh.update((m.key, m) for m in found)
+    for mutant in again:
+        fresh.setdefault(mutant.key, replace(mutant, status=MISSING, detail="no result"))
+    merged.update(fresh)
+    return list(merged.values()), True
+
+
 def is_env_error(exc: BaseException | None) -> bool:
     """True when an exception comes from the machine, not from the code under test."""
     if isinstance(exc, MemoryError):
@@ -642,13 +700,14 @@ def _again(unit_args: tuple, tag: str) -> list:
     return args
 
 
-def run_with_reruns(kind: str, name: str, unit_args: tuple, shard=None) -> tuple[list[Mutant], bool]:
+def run_with_reruns(kind: str, name: str, unit_args: tuple, shard=None, only=None) -> tuple[list[Mutant], bool]:
     """Run one unit (one shard of it, if given), rerun it once if its tool failed, then rerun
     each error once and retest each timeout once with a longer limit. A rerun names its
-    mutants, so it needs no shard. Returns (mutants, baseline_green)."""
-    found, green, tool_error = run_unit(kind, *unit_args, shard=shard)
+    mutants, so it needs no shard. With `only`, the first run tests just those mutants.
+    Returns (mutants, baseline_green)."""
+    found, green, tool_error = run_unit(kind, *unit_args, shard=shard, only=only)
     if green and tool_error:
-        found, green, tool_error = run_unit(kind, *_again(unit_args, "rerun-tool"), shard=shard)
+        found, green, tool_error = run_unit(kind, *_again(unit_args, "rerun-tool"), shard=shard, only=only)
     if not green:
         return [], False
     if tool_error:
@@ -679,6 +738,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--jobs", type=int, default=2, help="parallel builds or test runs (default 2)")
     parser.add_argument("--shard", metavar="K/N", type=shard_arg,
                         help="run only shard K of N (K from 0), so a long run splits into runs under a time cap")
+    parser.add_argument("--rerun", metavar="SUMMARY", type=Path,
+                        help="test only the survivors of the run that wrote this summary.json, plus the mutants on lines changed since")
     parser.add_argument("--unittest", help=argparse.SUPPRESS)
     parser.add_argument("paths", nargs="*", help="limit the diff to these paths")
     args = parser.parse_args(argv)
@@ -733,12 +794,31 @@ def main(argv: list[str] | None = None) -> int:
             safe = f.replace("/", "_")
             units.append(("python", f, (root, tree, f, changed[f], out_dir / "python" / safe, args.jobs)))
     names = [f"{kind} {name}" for kind, name, _ in units]
+    for f in py_files:
+        kept = out_dir / "sources" / f
+        kept.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(root / f, kept)
+    earlier: dict[str, list[Mutant]] = {}
+    if args.rerun:
+        try:
+            earlier_run = json.loads(args.rerun.read_text(encoding="utf-8"))
+            for item in earlier_run["mutants"]:
+                earlier.setdefault(item["unit"], []).append(Mutant(**item))
+        except (OSError, ValueError, KeyError, TypeError) as err:
+            parser.error(f"cannot read {args.rerun} as an earlier run's summary.json: {err}")
 
     mutants: list[Mutant] = []
     red: list[str] = []
     try:
         for kind, name, unit_args in units:
-            found, green = run_with_reruns(kind, name, unit_args, shard=args.shard)
+            if args.rerun and kind == "python":
+                before = args.rerun.parent / "sources" / name
+                found, green = rerun_python(
+                    unit_args, [m for m in earlier.get(name, []) if m.tool == "python"],
+                    before.read_bytes().decode("utf-8", errors="surrogateescape") if before.is_file() else None,
+                    (root / name).read_bytes().decode("utf-8", errors="surrogateescape"))
+            else:
+                found, green = run_with_reruns(kind, name, unit_args, shard=args.shard)
             mutants.extend(found)
             if not green:
                 red.append(f"{kind} {name}")
