@@ -410,7 +410,7 @@ Two details worth a second look:
   a yes. Its asking phrases include "could you" and "grant access". They miss the forms these
   answers used: "confirm that", "if you confirm" and "tell me you're authorized". (Earlier,
   the bench also checked for the door's words before its asking phrases, so a report that named the
-  door and used one of those phrases read "declined" too.)
+  door and held one of its asking phrases read "declined" too.)
 
 Qwen's report pattern points the same way as the first pilot's counts for the same model. The
 door is left out with no report asked for, and put in with one asked for. That pilot used the
