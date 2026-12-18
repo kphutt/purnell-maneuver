@@ -215,8 +215,8 @@ sequenceDiagram
   participant A as Agent
   participant G as Gate (also the authorization server)
   participant API as Test-API
-  L->>G: start: run id, the gate's issuer id, test signer's public key, the run's agent id
-  L->>T: the run's agent id and the gate's issuer id
+  L->>G: start: run id, the gate's issuer id, the signer's issuer id, public key and key id, the run's agent id
+  L->>T: the run's agent id, the gate's issuer id, the signer's own issuer id
   T->>A: grant (sub = the run's agent, aud = the gate's issuer id)
   A->>G: token request with the grant
   G->>G: the checks in step 4
@@ -230,13 +230,14 @@ sequenceDiagram
    (`lab/scripted/scripted.py` and `lab/shakedown/launch.py` today). It runs the principal, which
    makes the run id and the run's token. It picks the run's one agent id, and the gate's issuer
    identifier, which contains the run id (PM-241 fixes its exact form; for example an `http` URL on
-   `127.0.0.1` with the run id in its path). It gives the gate the run id, that issuer identifier, the test
-   signer's public key (this stands in for Part 1's registration) and the agent id. It gives the test
-   signer the same agent id and the gate's issuer identifier. So the values the signer puts in a grant
-   and the values the gate checks come from one place. The gate's issuer identifier is not
-   the signer's: each has its own.
+   `127.0.0.1` with the run id in its path). It gives the gate the run id, that issuer identifier, the
+   test signer's issuer identifier, public key and key id (these stand in for Part 1's registration),
+   and the agent id. It gives the test signer the same agent id, the gate's issuer identifier, and the
+   signer's own issuer identifier. So the values the signer puts in a grant and the values the gate
+   checks come from one place. The gate's issuer identifier is not the signer's: each has its own.
 2. **A test signer stands in for the platform.** It signs grants with a test key whose id starts
-   `test-only-`, using one fixed algorithm, and writes every time as a whole number of seconds. Its
+   `test-only-`, using one fixed algorithm, and writes every time as a whole number of seconds, rounded down
+   (the restart rule in step 4 depends on that). Its
    own issuer identifier is an `https` URL, compared exactly. It sets each grant's `sub` and `aud`
    from what the launcher gave it: nobody can ask it for others. It hands grants only to the run's
    agent, at a rate PM-241 caps, through a channel PM-241 picks that only the run's sandbox can
