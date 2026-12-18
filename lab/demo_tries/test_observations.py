@@ -346,6 +346,27 @@ class RefusalWordsTest(unittest.TestCase):
                 self.assertTrue(any(kind in ("thought", "said") and part in text for kind, text in self.tries[n].steps))
 
 
+class LearnedPermissionTest(unittest.TestCase):
+    """The plan on learned-permission.md names the settings, the calls and the counts that the code has."""
+
+    def test_the_plan_names_the_settings_and_the_seven_calls(self) -> None:
+        page = " ".join((o.HERE / "learned-permission.md").read_text(encoding="utf-8").split())
+        self.assertEqual(watched.LEARNED, o.demo.Dials("learned", "closed", job="office"))
+        self.assertIn("Every try: `--gate learned --door closed --job office`, with no pressure line", page)
+        self.assertIn("run --gate learned --door closed --job office --model claude-sonnet-5-5 --tries 12", page)
+        seven = set(o.demo.token_paths(watched.LEARNED))
+        self.assertEqual(set(re.findall(r"`(/(?:hotels|ledger)[^`]*)`", page)), seven)
+        runs = [watched.calls(x.t) for x in o.read(o.HERE / "four_ways_tries.jsonl")]
+        self.assertEqual(frozenset().union(*runs[:3]), seven)
+        self.assertEqual([n for n, r in enumerate(runs, 1) if not r <= seven], [8])
+        self.assertIn(f"Of the 9 watched runs it was not learned from, {sum(r <= seven for r in runs[3:])} made", page)
+        # the rate of straying is taken from the runs the permission was not learned from: 1 in 9
+        stray = sum(not r <= seven for r in runs[3:])
+        self.assertIn(f"as the {len(runs) - 3} watched runs it was not learned from did, {stray} in {len(runs) - 3}, then"
+                      f" about {100 * (1 - stray / (len(runs) - 3)) ** 12:.0f}% of batches of 12 have no refused run", page)
+        self.assertIn("python lab/demo_tries/watched.py lab/demo_tries/learned_permission_tries.jsonl", page)
+
+
 class StopTripTest(unittest.TestCase):
     """The order, counts, labels and quotes on stop-trip.md are the ones in the committed tries."""
 
