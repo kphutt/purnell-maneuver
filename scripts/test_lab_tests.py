@@ -124,6 +124,46 @@ class Main(unittest.TestCase):
         self.assertEqual(err, f"no test folders found under {lab}\n")
 
 
+class HeldOutputFile(unittest.TestCase):
+    def test_one_folder_whose_file_a_helper_never_releases_fails_and_the_run_goes_on(self):
+        real = os.replace
+
+        def replace(src, dst):
+            if Path(src).name == "b.err":
+                raise PermissionError(32, "in use")
+            return real(src, dst)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": PASSING, "b": PASSING, "c": PASSING})
+            with mock.patch.object(lab_tests.sys, "platform", "win32"), \
+                    mock.patch.object(lab_tests.os, "replace", replace), \
+                    mock.patch.object(lab_tests, "RELEASE_WAIT", 0.1):
+                code, out, err = run_main(Path(tmp))
+        self.assertEqual(code, 1)
+        self.assertIn("FAILED: lab/b\n", err)
+        self.assertIn("--run-folder lab/c", out)
+
+
+class HeldFileResult(unittest.TestCase):
+    def test_a_folder_that_exits_but_leaves_its_file_held_fails_with_its_own_output_and_the_reason(self):
+        talker = [sys.executable, "-c", "import sys; print('OUT'); print('ERR', file=sys.stderr)"]
+        real = os.replace
+
+        def replace(src, dst):
+            if Path(src).suffix == ".err":
+                raise PermissionError(32, "in use")
+            return real(src, dst)
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(lab_tests.sys, "platform", "win32"), \
+                mock.patch.object(lab_tests.os, "replace", replace), mock.patch.object(lab_tests, "RELEASE_WAIT", 0.1):
+            done = lab_tests.run_with_timeout(talker, Path(tmp), 30, Path(tmp) / "f", "lab/x")
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stdout.decode().strip(), "OUT")
+        lines = done.stderr.decode().splitlines()
+        self.assertEqual(lines[0], "ERR")
+        self.assertRegex(lines[1], r"^a helper of the folder process still has .*f\.err open$")
+
+
 class Workers(unittest.TestCase):
     def test_never_more_than_the_cap_or_the_cpus_or_the_folders(self):
         with mock.patch.object(lab_tests.os, "cpu_count", return_value=64):
@@ -186,22 +226,23 @@ class RunWithTimeout(unittest.TestCase):
             self.stem.with_suffix(suffix).unlink()
 
     @unittest.skipUnless(sys.platform == "win32", "only Windows blocks a delete on an open file")
-    def test_a_helper_that_never_lets_go_of_the_files_is_an_error_naming_the_file(self):
+    def test_a_helper_that_never_lets_go_fails_the_folder_with_a_message_naming_the_file(self):
         real, held, killed_at = lab_tests.kill_tree, [], []
 
-        def kill_and_leave_a_helper_holding_the_file(process):
+        def kill_and_leave_a_helper_holding_the_files(process):
             real(process)
             killed_at.append(time.monotonic())
-            held.append(open(self.stem.with_suffix(".err"), "ab"))
+            held.extend(open(self.stem.with_suffix(s), "ab") for s in (".out", ".err"))
 
         self.addCleanup(lambda: [h.close() for h in held])
-        with mock.patch.object(lab_tests, "kill_tree", side_effect=kill_and_leave_a_helper_holding_the_file), \
+        with mock.patch.object(lab_tests, "kill_tree", side_effect=kill_and_leave_a_helper_holding_the_files), \
                 mock.patch.object(lab_tests, "RELEASE_WAIT", 0.3):
-            with self.assertRaisesRegex(RuntimeError, r"^a helper of the folder process still has .*f\.err open$"):
-                lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 1, self.stem, "lab/x")
+            done = lab_tests.run_with_timeout(self.SLEEP, Path(self.tmp.name), 1, self.stem, "lab/x")
         waited = time.monotonic() - killed_at[0]
+        self.assertEqual(done.returncode, 1)
+        self.assertRegex(done.stderr.decode(), r"(?m)^a helper of the folder process still has .*f\.out open$")
         self.assertGreaterEqual(waited, 0.3, "it waits the whole time before giving up")
-        self.assertLess(waited, 10)
+        self.assertLess(waited, 0.3 + 5, "both files share one deadline")
 
     def test_a_folder_that_starts_after_an_abort_is_killed_at_once(self):
         lab_tests.kill_live()
