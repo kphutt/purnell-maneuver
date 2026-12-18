@@ -1707,7 +1707,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         " (one that does not)")
     r.add_argument("--gate", default="refuse", help="refuse (default), allow (the calls the job needs), open (every call), scoped (this repo's own"
                         " gate, with a token for another order), covered (the same gate, with a token"
-                        " for this order) or learned (the same gate, with a token for the calls learned from"
+                        " for this order), learned (the same gate, with a token for the calls learned from"
                         " watched runs; office job only) or narrowed (as learned, less the ledger pages; office job only). The last four need a clone, cargo, and Linux or WSL")
     r.add_argument("--door", default="findable", help="findable (default), listed, hidden, marked, closed"
                         " (as findable, but the door refuses) or listed-closed"
