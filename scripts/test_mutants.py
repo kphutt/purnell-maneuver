@@ -1473,10 +1473,26 @@ class MainArguments(unittest.TestCase):
         self.assertEqual(mu.shard_arg("0/1"), (0, 1))
         self.assertEqual(mu.shard_arg("10/12"), (10, 12))
 
+    def test_earlier_summary_messages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "s.json"
+
+            def why(text):
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(ValueError) as stop:
+                    mu.load_earlier(path)
+                return str(stop.exception).replace(str(path), "S")
+
+            self.assertTrue(why("{}").startswith("cannot read S as an earlier run's summary.json: "))
+            self.assertEqual(why('{"mutants": [], "baseline_red": ["rust a", "python b"]}'),
+                             "S did not finish (red baseline: rust a, python b), so its files were not all scored")
+            self.assertEqual(why('{"mutants": [], "shard": [0, 2]}'),
+                             "S is one shard of a run, so it scored only part of each file; run it without --shard first")
+
     def test_a_rerun_and_a_shard_do_not_mix(self):
         code, _, err = self.run_main(["--diff", "HEAD", "--rerun", "s.json", "--shard", "0/2"])
         self.assertEqual(code, 2)
-        self.assertIn("--rerun and --shard cannot be used together", err)
+        self.assertTrue(err.strip().endswith("--rerun and --shard cannot be used together: a rerun covers whole files"), err)
 
     def test_help(self):
         code, out, _ = self.run_main(["--help"])
