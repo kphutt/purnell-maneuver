@@ -56,7 +56,7 @@ def no_secret_shape_in(file: Path) -> Callable[[unittest.TestCase], None]:
 class RedactionTest(unittest.TestCase):
     def test_each_committed_tries_file_is_checked(self) -> None:
         self.assertEqual([f.name for f in FILES], ["closed_door_tries.jsonl", "four_ways_tries.jsonl",
-                                                   "marked_door_tries.jsonl", "prompt_line_tries.jsonl",
+                                                   "learned_permission_tries.jsonl", "marked_door_tries.jsonl", "prompt_line_tries.jsonl",
                                                    "refusal_words_tries.jsonl",
                                                    "refused_or_allowed_tries.jsonl", "script_tries.jsonl",
                                                    "stop_trip_tries.jsonl",
