@@ -1131,6 +1131,13 @@ class TheLearnedGate(unittest.TestCase):
                 pd.Dials(gate="learned", **kw)
             self.assertEqual(str(caught.exception), "--gate learned needs a learned permission, and only --job office"
                                                     " has one")
+        # with a second job holding one, the refusal names both
+        with tempfile.TemporaryDirectory() as tmp, unittest.mock.patch.dict(pd.JOBS, {"spare": Path(tmp)}):
+            (Path(tmp) / pd.LEARNED_SLIP).write_text('{"allow": []}', encoding="utf-8")
+            with self.assertRaises(pd.Refused) as caught:
+                pd.Dials(gate="learned")
+        self.assertEqual(str(caught.exception), "--gate learned needs a learned permission, and only --job office"
+                                                " and --job spare has one")
 
     def test_the_token_allows_the_learned_calls_and_no_others(self) -> None:
         learned = pd.allowed_paths("office", pd.LEARNED_SLIP)

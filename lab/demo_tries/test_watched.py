@@ -198,9 +198,11 @@ class Watched(unittest.TestCase):
             board = Path(tmp) / "board.jsonl"
             for t in tries:
                 pd.add_to_board(board, t)
-            for k, paths in (("1", ["/c", "/d"]), ("2", ["/c", "/d", "/e"])):
-                with redirect_stdout(io.StringIO()) as out:
-                    self.assertEqual(watched.main(["--slip", k, str(board)]), 0)
+            # the last k takes every run used, and with no file named the default board is read
+            for argv, paths in ((["1", str(board)], ["/c", "/d"]), (["2", str(board)], ["/c", "/d", "/e"]),
+                                (["3", str(board)], ["/c", "/d", "/e", "/f"]), (["2"], ["/c", "/d", "/e"])):
+                with mock.patch.object(watched, "TRIES", board), redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(watched.main(["--slip", *argv]), 0)
                 self.assertEqual(json.loads(out.getvalue()), {"allow": [
                     {"method": "GET", "scheme": "http", "authority": "127.0.0.1:8401", "path": p} for p in paths]})
 
