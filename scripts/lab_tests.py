@@ -323,7 +323,8 @@ def main(
     ABORTED.clear()
     failed = []
     timings: list[dict] = []
-    with tempfile.TemporaryDirectory() as tmp:
+    # A file a helper still holds cannot be deleted on Windows; leave it, so the summary still prints.
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
 
         def run(folder: Path) -> tuple[Path, str, subprocess.CompletedProcess, Path]:
             rel = folder.relative_to(root).as_posix()

@@ -143,6 +143,21 @@ class HeldOutputFile(unittest.TestCase):
         self.assertIn("FAILED: lab/b\n", err)
         self.assertIn("--run-folder lab/c", out)
 
+    def test_a_file_that_cannot_be_deleted_at_the_end_does_not_hide_the_summary(self):
+        real = os.unlink
+
+        def unlink(path, *args, **kwargs):
+            if Path(path).name == "b.err":
+                raise PermissionError(32, "in use")
+            return real(path, *args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            make_lab(Path(tmp), {"a": PASSING, "b": PASSING})
+            with mock.patch.object(lab_tests.os, "unlink", unlink):
+                code, out, err = run_main(Path(tmp))
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn("all 2 lab test folders passed", out)
+
 
 class HeldFileResult(unittest.TestCase):
     def test_a_folder_that_exits_but_leaves_its_file_held_fails_with_its_own_output_and_the_reason(self):
