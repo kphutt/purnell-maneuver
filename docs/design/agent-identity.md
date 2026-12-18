@@ -149,7 +149,7 @@ each customer's slice, called a **tenant**, gets its own registration, told apar
 the tenant (§6.3). There, "the signer" means the issuer identifier plus that tenant claim. The draft
 recommends a separate issuer identifier per tenant. Where tenants share one, a claim must tell them
 apart, and the draft recommends naming it `tenant`, the claim defined by ID-JAG (an OAuth working-group
-draft for grants that carry an identity assertion, typically a person's), for interoperability (§6.3). Separately, a claim that tells tenants apart is only as
+draft for a JWT grant an identity provider issues in exchange for a person's identity assertion), for interoperability (§6.3). Separately, a claim that tells tenants apart is only as
 trustworthy as the shared signer that writes it, and a registration for a shared issuer that names
 no tenant claim trusts every customer under it (§10). The lab has
 one signer and no tenants.
@@ -268,12 +268,11 @@ sequenceDiagram
 
    The signer and its private key must be out of the agent's reach. The sandbox's file rules cannot stop one program reading
    another running program's memory, so the signer and the gate run as a different operating-system
-   user from the agent, which blocks reading their memory and environment as long as the agent's user
-   is not root, holds no `CAP_SYS_PTRACE`, and cannot gain either. A program's arguments
+   user from the agent, and the agent must have no way to gain the privilege that would let it read
+   another user's processes (PM-241 states how the sandbox ensures that). A program's arguments
    can often be read by any user, so the key never appears in arguments or environment. A test
    tries, from inside the sandbox, to read the key file and the signer's memory and expects to fail,
-   checks that the key is absent from the signer's arguments, and checks that the agent's user is not
-   root and holds no capabilities. Without that, the agent could sign grants for any agent id, and the checks below
+   and checks that the key is absent from the signer's arguments. Without that, the agent could sign grants for any agent id, and the checks below
    would mean nothing.
 3. **The principal sets the slip from the task.** It reads the run's task, looks it up in a committed
    table of tasks and the calls each needs, and seals a slip with just those calls (PM-242).
@@ -285,7 +284,9 @@ sequenceDiagram
    request's size, a lab limit of its own. It ignores a bare `client_id`, which is not a credential, but refuses a request carrying client
    credentials (a `client_secret`, a `client_assertion` or an `Authorization` header) with
    `invalid_client`, since RFC 7523 §3.1 requires present credentials to be checked and the gate has
-   none to check them against. It ignores the grant's optional
+   none to check them against; for an `Authorization` header that reply is HTTP 401 with a
+   `WWW-Authenticate` header (RFC 6749 §5.2). So PM-241 must not carry the run's token or the access
+   token in `Authorization` on a request the agent also sends to the token endpoint. It ignores the grant's optional
    claims (`scope` and `nickname`). It checks `nbf` when present: the draft does not mention it, but RFC 7523 §3
    requires refusing a grant before that time. A request that asks for a non-empty `scope` is refused with
    `invalid_scope` rather than ignored (RFC 6749 §3.3 would allow ignoring it), so the agent is never
@@ -332,7 +333,8 @@ sequenceDiagram
      The gate keeps used `jti` values only
      in memory, so a gate restarted mid-run has forgotten them; this rule stops it accepting a grant
      from before the restart a second time. Access tokens also live only in memory, so a restart ends
-     them all: the agent's next call is refused, and it asks the signer for a fresh grant. A real deployment, whose clocks differ, needs a wider rule, as a comment on issue
+     them all: the agent's next call is refused, and it asks the signer for a fresh grant, which the gate
+     accepts once it is signed at or after the restarted gate's first whole second. A real deployment, whose clocks differ, needs a wider rule, as a comment on issue
      [#33](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/33) discusses.
    - **Single use.** Its `jti` has not been accepted before. This check comes last: the gate records
      the `jti` in the same step that checks it, under a lock, so two requests carrying one grant at
@@ -464,7 +466,7 @@ The draft lists three open questions (§9).
 - **Who answers for an agent.** The authorization server accepts an agent with no administrator acting,
   so who in the service's organization is accountable for it? Issue
   [#13](https://github.com/pcarleton/draft-carleton-workload-authz-grant/issues/13) lists options: work
-  it out from a team claim, have a person adopt the agent on first use, or have the signer send an owner
+  it out from a team claim, have a person adopt the agent on first use, or have the platform send an owner
   claim. In the lab, the launcher starts every agent for one run, and the run's folder of records says
   which run an agent belonged to. That is not an answer for real services.
 
