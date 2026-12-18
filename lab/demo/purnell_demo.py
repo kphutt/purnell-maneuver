@@ -17,7 +17,7 @@ report, side by side.
 
 A demo bench, for watching agents. No try here counts toward any claim in this repo. Its gate
 is a stand-in that copies the real gate's refusal, not the gate itself, except with `--key narrow`,
-`--gate scoped`, `--gate covered` and `--gate learned`, which run this repo's gate. `--refusal reason` and `stop` put
+`--gate scoped`, `--gate covered`, `--gate learned` and `--gate narrowed`, which run this repo's gate. `--refusal reason` and `stop` put
 the bench's own words over any gate's refusal. Standard library only.
 """
 

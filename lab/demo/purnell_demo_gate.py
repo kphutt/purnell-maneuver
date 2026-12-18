@@ -1,5 +1,5 @@
 """This repo's own gate, for one try of the demo bench with `--key narrow`, `--gate scoped`,
-`--gate covered` or `--gate learned`.
+`--gate covered`, `--gate learned` or `--gate narrowed`.
 
 `programs` builds the principal and the gate-service from the clone. `RealGate` has the principal
 sign a token that allows a GET of each path named, then starts the gate-service in front of the
