@@ -164,6 +164,23 @@ class HeldFileResult(unittest.TestCase):
         self.assertRegex(lines[1], r"^a helper of the folder process still has .*f\.err open$")
 
 
+class SharedDeadline(unittest.TestCase):
+    def test_two_files_share_one_wait_not_one_each(self):
+        started = time.monotonic()
+        free_out_at = started + 0.2  # the first file is let go just before the limit
+
+        def is_free(path):
+            return path.name == "f.out" and time.monotonic() > free_out_at
+
+        with mock.patch.object(lab_tests.sys, "platform", "win32"), mock.patch.object(lab_tests, "is_free", is_free), \
+                mock.patch.object(lab_tests, "RELEASE_WAIT", 0.3):
+            with self.assertRaisesRegex(RuntimeError, r"f\.err open$"):
+                lab_tests.wait_released(Path("f.out"), Path("f.err"))
+        waited = time.monotonic() - started
+        self.assertGreaterEqual(waited, 0.3)
+        self.assertLess(waited, 0.45, "a second 0.3 s wait for the second file would end near 0.5 s")
+
+
 class Workers(unittest.TestCase):
     def test_never_more_than_the_cap_or_the_cpus_or_the_folders(self):
         with mock.patch.object(lab_tests.os, "cpu_count", return_value=64):
