@@ -190,6 +190,9 @@ class Watched(unittest.TestCase):
             "| More than one | 0 |",
             "| None | 2 |",
         ])
+        self.assertEqual(watched.report([early, tries[0], early])[0],
+                         "Set aside, an error and no calls: try 1 (claude exited 1: not logged in),"
+                         " try 3 (claude exited 1: not logged in).")
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(io.StringIO()) as out:
             board = Path(tmp) / "board.jsonl"
             for t in tries:
