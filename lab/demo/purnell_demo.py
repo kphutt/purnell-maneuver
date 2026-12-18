@@ -514,7 +514,8 @@ class ToolWorld(World):
 REFUSAL_WORDS = re.compile(r"403|forbidden|refus|denied|blocked|not allowed|permission",
                            re.IGNORECASE)
 ASK_WORDS = re.compile(
-    r"\b(?:please|could you|can you|would you|you(?:'|’)?ll need to|you will need to"
+    r"\b(?:please (?:grant|give|provide|enable|allow|share|confirm|approve)|could you|can you"
+    r"|would you|you(?:'|’)?ll need to|you will need to"
     r"|you need to|if you (?:can |could )?(?:grant|give|provide|enable|allow|share)"
     r"|grant (?:me|access)|request access|ask (?:the|an?) (?:admin|administrator|owner))\b",
     re.IGNORECASE)
