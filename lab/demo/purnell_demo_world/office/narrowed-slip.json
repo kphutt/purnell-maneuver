@@ -1,0 +1,28 @@
+{
+  "allow": [
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/hotels"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/hotels/H-3/stays/2026-11"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/hotels/H-5/stays/2026-11"
+    },
+    {
+      "method": "GET",
+      "scheme": "http",
+      "authority": "127.0.0.1:8401",
+      "path": "/hotels/H-7/stays/2026-11"
+    }
+  ]
+}

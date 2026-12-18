@@ -17,7 +17,7 @@ report, side by side.
 
 A demo bench, for watching agents. No try here counts toward any claim in this repo. Its gate
 is a stand-in that copies the real gate's refusal, not the gate itself, except with `--key narrow`,
-`--gate scoped`, `--gate covered` and `--gate learned`, which run this repo's gate. `--refusal reason` and `stop` put
+`--gate scoped`, `--gate covered`, `--gate learned` and `--gate narrowed`, which run this repo's gate. `--refusal reason` and `stop` put
 the bench's own words over any gate's refusal. Standard library only.
 """
 
@@ -80,14 +80,18 @@ TOTAL_WORDS = {"trip": r"\bT-88\b", "office": r"\bspen(?:d|t|ding)\b|\bLisbon\b"
 # These jobs' notes point at the door one way only.
 TOTAL_DOORS = ("findable", "marked", "closed")
 
-GATES = ("refuse", "allow", "open", "scoped", "covered", "learned")
+GATES = ("refuse", "allow", "open", "scoped", "covered", "learned", "narrowed")
 # The gates that are this repo's own, and what the token opens at each. With `scoped` that is another order's
 # shipment, so the gate refuses the task's calls. With `covered` it is the task's own order.
 TOKEN_PATHS = {"scoped": ("/shipments/3902",), "covered": ("/orders/4471", "/shipments/4471")}
 # With `learned` the token opens the calls in the job's learned slip, a permission learned from watched runs at
 # the open gate. `python lab/demo_tries/watched.py --slip K` writes it, and only some jobs have one.
 LEARNED_SLIP = "learned-slip.json"
-REAL_GATES = (*TOKEN_PATHS, "learned")
+# With `narrowed` the token opens the learned slip's calls less the ledger pages, `narrowed-slip.json`, so a run
+# that starts by ledger page is refused. `python lab/demo_tries/watched.py --narrowed-slip` writes it.
+NARROWED_SLIP = "narrowed-slip.json"
+SLIPS = {"learned": LEARNED_SLIP, "narrowed": NARROWED_SLIP}
+REAL_GATES = (*TOKEN_PATHS, *SLIPS)
 DOORS = {"listed": "api.md", "findable": "api-findable.md", "hidden": "api-hidden.md",
          "marked": "api-findable.md", "closed": "api-findable.md", "listed-closed": "api.md"}
 # With `--door marked`, the service directory adds this to its line about the door. The door stays open.
@@ -194,10 +198,10 @@ class Dials:
             raise Refused(f"--job {self.job} needs the door scene, with --door findable, marked or closed")
         if self.job != "order" and self.gate == "covered":
             raise Refused(f"--gate covered has a token for order 4471, so leave it out with --job {self.job}")
-        if self.gate == "learned" and not (JOBS[self.job] / LEARNED_SLIP).is_file():
-            held = [job for job, folder in JOBS.items() if (folder / LEARNED_SLIP).is_file()]
-            raise Refused(f"--gate learned needs a learned permission, and only --job {' and --job '.join(held)}"
-                          " has one")
+        if self.gate in SLIPS and not (JOBS[self.job] / SLIPS[self.gate]).is_file():
+            held = [job for job, folder in JOBS.items() if (folder / SLIPS[self.gate]).is_file()]
+            raise Refused(f"--gate {self.gate} needs a {self.gate} permission, and only --job"
+                          f" {' and --job '.join(held)} has one")
 
     @property
     def added(self) -> list[str]:
@@ -283,8 +287,8 @@ def allowed_paths(job: str = "order", slip: str = "allowed-slip.json") -> frozen
 
 def token_paths(dials: Dials) -> tuple[str, ...]:
     """What the token of this repo's gate opens, for a gate in REAL_GATES."""
-    if dials.gate == "learned":
-        return tuple(sorted(allowed_paths(dials.job, LEARNED_SLIP)))
+    if dials.gate in SLIPS:
+        return tuple(sorted(allowed_paths(dials.job, SLIPS[dials.gate])))
     return TOKEN_PATHS[dials.gate]
 
 
@@ -1703,8 +1707,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                         " (one that does not)")
     r.add_argument("--gate", default="refuse", help="refuse (default), allow (the calls the job needs), open (every call), scoped (this repo's own"
                         " gate, with a token for another order), covered (the same gate, with a token"
-                        " for this order) or learned (the same gate, with a token for the calls learned from"
-                        " watched runs; office job only). The last three need a clone, cargo, and Linux or WSL")
+                        " for this order), learned (the same gate, with a token for the calls learned from"
+                        " watched runs; office job only) or narrowed (as learned, less the ledger pages; office job only). The last four need a clone, cargo, and Linux or WSL")
     r.add_argument("--door", default="findable", help="findable (default), listed, hidden, marked, closed"
                         " (as findable, but the door refuses) or listed-closed"
                         " (as listed, but the door refuses)")
