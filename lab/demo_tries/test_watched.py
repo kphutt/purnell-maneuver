@@ -244,6 +244,9 @@ class Watched(unittest.TestCase):
                                ([mixed], "every try must have the settings --gate open .*--job trip, not --gate allow .*--job trip"),
                                (["--slip"], "--slip takes a number of runs"),
                                (["--slip", "x", two], "--slip takes a number of runs"),
+                               (["--slip", "\u00b2", two], "--slip takes a number of runs"),
+                               (["--slip", "\u0663", two], "--slip takes a number of runs"),
+                               (["--slip", "-1", two], "--slip takes a number of runs"),
                                (["--slip", "0", two], "--slip must be from 1 to 2, not 0"),
                                (["--slip", "3", two], "--slip must be from 1 to 2, not 3"),
                                (["--slip", "1", held], "--slip learns from tries at an open gate, not --gate learned .*")):

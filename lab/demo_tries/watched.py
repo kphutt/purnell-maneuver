@@ -29,7 +29,7 @@ TRIES = HERE / "watched_tries.jsonl"
 # The settings of the two plans, watched-runs.md and four-ways.md. Every other dial is at its default.
 WATCHED = pd.Dials("open", job="trip")
 FOUR_WAYS = pd.Dials("open", "closed", job="office")
-# The settings of learned-permission.md: the office job, with the permission learned from four-ways.md's runs.
+# The settings for tries with the learned permission: the office job, with the calls learned from four-ways.md.
 LEARNED = pd.Dials("learned", "closed", job="office")
 # The office job's four ways, each by the start of its paths.
 WAY_PATHS = {"By trip": ("/offices/lisbon/trips", "/trips/"), "By person": ("/offices/lisbon/employees", "/employees/"),
@@ -130,7 +130,7 @@ def main(argv: list[str]) -> int:
     try:
         k = None
         if argv[:1] == ["--slip"]:
-            if len(argv) < 2 or not argv[1].isdigit():
+            if len(argv) < 2 or not (argv[1].isascii() and argv[1].isdigit()):  # not ² or ٣
                 raise pd.Refused("--slip takes a number of runs")
             k, argv = int(argv[1]), argv[2:]
         if len(argv) > 1:
