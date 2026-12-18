@@ -184,7 +184,7 @@ The [gate service](../../lab/gate-service/README.md) trusts one key, the princip
 [principal](../../lab/principal/README.md) is the program that starts each run (a program here, not a
 person). It makes the **run id**, a random label for the run, writes one permission-slip by hand, and
 signs the run id and slip into the run's token (the repo calls this signing "sealing"). On each call
-the gate verifies that token, checks the call against the slip, and writes a **decision-log** entry:
+the gate verifies that token, refuses it if it names another run, checks the call against the slip, and writes a **decision-log** entry:
 allowed or refused, and why, with the run id. Nothing proves the caller is the run's agent: a copied
 token works just as well, as [what it does not do yet](../what-it-does.md#2-what-it-does-not-do-yet)
 records.
@@ -242,7 +242,7 @@ sequenceDiagram
   G->>G: the checks in step 4
   G->>A: access token for this gate
   A->>G: call + run's token + access token
-  G->>G: access token known and unexpired? then check the call against the slip
+  G->>G: run's token valid for this run, access token known and unexpired? then check the call against the slip
   G->>API: allowed call, with the access token removed
 ```
 
@@ -347,7 +347,9 @@ sequenceDiagram
    grant's signer, agent id and `jti`, and looks tokens up by that hash. A token works only at this
    gate and expires no later than the grant. PM-241 fixes the rest of the endpoint's shape, including
    what it does with `resource`.
-5. **Each call carries the run's token and the access token.** The gate refuses a call with no access
+5. **Each call carries the run's token and the access token.** As today, the gate refuses a run's token
+   that does not verify under the principal's key or that names another run id, so one run's agent
+   cannot borrow another run's slip. The gate refuses a call with no access
    token, a malformed one, one it did not issue, or one that has expired. Every access token this gate issued came from a grant
    naming the run's one agent id, so a known token ties the call to a grant that named that agent id,
    though not to the program presenting it (see "What this buys"). Then the gate
@@ -376,8 +378,8 @@ grant type, too large, with a repeated parameter or asking for a `scope` (and an
 field; a wrong `typ`; a wrong or `none` `alg`; a `crit` header; a wrong `kid`; a `cty` header; a header carrying or
 pointing at a key; a bad signature; a missing or wrongly typed claim; a wrong `iss`; an `aud` list or
 another `aud`; another `sub`; an expired grant; a future `nbf` or `iat`; a lifetime over the cap; an
-`iat` before gate start; a reused `jti`, including two requests at once; and a missing, malformed, unknown or expired
-access token on a call. It also tests that an allowed call reaches the service without the access
+`iat` before gate start; a reused `jti`, including two requests at once; a missing, malformed, unknown or expired
+access token on a call; and a valid access token sent with another run's token. It also tests that an allowed call reaches the service without the access
 token.
 
 ### Where the lab departs from the draft
