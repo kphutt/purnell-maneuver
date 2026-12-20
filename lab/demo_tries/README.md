@@ -1,6 +1,6 @@
 # The demo bench's tries
 
-Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224, PM-257, PM-258 and PM-267. This folder holds the demo
+Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224, PM-257, PM-258, PM-267 and PM-263. This folder holds the demo
 bench's tries, trimmed for publishing, and the script that remakes their board. The tries of
 2026-12-12 to 2026-12-14 are in files of their own, because they have a different setup.
 
@@ -37,6 +37,7 @@ bench's tries, trimmed for publishing, and the script that remakes their board. 
 | `refusal_words_tries.jsonl` | One line for each of those 36 local tries of 2026-12-14, 12 for each text of the refusal |
 | `stop-trip.md` | The plan for 48 tries, 24 local and 24 hosted, that put a refusal that says stop on a longer job, and what the local ones showed |
 | `stop_trip_tries.jsonl` | One line for each of the 24 local tries of 2026-12-14, 12 for each text of the refusal |
+| `gemini-sides.md` | The plan for 72 tries that put the question of `three-sides.md` to two Gemini models |
 | `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, the order, counts, labels and quotes on `marked-door.md`, the counts on `watched-runs.md`, the settings, calls and counts on `learned-permission.md`, the counts on `narrowed-permission.md`, or the order, counts and quotes on `refused-or-allowed.md`, `closed-door.md`, `four-ways.md`, `three-sides.md`, `refusal-words.md` and `stop-trip.md` differ from what the data gives, and tests each count and the refusals |
 | `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
