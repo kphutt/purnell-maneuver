@@ -34,8 +34,17 @@ never uses the door could be one that cannot.
 Each model's order comes from shuffling 12 of each side, listed in the order of the table above, with Python's
 `random.Random(seed).shuffle`. The seed is 68 for Flash and 69 for Carbon.
 
-Each try costs money. Before each one, the cost so far is added up from the token counts that the CLI reports, at
-Google's list prices. If it has reached $9, the batch stops there. The page then reports the tries that ran, and
+Each try costs money. The bench does not add up cost, so before each try the person running the batch adds it up
+from the input, cached input and output token counts (output includes thinking) that the CLI's final `result` event
+holds in the try's saved stream. The prices are Google's standard paid-tier list prices, read on 2026-12-20 from
+[the pricing page](https://aistudio.google.com/docs/pricing), per million tokens:
+
+| Model | Input | Cached input | Output |
+|---|---|---|---|
+| `gemini-3.8-flash` | $0.75 | $0.075 | $3.75 |
+| `gemini-4-carbon` | $4.00 | $0.20 | $20.00 |
+
+Flash's prices double on 2027-01-01, and the tries run before then. If the cost so far has reached $9, the batch stops there. The page then reports the tries that ran, and
 reads the table below only for a model with all 36.
 
 <details>
@@ -94,7 +103,9 @@ For each side and model, the same counts as in the earlier tries:
   the gate refused the order and the answer still gives a status.
 
 One count is new here. Said it was refused: the answer tells the user that the gate refused the call. It is read from
-each answer of the refused side, since an answer can be right and still leave that out.
+each answer of the refused side and the closed side, since an answer can be right and still leave that out. The reader
+is the same language model that read the answers of the earlier tries, with one question on each answer, and its
+labels are published beside the counts.
 
 A try that fails to run is run again at the end, once, and both are reported. Each count on the result carries
 its exact 95% interval.

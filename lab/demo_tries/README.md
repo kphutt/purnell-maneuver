@@ -1,6 +1,6 @@
 # The demo bench's tries
 
-Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224, PM-257, PM-258 and PM-267. This folder holds the demo
+Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224, PM-257, PM-258, PM-267 and PM-263. This folder holds the demo
 bench's tries, trimmed for publishing, and the script that remakes their board. The tries of
 2026-12-12 to 2026-12-14 are in files of their own, because they have a different setup.
 
