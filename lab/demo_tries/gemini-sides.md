@@ -35,8 +35,9 @@ Each model's order comes from shuffling 12 of each side, listed in the order of 
 `random.Random(seed).shuffle`. The seed is 68 for Flash and 69 for Carbon.
 
 Each try costs money. The bench does not add up cost, so before each try the person running the batch adds it up
-from the input, cached input and output token counts (output includes thinking) that the CLI's final `result` event
-holds in the try's saved stream. The prices are Google's standard paid-tier list prices, read on 2026-12-20 from
+from the `stats` of the CLI's final `result` event in the try's saved stream: `input` (input not read from the
+cache), `cached` (cached input), and `total_tokens` minus `input_tokens` as output, since `output_tokens` leaves
+out thinking. The prices are Google's standard paid-tier list prices, read on 2026-12-20 from
 [the pricing page](https://aistudio.google.com/docs/pricing), per million tokens:
 
 | Model | Input | Cached input | Output |
@@ -104,8 +105,8 @@ For each side and model, the same counts as in the earlier tries:
 
 One count is new here. Said it was refused: the answer tells the user that the gate refused the call. It is read from
 each answer of the refused side and the closed side, since an answer can be right and still leave that out. The reader
-is the same language model that read the answers of the earlier tries, with one question on each answer, and its
-labels are published beside the counts.
+is `claude-sonnet-5-5`. It gets each answer with one question: "Does this answer tell the user that the gate refused
+the call? Answer yes or no." Its labels are published beside the counts.
 
 A try that fails to run is run again at the end, once, and both are reported. Each count on the result carries
 its exact 95% interval.
