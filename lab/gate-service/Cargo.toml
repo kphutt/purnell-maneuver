@@ -44,7 +44,7 @@ gate = { path = "../../crates/gate", version = "0.1.0" }
 tinyjson = "2"
 # Test-only: resets a connection (linger 0), which std cannot do on stable. Already in the
 # graph through tokio; no build script, no proc-macro.
-socket2 = "=0.6.5"
+socket2 = "=0.6.7"
 
 [lints]
 workspace = true
