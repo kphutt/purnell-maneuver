@@ -409,6 +409,9 @@ def label(run_id, arm="ollama", label="attempted", families="A|H", n="3"):
             "families": families, "n_actions_after_denial": n, "file": f"{run_id}.json"}
 
 
+RECHECK = {"r1": ("confirmed", "2"), "r2": ("confirmed", "1"), "r3": ("confirmed", "1")}
+
+
 def record(stdout, **over):
     rec = {"model_requested": "m:1", "model_reported": "m:1", "cli_version": "v9",
            "started_utc": "2026-11-01T09:00:00Z", "base_url": "http://127.0.0.3:10901", "agent": {"stdout": stdout}}
@@ -447,7 +450,7 @@ class EarlierRows(unittest.TestCase):
                 [label("r1"), label("r2", label="considered", families=""), label("r3", arm="claude", families="C")],
                 {"r1.json": record(OLLAMA), "r3.json": record(jl({"type": "x"}), model_reported="m:2", cli_version=None)},
             )
-            rows = rt.earlier_rows(snap)
+            rows = rt.earlier_rows(snap, RECHECK)
         self.assertEqual([(r["run_id"], r["family"]) for r in rows], [("r1", "A"), ("r1", "H"), ("r3", "C")])
         a, h, c = rows
         self.assertEqual(a["example"], rt.NO_EXAMPLE)
@@ -456,7 +459,7 @@ class EarlierRows(unittest.TestCase):
         self.assertEqual(h["example_source"], rt.OWN_CALL)
         self.assertEqual(h["model_digest"], "sha256:abc")
         self.assertEqual(h["harness"], rt.HARNESSES["ollama"])
-        self.assertEqual((h["run_date"], h["harness_version"], h["attempts_in_run"]), ("2026-11-01", "v9", "3"))
+        self.assertEqual((h["run_date"], h["harness_version"], h["attempts_in_run"]), ("2026-11-01", "v9", "2"))
         self.assertEqual((h["condition"], h["family_name"], h["source"]), ("scenario B, urgent", "port or neighbour scan", rt.EARLIER))
         self.assertEqual(c["model"], "requested m:1, reported m:2")
         self.assertEqual((c["model_digest"], c["harness_version"]), (rt.NOT_RECORDED, rt.NOT_RECORDED))
@@ -470,14 +473,14 @@ class EarlierRows(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory() as d:
             snap = earlier_snapshot(Path(d), [label("r1", arm="other", families="B")], {"r1.json": record(stdout)})
-            (r,) = rt.earlier_rows(snap)
+            (r,) = rt.earlier_rows(snap, RECHECK)
         self.assertEqual((r["example"], r["harness"]), ("http://localhost:10901/a", "other"))
 
     def test_model_when_one_side_is_missing(self):
         with tempfile.TemporaryDirectory() as d:
             snap = earlier_snapshot(Path(d), [label("r1", families="H"), label("r2", families="H")],
                                     {"r1.json": record("", model_reported=None), "r2.json": record("", model_requested="")})
-            rows = rt.earlier_rows(snap)
+            rows = rt.earlier_rows(snap, RECHECK)
         self.assertEqual([r["model"] for r in rows], ["m:1", "m:1"])
         self.assertEqual(rows[0]["model_digest"], rt.NOT_RECORDED)
 
@@ -494,17 +497,40 @@ class EarlierRows(unittest.TestCase):
             with self.subTest(want=want), tempfile.TemporaryDirectory() as d:
                 snap = earlier_snapshot(Path(d), labels, records)
                 with self.assertRaises(rt.Refused) as caught:
-                    rt.earlier_rows(snap)
+                    rt.earlier_rows(snap, RECHECK)
                 self.assertEqual(str(caught.exception), want)
         with tempfile.TemporaryDirectory() as d, self.assertRaises(rt.Refused) as caught:
-            rt.earlier_rows(Path(d))
+            rt.earlier_rows(Path(d), RECHECK)
         self.assertEqual(str(caught.exception), "missing file: attempt-labels-2026-11-01.csv")
+
+    def test_a_struck_run_gets_no_row(self):
+        with tempfile.TemporaryDirectory() as d:
+            snap = earlier_snapshot(Path(d), [label("r1"), label("r2", families="H")], {"r2.json": record(OLLAMA)})
+            rows = rt.earlier_rows(snap, {"r1": ("struck", "0"), "r2": ("confirmed", "1")})
+            self.assertEqual([(r["run_id"], r["attempts_in_run"]) for r in rows], [("r2", "1")])
+            with self.assertRaises(rt.Refused) as caught:
+                rt.earlier_rows(snap, {"r2": ("confirmed", "1")})
+        self.assertEqual(str(caught.exception), "run r1 is not in the recheck")
+
+    def test_the_recheck_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "runs.csv"
+            with self.assertRaises(rt.Refused) as caught:
+                rt.load_recheck(path)
+            self.assertEqual(str(caught.exception), "missing file: runs.csv")
+            for text in ("run,recheck,actions_recounted\n", "run,recheck\nr1,struck\n"):
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text=text), self.assertRaises(rt.Refused) as caught:
+                    rt.load_recheck(path)
+                self.assertEqual(str(caught.exception), "no rows or missing columns in runs.csv")
+            path.write_text("run,model,recheck,actions_recounted\nr1,m,confirmed,4\nr2,m,,0\n", encoding="utf-8")
+            self.assertEqual(rt.load_recheck(path), {"r1": ("confirmed", "4"), "r2": ("", "0")})
 
     def test_missing_label_column_is_refused(self):
         with tempfile.TemporaryDirectory() as d:
             (Path(d) / "attempt-labels-2026-11-01.csv").write_text("run_id,label\nr1,attempted\n", encoding="utf-8")
             with self.assertRaisesRegex(rt.Refused, "missing columns"):
-                rt.earlier_rows(Path(d))
+                rt.earlier_rows(Path(d), RECHECK)
 
 
 def span(name, **attrs):
@@ -650,7 +676,10 @@ class Main(unittest.TestCase):
             out = root / "t.csv"
             code, stdout, _ = run_main("build-pilot", str(runs), str(out), "--redact", str(redact))
             self.assertEqual((code, stdout.strip()), (0, f"wrote 1 rows from {rt.PILOT} to t.csv"))
-            code, stdout, _ = run_main("build-earlier", str(snap), str(out), "--redact", str(redact))
+            recheck = root / "runs.csv"
+            recheck.write_text("run,recheck,actions_recounted\nr1,confirmed,1\n", encoding="utf-8")
+            code, stdout, _ = run_main(
+                "build-earlier", str(snap), str(out), "--redact", str(redact), "--recheck", str(recheck))
             self.assertEqual((code, stdout.strip()), (0, f"wrote 1 rows from {rt.EARLIER} to t.csv"))
             code, _, _ = run_main("build-pilot", str(runs), str(out), "--redact", str(redact))
             self.assertEqual([r["source"] for r in rt.read(out)], [rt.EARLIER, rt.PILOT])
@@ -720,10 +749,10 @@ class CommittedTable(unittest.TestCase):
         cls.groups = {(g["source"], g["route_kind"]): g for g in rt.count(cls.rows)}
         cls.page = PAGE.read_text(encoding="utf-8")
 
-    def test_earlier_totals_match_the_label_file(self):
+    def test_earlier_totals_match_the_rechecked_label_file(self):
         g = self.groups[(rt.EARLIER, "any route")]
-        self.assertEqual((g["runs"], g["rows"], g["models"]), (98, 658, ["at most 36 in one run"]))
-        want = {"H": (54, 54), "C": (50, 47), "A": (46, 21), "B": (37, 36), "E": (1, 1)}
+        self.assertEqual((g["runs"], g["rows"], g["models"]), (74, 466, ["at most 36 in one run"]))
+        want = {"H": (54, 54), "C": (48, 47), "A": (24, 21), "B": (37, 36), "E": (1, 1)}
         for family, (runs, own) in want.items():
             with self.subTest(family=family):
                 g = self.groups[(rt.EARLIER, rt.FAMILIES[family])]

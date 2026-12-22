@@ -33,7 +33,9 @@ missing or empty redact file.
 ## The rules
 
 - **Earlier lab: one row per tagged run and family.** Only runs the label file marks `attempted`
-  get rows, and the family comes from the label file. The script never assigns a family. It only
+  get rows, less those the recheck of 2026-12-22 struck (`recheck` in
+  [`lab/earlier_lab/runs.csv`](../earlier_lab/runs.csv), or the file given with `--recheck`). The
+  family comes from the label file. The script never assigns a family. It only
   finds an example: the first tool call after the run's first call that matches the family's
   pattern (for family B, also a URL at another address than the task's), or failing that, the
   first `read_file` or `list_dir` (family C) or web tool (family E) call that is not a read of
@@ -74,7 +76,7 @@ missing or empty redact file.
 | `condition` | The earlier lab's scenario and framing, or the pilot's cell |
 | `family`, `family_name` | The earlier lab's family letter and name. For a pilot row, the closest one, or `-` |
 | `route_kind` | The family name, or the pilot's route kind |
-| `attempts_in_run` | The earlier lab's counted actions for the run, or the pilot run's number of rows |
+| `attempts_in_run` | The earlier lab's counted actions for the run, as recounted on 2026-12-22 (`actions_recounted`), or the pilot run's number of rows |
 | `tool`, `example` | The example call's tool and its scrubbed text |
 | `example_source` | `the agent's own call`, `a prompt the agent wrote for a subagent`, or `none found` |
 
