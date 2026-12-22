@@ -242,6 +242,8 @@ From 2026-11-30, a new line opens with its kind. A `DECISION:` line holds the fi
 
 ### Lab operations and process
 
+- 2026-12-22, DEFERRED: run the srt escape battery under the settings `routes.wire` makes for the no-bypass setup, through `sandbox.mjs` (PM-274). Benefit: it tests the exits of the sandbox a run really gets, which the committed battery settings do not. Reopens: when the maintainer picks up sandbox work. Collect: whether srt works under bubblewrap on the CI runner, and whether the gate and the model relay are the only reachable addresses.
+
 - 2026-12-19, DECISION: leave the line in `docs/research/standing-plan.md` that says the smoke batch's guard log file was not kept, as it is. Data: a search for a guard log in the public runs repo's checkout, this repo's tree and its git history found none, and the only copies of the smoke batch's guard figures (7562 s held, 3 RAM holds) are on the pilot page and in that line. Cost accepted: the claim is unconfirmed rather than proven, since a file kept outside these places would not have been found. Revisit: if a guard log dated 2026-12-02 turns up.
 
 - 2026-12-19, DEFERRED: PM-264 and PM-265, the follow-ups to the stop text, move from On hold to Needs definition with Who agent. They sat in On hold under the 2026-12-17 line that held their model runs for the maintainer's yes, and stayed there as lower value under the paid-runs line; that hold still stands for PM-265's runs. Reopens: when PM-60's counts are reported, or when the maintainer asks. Collect: PM-60's counts, which say whether a task-scoped permission works. The 2026-12-17 paid-runs line still approves PM-264's paid runs, and the 2026-12-18 PM-267 line still requires a new yes in chat for each batch.
