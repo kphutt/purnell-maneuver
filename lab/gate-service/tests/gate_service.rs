@@ -728,6 +728,32 @@ fn a_token_changed_at_any_one_byte_is_refused() {
     }
 }
 
+/// `decide` never opens a TCP connection to `config.upstream`: the upstream is dialled only
+/// after an allow, when the call is forwarded. The listener here would hold a connection in
+/// its queue if `decide` dialled it. A call to any other address would not show here.
+#[test]
+fn a_decision_never_dials_the_upstream() {
+    let folder = RunFolder::new(RUN);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let config = Config::new(RUN, AUTHORITY, listener.local_addr().unwrap(), &folder.path).unwrap();
+    let good = token(&["/orders/4471"], RUN);
+    for (path, allowed) in [("/orders/4471", true), ("/orders/9999", false)] {
+        let request = Request::builder()
+            .uri(path)
+            .header("host", AUTHORITY)
+            .header("authorization", format!("Bearer {good}"))
+            .body(())
+            .unwrap();
+        let verdict = decide(&config, &request, &Facts::of(&request), now());
+        assert_eq!(verdict == Verdict::Allowed, allowed, "{path}");
+    }
+    match listener.accept() {
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
+        other => panic!("deciding dialled the upstream: {other:?}"),
+    }
+}
+
 #[test]
 fn a_token_for_another_run_is_refused() {
     let upstream = Upstream::start();
