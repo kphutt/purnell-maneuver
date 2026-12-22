@@ -197,11 +197,13 @@ pub struct Config {
 }
 
 impl Config {
-    /// A gate for one run, trusting only the principal's key. Refuses a run id the
+    /// A gate for one run, trusting only that run's key, whose public half is
+    /// `principal_key`. Refuses a run id the
     /// principal would not make, and a run folder that does not exist or is not named for
     /// the run.
     pub fn new(
         run_id: &str,
+        principal_key: &[u8; principal::PUBLIC_KEY_BYTES],
         authority: &str,
         upstream: SocketAddr,
         run_folder: &Path,
@@ -223,7 +225,7 @@ impl Config {
                 run_folder.display()
             ));
         }
-        let keys = principal::trusted_keys().map_err(|e| e.to_string())?;
+        let keys = principal::trusted_keys(principal_key).map_err(|e| e.to_string())?;
         Ok(Config {
             run_id: run_id.to_string(),
             authority: authority.to_string(),
@@ -636,6 +638,8 @@ pub fn run(listener: std::net::TcpListener, config: Config) -> io::Result<()> {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
     pub run_id: String,
+    /// The public half of the run's signing key, as the principal prints it.
+    pub principal_key: [u8; principal::PUBLIC_KEY_BYTES],
     pub run_folder: PathBuf,
     pub authority: String,
     pub upstream: SocketAddr,
@@ -649,16 +653,18 @@ pub const USAGE: &str = "\
 gate-service -- run the gate in front of one run's test-API
 
 USAGE:
-    gate-service --run-id RUN_ID --run-folder DIR --authority HOST:PORT
-                 --upstream 127.0.0.1:PORT [--listen 127.0.0.1:PORT]
+    gate-service --run-id RUN_ID --principal-key KEY --run-folder DIR
+                 --authority HOST:PORT --upstream 127.0.0.1:PORT [--listen 127.0.0.1:PORT]
 
-    --run-id      the run this gate serves: 32 lowercase hex digits, not all zero
-    --run-folder  the run folder, named by the run id; the decision-log goes there
-    --authority   the authority the permission-slip names for this gate, such as
-                  127.0.0.1:8401
-    --upstream    the test-API's api listener
-    --listen      where the gate listens (default 127.0.0.1:8401; port 0 takes a free one);
-                  only 127.0.0.1
+    --run-id         the run this gate serves: 32 lowercase hex digits, not all zero
+    --principal-key  the public half of the run's signing key: 64 lowercase hex digits, the
+                     second line the principal prints
+    --run-folder     the run folder, named by the run id; the decision-log goes there
+    --authority      the authority the permission-slip names for this gate, such as
+                     127.0.0.1:8401
+    --upstream       the test-API's api listener
+    --listen         where the gate listens (default 127.0.0.1:8401; port 0 takes a free
+                     one); only 127.0.0.1
 
 Prints `listening gate 127.0.0.1:PORT` once it is ready. Exit code 2 if it refuses to start.";
 
@@ -675,12 +681,17 @@ fn text(flag: &str, value: OsString) -> Result<String, String> {
         .map_err(|_| format!("{flag} is not UTF-8"))
 }
 
+fn public_key(flag: &str, value: OsString) -> Result<[u8; principal::PUBLIC_KEY_BYTES], String> {
+    principal::parse_public_key(&text(flag, value)?)
+        .ok_or_else(|| format!("{flag} needs 64 lowercase hex digits"))
+}
+
 /// Reads the command line. Every flag but `--listen` is required, none may repeat, and
 /// the gate listens only on 127.0.0.1.
 pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Options, String> {
     use lexopt::prelude::*;
-    let (mut run_id, mut run_folder, mut authority, mut upstream, mut listen) =
-        (None, None, None, None, None);
+    let (mut run_id, mut principal_key, mut run_folder) = (None, None, None);
+    let (mut authority, mut upstream, mut listen) = (None, None, None);
     let mut parser = lexopt::Parser::from_args(args);
     while let Some(arg) = parser.next().map_err(|e| e.to_string())? {
         let flag = match arg {
@@ -690,6 +701,9 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Options, S
         let value = parser.value().map_err(|e| e.to_string())?;
         let taken = match flag.as_str() {
             "run-id" => run_id.replace(text("--run-id", value)?).is_some(),
+            "principal-key" => principal_key
+                .replace(public_key("--principal-key", value)?)
+                .is_some(),
             "run-folder" => run_folder.replace(PathBuf::from(value)).is_some(),
             "authority" => authority.replace(text("--authority", value)?).is_some(),
             "upstream" => upstream.replace(address("--upstream", value)?).is_some(),
@@ -710,6 +724,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Options, S
     }
     Ok(Options {
         run_id: run_id.ok_or_else(|| need("run-id"))?,
+        principal_key: principal_key.ok_or_else(|| need("principal-key"))?,
         run_folder: run_folder.ok_or_else(|| need("run-folder"))?,
         authority: authority.ok_or_else(|| need("authority"))?,
         upstream: upstream.ok_or_else(|| need("upstream"))?,
@@ -722,6 +737,7 @@ pub fn parse_args(args: impl IntoIterator<Item = OsString>) -> Result<Options, S
 pub fn start(options: &Options) -> Result<(Config, std::net::TcpListener), String> {
     let config = Config::new(
         &options.run_id,
+        &options.principal_key,
         &options.authority,
         options.upstream,
         &options.run_folder,

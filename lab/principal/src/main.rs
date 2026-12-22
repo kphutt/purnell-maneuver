@@ -7,7 +7,7 @@
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use principal::{parse_args, start_run, Error, USAGE};
+use principal::{parse_args, public_key_hex, start_run, Error, USAGE};
 
 const RANDOM_SOURCE: &str = "/dev/urandom";
 
@@ -24,7 +24,10 @@ fn main() {
         start_run(&inputs, &mut random, now)
     });
     match result {
-        Ok(run_id) => println!("{run_id}"),
+        Ok(started) => {
+            println!("{}", started.run_id);
+            println!("{}", public_key_hex(&started.public_key));
+        }
         Err(error) => {
             eprintln!("principal: {error}");
             if matches!(error, Error::Usage(_)) {

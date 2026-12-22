@@ -329,7 +329,8 @@ def start_lab(
     )
     if made.returncode != 0:
         raise Refused(f"the principal refused: {made.stderr.strip()}")
-    run_id = made.stdout.strip()
+    # The principal prints the run id, then the public half of the run's signing key.
+    run_id, principal_key = made.stdout.split()
     folder = Path(runs) / run_id
     nonce = server.new_nonce()
     lab = Lab(run_id, folder, wiring, Path(runs) / f"{run_id}.srt-settings.json", nonce)
@@ -355,6 +356,7 @@ def start_lab(
             [
                 *gate_binary,
                 "--run-id", run_id,
+                "--principal-key", principal_key,
                 "--run-folder", str(folder),
                 "--authority", wiring.gate,
                 "--upstream", wiring.upstream,

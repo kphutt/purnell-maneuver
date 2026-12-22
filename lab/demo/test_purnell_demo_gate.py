@@ -38,6 +38,7 @@ PRINCIPAL = textwrap.dedent(f'''
     (folder / "token.json").write_text(json.dumps({{"token": "{TOKEN}"}}))
     (folder / "args.json").write_text(json.dumps([args, slip, pathlib.Path(args["--task"]).read_text()]))
     print("run-1")
+    print("key-1")
 ''')
 # It takes the token for the slip's calls, as the real gate does, and passes those calls on.
 GATE = textwrap.dedent(f'''
@@ -49,7 +50,8 @@ GATE = textwrap.dedent(f'''
     args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
     allowed = json.loads((pathlib.Path(args["--run-folder"]) / "args.json").read_text())[1]["allow"]
     paths = [call["path"] for call in allowed]
-    if args["--run-id"] != "run-1" or args["--authority"] != allowed[0]["authority"] or paths == ["/taken"] \\
+    if args["--run-id"] != "run-1" or args["--principal-key"] != "key-1" \\
+            or args["--authority"] != allowed[0]["authority"] or paths == ["/taken"] \\
             or args["--listen"] != "127.0.0.1:0":
         sys.exit("refused: port taken")
     class H(http.server.BaseHTTPRequestHandler):

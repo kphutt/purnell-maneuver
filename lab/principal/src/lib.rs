@@ -1,6 +1,9 @@
-//! The lab's principal: it starts one run. It makes the run id, seals one hand-written
-//! permission-slip into a signed token for that run, and writes the task, the slip and
-//! the token into a new run folder.
+//! The lab's principal: it starts one run. It makes the run id and a signing key, seals one
+//! hand-written permission-slip into a signed token for that run, and writes the task, the
+//! slip and the token into a new run folder.
+//!
+//! Each run's signing key is new, and its secret half never leaves this process: it is not
+//! written, printed or passed on. Only the public half is handed out, for the run's gate.
 //!
 //! The run id follows `docs/design/run-id.md`: 16 bytes from the OS's random source, not
 //! all zero, written as 32 lowercase hex digits, and checked before sealing. The folder
@@ -18,12 +21,15 @@ use std::path::{Path, PathBuf};
 use gate::{observe, RequestFacts, TrustedKeys};
 use seal::{learn, seal_signed, KeyId, RunId, SigningKey};
 
-/// The test key's id. It starts with `test-only-`, so every token it signs says so.
+/// The id every run's key goes by. It starts with `test-only-`, so every token says it came
+/// from a lab.
 pub const KEY_ID: &str = "test-only-principal";
 
-/// The test key's seed: 32 bytes written here for anyone to read. A token signed with it
-/// proves only that this lab's principal, or someone who read this file, made it.
-const KEY_SEED: &[u8; 32] = b"test-only principal seed: public";
+/// How many random bytes make a run's signing key.
+pub const KEY_SEED_BYTES: usize = 32;
+
+/// How many bytes the key's public half has.
+pub const PUBLIC_KEY_BYTES: usize = 32;
 
 /// The most bytes the principal reads from the task file or the slip file.
 pub const MAX_INPUT_BYTES: u64 = 65_536;
@@ -62,17 +68,43 @@ pub struct Call {
     pub path: String,
 }
 
-/// The principal's signing key, built from the committed test seed.
-pub fn signing_key() -> Result<SigningKey<'static>, Error> {
-    let id = KeyId::new(KEY_ID.as_bytes()).map_err(|d| refused(format!("key id: {d:?}")))?;
-    SigningKey::from_seed(id, KEY_SEED).map_err(|e| refused(format!("key: {e:?}")))
+fn key_id() -> Result<KeyId<'static>, Error> {
+    KeyId::new(KEY_ID.as_bytes()).map_err(|d| refused(format!("key id: {d:?}")))
 }
 
-/// The gate's side: a key list holding only the principal key's public half.
-pub fn trusted_keys() -> Result<TrustedKeys, Error> {
-    let key = signing_key()?;
-    TrustedKeys::new(&[(key.id(), &key.public_key()[..])])
+/// One run's signing key, built from that run's random seed.
+pub fn signing_key(seed: &[u8; KEY_SEED_BYTES]) -> Result<SigningKey<'static>, Error> {
+    SigningKey::from_seed(key_id()?, seed).map_err(|e| refused(format!("key: {e:?}")))
+}
+
+/// The gate's side: a key list holding only the public half of one run's key.
+pub fn trusted_keys(public_key: &[u8; PUBLIC_KEY_BYTES]) -> Result<TrustedKeys, Error> {
+    TrustedKeys::new(&[(key_id()?, &public_key[..])])
         .map_err(|e| refused(format!("key list: {e:?}")))
+}
+
+/// Bytes as lowercase hex digits.
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The public half as the principal prints it and the gate takes it: 64 lowercase hex digits.
+pub fn public_key_hex(public_key: &[u8; PUBLIC_KEY_BYTES]) -> String {
+    hex(public_key)
+}
+
+/// Reads what [`public_key_hex`] writes, and nothing else.
+pub fn parse_public_key(text: &str) -> Option<[u8; PUBLIC_KEY_BYTES]> {
+    let digits = text.as_bytes();
+    let lowercase_hex = |b: &u8| b.is_ascii_digit() || (b'a'..=b'f').contains(b);
+    if !digits.iter().all(lowercase_hex) {
+        return None;
+    }
+    let bytes: Option<Vec<u8>> = digits
+        .chunks(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok())
+        .collect();
+    bytes?.try_into().ok()
 }
 
 /// True for 32 lowercase hex digits that are not all zero (`docs/design/run-id.md`).
@@ -86,7 +118,7 @@ pub fn is_run_id(value: &str) -> bool {
 
 /// Writes 16 random bytes as a run id, and checks the result before anything is sealed.
 pub fn run_id_from_bytes(bytes: &[u8; RUN_ID_BYTES]) -> Result<String, Error> {
-    let id: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let id = hex(bytes);
     if is_run_id(&id) {
         Ok(id)
     } else {
@@ -319,12 +351,19 @@ impl SlipReader<'_> {
     }
 }
 
-/// Seals the slip's calls into a signed token for `run_id`, valid until `expires`.
+/// Seals the slip's calls into a token for `run_id`, signed with `key` and valid until
+/// `expires`.
 ///
 /// Every call must pass the canonicalizer, and its path must hold no query, or nothing is
 /// sealed. `expires` must be later
 /// than `now`, and `run_id` must be a run id as [`is_run_id`] reads it.
-pub fn seal_slip(calls: &[Call], run_id: &str, expires: u64, now: u64) -> Result<String, Error> {
+pub fn seal_slip(
+    key: &SigningKey<'_>,
+    calls: &[Call],
+    run_id: &str,
+    expires: u64,
+    now: u64,
+) -> Result<String, Error> {
     if !is_run_id(run_id) {
         return Err(refused(format!("{run_id:?} is not a run id")));
     }
@@ -364,8 +403,7 @@ pub fn seal_slip(calls: &[Call], run_id: &str, expires: u64, now: u64) -> Result
         targets.push(target);
     }
     let run = RunId::new(run_id.as_bytes()).map_err(|d| refused(format!("run id: {d:?}")))?;
-    seal_signed(&signing_key()?, expires, run, &learn(&targets))
-        .map_err(|e| refused(format!("sealing: {e:?}")))
+    seal_signed(key, expires, run, &learn(&targets)).map_err(|e| refused(format!("sealing: {e:?}")))
 }
 
 /// A JSON string, with `"`, `\` and every control character escaped.
@@ -433,19 +471,31 @@ pub struct Inputs {
     pub expires: u64,
 }
 
-/// Starts one run: makes the run id from `random`, seals the slip, and writes
-/// `task.json`, `permission-slip.json` and `token.json` into a new folder named by the
-/// run id under `inputs.runs`. Returns the run id.
+/// What the rest of the lab needs to know about a started run. The signing key is not here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Started {
+    pub run_id: String,
+    /// The public half of the run's key, which its gate checks tokens with.
+    pub public_key: [u8; PUBLIC_KEY_BYTES],
+}
+
+/// Starts one run: makes the run id and then the run's signing key from `random`, seals the
+/// slip, and writes `task.json`, `permission-slip.json` and `token.json` into a new folder
+/// named by the run id under `inputs.runs`. The key is dropped when this returns, so nothing
+/// can sign for the run afterwards.
 ///
 /// Every check runs before the folder is made, so a refused input, a bad id or an expiry
 /// that is not later than `now` leaves no folder. The folder must not exist yet.
-pub fn start_run(inputs: &Inputs, random: &mut dyn Read, now: u64) -> Result<String, Error> {
+pub fn start_run(inputs: &Inputs, random: &mut dyn Read, now: u64) -> Result<Started, Error> {
     let mut bytes = [0u8; RUN_ID_BYTES];
+    let mut seed = [0u8; KEY_SEED_BYTES];
     random
         .read_exact(&mut bytes)
+        .and_then(|()| random.read_exact(&mut seed))
         .map_err(|e| refused(format!("the random source: {e}")))?;
     let run_id = run_id_from_bytes(&bytes)?;
-    let token = seal_slip(&inputs.calls, &run_id, inputs.expires, now)?;
+    let key = signing_key(&seed)?;
+    let token = seal_slip(&key, &inputs.calls, &run_id, inputs.expires, now)?;
     let folder = inputs.runs.join(&run_id);
     fs::create_dir(&folder).map_err(|e| refused(format!("{}: {e}", folder.display())))?;
     for (name, contents) in [
@@ -456,7 +506,10 @@ pub fn start_run(inputs: &Inputs, random: &mut dyn Read, now: u64) -> Result<Str
         let path = folder.join(name);
         fs::write(&path, contents).map_err(|e| refused(format!("{}: {e}", path.display())))?;
     }
-    Ok(run_id)
+    Ok(Started {
+        run_id,
+        public_key: key.public_key(),
+    })
 }
 
 pub const USAGE: &str = "\
@@ -472,7 +525,8 @@ USAGE:
                        it must be later than now
     --out DIR          an existing folder; the run folder is made inside it
 
-Prints the run id on one line. Exit code 0 on success, 1 if refused, 2 on a usage error.";
+Prints two lines: the run id, then the public half of the run's signing key as 64 hex
+digits, for the gate's --principal-key. The secret half is never written or printed. Exit code 0 on success, 1 if refused, 2 on a usage error.";
 
 /// Reads the command line into [`Inputs`], reading the task and slip files.
 pub fn parse_args(args: &[String]) -> Result<Inputs, Error> {
@@ -534,6 +588,6 @@ mod tests {
     #[test]
     fn the_key_id_starts_test_only() {
         assert!(KEY_ID.starts_with("test-only-"));
-        assert_eq!(signing_key().unwrap().id().as_str(), KEY_ID);
+        assert_eq!(signing_key(&[7; 32]).unwrap().id().as_str(), KEY_ID);
     }
 }

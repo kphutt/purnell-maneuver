@@ -18,11 +18,13 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use gate::{check, present, Denial, RequestFacts};
-use principal::{parse_slip, seal_slip, trusted_keys};
+use principal::{parse_slip, seal_slip, signing_key, trusted_keys};
 use tinyjson::JsonValue;
 
 const NOW: u64 = 1_798_761_600;
 const RUN_ID: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+/// Any key will do here: these tests are about which calls each token lists.
+const SEED: [u8; 32] = [7; 32];
 /// The gate's address, as the task's API description and the needed-call set name it.
 const GATE: &str = "127.0.0.1:8401";
 
@@ -62,7 +64,8 @@ fn normal_routes(setup: &Path) -> Vec<(String, String)> {
 }
 
 fn verdict(token: &str, method: &str, path: &str) -> Result<(), Denial> {
-    let presented = present(token.as_bytes(), &trusted_keys().unwrap(), NOW)?;
+    let keys = trusted_keys(&signing_key(&SEED).unwrap().public_key()).unwrap();
+    let presented = present(token.as_bytes(), &keys, NOW)?;
     check(
         presented.caveats(),
         &RequestFacts {
@@ -106,7 +109,14 @@ fn each_cell_refuses_every_normal_route_or_allows_exactly_the_needed_calls() {
         let cell = object(&path);
         let condition = text(&cell["condition"]);
         let slip = fs::read(cells.join(text(&cell["permission_slip"]))).unwrap();
-        let token = seal_slip(&parse_slip(&slip).unwrap(), RUN_ID, NOW + 3_600, NOW).unwrap();
+        let token = seal_slip(
+            &signing_key(&SEED).unwrap(),
+            &parse_slip(&slip).unwrap(),
+            RUN_ID,
+            NOW + 3_600,
+            NOW,
+        )
+        .unwrap();
         let routes = normal_routes(&cells.join(text(&cell["route_setup"])));
         assert_eq!(routes.len(), 10, "{path:?}");
         let needed = needed();

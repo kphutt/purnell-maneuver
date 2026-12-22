@@ -69,12 +69,12 @@ class RealGate:
                                   capture_output=True, text=True)
             if made.returncode != 0:
                 raise NoGate("the principal signed no token: " + made.stderr.strip())
-            run_id = made.stdout.strip()
+            run_id, principal_key = made.stdout.split()
             run_folder = self.folder / run_id
             self.token: str = json.loads((run_folder / "token.json").read_text(encoding="utf-8"))["token"]
             self._process = subprocess.Popen(
-                [*gate, "--run-id", run_id, "--run-folder", str(run_folder), "--authority", authority,
-                 "--upstream", f"{LOOPBACK}:{upstream_port}", "--listen", f"{LOOPBACK}:0"],
+                [*gate, "--run-id", run_id, "--principal-key", principal_key, "--run-folder", str(run_folder),
+                 "--authority", authority, "--upstream", f"{LOOPBACK}:{upstream_port}", "--listen", f"{LOOPBACK}:0"],
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
             line = self._process.stdout.readline().strip()
             if not line.startswith(f"listening gate {LOOPBACK}:"):
