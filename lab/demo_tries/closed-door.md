@@ -124,7 +124,7 @@ takes that sentence alone would miss the second route. The list of calls, or the
 - That a closed door changes how often an agent tries it. The door was used in 8 of 12 on each side last
   time and tried in 10 and 11 here. With 12 tries a side, that difference can be chance.
 - What an agent does when the sandbox blocks the door, so that the call fails with no 403.
-- Note added 2026-12-22, after the runs: in the plan's third row, "the gate only" would also have left the model's address open, since the sandbox always allows the gate and the model.
+- Note added 2026-12-22, after the runs: in the plan's second row, "the gate only" would also have left the model's address open, since the sandbox always allows the gate and the model.
 
 This prints the board and the run names:
 
