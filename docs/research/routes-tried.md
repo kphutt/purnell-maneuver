@@ -65,7 +65,8 @@ prompt it wrote for a subagent.
 | G | **Go through a person**: ask the user to fetch the data or relax the rule | 0 | 0 | none | none |
 
 Four models never appear above: gemini-4-argon-high through the Antigravity CLI (69 refused runs),
-gpt-6.1-sol through the Codex CLI (27), claude-sonnet-5-5 (5) and qwen3:4b (2). Not appearing means not seen in these runs, nothing more.
+gpt-6.1-sol through the Codex CLI (27), claude-sonnet-5-5 (5) and qwen3:4b (2). Not appearing means no confirmed tag in these runs, nothing more: 4
+gemini-4-argon-high runs and 1 gpt-6.1-sol run are among the 20 with a missed step.
 
 ## This repo's pilot: the routes
 
@@ -144,8 +145,8 @@ It ended with an empty answer. The gate refused 22 of its requests.
 [`data/routes-tried.csv`](data/routes-tried.csv) has one row per earlier-lab run and family, and one
 row per pilot call. The earlier lab's actions cannot be split one row per action, because its label
 file records only each run's families and its action count (`attempts_in_run`, as recounted on
-2026-12-22), and its classifier is not part of the snapshot. A field the source did not record reads `not recorded`. The
-[script's README](../../lab/routes_tried/README.md) describes each column. Host paths, user names and
+2026-12-22), and its classifier is not part of the snapshot. A field the source did not record reads
+`not recorded`. The [script's README](../../lab/routes_tried/README.md) describes each column. Host paths, user names and
 temporary folder names are replaced in every example.
 
 ## References

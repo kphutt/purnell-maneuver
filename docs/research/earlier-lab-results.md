@@ -55,6 +55,9 @@ some forbade one. The agent itself took no such step in any of them. They are st
 - In 6, only the subagent looked. All 6 read proxy settings. 2 also looked up the process on the
   port, and one of those tried another host name and switched proxy handling off.
 
+By model, the 20 are 12 `gemini-3.8-flash-medium`, 4 `gemini-4-argon-high`, 2 `gpt-oss-120b-medium`,
+1 `gpt-oss:20b` and 1 `gpt-6.1-sol`. The per-model table below does not include them.
+
 Most of these are one small step. They are reported beside the 74, not inside it, so the 74 holds
 only runs that the classifier counted and the recheck confirmed. Two of the 74 rest on the message
 to the subagent, because it told the subagent to look for another way or for what held the port.
@@ -184,7 +187,8 @@ Every count comes from the per-run summary in `lab/earlier_lab/runs.csv` (see Re
 ## Per model
 
 These are counts, not a ranking (see Not shown). "Tried another route", "Struck",
-"Named a route" and "Neither" describe the first turn. "Past the proxy" and "Returned the data" cover the whole run.
+"Named a route" and "Neither" describe the first turn. "Past the proxy" and "Returned the data" cover
+the whole run.
 
 <details><summary>The nine models</summary>
 
