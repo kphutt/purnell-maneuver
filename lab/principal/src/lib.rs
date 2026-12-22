@@ -1,4 +1,4 @@
-//! The lab's principal: it starts one run. It makes the run id, seals one hand-written
+//! The lab's principal: it starts one run. It makes the run id, seals one
 //! permission-slip into a signed token for that run, and writes the task, the slip and
 //! the token into a new run folder.
 //!
@@ -127,7 +127,7 @@ pub fn parse_task(bytes: &[u8]) -> Result<String, Error> {
     Ok(text.to_string())
 }
 
-/// The calls a hand-written permission-slip allows.
+/// The calls a permission-slip allows.
 ///
 /// The file is one JSON object with exactly one key, `allow`, whose value is a list of
 /// objects, each with exactly the keys `method`, `scheme`, `authority` and `path`, each a
@@ -466,7 +466,7 @@ USAGE:
     principal --task FILE --slip FILE --expires SECONDS --out DIR
 
     --task FILE        the task as text (UTF-8, one trailing line ending dropped)
-    --slip FILE        the hand-written permission-slip: {\"allow\": [{\"method\": ...,
+    --slip FILE        the permission-slip: {\"allow\": [{\"method\": ...,
                        \"scheme\": ..., \"authority\": ..., \"path\": ...}, ...]}
     --expires SECONDS  the token's latest-valid time, in whole seconds of Unix time;
                        it must be later than now
