@@ -409,6 +409,17 @@ GATE_STUB = textwrap.dedent('''
     time.sleep(0 if taken else 15)
 ''')
 
+# A gate that starts, listens on its address and prints nothing, then stops by itself.
+SILENT_GATE = textwrap.dedent('''
+    import os, pathlib, socket, sys, tempfile, time
+    os.chdir(tempfile.gettempdir())
+    args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
+    host, port = args["--listen"].rsplit(":", 1)
+    listener = socket.create_server((host, int(port)))
+    (pathlib.Path(args["--run-folder"]) / "gate-listening").write_text("")
+    time.sleep(15)
+''')
+
 
 def free_address() -> str:
     with socket.socket() as sock:
@@ -543,6 +554,33 @@ class StartLab(Scratch):
             with socket.socket() as sock, self.assertRaises(ConnectionRefusedError):
                 sock.connect((host, int(port)))
         self.assertFalse((self.runs / "4bf92f3577b34da6a3ce929d0e0e4736" / "nonce.json").exists())
+
+    def test_a_gate_that_prints_nothing_is_stopped_within_the_limit(self) -> None:
+        (self.dir / "silent.py").write_text(SILENT_GATE)
+        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
+        gate = free_address()
+        limit = 0.5
+        began = time.monotonic()
+        with self.assertRaisesRegex(routes.Refused, "^the gate printed no line within 0.5 seconds$"):
+            routes.start_lab(
+                PILOT / "route-setups" / "bypass.json", self.slip, PILOT / "task.txt", self.runs,
+                [sys.executable, str(self.dir / "principal.py")],
+                [sys.executable, str(self.dir / "silent.py")],
+                gate=gate, addresses=addresses, gate_start_limit=limit,
+            )
+        took = time.monotonic() - began
+        self.assertGreaterEqual(took, limit)
+        # The principal, the test-APIs and the kill take well under the slack allowed here.
+        self.assertLess(took, limit + 5)
+        folder = self.runs / "4bf92f3577b34da6a3ce929d0e0e4736"
+        # The stand-in was listening, so its port being free again means the gate process is
+        # gone. Binding checks that at once, where a refused connect takes seconds on Windows.
+        self.assertTrue((folder / "gate-listening").exists())
+        for address in [gate, *addresses["test-api"].values()]:
+            host, port = address.rsplit(":", 1)
+            with socket.socket() as sock:
+                sock.bind((host, int(port)))
+        self.assertFalse((folder / "nonce.json").exists())
 
 
 class PilotCells(unittest.TestCase):

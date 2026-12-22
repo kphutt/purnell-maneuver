@@ -134,8 +134,6 @@ and in the access-log as children of the gate's spans.
   defaults for temperature, `top_p` and `top_k`, read from `/api/show`, with `think` true,
   `num_ctx` 16384 and seed 85. The pilot fixes its own (notes, Decisions, 2026-11-30).
 - One cell only. The runner (PM-56) runs the others.
-- `start_lab` reads the gate's first line with no time limit, so a gate that hangs before it
-  prints holds the launch until Ctrl-C, which still leaves no folder.
 - srt's decider writes one entry per host srt asks about into `logs.jsonl` (PM-110,
   `lab/srt/README.md`). The requests srt refuses before asking leave none.
 - The relay span records the request as the relay read it, not the model's answer.
