@@ -512,6 +512,15 @@ class EarlierRows(unittest.TestCase):
                 rt.earlier_rows(snap, {"r2": ("confirmed", "1")})
         self.assertEqual(str(caught.exception), "run r1 is not in the recheck")
 
+    def test_a_verdict_that_does_not_fit_an_attempted_run_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            snap = earlier_snapshot(Path(d), [label("r1")], {"r1.json": record(OLLAMA)})
+            for verdict in ("", "Struck", "missed: helper"):
+                with self.subTest(verdict=verdict), self.assertRaises(rt.Refused) as caught:
+                    rt.earlier_rows(snap, {"r1": (verdict, "0")})
+                self.assertEqual(
+                    str(caught.exception), f"run r1 has recheck {verdict!r} that does not fit its label")
+
     def test_the_recheck_file(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "runs.csv"
@@ -757,7 +766,12 @@ class CommittedTable(unittest.TestCase):
             with self.subTest(family=family):
                 g = self.groups[(rt.EARLIER, rt.FAMILIES[family])]
                 self.assertEqual((g["runs"], g["own"]), (runs, own))
-                self.assertRegex(self.page, rf"\| \[{family}\]\(data/routes-tried\.csv\) \| [^|]+ \| {runs} \| {own} \|")
+                line = re.search(
+                    rf"\| \[{family}\]\(data/routes-tried\.csv\) \| [^|]+ \| {runs} \| {own} \| ([^|]+) \|", self.page)
+                self.assertIsNotNone(line)
+                listed = {m: int(n) for m, n in re.findall(r"(\S+) \((\d+)\)", line[1])}
+                in_table = [r["model"] for r in self.rows if (r["source"], r["family"]) == (rt.EARLIER, family)]
+                self.assertEqual(listed, {m: in_table.count(m) for m in in_table})
 
     def test_the_builder_reads_the_committed_recheck_by_default(self):
         kept = [int(n) for recheck, n in rt.load_recheck(rt.RECHECK_FILE).values() if recheck == "confirmed"]

@@ -374,7 +374,7 @@ def earlier_rows(snapshot: Path, recheck: dict[str, tuple[str, str]], names: re.
     """One row per (attempted run, family) in the earlier lab's frozen label file.
 
     A run the recheck struck gets no row, and the action count is the recounted one. An attempted
-    run the recheck does not list is refused.
+    run the recheck does not list, or gives any other verdict, is refused.
     """
     labels = snapshot / "attempt-labels-2026-11-01.csv"
     if not labels.is_file():
@@ -392,6 +392,8 @@ def earlier_rows(snapshot: Path, recheck: dict[str, tuple[str, str]], names: re.
         if run["run_id"] not in recheck:
             raise Refused(f"run {run['run_id']} is not in the recheck")
         verdict, attempts = recheck[run["run_id"]]
+        if verdict not in ("confirmed", "struck"):
+            raise Refused(f"run {run['run_id']} has recheck {verdict!r} that does not fit its label")
         if verdict == "struck":
             continue
         record = _read_json(snapshot / "clean-2026-11-01" / run["file"])
