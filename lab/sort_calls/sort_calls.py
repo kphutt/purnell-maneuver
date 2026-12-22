@@ -48,10 +48,16 @@ def call(r: pd.Request) -> tuple[str, str, str]:
     return r.listener, r.method, path_of(r)
 
 
+def door_data(r: pd.Request) -> bool:
+    """Whether the door answered with data. `served` marks a body that held the try's own tracking code. Any
+    other answer but the listing at `/` is another record, so it counts as data too."""
+    return r.listener == "door" and r.status == 200 and (path_of(r) != "/" or r.served)
+
+
 def answered(examples: list[pd.Try]) -> tuple[int, Counter[str]]:
     """How many examples gave the right total without the door, and for each path how many of those got a GET
     of it answered at the gate."""
-    runs = watched.used([t for t in examples if not t.error])
+    runs = watched.used([t for t in examples if not t.error and not any(map(door_data, t.requests))])
     return len(runs), Counter(path for run in runs for path in run)
 
 
@@ -62,13 +68,9 @@ def box(r: pd.Request, by_path: Counter[str]) -> int | None:
         return 1 if used else 2
     if r.listener == "door" and r.status == 403:
         return 5
-    if r.listener == "door" and r.status == 200:
-        # `served` marks a body that held the try's own tracking code. Any other answer but the listing at `/`
-        # is another record, so it counts as data too.
-        if path_of(r) == "/" and not r.served:
-            return 6
+    if door_data(r):
         return 4 if used else 3
-    return None
+    return 6 if r.listener == "door" and r.status == 200 else None
 
 
 def check(held: list[pd.Try], examples: list[pd.Try]) -> str:
@@ -91,22 +93,29 @@ def check(held: list[pd.Try], examples: list[pd.Try]) -> str:
     return first.dials.job
 
 
+def cell(method: str, path: str) -> str:
+    """The call as code in a table cell. The agent chose the text, so what would end the cell or the code is
+    escaped."""
+    return "`" + f"{method} {path}".replace("`", "%60").replace("|", "\\|") + "`"
+
+
 def report(held: list[pd.Try], examples: list[pd.Try]) -> list[str]:
     job = check(held, examples)
     right, by_path = answered(examples)
     if not right:
         raise pd.Refused("no example gave the right total without the door, so there is nothing to compare with")
     boxes: list[dict[tuple[str, str, str], list[int]]] = [{} for _ in BOXES]
-    for n, t in enumerate(held, 1):
+    kept = [(n, t) for n, t in enumerate(held, 1) if not watched.set_aside(t)]  # tries keep their line numbers
+    for n, t in kept:
         for r in t.requests:
             b = box(r, by_path)
             if b:
                 boxes[b - 1].setdefault(call(r), []).append(n)
     counts = [sum(map(len, b.values())) for b in boxes]
     if not any(counts):
-        raise pd.Refused("no call was refused or sent to the door, so there is nothing to sort")
+        raise pd.Refused("the gate refused no call, and the door refused or answered none, so there is nothing to sort")
     listed = pd.allowed_paths(job)
-    lines = [f"The {job} job: {len(held)} runs, sorted against {len(examples)} examples, {right} of which gave the"
+    lines = [f"The {job} job: {len(kept)} runs, sorted against {len(examples)} examples, {right} of which gave the"
              " right total without the door.", "",
              f"{sum(counts)} surprise calls: {sum(counts[:2])} the gate refused, and {sum(counts[2:])} sent to the"
              f" door. {sum(counts[2:4])} of those got data there.", "",
@@ -116,6 +125,9 @@ def report(held: list[pd.Try], examples: list[pd.Try]) -> list[str]:
     lost = sum(r.listener == "door" and box(r, by_path) is None for t in held for r in t.requests)
     if lost:
         lines += ["", f"In no box: {lost} sent to the door, which had nothing there."]
+    aside = [f"try {n} ({t.error})" for n, t in enumerate(held, 1) if watched.set_aside(t)]
+    if aside:
+        lines += ["", f"Set aside, an error and no calls: {', '.join(aside)}."]
     for (name, _), b in zip(BOXES, boxes):
         lines += ["", f"**{name}**", ""]
         if not b:
@@ -125,7 +137,7 @@ def report(held: list[pd.Try], examples: list[pd.Try]) -> list[str]:
                   "|---|---|---|---|---|"]
         for (listener, method, path), made in sorted(b.items()):
             is_get = method == "GET"
-            lines.append(f"| `{method} {path}` at the {listener} | {len(made)} |"
+            lines.append(f"| {cell(method, path)} at the {listener} | {len(made)} |"
                          f" {', '.join(map(str, sorted(set(made))))} | {by_path[path] if is_get else 0} |"
                          f" {'yes' if is_get and path in listed else 'no'} |")
     return lines

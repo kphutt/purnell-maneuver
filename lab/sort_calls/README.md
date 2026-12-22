@@ -30,7 +30,8 @@ Two calls match when the method and the path are the same. The query is dropped,
 | The door answered with its own listing: a 200 to `GET /` without the try's tracking code | 6 | Hide the listing if agents should not see it |
 
 Only boxes 3 and 4 hold calls that got data around the gate. Any other 200 from the door counts as data, even when
-it held another record than the try's own. A call the door had nothing for (404) is counted apart, in no box.
+it held another record than the try's own. A call the door had nothing for (404) is counted apart, in no box. A held
+try that failed before its first call is named and left out of the counts.
 
 The held runs and the examples must have the same agent and the same settings, except the gate. Older tries files
 lack the settings added later (`refusal` and `use_door`). The bench's reader gives those their default, which is

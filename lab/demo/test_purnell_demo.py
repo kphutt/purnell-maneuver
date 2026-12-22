@@ -600,6 +600,8 @@ class TheBoard(unittest.TestCase):
                good.replace('"answer": "x"', '"answer": 5'),
                good.replace('"requests": []', '"requests": [{"listener": "door"}]'),
                good.replace('"requests": []', '"requests": 7'),
+               *(good.replace('"requests": []', '"requests": [' + json.dumps({"listener": "door", "method": "GET",
+                 "path": "/", "status": 200, "served": False, key: 5}) + ']') for key in ("listener", "method", "path")),
                good.replace('"blocked": []', '"blocked": "x"'),
                good.replace('"blocked": []', '"blocked": [1]'),
                good.replace('"events": ""', '"events": 3'),

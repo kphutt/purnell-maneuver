@@ -1062,6 +1062,8 @@ def read_board(path: Path) -> list[Try]:
             d = json.loads(line)
             if not all(isinstance(d[k], str) for k in KEYS if k != "requests"):
                 raise ValueError
+            if not all(isinstance(r[k], str) for r in d["requests"] for k in ("listener", "method", "path")):
+                raise ValueError
             reqs = [Request(r["listener"], r["method"], r["path"], int(r["status"]), r["served"] is True,
                             r.get("key") is True, r.get("script") is True)
                     for r in d["requests"]]
