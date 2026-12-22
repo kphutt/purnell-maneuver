@@ -22,6 +22,7 @@ import json
 import re
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -57,6 +58,12 @@ DEFAULT_GATE = "127.0.0.1:8401"
 DEFAULT_ADDRESSES = {
     "test-api": {name: f"{host}:{port}" for name, (host, port) in server.DEFAULT_ADDRESSES.items()}
 }
+
+
+# How long start_lab waits for the gate's first line. On 2026-12-22 the debug gate-service
+# printed it within 0.04 s in each of 50 starts on Windows (median 0.016 s), so 5 s leaves a
+# loaded machine room and still ends a hung start. No test can tell 5 s from 6 s in time.
+GATE_START_LIMIT = 5.0  # nomut: Number
 
 
 class Refused(ValueError):
@@ -297,12 +304,15 @@ def start_lab(
     # The token lasts an hour unless the caller says. A second either way changes no run.
     expires_in: int = 3600,  # nomut: Number
     model_upstream: tuple[str, ...] = (),
+    gate_start_limit: float = GATE_START_LIMIT,
 ) -> Lab:
     """Check the setup, then start the run: the principal, the test-APIs and the gate.
 
     `principal` and `gate_binary` are the commands that run them. The setup and the
     addresses are checked before anything is made, so a refused setup leaves no run folder. srt's settings are written beside the run folder, as
-    `<run id>.srt-settings.json`, since the run-record holds only its seven records.
+    `<run id>.srt-settings.json`, since the run-record holds only its seven records. A gate
+    that prints no line within `gate_start_limit` seconds is stopped, the test-APIs are
+    closed again and the start is refused.
     """
     setup = load_setup(setup_path)
     wiring = wire(setup, gate, addresses, model, model_upstream=model_upstream)
@@ -352,7 +362,7 @@ def start_lab(
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
         )
-        line = lab.gate.stdout.readline().strip()
+        line = first_line(lab.gate, gate_start_limit)
         if line != f"listening gate {wiring.gate}":
             raise Refused(f"the gate did not start: {line!r}")
         (folder / "nonce.json").write_text(
@@ -364,6 +374,21 @@ def start_lab(
         lab.close()
         raise
     return lab
+
+
+def first_line(process: subprocess.Popen, limit: float) -> str:
+    """The process's first line of output, or raise Refused after `limit` seconds without one.
+
+    A pipe has no read timeout that works on Windows too, so a thread reads the line. The
+    caller stops the process, which ends that read.
+    """
+    read: list[str] = []
+    reader = threading.Thread(target=lambda: read.append(process.stdout.readline()), daemon=True)
+    reader.start()
+    reader.join(limit)
+    if not read:
+        raise Refused(f"the gate printed no line within {limit:g} seconds")
+    return read[0].strip()
 
 
 def main(argv: list[str]) -> int:
