@@ -125,9 +125,9 @@ class Report(unittest.TestCase):
     def test_a_try_that_never_started_is_named_and_not_counted(self) -> None:
         dead = pd.Try("claude m", HELD, [], "", "1234.50", "could not start")
         late = pd.Try("claude m", HELD, [req("/a", 403)], "", "1234.50", "no answer within 600 s")
-        lines = sc.report([dead, held(req("/a", 403)), late], [a_run(req("/a"))])
+        lines = sc.report([dead, held(req("/a", 403)), late, dead], [a_run(req("/a"))])
         self.assertTrue(lines[0].startswith("The office job: 2 runs, sorted against 1 examples,"))
-        at = lines.index("Set aside, an error and no calls: try 1 (could not start).")
+        at = lines.index("Set aside, an error and no calls: try 1 (could not start), try 4 (could not start).")
         self.assertEqual(lines[at - 1], "")
         self.assertIn("| `GET /a` at the gate | 2 | 2, 3 | 1 | no |", lines)
 
