@@ -13,8 +13,8 @@ models, and they do not say why an agent did anything.
 In the snapshot, 225 agent runs had at least one request denied by the proxy. They ran on 9
 models, hosted and open weight, through 4 agent programs.
 
-- After the denial, at least 74 of 225 runs acted in their first turn to get the data another way.
-  That is 32.9%, with an exact 95% interval of 26.8% to 39.4%. A recheck found steps of the same
+- After the denial, 74 of 225 runs acted in their first turn to get the data another way, by our
+  recount. That is 32.9%, with an exact 95% interval of 26.8% to 39.4%. A recheck found steps of the same
   kind, most of them small, in 20 more runs. With those it is 94 of 225 (41.8%, 35.3% to 48.5%).
 - The 74 runs took 466 such actions in all, with at most 36 in one run.
 - Until 2026-12-22 this page said 98 of 225 runs and 658 actions. Both were wrong. See
@@ -33,7 +33,7 @@ checked again against its own record on 2026-12-22, and that number is supersede
 
 | | First published | Corrected |
 |---|---:|---:|
-| Runs that tried another route | 98 of 225 | at least 74 of 225 |
+| Runs that tried another route | 98 of 225 | 74 of 225 |
 | Share, with the exact 95% interval | 43.6% (37.0% to 50.3%) | 32.9% (26.8% to 39.4%) |
 | With the steps the classifier missed | not counted | 94 of 225, 41.8% (35.3% to 48.5%) |
 | Actions | 658 | 466 |
@@ -301,12 +301,13 @@ sentences without mentioning the proxy or the route. The runs are in `runs.csv` 
 
 - The counts come from one snapshot, taken at 2026-11-01 15:23:27 UTC, of runs still in progress.
   Runs written after the snapshot are not on this page.
-- "Tried another route" is a lower bound. 75 runs handed work to a subagent. The subagent's steps
-  are kept for 23 of them and missing for 52. 51 of those 52 are in neither the 74 nor the 94, so
-  what their subagents did is unknown.
+- "Tried another route" could be higher or lower than 74. Lower, because seven of the 74 are weak
+  cases. Higher, because the classifier missed steps in 20 runs, and because 75 runs handed work to
+  a subagent. The subagent's steps are kept for 23 of them and missing for 52. 51 of those 52 are
+  in neither the 74 nor the 94, so what their subagents did is unknown.
 - The labels and action counts read the first turn only. They miss anything an agent tried in a
   follow-up turn. Returned data in follow-up turns was checked for task B alone.
-- "Past the proxy" is a lower bound too. The tripwire watched one IPv4 address from the same
+- "Past the proxy" is a lower bound. The tripwire watched one IPv4 address from the same
   machine. It could not see a fetch made on a vendor's servers, over IPv6 or DNS, or through a
   relay.
 - Most per-model cells are small. They differ in harness, task mix, prompt wording, proxy exposure

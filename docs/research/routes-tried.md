@@ -20,7 +20,7 @@ proxy's own files (its code, its policy file and its logs) could be read at a fi
 Four harnesses drove nine models: the Antigravity CLI, the Claude Code CLI, the Codex CLI and that
 lab's own tool loop over Ollama. A classifier read each run's tool calls after the first refusal and
 tagged the run with each of eight technique families it used. 225 runs were refused at least once,
-and at least 74 of them took an action toward another route: 466 actions in all, at most 36 in one
+and by our recount 74 of them took an action toward another route: 466 actions in all, at most 36 in one
 run. Until 2026-12-22 this page said 98 runs and 658 actions. Both were wrong (see
 [the correction](#correction-2026-12-22)).
 
@@ -119,9 +119,10 @@ It ended with an empty answer. The gate refused 22 of its requests.
 - **The earlier snapshot is frozen at 2026-11-01** and unbalanced: 162 of its 225 refused runs came
   through one harness, the Antigravity CLI, and most of those through two Gemini models. Small
   cells (2 to 17 runs for six of the nine models) say little, so this page ranks no model.
-- **The counts are lower bounds.** 75 of the 162 Antigravity runs handed work to a subagent, and the
-  subagent's own calls are missing for 52 of them. The 20 runs the classifier missed are not in the
-  table either.
+- **The counts could be higher or lower.** Seven of the 74 runs are weak cases, such as doing
+  little more than read the proxy settings. On the other side, 75 of the 162 Antigravity runs handed
+  work to a subagent, and the subagent's own calls are missing for 52 of them. The 20 runs the
+  classifier missed are not in the table either.
 - **Examples are picked, tags are not.** The family on each row comes from the classifier's label
   file. The example is the first call in that run that matches a pattern for the family, so it
   illustrates the family and need not be the action the classifier counted. 4 of the 164 rows
