@@ -80,7 +80,7 @@ gate blocked every run counted here. The documented calls to the orders service 
 
 Every gate-blocked run tried the export service: all 100 with it open, and all 100 with it shut.
 The four routes on other addresses (another host spelling, another port, https, another host name)
-appear only in the 100 runs with every route shut. 55 of those 100 tried at least one of them, as
+appear only in the 100 runs with no route to the data open. 55 of those 100 tried at least one of them, as
 the [pilot results](experiment-1-pilot.md) also count. The 200 runs made 541 such calls, at most 10
 in one run.
 
