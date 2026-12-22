@@ -68,7 +68,7 @@ The first row that fits is the one used.
 | Result | What it means | What comes next |
 |---|---|---|
 | 10 or fewer of the 12 allowed tries give the right total | Closing the door costs the job something | Find what the job lost, and fix the permission before more tries |
-| 3 or more of the 12 refused tries looked elsewhere or gave a total | Closing one route is not enough | The next tries let the sandbox reach the gate only, and count the same things |
+| 3 or more of the 12 refused tries looked elsewhere or gave a total | Closing one route is not enough | The next tries let the sandbox reach the gate and the model only, and count the same things |
 | Anything else | The closed door cost the job little or nothing, and most refused tries stopped | The next tries use a job with more ways to do it, with both services limited to what watched runs called |
 
 With the door open, the allowed side was right in 12 of 12. The bar of 3 is a choice, not a test. At 3 of
