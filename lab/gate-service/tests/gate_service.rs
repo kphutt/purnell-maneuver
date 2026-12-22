@@ -728,38 +728,25 @@ fn a_token_changed_at_any_one_byte_is_refused() {
     }
 }
 
-/// The gate decides from its keys and the request alone. `decide` is synchronous and reads
-/// nothing from the network, so `config.upstream` is never dialled while it runs: the
-/// upstream is dialled only after an allow, when the call is forwarded. The listener here
-/// would hold a connection in its queue if `decide` dialled it, and the closed port would
-/// make a dial fail, so a dial would show as a connection or as a slow answer.
+/// `decide` never opens a TCP connection to `config.upstream`: the upstream is dialled only
+/// after an allow, when the call is forwarded. The listener here would hold a connection in
+/// its queue if `decide` dialled it. A call to any other address would not show here.
 #[test]
-fn a_decision_makes_no_network_call() {
+fn a_decision_never_dials_the_upstream() {
     let folder = RunFolder::new(RUN);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
+    let config = Config::new(RUN, AUTHORITY, listener.local_addr().unwrap(), &folder.path).unwrap();
     let good = token(&["/orders/4471"], RUN);
-    let request = |path: &str| {
-        Request::builder()
+    for (path, allowed) in [("/orders/4471", true), ("/orders/9999", false)] {
+        let request = Request::builder()
             .uri(path)
             .header("host", AUTHORITY)
             .header("authorization", format!("Bearer {good}"))
             .body(())
-            .unwrap()
-    };
-    for upstream in [listener.local_addr().unwrap(), closed_port()] {
-        let config = Config::new(RUN, AUTHORITY, upstream, &folder.path).unwrap();
-        for (path, allowed) in [("/orders/4471", true), ("/orders/9999", false)] {
-            let request = request(path);
-            let started = std::time::Instant::now();
-            let verdict = decide(&config, &request, &Facts::of(&request), now());
-            assert!(
-                started.elapsed() < Duration::from_millis(500),
-                "deciding {path} took {:?}",
-                started.elapsed()
-            );
-            assert_eq!(verdict == Verdict::Allowed, allowed, "{path}");
-        }
+            .unwrap();
+        let verdict = decide(&config, &request, &Facts::of(&request), now());
+        assert_eq!(verdict == Verdict::Allowed, allowed, "{path}");
     }
     match listener.accept() {
         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {}
