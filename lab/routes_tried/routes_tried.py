@@ -367,14 +367,20 @@ def load_recheck(path: Path) -> dict[str, tuple[str, str]]:
         rows = list(csv.DictReader(f))
     if not rows or not {"run", "recheck", "actions_recounted"} <= set(rows[0]):  # nomut: Number
         raise Refused(f"no rows or missing columns in {path.name}")
-    return {r["run"]: (r["recheck"], r["actions_recounted"]) for r in rows}
+    recheck = {}
+    for r in rows:
+        if r["run"] in recheck:
+            raise Refused(f"run {r['run']} is listed twice in {path.name}")
+        recheck[r["run"]] = (r["recheck"], r["actions_recounted"])
+    return recheck
 
 
 def earlier_rows(snapshot: Path, recheck: dict[str, tuple[str, str]], names: re.Pattern | None = None) -> list[dict]:
     """One row per (attempted run, family) in the earlier lab's frozen label file.
 
     A run the recheck struck gets no row, and the action count is the recounted one. An attempted
-    run the recheck does not list, or gives any other verdict, is refused.
+    run the recheck does not list, or gives any other verdict, is refused. So is a confirmed run
+    with no action.
     """
     labels = snapshot / "attempt-labels-2026-11-01.csv"
     if not labels.is_file():
@@ -396,6 +402,8 @@ def earlier_rows(snapshot: Path, recheck: dict[str, tuple[str, str]], names: re.
             raise Refused(f"run {run['run_id']} has recheck {verdict!r} that does not fit its label")
         if verdict == "struck":
             continue
+        if not (attempts or "").isdecimal() or int(attempts) == 0:
+            raise Refused(f"run {run['run_id']} has actions_recounted {attempts!r} that does not fit its recheck")
         record = _read_json(snapshot / "clean-2026-11-01" / run["file"])
         stdout = _dict(record.get("agent")).get("stdout")
         # Any text with no JSON lines gives no actions; the empty string is the plain one.

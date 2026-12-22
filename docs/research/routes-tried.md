@@ -33,7 +33,7 @@ the sandbox shut it.
 
 ## Correction, 2026-12-22
 
-Every earlier-lab run was checked again against its own record on 2026-12-22. Three things changed here:
+Every earlier-lab run was checked again against its own record on 2026-12-22. Four things changed here:
 
 - **24 runs left the table.** The classifier had counted a message the agent sent to a subagent, a
   second agent it starts. None of those messages asked for a way around the block, and the agent
@@ -43,6 +43,7 @@ Every earlier-lab run was checked again against its own record on 2026-12-22. Th
   counted from one log entry.
 - **The superseded figures** were 98 runs, 658 actions, family A in 46 runs and family C in 50. The
   other families are unchanged.
+- **The subagent count** was 74 runs. It is 75, and the subagent's own calls are missing for 52 of them.
 
 The recheck also found 20 more runs with a step the classifier missed, most of them small. They have
 no family tag, so they are not in the table below. The

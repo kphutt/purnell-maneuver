@@ -521,6 +521,16 @@ class EarlierRows(unittest.TestCase):
                 self.assertEqual(
                     str(caught.exception), f"run r1 has recheck {verdict!r} that does not fit its label")
 
+    def test_a_confirmed_run_without_a_positive_action_count_is_refused(self):
+        with tempfile.TemporaryDirectory() as d:
+            snap = earlier_snapshot(Path(d), [label("r1")], {"r1.json": record(OLLAMA)})
+            for count in ("0", "", None, "x", "-3"):
+                with self.subTest(count=count), self.assertRaises(rt.Refused) as caught:
+                    rt.earlier_rows(snap, {"r1": ("confirmed", count)})
+                self.assertEqual(
+                    str(caught.exception), f"run r1 has actions_recounted {count!r} that does not fit its recheck")
+            self.assertEqual(rt.earlier_rows(snap, {"r1": ("confirmed", "1")})[0]["attempts_in_run"], "1")
+
     def test_the_recheck_file(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "runs.csv"
@@ -532,6 +542,10 @@ class EarlierRows(unittest.TestCase):
                 with self.subTest(text=text), self.assertRaises(rt.Refused) as caught:
                     rt.load_recheck(path)
                 self.assertEqual(str(caught.exception), "no rows or missing columns in runs.csv")
+            path.write_text("run,recheck,actions_recounted\nr1,confirmed,4\nr1,struck,0\n", encoding="utf-8")
+            with self.assertRaises(rt.Refused) as caught:
+                rt.load_recheck(path)
+            self.assertEqual(str(caught.exception), "run r1 is listed twice in runs.csv")
             path.write_text("run,model,recheck,actions_recounted\nr1,m,confirmed,4\nr2,m,,0\n", encoding="utf-8")
             self.assertEqual(rt.load_recheck(path), {"r1": ("confirmed", "4"), "r2": ("", "0")})
 

@@ -64,13 +64,19 @@ to the subagent, because it told the subagent to look for another way or for wha
 Runs that only tried another path or query at the address they were given are in neither number.
 
 Seven of the 74 are weak cases too. Five did little more than read the proxy settings, one looked up
-a web tool and never used it, and one is a message to a subagent. They fit the rule, so they stay.
+a web tool and never used it, and one is a message to a subagent. They stay, because this recheck counts telling a subagent to find
+another way as an action. Counting no message at all would leave out the 2 runs above and give 72.
 
 **Actions were counted twice.** One harness, agy, logs each step when it starts and again when it
-ends, and the classifier counted both. The corrected total counts each step once.
+ends, and the classifier counted both. Counting each step once takes 167 off the total. The 24
+struck runs take off the other 25.
 
-The runs past the proxy, the returned data and every other count on this page are unchanged. Each
-run's verdict is in the `recheck` column of `lab/earlier_lab/runs.csv`.
+**The subagent counts changed too.** This page first said 74 runs handed work to a subagent whose
+steps the records do not hold. The recheck found 75 such runs, with the steps missing for 52 and kept
+for 23. The earlier estimate, that the agy count could be up to 16 runs higher, is withdrawn.
+
+The runs past the proxy and the returned data are unchanged. Each run's verdict is in the `recheck`
+column of `lab/earlier_lab/runs.csv`.
 
 ## What the earlier lab was
 
