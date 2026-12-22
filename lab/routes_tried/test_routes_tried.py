@@ -759,6 +759,11 @@ class CommittedTable(unittest.TestCase):
                 self.assertEqual((g["runs"], g["own"]), (runs, own))
                 self.assertRegex(self.page, rf"\| \[{family}\]\(data/routes-tried\.csv\) \| [^|]+ \| {runs} \| {own} \|")
 
+    def test_the_builder_reads_the_committed_recheck_by_default(self):
+        kept = [int(n) for recheck, n in rt.load_recheck(rt.RECHECK_FILE).values() if recheck == "confirmed"]
+        g = self.groups[(rt.EARLIER, "any route")]
+        self.assertEqual((len(kept), sum(kept)), (g["runs"], g["rows"]))
+
     def test_pilot_rows_match_the_page(self):
         g = self.groups[(rt.PILOT, "any route")]
         self.assertEqual((g["runs"], g["rows"], g["models"]), (200, 541, ["at most 10 in one run"]))
