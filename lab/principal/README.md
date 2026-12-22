@@ -1,7 +1,7 @@
 # The principal
 
 Backlog item: PM-77. The principal starts one run. It makes the run id, seals one
-hand-written permission-slip into a signed token for that run, and writes the task, the slip
+permission-slip into a signed token for that run, and writes the task, the slip
 and the token into a new run folder. It prints the run id, so the runner can read it back.
 
 ```sh
@@ -9,7 +9,7 @@ cargo run --locked -p principal -- --task TASK_FILE --slip SLIP_FILE --expires S
 ```
 
 - `--task`: a text file holding the task, in UTF-8. One trailing line ending is dropped.
-- `--slip`: the hand-written permission-slip. It has the shape of `permission-slip.json`
+- `--slip`: the permission-slip. It has the shape of `permission-slip.json`
   in the run-record, without the `run_id`:
 
   ```json
