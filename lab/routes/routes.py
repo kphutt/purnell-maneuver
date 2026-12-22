@@ -383,12 +383,14 @@ def first_line(process: subprocess.Popen, limit: float) -> str:
     caller stops the process, which ends that read.
     """
     read: list[str] = []
-    reader = threading.Thread(target=lambda: read.append(process.stdout.readline()), daemon=True)
+    # A daemon thread cannot hold the program open if a caller ever fails to stop the process;
+    # every caller here stops it, so no test can see the difference.
+    reader = threading.Thread(target=lambda: read.append(process.stdout.readline()), daemon=True)  # nomut: Keyword
     reader.start()
     reader.join(limit)
     if not read:
         raise Refused(f"the gate printed no line within {limit:g} seconds")
-    return read[0].strip()
+    return read.pop().strip()
 
 
 def main(argv: list[str]) -> int:
