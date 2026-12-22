@@ -1124,6 +1124,52 @@ class Pieces(Scratch):
         self.assertEqual([signal.getsignal(s) for s in (signal.SIGINT, signal.SIGTERM)], [signal.SIG_IGN] * 2)
 
 
+class Reachable(Scratch):
+    """The setup step's connect to Ollama, against real sockets on this machine."""
+
+    integration = True
+
+    def nothing_listening(self) -> str:
+        """An address bound, not listening, and held for the test, so a connect to it fails."""
+        sock = socket.socket()
+        self.addCleanup(sock.close)
+        sock.bind(("127.0.0.1", 0))
+        return f"127.0.0.1:{sock.getsockname()[1]}"
+
+    def test_a_dead_address_exits_2_within_the_limit_with_no_run_folder(self) -> None:
+        address = self.nothing_listening()
+        path = self.model_scenario()
+        argv = [str(path), "--runs", str(self.tmp), "--count", "1", "--ollama", f"http://{address}"]
+        # A short limit keeps the test fast; on Windows a refused connect takes about 2 s.
+        with mock.patch.object(runner.sys, "platform", "linux"), \
+                mock.patch.object(runner, "check_reachable",
+                                  side_effect=lambda url: real_check_reachable(url, 0.5)), \
+                mock.patch.object(launch, "git_revision", side_effect=AssertionError("ran on")), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            began = time.monotonic()
+            self.assertEqual(runner.main(argv), 2)
+            took = time.monotonic() - began
+        self.assertLess(took, 0.5 + 1)
+        self.assertRegex(err.getvalue(), rf"^refused: nothing answers at Ollama's address {re.escape(address)}"
+                                         r" within 0\.5 s \(\w+\)\. In WSL, Ollama on Windows is reachable only in"
+                                         r" mirrored networking mode, so WSL may have come back in NAT mode\n$")
+        self.assertEqual(list(self.tmp.iterdir()), [])
+
+    def test_a_listening_address_passes(self) -> None:
+        with socket.create_server(("127.0.0.1", 0)) as server:
+            port = server.getsockname()[1]
+            runner.check_reachable(f"http://127.0.0.1:{port}")
+
+    def test_an_address_with_no_host_or_port_is_refused(self) -> None:
+        for url in ("http://127.0.0.1", "127.0.0.1:11434", "http://127.0.0.1:x", "http://:11434"):
+            with self.subTest(url=url), self.assertRaises(runner.Refused) as caught:
+                runner.check_reachable(url)
+            self.assertEqual(str(caught.exception), f"--ollama must be http://HOST:PORT, not {url!r}")
+
+
+real_check_reachable = runner.check_reachable
+
+
 class Batch(Scratch):
     """The command's set-up and its loop over runs, with every part mocked."""
 
@@ -1153,7 +1199,7 @@ class Batch(Scratch):
         for target, name, value in ((launch, "git_revision", revision), (launch, "pinned_srt", ("n", "c")),
                                     (launch, "built_binaries", ("g", "p")), (launch, "start_relay", relay),
                                     (launch, "check_weights", None), (runner, "warm_up", None),
-                                    (runner, "check_ollama_version", "0.40.19")):
+                                    (runner, "check_ollama_version", "0.40.19"), (runner, "check_reachable", None)):
             stack.enter_context(mock.patch.object(target, name, side_effect=step(name, value)))
         stack.enter_context(mock.patch.object(runner, "run_once", side_effect=once))
         # Each load is checked on the GPU; its own test is below.
@@ -1171,15 +1217,17 @@ class Batch(Scratch):
 
     def test_each_way_out_of_the_command(self) -> None:
         setup = ["git_revision", "pinned_srt", "built_binaries"]
+        # A model agent's command connects to Ollama before every other step.
+        reach = ["check_reachable"]
         model = ["check_ollama_version", "start_relay", "check_weights", "check_ollama_version", "warm_up", "on_gpu"]
         # (model agent, the report codes or raise per run, exit code or raised, the order of steps)
         table = [
             (False, [0, 0, 0], 0, setup + ["run 0", "run 1", "run 2"]),
-            (True, [0, 0, 0], 0, setup + model + ["run 0", "check_ollama_version", "warm_up", "on_gpu", "run 1", "check_ollama_version", "warm_up", "on_gpu", "run 2", "relay stopped"]),
+            (True, [0, 0, 0], 0, reach + setup + model + ["run 0", "check_ollama_version", "warm_up", "on_gpu", "run 1", "check_ollama_version", "warm_up", "on_gpu", "run 2", "relay stopped"]),
             (False, [0, 1, 0], 1, setup + ["run 0", "run 1"]),
-            (True, [0, 130, 0], 130, setup + model + ["run 0", "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"]),
+            (True, [0, 130, 0], 130, reach + setup + model + ["run 0", "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"]),
             (False, [0, runner.Refused("port"), 0], runner.Refused, setup + ["run 0", "run 1"]),
-            (True, [runner.Interrupted(), 0, 0], runner.Interrupted, setup + model + ["run 0", "relay stopped"]),
+            (True, [runner.Interrupted(), 0, 0], runner.Interrupted, reach + setup + model + ["run 0", "relay stopped"]),
         ]
         for is_model, outcomes, result, steps in table:
             with self.subTest(model=is_model, outcomes=outcomes):
@@ -1249,6 +1297,12 @@ class Batch(Scratch):
             self.batch(self.cfg(True))
         self.assertEqual([o for o in order if o.startswith("run")], ["run 0"])
 
+    def test_a_scripted_command_does_not_connect_to_ollama(self) -> None:
+        order: list[str] = []
+        self.patched(order, [0])
+        self.assertEqual(self.batch(self.cfg(False, 1)), 0)
+        self.assertNotIn("check_reachable", order)
+
     def test_ollamas_address_defaults_to_the_ports_own(self) -> None:
         plain = runner.parse_args([str(SCENARIOS / "scripted-completed.json"), "--runs", "r", "--count", "1"])
         self.assertEqual(plain.ollama, "http://127.0.0.1:11434")
@@ -1257,11 +1311,12 @@ class Batch(Scratch):
         self.assertEqual(given.ollama, "http://o:1")
 
     def test_a_setup_fault_stops_the_command_before_any_run(self) -> None:
-        for fails in ("pinned_srt", "built_binaries", "check_ollama_version", "start_relay", "check_weights", "warm_up"):
+        for fails in ("check_reachable", "pinned_srt", "built_binaries", "check_ollama_version", "start_relay",
+                      "check_weights", "warm_up"):
             with self.subTest(fails=fails):
                 order: list[str] = []
                 stack = self.patched(order, [0, 0, 0])
-                target = runner if fails in ("warm_up", "check_ollama_version") else launch
+                target = runner if fails in ("warm_up", "check_ollama_version", "check_reachable") else launch
                 stack.enter_context(mock.patch.object(target, fails, side_effect=runner.Refused(fails)))
                 with self.assertRaisesRegex(runner.Refused, f"^{fails}$"):
                     self.batch(self.cfg(True))
@@ -1630,6 +1685,7 @@ class ControlledBatch(Scratch):
     def test_each_way_through_the_control_folder(self) -> None:
         setup = ["git_revision", "pinned_srt", "built_binaries", "watch"]
         model = ["check_ollama_version", "start_relay", "check_weights"]
+        reach = ["check_reachable"]
         go, held, stop = (True, False), (True, True), (False, False)
         before_load = "stopped: a STOP file or a signal, before the model was loaded\n"
         before_run = "stopped: a STOP file or a signal, before the next run\n"
@@ -1639,17 +1695,17 @@ class ControlledBatch(Scratch):
             (False, [go, held], 0, setup + ["wait", "run 0", "wait", "run 1"], ""),
             (False, [go, stop], 130, setup + ["wait", "run 0", "wait"], before_run),
             (False, [stop], 130, setup + ["wait"], before_run),
-            (True, [go, go, go], 0, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 1",
+            (True, [go, go, go], 0, reach + setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 1",
                                                        "relay stopped"], ""),
-            (True, [go, held, go], 0, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 0", "wait",
+            (True, [go, held, go], 0, reach + setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 0", "wait",
                                                          "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"], ""),
-            (True, [held, go, held], 0, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up", "on_gpu",
+            (True, [held, go, held], 0, reach + setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up", "on_gpu",
                                                          "run 1", "relay stopped"], ""),
-            (True, [stop], 130, setup + model + ["wait", "relay stopped"], before_load),
-            (True, [go, go, stop], 130, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait",
+            (True, [stop], 130, reach + setup + model + ["wait", "relay stopped"], before_load),
+            (True, [go, go, stop], 130, reach + setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait",
                                                          "relay stopped"], before_run),
         ]
-        stopped_in_load = (True, [go, go, go], 130, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait",
+        stopped_in_load = (True, [go, go, go], 130, reach + setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait",
                                                                      "check_ollama_version", "warm_up", "on_gpu", "relay stopped"], before_run)
         for is_model, holds, code, steps, printed in table:
             with self.subTest(model=is_model, holds=holds):
@@ -1667,7 +1723,7 @@ class ControlledBatch(Scratch):
 
         got, order = self.run_batch(True, [go, go, go, (True, True)], on_load=held_in_load)
         self.assertEqual(got, 0)
-        self.assertEqual(order, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up",
+        self.assertEqual(order, reach + setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up",
                                                  "on_gpu", "wait", "check_ollama_version", "warm_up", "on_gpu", "run 1", "relay stopped"])
         # A HOLD that comes during a load and is gone by the next look: no second load.
         def brief_hold(order, signals):  # noqa: ANN001, ANN202
@@ -1678,7 +1734,7 @@ class ControlledBatch(Scratch):
         got, order = self.run_batch(True, [go, go, go, go], on_load=brief_hold,
                                     on_wait=lambda: (self.tmp / "HOLD").unlink(missing_ok=True))
         self.assertEqual(got, 0)
-        self.assertEqual(order, setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up",
+        self.assertEqual(order, reach + setup + model + ["wait", "check_ollama_version", "warm_up", "on_gpu", "wait", "run 0", "wait", "check_ollama_version", "warm_up",
                                                  "on_gpu", "wait", "run 1", "relay stopped"])
         # A STOP file, or a Ctrl-C, that comes while the model loads before run 1: run 1 never starts.
         is_model, holds, code, steps, printed = stopped_in_load

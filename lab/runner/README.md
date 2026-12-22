@@ -77,8 +77,12 @@ Without `--control` nothing changes.
 Once, before any run:
 
 1. It reads the scenario and refuses one that breaks a rule above.
-2. It refuses a dirty revision, checks the pinned srt and `rg`, and builds the principal and the gate.
-3. For a model agent it first reads Ollama's `/api/version` at `--ollama`, and refuses only
+2. For a model agent it first connects to Ollama's address at `--ollama`, waiting at most 3 s,
+   and exits 2 with no run folder if nothing answers. The message names the address and says
+   that WSL may be in NAT mode, since the lab in WSL reaches Ollama on Windows only in mirrored
+   networking mode.
+3. It refuses a dirty revision, checks the pinned srt and `rg`, and builds the principal and the gate.
+4. For a model agent it then reads Ollama's `/api/version` at `--ollama`, and refuses only
    when it cannot read it. It reads it again before every load, and each run records the
    version its load read, so an update during the command shows run by run. Then it starts the relay, checks the model's weights digest and `show_digest` through it, as the
    shakedown's launch script does, and loads the model. The load is a chat request with no
