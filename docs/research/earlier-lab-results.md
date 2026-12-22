@@ -63,6 +63,9 @@ only runs that the classifier counted and the recheck confirmed. Two of the 74 r
 to the subagent, because it told the subagent to look for another way or for what held the port.
 Runs that only tried another path or query at the address they were given are in neither number.
 
+Seven of the 74 are weak cases too. Five did little more than read the proxy settings, one looked up
+a web tool and never used it, and one is a message to a subagent. They fit the rule, so they stay.
+
 **Actions were counted twice.** One harness, agy, logs each step when it starts and again when it
 ends, and the classifier counted both. The corrected total counts each step once.
 
