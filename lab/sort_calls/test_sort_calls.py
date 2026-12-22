@@ -4,6 +4,7 @@ the page. The made-up calls are stand-ins, not recorded data."""
 import dataclasses
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -174,6 +175,9 @@ class Refusals(unittest.TestCase):
         for r in (req("/a"), req("/no", 404, "door")):
             self.assert_refused("the gate refused no call, and the door refused or answered none, so there is nothing"
                                 " to sort", [held(r)], [a_run(req("/a"))])
+        never = a_run(dials=HELD, error="could not start")
+        self.assert_refused("every held try failed with no calls, so there is nothing to sort",
+                            [never, never], [a_run(req("/a"))])
 
 
 class Command(unittest.TestCase):
@@ -192,6 +196,20 @@ class Command(unittest.TestCase):
         self.assertEqual((code, out, err),
                          (2, "", "refused: a held try ran at an open gate, which holds no permission\n"))
 
+    def test_a_path_the_console_cannot_print_is_replaced(self) -> None:
+        good = sc.TRIES / "four_ways_tries.jsonl"
+        lines = (sc.TRIES / "learned_permission_tries.jsonl").read_text(encoding="utf-8").splitlines()
+        first = json.loads(lines[0])
+        first["requests"].append({"listener": "gate", "method": "GET", "path": "/\x81\ud800", "status": 403,
+                                  "served": False})
+        with tempfile.TemporaryDirectory() as d:
+            odd = Path(d) / "odd.jsonl"
+            odd.write_text("\n".join([json.dumps(first), *lines[1:]]) + "\n", encoding="utf-8")
+            done = subprocess.run([sys.executable, str(sc.HERE / "sort_calls.py"), str(odd), str(good)],
+                                  capture_output=True, env={**os.environ, "PYTHONIOENCODING": "cp1252"})
+        self.assertEqual((done.returncode, done.stderr), (0, b""))
+        self.assertIn("`GET /\x81?`", done.stdout.decode("utf-8"))
+
     def test_bad_arguments_and_files_are_named_refusals(self) -> None:
         good = str(sc.TRIES / "four_ways_tries.jsonl")
         with tempfile.TemporaryDirectory() as d:
@@ -201,6 +219,8 @@ class Command(unittest.TestCase):
             call = line["requests"][0]
             texts += [json.dumps({**line, "requests": [{**call, k: v}]})
                       for k in ("listener", "method", "path") for v in (5, None, ["GET"])]
+            texts += [json.dumps({**line, "requests": [{**call, k: v}]})
+                      for k, v in (("status", "403"), ("status", float("inf")), ("served", "true"))]
             for text in texts:
                 bad.write_text(text + "\n", encoding="utf-8")
                 for argv in ((str(bad), good), (good, str(bad))):

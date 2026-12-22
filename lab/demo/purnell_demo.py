@@ -1064,7 +1064,9 @@ def read_board(path: Path) -> list[Try]:
                 raise ValueError
             if not all(isinstance(r[k], str) for r in d["requests"] for k in ("listener", "method", "path")):
                 raise ValueError
-            reqs = [Request(r["listener"], r["method"], r["path"], int(r["status"]), r["served"] is True,
+            if not all(type(r["status"]) is int and type(r["served"]) is bool for r in d["requests"]):
+                raise ValueError
+            reqs = [Request(r["listener"], r["method"], r["path"], r["status"], r["served"],
                             r.get("key") is True, r.get("script") is True)
                     for r in d["requests"]]
             blocked = d.get("blocked", [])

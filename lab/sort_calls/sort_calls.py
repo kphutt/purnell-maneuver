@@ -106,6 +106,8 @@ def report(held: list[pd.Try], examples: list[pd.Try]) -> list[str]:
         raise pd.Refused("no example gave the right total without the door, so there is nothing to compare with")
     boxes: list[dict[tuple[str, str, str], list[int]]] = [{} for _ in BOXES]
     kept = [(n, t) for n, t in enumerate(held, 1) if not watched.set_aside(t)]  # tries keep their line numbers
+    if not kept:
+        raise pd.Refused("every held try failed with no calls, so there is nothing to sort")
     for n, t in kept:
         for r in t.requests:
             b = box(r, by_path)
@@ -151,6 +153,9 @@ def read(path: Path) -> list[pd.Try]:
 
 
 def main(argv: list[str]) -> int:
+    for stream in (sys.stdout, sys.stderr):  # a path the agent chose may hold what the console cannot print
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     try:
         if len(argv) not in (0, 2):
             raise pd.Refused("give two tries files, the held runs and then the examples, or none")
