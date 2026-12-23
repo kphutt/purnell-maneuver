@@ -88,6 +88,15 @@ class Lists(unittest.TestCase):
         self.assertEqual(make(form, answers, month="may"), ["/bill/1", "/bill/2"])
 
 
+    def test_a_form_may_leave_out_ids_and_pages(self) -> None:
+        self.assertEqual(make({"values": ["branch"], "calls": ["/branches/{branch}/loans"]}), LIST[:1])
+        for name in ("values", "calls"):
+            with self.subTest(name), self.assertRaisesRegex(score.Refused, "^the form must have exactly these fields: "):
+                make({key: value for key, value in FORM.items() if key != name})
+        with self.assertRaisesRegex(score.Refused, "^the form must have exactly these fields: "):
+            make([])
+
+
 class Refusals(unittest.TestCase):
     def refuses(self, message: str, *args: object, **values: str) -> None:
         with self.assertRaisesRegex(score.Refused, f"^{re.escape(message)}$"):

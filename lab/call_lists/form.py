@@ -18,6 +18,8 @@ ids     the blanks the service fills. `from` is the operation to look up. `at` i
 pages   the blanks that count from 1. `at` is the field of page 1 that holds how many pages there are
 calls   the operations to list, all `GET`, with every blank filled each way it can be
 
+A form with no such blanks may leave out `ids` or `pages`.
+
 It refuses, in one line and with exit code 2, instead of guessing. README.md beside this file has when, and what a form
 does not protect.
 """
@@ -66,6 +68,8 @@ class Form:
     """A form, checked. `make` turns it into a list for one run."""
 
     def __init__(self, data: object) -> None:
+        if isinstance(data, dict):
+            data = {"ids": {}, "pages": {}, **data}
         values, ids, pages, calls = fields(data, ("values", "ids", "pages", "calls"), "the form")
         if not isinstance(values, list) or not isinstance(ids, dict) or not isinstance(pages, dict):
             raise Refused("values must be a list, and ids and pages must be objects")
