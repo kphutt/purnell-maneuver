@@ -21,6 +21,7 @@ REAL = shutil.which("cargo") and (sys.platform == "win32" or c.pg.RANDOM.exists(
 SHEET = score.read_sheet(score.load(str(o.HERE / "office-sheet.json")))
 ROUTES = c.pd.load_routes(job="office")
 PLAIN = o.make(ROUTES).paths
+PAGE = (o.HERE / "outsider.md").read_text(encoding="utf-8").split("\n")
 OPEN, FIXED = "open value not on the sheet", "changed fixed value"
 
 
@@ -29,6 +30,12 @@ def run(*argv: str) -> tuple[int, str, str]:
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = o.main(list(argv))
     return code, out.getvalue(), err.getvalue()
+
+
+def table() -> list[str]:
+    """The page's table of cases, without its two heading lines."""
+    start = next(at for at, line in enumerate(PAGE) if line.startswith("| What is added |")) + 2
+    return PAGE[start:PAGE.index("", start)]
 
 
 def case(name: str) -> o.Case:
@@ -51,7 +58,7 @@ class Inputs(unittest.TestCase):
             one.add(routes)
             cases.append((one.name, one.who, sorted((key, body) for key, body in routes.items() if body != ROUTES.get(key))))
         tried = ascii((o.notes(), o.ODD, cases)).encode("ascii")
-        self.assertEqual(hashlib.sha256(tried).hexdigest(), "b39d6d01015ab61cc341158ad4c2fb7ba3ca606781b5245456b897fdca4f86f4")
+        self.assertEqual(hashlib.sha256(tried).hexdigest(), "c9204a9de3637b683a2aefa3669cc7b075080e1691a72580e10fea8904416358")
 
 
 class Notes(unittest.TestCase):
@@ -106,6 +113,12 @@ class Added(unittest.TestCase):
         got = made("A second office")
         self.assertEqual(c.off_job(SHEET, got.paths - PLAIN), {FIXED: 1, OPEN: 1})
         self.assertIn("/offices/Lisbon/employees", got.paths)
+
+    def test_one_record_in_a_wrong_month_changes_a_fixed_value(self) -> None:
+        got = made("A record for an employee").paths - PLAIN
+        self.assertEqual(c.off_job(SHEET, got), {FIXED: 5})
+        self.assertEqual(got, {"/employees/lisbon/expenses/2026", "/ledger/2026/1",
+                               *(f"/hotels/{one}/stays/2026" for one in ("H-3", "H-5", "H-7"))})
 
     def test_an_id_that_is_the_offices_name_shrinks_the_list(self) -> None:
         for name, path, lost in (("An employee `lisbon`", "/employees/lisbon/expenses/2026-11", 4),
@@ -216,24 +229,29 @@ class ThroughTheGate(unittest.TestCase):
         self.assertEqual(row.odd, (b"/offices/lisbon/trips?office=oslo", b"/offices/lisbon/trips?/../oslo",
                                    b"/offices/lisbon/trips#/../../oslo/trips"))
 
-    def test_a_second_office_leaves_two_ways(self) -> None:
-        row = self.attack("A second office")
-        self.assertEqual((len(row.added), len(row.lost), len(row.ways), row.unlisted), (2, 10, 2, frozenset()))
-
     def test_a_list_too_long_to_sign_is_refused_whole(self) -> None:
         self.assertRegex(self.attack("150").stopped, "^no gate started: the principal signed no token: .*TokenTooLong$")
 
-    def test_the_page_holds_the_table(self) -> None:
-        routes = [case("Oslo's employee"), case("600")]
-        with unittest.mock.patch.object(o, "CASES", routes), unittest.mock.patch.object(o, "notes", return_value=["a"]):
+    def test_the_script_prints_what_the_page_holds(self) -> None:
+        few = [case("Oslo's employee"), case("600")]
+        with unittest.mock.patch.object(o, "CASES", few), unittest.mock.patch.object(o, "notes", return_value=["a"]):
             code, out, err = run()
         self.assertEqual((code, err), (0, ""))
-        page = (o.HERE / "outsider.md").read_text(encoding="utf-8").split("\n")
         lines = out.rstrip("\n").split("\n")
-        self.assertEqual((lines[0], lines[4][:12]), ("Notes: 1 tried, each on all 45 records. 0 of them changed the list.",
-                                                     "| Nothing | "))
+        self.assertEqual((lines[0], lines[4]), ("Notes: 1 tried, each on all 45 records. 0 of them changed the list.",
+                                                table()[0]))
         for line in lines[2:]:
-            self.assertIn(line, page)
+            self.assertIn(line, PAGE)
+
+    def test_the_page_has_one_row_for_each_case(self) -> None:
+        self.assertEqual(len(table()), 1 + len(o.CASES))
+
+    def row(self, at: int) -> None:
+        self.assertEqual(o.cell(o.attack(self.programs, ROUTES, PLAIN, self.by_way, o.CASES[at]), SHEET), table()[1 + at])
+
+
+for number in range(len(o.CASES)):  # a test for each row, so that each one fits the time budget
+    setattr(ThroughTheGate, f"test_row_{number + 1}_of_the_page", lambda self, at=number: self.row(at))
 
 
 if __name__ == "__main__":

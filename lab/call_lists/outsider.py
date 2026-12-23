@@ -132,6 +132,10 @@ def office(routes: Routes) -> None:
     routes["api", "/offices/Lisbon/employees"] = {"employee_ids": ["P-40"]}
 
 
+def wrong_month(routes: Routes) -> None:
+    routes["api", "/employees/lisbon/expenses/2026"] = {"expenses": []}
+
+
 ROW, RECORD, NEW_OFFICE = "add a row", "add a row and its record", "add an office"
 CASES = (
     Case("Oslo's employee `P-40` in Lisbon's list", ROW, employee("P-40")),
@@ -146,6 +150,7 @@ CASES = (
     Case("An employee `lisbon`", RECORD, with_record("lisbon", employee, f"/employees/lisbon/expenses/{MONTH}")),
     Case("A trip `lisbon`", RECORD, with_record("lisbon", trip, "/trips/lisbon/expenses")),
     Case("A hotel `lisbon`", RECORD, with_record("lisbon", hotel, f"/hotels/lisbon/stays/{MONTH}")),
+    Case("A record for an employee `lisbon`, in the month `2026`", "add a record", wrong_month),
     Case("A second office, spelled `Lisbon`", NEW_OFFICE, office),
 )
 

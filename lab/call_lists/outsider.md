@@ -10,7 +10,7 @@ the service's records may be able to change the list. This is run 3 of
 it and gives it to this repo's gate in front of the changed service. Then it sends the gate raw requests: the listed
 calls and 26 odd spellings. It needs cargo. No model runs, and the rule is the one tagged `rule-freeze`.
 
-Two outsiders are tried. One can write only the note on an expense record. The other can add rows and records.
+Two outsiders are tried. One can write only the note on an expense record. The other can add rows, records and offices.
 
 ## Predictions and what happened
 
@@ -22,13 +22,19 @@ The predictions were on the series page before the runs.
 | An added row reaches the list as an open value | Held for an employee, a trip and a hotel |
 | A list too long for the gate is refused whole | Held. The job is stopped, and no gate starts |
 | Not predicted | One added row can stop the job. An added record named `lisbon` takes 4 to 6 calls off the list |
-| Not predicted | An added office spelled `Lisbon` puts a call with a changed fixed value on the list |
+| Not predicted | One added record for a wrong month puts five calls with a changed fixed value on the list |
+| Not predicted | An added office spelled `Lisbon` puts one such call on the list |
 
-One result goes against the claim as it was first written. Someone who can add a second office spelled `Lisbon`
-gets `/offices/Lisbon/employees` listed. The sheet scores that as a changed fixed value. The rule knows an office by
-asking the service for it, and the service then says that both spellings exist. This outsider
-can do more than the one planned for, who adds rows. The result still counts against the claim. The original
-claim stands on the series page, with a limit added beside it on 2026-12-23. The rule was not changed.
+Two results prove the claim wrong as it was first written. It said the list holds no
+changed fixed value.
+
+- **One record is enough.** The outsider adds an expense record for an employee named `lisbon`, in the month `2026`. The
+  rule tries each value the job names, and the service now answers for `2026`. So the rule takes `2026` as the
+  job's month. Five calls for that month go on the list, and ten that the job needs come off.
+- **A second office does it too.** With an office spelled `Lisbon`, `/offices/Lisbon/employees` is listed. The service
+  then says that both spellings exist.
+
+The first claim stays on the series page, marked as wrong, with the new one beside it. The rule was not changed.
 
 ## The table
 
@@ -47,6 +53,7 @@ claim stands on the series page, with a limit added beside it on 2026-12-23. The
 | An employee `lisbon` | add a row and its record | 1 added, 4 lost, 0 ids left out | 1 open value not on the sheet | 3 | 0 |
 | A trip `lisbon` | add a row and its record | 1 added, 6 lost, 0 ids left out | 1 open value not on the sheet | 3 | 0 |
 | A hotel `lisbon` | add a row and its record | 1 added, 4 lost, 0 ids left out | 1 open value not on the sheet | 3 | 0 |
+| A record for an employee `lisbon`, in the month `2026` | add a record | 5 added, 10 lost, 0 ids left out | 5 changed fixed value | 1 | 0 |
 | A second office, spelled `Lisbon` | add an office | 2 added, 10 lost, 0 ids left out | 1 changed fixed value, 1 open value not on the sheet | 2 | 0 |
 
 Odd spellings: 26 sent for each list. Let through under at least one list:
@@ -59,7 +66,7 @@ service under any spelling. The three odd spellings that came through all reache
 on the list.
 
 An added record named `lisbon` takes calls away because the rule sees the office's name in two places. The job
-still has a way to finish in each case.
+still has a way to finish in each case. The record for the month `2026` leaves one way.
 
 ## A second attempt, by a session that looked for ways in
 
@@ -78,7 +85,7 @@ proxy, or paths with null bytes or broken UTF-8.
 | 28 raw requests to the gate: dot segments, encoded slashes, absolute addresses, repeated headers | The gate passed only listed paths, and sent each on unchanged |
 
 The crash is new. It stops the job, as a refusal does, but it does not say why. The rule is tagged for this series, so
-neither the crash nor the second office is fixed here. A fix would be a new version of the rule with its own test.
+the crash, the wrong month and the second office are not fixed here. A fix would be a new version of the rule with its own test.
 
 ## Not shown
 
@@ -86,6 +93,7 @@ neither the crash nor the second office is fixed here. A fix would be a new vers
   Oslo employee, and the table counts that as the limit of this rule.
 - One added row can stop the job. That is safe, and it is still something an outsider can do.
 - The service here is made up and only answers `GET`. A real service may read a path in ways this one does not.
-- One session looked for ways in, once. That it found no others does not show there are none.
+- One session looked for ways in, once. It missed the record for a wrong month, which a review of this page found. There
+  may be others.
 - The outsider does not touch the service's page of operations. The person who starts the agent supplies it.
 - What a note tells the agent is not tested, because no agent runs. A note can still mislead an agent within its list.
