@@ -137,6 +137,9 @@ class Sent(unittest.TestCase):
     def test_a_closed_line_is_status_0(self) -> None:
         self.assertEqual(self.answer(b"")[0], 0)
 
+    def test_a_status_needs_no_reason_after_it(self) -> None:
+        self.assertEqual(self.answer(b"HTTP/1.1 403\r\n\r\n")[0], 403)
+
 
 class Reported(unittest.TestCase):
     def test_the_changed_service_stops_when_no_gate_starts(self) -> None:
