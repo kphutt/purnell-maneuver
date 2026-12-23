@@ -10,6 +10,8 @@ python lab/call_lists/score.py lab/call_lists/office-sheet.json lab/demo/purnell
 
 It prints how many different calls the list holds, how many are on the job, and each call that is not. It
 exits 2, with one line that says why, when the sheet or the list cannot be read.
+A key given twice is refused too, as the program that signs a list refuses it. Odd characters print as
+escapes, so a path cannot add a line to the report.
 
 ## The sheet
 

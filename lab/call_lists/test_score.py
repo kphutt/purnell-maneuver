@@ -4,6 +4,8 @@ import copy
 import io
 import json
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -82,6 +84,9 @@ class TheClasses(unittest.TestCase):
             self.assertEqual(s.score(sheet, "GET", *GATE.values(), "/y"), s.ON_JOB)
             self.assertEqual(s.score(sheet, "GET", *GATE.values(), "/z"), s.OPEN_VALUE)
 
+    def test_a_part_with_one_brace_is_plain_text(self) -> None:
+        self.assertEqual([s.blank(p) for p in ("{a}", "{a", "a}", "a")], ["a", None, None, None])
+
 
 class TheOfficeSheet(unittest.TestCase):
     """The sheet's open ids are what the untouched service returns for Lisbon and November 2026."""
@@ -118,7 +123,7 @@ class TheRefusals(unittest.TestCase):
     def refuses(self, words: str, change) -> None:
         data = copy.deepcopy(raw())
         change(data)
-        with self.assertRaisesRegex(s.Refused, re.escape(words)):
+        with self.assertRaisesRegex(s.Refused, "^" + re.escape(words)):
             s.read_sheet(data)
 
     def test_a_sheet_that_is_not_whole(self) -> None:
@@ -144,6 +149,15 @@ class TheRefusals(unittest.TestCase):
         self.refuses("both fixed and open: month", lambda d: d["open"].update(month=["2026-11"]))
         self.refuses("only in the operations or only in fixed and open: page", lambda d: d["open"].pop("page"))
         self.refuses("only in the operations or only in fixed and open: year", lambda d: d["fixed"].update(year="2026"))
+        self.refuses("both fixed and open: month, office",
+                     lambda d: d["open"].update(month=["2026-11"], office=["lisbon"]))
+        self.refuses("only in the operations or only in fixed and open: day, year",
+                     lambda d: d["fixed"].update(year="2026", day="1"))
+
+    def test_a_blank_that_fills_only_part_of_a_path_part(self) -> None:
+        for part in ("{month}.json", "{month", "month}", "{a}-{b}", "{{month}}"):
+            self.refuses(f"a blank must fill the whole part of a path: {part}",
+                         lambda d: d["operations"].append({"method": "GET", "path": f"/a/{part}"}))
 
     def test_a_list_that_is_not_whole(self) -> None:
         sheet = s.read_sheet(raw())
@@ -186,6 +200,30 @@ open value not on the sheet: 1
         for bad in ("{", "[" * 200_000, "[]"):
             code, out, err = self.score(bad)
             self.assertEqual((code, out, err[:9], err.count("\n")), (2, "", "refused: ", 1))
+
+    def test_a_key_given_twice_is_refused(self) -> None:
+        call = json.dumps(slip("/hotels")["allow"][0])
+        twice = '{"allow": [' + call.replace('"path"', '"path": "/offices/oslo/trips", "path"') + "]}"
+        self.assertEqual(self.score(twice), (2, "", "refused: a key appears twice in one object\n"))
+
+    def test_odd_text_prints_as_plain_characters_on_one_line(self) -> None:
+        paths = ("/a\ud800", "/\u0141", "/x\nnew operation: 0", "/~ \x7f")
+        code, out, err = self.score(slip(*paths))
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.split("\n")[2:6],
+                         ["  GET /a\\ud800", "  GET /\\u0141", "  GET /x\\nnew operation: 0", "  GET /~ \\x7f"])
+        with tempfile.TemporaryDirectory() as tmp:
+            sheet = raw()
+            sheet["fixed"]["a\nb\ud800"] = "x"
+            path = Path(tmp) / "sheet.json"
+            path.write_text(json.dumps(sheet), encoding="utf-8")
+            self.assertEqual(run(str(path), str(path)),
+                             (2, "", "refused: only in the operations or only in fixed and open: a\\nb\\ud800\n"))
+
+    def test_integration_the_file_runs_as_a_command(self) -> None:
+        done = subprocess.run([sys.executable, str(HERE / "score.py"), str(SHEET), str(OFFICE / "allowed-slip.json")],
+                              capture_output=True, encoding="utf-8")
+        self.assertEqual((done.returncode, done.stdout.split("\n")[0], done.stderr), (0, "16 calls, 16 on the job", ""))
 
 
 if __name__ == "__main__":

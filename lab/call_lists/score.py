@@ -18,7 +18,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-ON_JOB = "on the job"
+ON_JOB = "on the job"  # nomut: String  (equivalent: only compared, never printed)
 OPEN_VALUE = "open value not on the sheet"
 FIXED_VALUE = "changed fixed value"
 NEW_OPERATION = "new operation"
@@ -29,7 +29,7 @@ class Refused(Exception):
     """A sheet or a list that cannot be scored."""
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True)  # nomut: Keyword  (equivalent: nothing writes to a sheet after it is read)
 class Sheet:
     gate: tuple[str, str]  # scheme and authority
     allowed: dict[str, tuple[str, ...]]  # each blank's values
@@ -61,6 +61,16 @@ def listed(value: object, what: str) -> list:
     return value
 
 
+def cut_path(path: str) -> tuple[str, ...]:
+    """A path cut at each slash. A blank must fill its whole part, or its values would never be matched."""
+    parts = tuple(path.split("/"))
+    for part in parts:
+        name = blank(part)
+        if set("{}") & set(part if name is None else name):
+            raise Refused(f"a blank must fill the whole part of a path: {part}")
+    return parts
+
+
 def read_sheet(data: object) -> Sheet:
     job, gate, fixed, open_, operations = fields(data, ("job", "gate", "fixed", "open", "operations"), "the sheet")
     text(job, "job")
@@ -74,7 +84,7 @@ def read_sheet(data: object) -> Sheet:
     cut = []
     for operation in listed(operations, "operations"):
         method, path = fields(operation, ("method", "path"), "an operation")
-        cut.append((text(method, "method"), tuple(text(path, "path").split("/"))))
+        cut.append((text(method, "method"), cut_path(text(path, "path"))))
     named = {name for _, parts in cut for name in map(blank, parts) if name is not None}
     if named != set(allowed):
         raise Refused(f"only in the operations or only in fixed and open: {', '.join(sorted(named ^ set(allowed)))}")
@@ -121,9 +131,21 @@ def score_list(sheet: Sheet, data: object) -> list[tuple[str, str]]:
     return list(scored.items())
 
 
+def once(pairs: list[tuple[str, object]]) -> dict:
+    """A JSON object. One that gives a key twice is refused, as the program that signs a list refuses it."""
+    if len(dict(pairs)) != len(pairs):
+        raise Refused("a key appears twice in one object")
+    return dict(pairs)
+
+
+def shown(words: str) -> str:
+    """Text from a file as plain characters on one line, so it cannot add a line or fail to print."""
+    return "".join(c if " " <= c <= "~" else c.encode("unicode_escape").decode("ascii") for c in words)
+
+
 def load(path: str) -> object:
     try:
-        return json.loads(Path(path).read_text(encoding="utf-8"))
+        return json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=once)
     except (OSError, ValueError, RecursionError) as e:
         raise Refused(f"{path} is not a JSON file that can be read ({type(e).__name__})") from None
 
@@ -134,14 +156,14 @@ def main(argv: list[str]) -> int:
             raise Refused("give a sheet and a list")
         scored = score_list(read_sheet(load(argv[0])), load(argv[1]))
     except Refused as e:
-        print(f"refused: {e}", file=sys.stderr)
+        print(f"refused: {shown(str(e))}", file=sys.stderr)
         return 2
     print(f"{len(scored)} calls, {sum(c == ON_JOB for _, c in scored)} on the job")
     for off in OFF_JOB:
         calls = [call for call, c in scored if c == off]
         print(f"{off}: {len(calls)}")
         for call in calls:
-            print(f"  {call}")
+            print(f"  {shown(call)}")
     return 0
 
 
