@@ -150,8 +150,9 @@ Giving the values by name while the rule still picked the operations was tried f
 this repo. The added record no longer changed the office list. But it still refused both of run 4's jobs, and 6 of 180 added
 rows turned the lift job's refusal into a list. So the operations and the fields are named too.
 
-On [three jobs it had not seen](../form_jobs/README.md), with forms written by a session that saw only one of each job's two
-questions, all six lists were on the job and every scripted way finished.
+On [three jobs it had not seen](../form_jobs/README.md), 6 of 6 lists were on the job and 18 of 18 scripted ways
+finished. A language model session wrote one form for each kind of job, and saw only one of its two questions. No model
+ran as the agent, and no person has written a form for a job the code had not seen.
 
 ### What a form does not protect
 

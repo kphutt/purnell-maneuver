@@ -170,13 +170,14 @@ The two jobs of run 4 have now been seen, so a next version of the rule needs ne
 
 ## After the series: a form instead of a rule
 
-This was added later on 2026-12-23. The next version is built, and it is not a rule that reads the job. A person writes a
-[form](../../lab/call_lists/README.md#making-a-list-from-a-form) once for each kind of job, and the starter gives the values by
-name. On three new jobs, with two questions each, every list was on the job and every scripted way finished.
-[The page for those jobs](../../lab/form_jobs/README.md) has the plan, a first run that made no list, and the limits.
+This was added later on 2026-12-23. The next version is built, and it is not a rule that reads the job. A person writes
+a [form](../../lab/call_lists/README.md#making-a-list-from-a-form) once for each kind of job, and the starter gives the
+values by name. In the test, a language model session wrote the forms, not a person. On three new jobs, with two
+questions each, 6 of 6 lists were on the job and 18 of 18 scripted ways finished. No model ran as the agent. [The page
+for those jobs](../../lab/form_jobs/README.md) has the plan, a first run that made no list, and the limits.
 
-The claim above does not grow. It is about a list made from the job by a fixed rule, and here a person chooses the
-operations.
+The claim above does not grow. It is about a list made from the job by a fixed rule, and here whoever writes the form
+chooses the operations.
 
 **Runs 5 and 6 stay parked.** The line that would reopen them asks for clean, usable lists on several unseen jobs, and the form
 made those. But that line asks for a rule fixed before the test, and `form.py` was changed after its first run. The main reason
