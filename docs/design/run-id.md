@@ -46,7 +46,8 @@ The 21 facts about the code that this decision rests on, each with its file and 
 
 Two parts built after commit 584f44d follow the decision. The principal (`lab/principal`) seals from a small
 Rust command outside the three core crates. The gate service compares a token's run id with the
-one it was started with, and refuses a mismatch as `other_run`.
+one it was started with, and refuses a mismatch as `other_run`. Each run now has its own signing
+key, so another run's token is refused before that, as `bad_signature`.
 
 ## The format
 
@@ -74,8 +75,9 @@ change which tokens the gate accepts, which is a second decision.
 
 One run goes like this. The runner calls the principal's command. The principal makes the id and
 writes the task, the permission-slip and the token into a new run folder named by the id. It
-prints the id. The runner hands the id to the gate, the test-API and the
-harness, and writes the root span with it as the trace id.
+prints the id, then the public half of the run's key. The runner gives the key to the gate. It
+hands the id to the gate, the test-API and the harness, and writes the root span with the id as the
+trace id.
 
 - Trust: the principal is the only party that signs. So it is the only one that can promise each
   token holds an id nobody else picked. Macaroons, Biscuit and JWT follow the same pattern.
@@ -91,7 +93,7 @@ harness, and writes the root span with it as the trace id.
   signs a reused id because a caller asked it to.
 - The principal needs nothing else. One command writes a run folder with no id passed in, so it
   could be built and tested before the runner existed.
-- The runner calls the principal once per run and reads one line back. That is one step more than
+- The runner calls the principal once per run and reads two lines back. That is one step more than
   making the id itself.
 
 ### (b) The runner makes it and hands it to the principal to seal: lost
