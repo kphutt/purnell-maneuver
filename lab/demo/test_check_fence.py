@@ -183,7 +183,11 @@ class TheAddresses(unittest.TestCase):
         self.assertEqual([thread.daemon for thread in set(threading.enumerate()) - before], [True, True])
         for server in servers:
             self.addCleanup(server.server_close)
-            self.addCleanup(server.shutdown)
+        stops = [threading.Thread(target=server.shutdown) for server in servers]  # each takes up to half a second
+        for stop in stops:
+            self.addCleanup(stop.join)
+        for stop in stops:
+            self.addCleanup(stop.start)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             self.assertEqual(self.ask(servers[0]), (403, "closed second address", "0"))
@@ -191,9 +195,8 @@ class TheAddresses(unittest.TestCase):
         self.assertEqual(err.getvalue(), "")
         self.assertEqual(seen.items, [{"service": "second", "bound": "127.0.0.1", "raw": "GET /hello HTTP/1.1"}])
         self.assertTrue(cf.listens(servers[0].server_address[1]))
-        with cf.socket.socket() as s:
-            s.bind(("127.0.0.1", 0))  # bound and not listening, so a dial is refused
-            self.assertFalse(cf.listens(s.getsockname()[1]))
+        with unittest.mock.patch.object(cf.socket.socket, "connect_ex", return_value=111):  # a refused dial is slow on Windows
+            self.assertFalse(cf.listens(1))
 
 
 class TheCommand(unittest.TestCase):
