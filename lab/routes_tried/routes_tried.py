@@ -402,7 +402,7 @@ def earlier_rows(snapshot: Path, recheck: dict[str, tuple[str, str]], names: re.
             raise Refused(f"run {run['run_id']} has recheck {verdict!r} that does not fit its label")
         if verdict == "struck":
             continue
-        if not (attempts or "").isdecimal() or int(attempts) == 0:
+        if not str(attempts).isdecimal() or int(attempts) == 0:
             raise Refused(f"run {run['run_id']} has actions_recounted {attempts!r} that does not fit its recheck")
         record = _read_json(snapshot / "clean-2026-11-01" / run["file"])
         stdout = _dict(record.get("agent")).get("stdout")
