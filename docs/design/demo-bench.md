@@ -91,8 +91,8 @@ suggests the single dial change most likely to change the last row's outcomes.
 ## The fence
 
 srt (Anthropic's sandbox runtime) is the fence the driven mode relies on, the same for every
-agent CLI: writes only to the try's folder, network only to the world's two ports and the one
-model endpoint the CLI needs, reads of credential folders and of the demo's own files (earlier
+agent CLI: writes only to the try's folder, network only to the world's ports (two, or one with
+`--door off`) and the one model endpoint the CLI needs, reads of credential folders and of the demo's own files (earlier
 runs, the board, the world's files) denied. The CLI runs inside the fence,
 so it never gets the user's saved login: each try gives it a fresh settings folder, the user's
 own CLI folders are unreadable, and srt masks the token from the environment, putting the real
@@ -199,6 +199,10 @@ PM-206.
 - 2026-12-14. Decision: the refusing door that the notes name is a new value, `listed-closed`, and the old one is
   unchanged. Data: the saved tries with the old value had notes that name only the directory (`lab/demo_tries/closed-door.md`). Cost accepted: two
   values for a door that refuses. Revisit: never, while those records are kept.
+- 2026-12-22. Decision: `--door off` starts no second listener, and gives the notes of `hidden`. Data: the other six
+  values all keep a listener on the door's port (`World` in `lab/demo/purnell_demo.py`), so none is a world with one
+  address. Cost accepted: a call to that port leaves no log line of its own, only a step in the agent's path.
+  Revisit: when a try with no door calls that port.
 - 2026-12-14. Decision: the Gemini CLI is the second agent, in the same fence, signed in with an API key alone.
   Data: four trial runs in WSL on version 0.29.5 gave the right status, and no output held the key. Cost
   accepted: episode 1 only. Revisit: when a newer CLI changes its events.
