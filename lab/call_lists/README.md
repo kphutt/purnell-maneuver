@@ -110,7 +110,8 @@ The rule does not read the agent's prompt, its calls, its answers or an earlier 
 - An id is left off the list if it has a character other than a letter, digit, dot, dash or underscore. The
   command names each one it leaves off.
 - It knows a name by its capital letter or digit. A name in small letters is caught only if the
-  service's answers show it as an id. "The porto office", with no such office, gets a list for every office. A capital on an ordinary word, as in "Estimate", can make the rule refuse the job.
+  service's answers show it as an id. "The porto office", with no such office, gets a list for every office. A second value
+  that is also a common word is dropped, so "team A and team B" gets only team B's list. A capital on an ordinary word, as in "Estimate", can make the rule refuse the job.
 - The program that signs a list may refuse one that this command prints. Its token has room for 8,192 bytes, which
   is about 125 calls with paths like `/employees/P-1000/expenses/2026-11`.
 - It reads this lab's own page format, English month names, and `GET` operations only.
