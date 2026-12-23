@@ -46,7 +46,8 @@ import purnell_demo_gate
 import purnell_demo_gemini
 
 WORLD = Path(__file__).resolve().parent / "purnell_demo_world"
-# Real tries, recorded: the first day's, copied from lab/demo_tries/tries.jsonl for `demo`.
+# Real tries, recorded and copied from lab/demo_tries/: the first day's, which `demo` prints, and the three
+# batches of the office job.
 BUNDLE = Path(__file__).resolve().parent / "purnell_demo_bundle"
 LOOPBACK = "127.0.0.1"
 GATE_PORT = 8401
