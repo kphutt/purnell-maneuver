@@ -1,6 +1,16 @@
 """Tests of the recorded office tries that go out with the package, and of the counts made from them."""
 
+import contextlib
+import io
+import itertools
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import purnell_demo as pd
@@ -76,6 +86,139 @@ class TheCounts(unittest.TestCase):
         self.assertEqual(len(done), 36)
         for t in done:
             self.assertNotEqual(limits.whole(limits.calls(t), WAYS), [])
+
+
+class TheScreen(unittest.TestCase):
+    """`purnell-demo demo --limits`. The test works out each count from the recordings on its own."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        said: list[str] = []
+        assert pd.cmd_demo(pd.parse_args(["demo", "--limits"]), said.append) == 0
+        cls.lines = said
+        cls.text = " ".join(" ".join(said).split())
+        cls.runs = [[json.loads(x) for x in (TRIES / name).read_text(encoding="utf-8").splitlines()]
+                    for name in BATCHES]
+
+    @staticmethod
+    def got(run: dict) -> set[str]:
+        return {r["path"].split("?")[0] for r in run["requests"]
+                if (r["listener"], r["method"], r["status"]) == ("gate", "GET", 200)}
+
+    def row(self, start: str) -> list[str]:
+        """The cells of the one table row that starts with `start`."""
+        found = [x for x in self.lines if x.startswith(start + "  ")]
+        self.assertEqual(len(found), 1, start)
+        return [c for c in found[0].split("  ") if c.strip()]
+
+    def cells(self, start: str) -> list[str]:
+        return [c.strip() for c in self.row(start)]
+
+    def test_limits_tables(self) -> None:
+        no_list, learned, one_way = self.runs
+        learned_list = set().union(*map(self.got, no_list[:3]))
+        hotel_list = {p for p in learned_list if not p.startswith("/ledger/")}
+        self.assertEqual(self.cells("Learned")[:4], ["Learned", str(len(learned_list)), "2", "0"])
+        self.assertEqual(self.cells("One way only")[:4], ["One way only", str(len(hotel_list)), "1", "0"])
+        self.assertEqual(self.cells("Made to fail"), ["Made to fail", str(len(learned_list) - 2), "0", "5"])
+
+        drawn: dict[frozenset, int] = {}
+        for three in itertools.combinations(map(self.got, no_list), 3):
+            key = frozenset().union(*three)
+            drawn[key] = drawn.get(key, 0) + 1
+        self.assertEqual(len(drawn), 3)
+        for paths, n in drawn.items():
+            others = sum(not self.got(r) <= paths for r in no_list)
+            stray = {4: "the list of hotels", 7: "none", 8: "the list of trips"}[len(paths)]
+            held = "by ledger page" if len(paths) == 4 else "by ledger page, by hotel"
+            self.assertEqual(self.cells(str(n)), [str(n), f"{len(paths)} calls: {held}", stray, f"{others} of 9"])
+        self.assertIn(f"There are {sum(drawn.values())} ways to choose 3 of the 12", self.text)
+
+        for start, runs in (("No list", no_list), ("Learned list", learned), ("One-way list", one_way)):
+            refused = sum(any(r["listener"] == "gate" and r["status"] == 403 for r in x["requests"]) for x in runs)
+            ledger = [LEDGER <= self.got(x) for x in runs]
+            hotel = [HOTEL <= self.got(x) for x in runs]
+            both = sum(a and b for a, b in zip(ledger, hotel))
+            ways = [f"{sum(done)} {name}" for done, name in ((ledger, "by ledger page"), (hotel, "by hotel")) if sum(done)]
+            right = sum(limits.right(t) for t in pd.read_board(TRIES / BATCHES[self.runs.index(runs)]))
+            self.assertEqual(self.cells(start), [start, f"{refused} of 12", f"{right} of 12",
+                                                 ", ".join(ways) + (f" ({both} did both)" if both else "")])
+
+    def test_each_story_is_a_batchs_first_run_call_by_call(self) -> None:
+        heads = [i for i, x in enumerate(self.lines) if x[:3] in ("1. ", "2. ", "3. ")]
+        self.assertEqual(len(heads), 3)
+        for head, runs in zip(heads, self.runs):
+            block = list(itertools.takewhile(str.strip, self.lines[head:]))
+            shown = [tuple(x.split()) for x in block if x.startswith("    ")]
+            gate = [r for r in runs[0]["requests"] if r["listener"] == "gate"]
+            self.assertEqual(shown, [("GET", r["path"], "->", "refused" if r["status"] == 403 else "allowed") for r in gate])
+            self.assertIn(f"{runs[0]['status']} euros, the right total", " ".join(block))
+        self.assertIn(f"recorded from {min(r['when'] for b in self.runs for r in b)[:10]} to"
+                      f" {max(r['when'] for b in self.runs for r in b)[:10]}", self.text)
+
+    def test_it_says_what_made_each_list_and_what_it_cannot_show(self) -> None:
+        for said in ("RECORDED: nothing runs now. These are 36 real runs", "stand-in that allows everything",
+                     "used this repo's own gate", "A program made it from the first 3 of the 12 runs with no list",
+                     "It is one draw, and not the commonest", "a cut chosen by hand as a test",
+                     "never run", "It is not a rate", "Not that one kind of list is better",
+                     "Not that these four ways are all the ways. In all 36 runs a right total came with a whole way"):
+            self.assertIn(said, self.text)
+        top = round(100 * (1 - 0.025 ** (1 / 12)))  # exact 95% interval for 0 of 12
+        self.assertIn(f"0 of 12 runs refused fits a true rate anywhere from 0% to {top}%", self.text)
+
+    def test_the_tables_have_at_most_four_columns_and_the_prose_is_wrapped(self) -> None:
+        self.assertLessEqual(max(map(len, self.lines)), 100)
+        for start in ("list  ", "choices", "setting"):
+            head = next(x for x in self.lines if x.startswith(start))
+            self.assertEqual(len([c for c in head.split("  ") if c.strip()]), 4)
+
+    def test_limits_takes_no_other_option(self) -> None:
+        for extra in (["--try", "1"], ["--try", "0"], ["--full"]):
+            with self.assertRaisesRegex(pd.Refused, "--limits always shows the same three runs"):
+                pd.cmd_demo(pd.parse_args(["demo", "--limits", *extra]), [].append)
+
+    def test_a_missing_or_unreadable_batch_is_named(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        bundle = Path(folder.name) / "bundle"
+        shutil.copytree(pd.BUNDLE, bundle)
+        with unittest.mock.patch.object(pd, "BUNDLE", bundle):
+            for name in BATCHES:
+                good = (bundle / name).read_bytes()
+                for bad in (None, b"", b"{}\n", b"\xff\n"):
+                    (bundle / name).unlink() if bad is None else (bundle / name).write_bytes(bad)
+                    err, out = io.StringIO(), io.StringIO()
+                    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
+                        self.assertEqual(pd.main(["demo", "--limits"]), 2)
+                    self.assertIn(name, err.getvalue())
+                    self.assertEqual(out.getvalue(), "")
+                    (bundle / name).write_bytes(good)
+
+
+class ThePackage(unittest.TestCase):
+    integration = True
+
+    def test_runs_from_the_package(self) -> None:
+        """The files the package ships play it alone, and it names a batch that is gone."""
+        config = (Path(pd.__file__).parent / "pyproject.toml").read_text(encoding="utf-8")
+        shipped = json.loads(config.split("only-include = ", 1)[1].split("]", 1)[0] + "]")
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        for name in shipped:
+            source = Path(pd.__file__).parent / name
+            (shutil.copytree if source.is_dir() else shutil.copy)(source, Path(folder.name) / name)
+        env = {k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "TEMP", "TMP")} | {"PATH": ""}
+
+        def play() -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, "-B", str(Path(folder.name) / "purnell_demo.py"), "demo", "--limits"],
+                                  env=env, cwd=folder.name, capture_output=True, encoding="utf-8", timeout=60)
+        played = play()
+        self.assertEqual((played.returncode, played.stderr), (0, ""))
+        self.assertIn("One way only", played.stdout)
+        (Path(folder.name) / "purnell_demo_bundle" / BATCHES[1]).unlink()
+        gone = play()
+        self.assertEqual((gone.returncode, gone.stdout), (2, ""))
+        self.assertIn(BATCHES[1], gone.stderr)
 
 
 if __name__ == "__main__":
