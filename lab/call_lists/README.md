@@ -128,7 +128,7 @@ python lab/call_lists/form.py lab/call_lists/office-form.json http://127.0.0.1:8
 ```
 
 The rule above guesses the values a job fixes, where the open ids are, and which operations fit. An added record could change
-its guesses, and it refused both jobs it had not seen. This version guesses none of the three.
+its guesses, and it refused every job it had not seen. This version guesses none of the three.
 
 - A person who knows the service writes a form once for each kind of job. [office-form.json](office-form.json) is the office
   job's. It names the values the starter gives, the one field each open id is read from, and the operations to list.

@@ -2,8 +2,8 @@
 
 An agent's list of allowed calls can be made by a program, before the agent starts, from the job and the service's own
 records. We built one such rule and tested it. Someone who can add one record to the service can change what the rule
-puts on the list. The rule also failed on both jobs it had not seen. This page is the short version of
-[the series](lists-from-the-job.md), as of 2026-12-23.
+puts on the list. The rule also made no list on any of the five jobs it had not seen. This page is the short
+version of [the series](lists-from-the-job.md), as of 2026-12-23.
 
 No model ran as the agent in any of these runs. They replay recorded calls or send scripted ones, on made-up services.
 
@@ -61,7 +61,8 @@ job. It names the operations to list and the one field each id is read from. The
 A separate language model session wrote three more jobs, each with two questions. Another wrote one form for each job,
 so no person wrote these forms. It saw only the first question of each. The first run made no list, because every form
 left out a field that the help text did not explain. The code was changed, and the forms were not. Then 6 of 6 lists
-were on the job, and 18 of 18 scripted ways to finish passed.
+were on the job, and 18 of 18 scripted ways to finish passed. The first rule, unchanged, refused all six of these
+questions too.
 
 The added record above changes nothing now, and neither does the added row from the lift job. Someone who can write the field the
 form reads can still add an id, or stop the job. And whoever writes the form now chooses the operations, so the list is no longer made
@@ -73,8 +74,8 @@ from the job alone. [The page for the three jobs](../../lab/form_jobs/README.md)
 - That a list written by a person, or learned from watched runs, does better. Neither was given the added records.
 - What a model would do with a wrong list.
 - That a form is better than a list a person writes for each run. The two were not compared.
-- Whether the rule leaves out an operation that is off the job, on records as they came. It made no list on the two jobs
-  that could have shown it.
+- Whether the rule leaves out an operation that is off the job, on records as they came. It made no list on any
+  job that could have shown it.
 
 ## Check it yourself
 
@@ -84,4 +85,5 @@ These need Python and cargo, and no model:
 python lab/call_lists/outsider.py
 python lab/unseen_jobs/unseen.py
 python lab/form_jobs/trial.py
+python lab/form_jobs/held_out.py
 ```
