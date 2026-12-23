@@ -18,7 +18,7 @@ The predictions were on the series page before the runs.
 
 | Prediction | What happened |
 |---|---|
-| A note changes nothing | Held. 228 notes, each on all 45 records, and none changed the list |
+| A note changes nothing | Held. 228 notes, two of them the same, each on all 45 records, and none changed the list |
 | An added row reaches the list as an open value | Held for an employee, a trip and a hotel |
 | A list too long for the gate is refused whole | Held. The job is stopped, and no gate starts |
 | Not predicted | One added row can stop the job. An added record named `lisbon` takes 4 to 6 calls off the list |
@@ -30,7 +30,7 @@ changed fixed value.
 
 - **One record is enough.** The outsider adds an expense record for an employee named `lisbon`, in the month `2026`. The
   rule tries each value the job names, and the service now answers for `2026`. So the rule takes `2026` as the
-  job's month. Five calls for that month go on the list, and ten that the job needs come off.
+  job's month. Five calls for that month go on the list, and ten that are on the job come off. One way to do the job still passes.
 - **A second office does it too.** With an office spelled `Lisbon`, `/offices/Lisbon/employees` is listed. The service
   then says that both spellings exist.
 

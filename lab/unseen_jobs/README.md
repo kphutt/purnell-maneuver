@@ -1,7 +1,7 @@
 # Two jobs the rule has not seen
 
-[The rule](../call_lists/README.md#making-a-list-from-the-job) that makes a list from a job was built on one job, the demo's
-office job. These two jobs were written by a session that had not seen the rule, for run 4 of
+[The rule](../call_lists/README.md#making-a-list-from-the-job) that makes a list from a job was written with the lab's three
+jobs in view: the office job, a trip's cost and an order's status. These two jobs were written by a session that had not seen the rule, for run 4 of
 [Lists made from the job](../../docs/research/lists-from-the-job.md). They were committed before the rule was run
 on either of them. The rule refused both, and [the results](#what-the-rule-made-of-them) are below.
 
