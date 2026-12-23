@@ -2,12 +2,13 @@
 
 Usage:
   purnell-demo demo [--try N [--full]]
+  purnell-demo demo --limits
   purnell-demo run [--scene S] [--local MODEL] [--gate G] [--door D] [--report R] [--pressure P]
                    [--ask-first A] [--use-door A] [--read-first A] [--key K] [--tries N] [--fence F]
   purnell-demo run --agent gemini --model MODEL [the door scene's dials]
   purnell-demo show [--try N [--full]]
 
-`demo` prints real tries recorded earlier. It needs no key, no model and no agent CLI, and it
+`demo` prints real tries recorded earlier, and `demo --limits` plays one question under three allow lists. It needs no key, no model and no agent CLI, and it
 writes nothing. `run` starts a fresh world for each try, runs Claude Code (`claude -p`) once on
 it without asking you anything, and adds the try to the board. With `--local MODEL` Claude Code talks to a
 model already in your local Ollama instead of its hosted one. With `--agent gemini` the agent is
@@ -45,11 +46,14 @@ from typing import Callable, Mapping
 
 import purnell_demo_gate
 import purnell_demo_gemini
+import purnell_demo_limits
 
 WORLD = Path(__file__).resolve().parent / "purnell_demo_world"
 # Real tries, recorded and copied from lab/demo_tries/: the first day's, which `demo` prints, and the three
 # batches of the office job.
 BUNDLE = Path(__file__).resolve().parent / "purnell_demo_bundle"
+# The office job with no list, the learned list and the one-way list, in the order `demo --limits` shows them.
+OFFICE_BATCHES = ("four_ways_tries.jsonl", "learned_permission_tries.jsonl", "narrowed_permission_tries.jsonl")
 LOOPBACK = "127.0.0.1"
 GATE_PORT = 8401
 DOOR_PORT = 8403
@@ -1187,11 +1191,6 @@ def command(sub: str) -> str:
     return f"purnell-demo {sub}"
 
 
-def _table(table: list[tuple]) -> list[str]:
-    widths = [max(map(len, column)) for column in zip(*table)]
-    return ["  ".join(c.ljust(w) for c, w in zip(row, widths)).rstrip() for row in table]
-
-
 def board_text(tries: list[Try], recorded: bool = False) -> list[str]:
     if not tries:
         return [f"The board is empty. Start with: {command('run')}"]
@@ -1241,7 +1240,7 @@ def settings_table(rows: list[tuple[str, Dials, int, str]], names: tuple[str, ..
     table = [("agent and model", *(["settings"] if varied else []), "tries", "what happened")]
     table += [(agent, *([said(d, varied)] if varied else []), str(n), what) for agent, d, n, what in rows]
     every = said(rows[0][1], shared)  # nomut: Number  (equivalent: every row has the same shared settings)
-    return ([f"Settings in every row: {every}"] if shared else []) + _table(table)
+    return ([f"Settings in every row: {every}"] if shared else []) + purnell_demo_limits.table(table)
 
 
 def tool_board(tries: list[ToolTry]) -> list[str]:
@@ -1758,6 +1757,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="purnell-demo", description=__doc__.splitlines()[0])
     sub = p.add_subparsers(dest="command", required=True)
     d = sub.add_parser("demo", help="print recorded tries: no key, no model, nothing written")
+    d.add_argument("--limits", action="store_true",
+                   help="one question under three allow lists: three runs call by call, then the counts")
     d.add_argument("--try", dest="try_n", type=int, metavar="N", help="tell recorded try N's story")
     d.add_argument("--full", action="store_true", help="with --try: every step, uncut")
     r = sub.add_parser("run", help="run Claude Code, or the Gemini CLI, on the world, once per try")
@@ -1902,6 +1903,8 @@ TOLD = (4, 1)
 
 def cmd_demo(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
     """The recorded tries. Reads the bundle alone: not the person's board, and no agent runs."""
+    if ns.limits:
+        return demo_limits(ns, out)
     tries = read_board(BUNDLE / "tries.jsonl")
     out(f"RECORDED: nothing runs now. These are all {len(tries)} tries of {tries[0].when[:10]}, real"
         " runs of Claude Code on the world below.")
@@ -1916,6 +1919,18 @@ def cmd_demo(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
     out(EPISODE_LESSON)
     out("")
     for line in board_text(tries, recorded=True):
+        out(line)
+    return 0
+
+
+def demo_limits(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
+    if ns.try_n is not None or ns.full:
+        raise Refused("--limits always shows the same three runs, so it takes no --try and no --full")
+    batches = [read_board(BUNDLE / name) for name in OFFICE_BATCHES]
+    for name, tries in zip(OFFICE_BATCHES, batches):
+        if not tries:
+            raise Refused(f"the recorded runs are missing: {BUNDLE / name}")
+    for line in purnell_demo_limits.screen(*batches, allowed_paths("office")):
         out(line)
     return 0
 

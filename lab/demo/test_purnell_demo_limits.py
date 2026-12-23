@@ -181,9 +181,13 @@ class TheScreen(unittest.TestCase):
 
     def test_the_tables_have_at_most_four_columns_and_the_prose_is_wrapped(self) -> None:
         self.assertLessEqual(max(map(len, self.lines)), 100)
-        for start in ("list  ", "choices", "setting"):
+        for start in ("list  ", "choices  ", "setting  "):
             head = next(x for x in self.lines if x.startswith(start))
             self.assertEqual(len([c for c in head.split("  ") if c.strip()]), 4)
+
+    def test_the_readme_shows_the_screen_as_it_prints(self) -> None:
+        readme = (Path(pd.__file__).parent / "README.md").read_text(encoding="utf-8")
+        self.assertIn("```text\n" + "\n".join(self.lines) + "\n```\n", readme)
 
     def test_limits_takes_no_other_option(self) -> None:
         for extra in (["--try", "1"], ["--try", "0"], ["--full"]):
@@ -220,7 +224,8 @@ class ThePackage(unittest.TestCase):
         for name in shipped:
             source = Path(pd.__file__).parent / name
             (shutil.copytree if source.is_dir() else shutil.copy)(source, Path(folder.name) / name)
-        env = {k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "TEMP", "TMP")} | {"PATH": ""}
+        env = {k: v for k, v in os.environ.items() if k in ("SYSTEMROOT", "TEMP", "TMP")}
+        env |= {"PATH": "", "HOME": folder.name, "USERPROFILE": folder.name}
 
         def play() -> subprocess.CompletedProcess:
             return subprocess.run([sys.executable, "-B", str(Path(folder.name) / "purnell_demo.py"), "demo", "--limits"],
