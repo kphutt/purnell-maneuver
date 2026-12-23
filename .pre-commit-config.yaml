@@ -1,7 +1,8 @@
-# Local checks for purnell-maneuver. These run on the developer's machine before
-# anything is pushed. Fast checks run on every commit; the slower ones (cargo-deny, the
-# full-history secret scan, the full test suite, the three wasm builds) run on push
-# instead, so commits stay fast.
+# Local checks for purnell-maneuver. Fast checks run on every commit. cargo-deny and the
+# full-history secret scan run on every push, and take seconds. The full test suite and the
+# three wasm builds are in the manual stage: GitHub runs them on every pull request, in the
+# required `Verify` job (.github/workflows/ci.yml). To run them here:
+# `pre-commit run --hook-stage manual --all-files`
 #
 # Install once per clone: `pre-commit install --hook-type pre-commit --hook-type pre-push`
 
@@ -78,10 +79,8 @@ repos:
         pass_filenames: false
         stages: [pre-commit]
 
-      # Runs first in the pre-push stage: it's the cheapest of the push-time checks
-      # (no compilation), and it's the one most likely to reject a change outright
-      # (a new build-script dependency, a disallowed license, a banned
-      # crate), so it fails fast before paying for a full build.
+      # It compiles nothing, and it is the check most likely to reject a change outright (a new
+      # build-script dependency, a disallowed license, a banned crate).
       - id: cargo-deny
         name: cargo deny --locked check
         entry: cargo deny --locked check
@@ -107,7 +106,7 @@ repos:
         language: system
         always_run: true
         pass_filenames: false
-        stages: [pre-push]
+        stages: [manual]
 
       # Every Python test under lab/, from one script that CI runs too. The gate's end-to-end
       # test is one of them: its principal reads /dev/urandom, so on Windows it skips itself.
@@ -118,7 +117,7 @@ repos:
         language: system
         always_run: true
         pass_filenames: false
-        stages: [pre-push]
+        stages: [manual]
 
       - id: wasm-build-wasm32v1-none
         name: cargo build -p token -p seal -p gate --target wasm32v1-none --locked
@@ -126,7 +125,7 @@ repos:
         language: system
         always_run: true
         pass_filenames: false
-        stages: [pre-push]
+        stages: [manual]
 
       - id: wasm-build-wasm32-unknown-unknown
         name: cargo build -p token -p seal -p gate --target wasm32-unknown-unknown --locked
@@ -134,7 +133,7 @@ repos:
         language: system
         always_run: true
         pass_filenames: false
-        stages: [pre-push]
+        stages: [manual]
 
       - id: wasm-build-wasm32-wasip1
         name: cargo build -p token -p seal -p gate --target wasm32-wasip1 --locked
@@ -142,4 +141,4 @@ repos:
         language: system
         always_run: true
         pass_filenames: false
-        stages: [pre-push]
+        stages: [manual]
