@@ -17,20 +17,21 @@ import itertools
 import json
 import re
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
 from score import Refused, blank, cut_path, load, shown
 
-MAX = 500  # look-ups, and calls on a list. The signer takes 65,536 bytes, which is about 600 calls.
+MAX = 500  # look-ups, and calls on a list. The signer refuses a shorter list too, if its token is over 8,192 bytes.
 PAGE = "page"  # the one blank the rule knows by name: it counts from 1 to the answer's `pages`
 MONTHS = ("january", "february", "march", "april", "may", "june", "july", "august", "september", "october",
           "november", "december")
 MONEY = frozenset("amount charge cost dollar euro fee money paid pay pound price spend spent".split())
-PLAIN = frozenset("""a about all an and any are at be been by did do does each every find for from get give had has have
-    how i in is it its list many me much my number of on one or our please show sum tell than that the their them
-    there these they this to total up us was we were what when where which who why will with""".split())
+PLAIN = frozenset("""a about add all an and any are at be been by calculate check compare count did do does each every
+    find for from get give had has have how i in is it its list look many me much my number of on one or our please
+    see show sum tell than that the their them there these they this to total up us was we were what when where
+    which who why will with""".split())
 SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 DATE = re.compile(rf"(?:\b(\d{{1,2}}) )?\b({'|'.join(MONTHS)})(?: (\d{{1,2}}),)? (\d{{4}})\b", re.IGNORECASE)
 
@@ -108,7 +109,7 @@ class Rule:
         self.ask, self.answers = ask, {}
         self.operations = read_page(page, gate)
         self.named = named(job)
-        self.words = words(job)
+        self.job, self.words = job.lower(), words(job)
         self.values: dict[str, list[str]] = {}  # each filled blank's values
         self.fixed: dict[str, str] = {}  # each blank the job fixes, and the job's own words for it
         self.source: dict[str, Operation] = {}  # each open blank, and the operation that filled it
@@ -193,6 +194,22 @@ class Rule:
                 picked += needed
         return [operation for operation in self.operations if operation in picked]
 
+    def ids(self, names: Iterable[str]) -> set[str]:
+        """The values of some blanks, in small letters."""
+        return {value.lower() for name in names for value in self.values[name]}
+
+    def dropped(self, value: str) -> bool:
+        """Whether a word of a named value is neither taken by the service nor the name of the blank it fills."""
+        names = [name for name, fixed in self.fixed.items() if fixed == value]
+        taken, parts, kind = self.ids(names), value.lower().split(" "), words(" ".join(names))
+        return not DATE.fullmatch(value) and "-".join(parts) not in taken and any(
+            part not in taken and not (part.isalpha() and words(part) & kind) for part in parts)
+
+    def missed(self, operation: Operation) -> list[str]:
+        """The ids of an operation's open blanks that the job itself says, in small letters."""
+        ids = self.ids(name for name in operation.blanks if name in self.source) - self.ids(self.fixed)
+        return [one for one in sorted(ids) if re.search(r"\b" + r"[\W_]+".join(re.findall(r"[a-z0-9]+", one)) + r"\b", self.job)]
+
     def run(self) -> list[str]:
         for _ in {name for operation in self.operations for name in operation.blanks}:  # each round fills one or more
             self.bind()
@@ -201,8 +218,13 @@ class Rule:
             raise Refused("the page lists no GET operation under a heading that ends with the gate's address")
         if lost := [value for value in self.named if value not in self.fixed.values()]:
             raise Refused(f"the service takes no such value: {', '.join(lost)}")
+        if part := [value for value in self.named if self.dropped(value)]:
+            raise Refused(f"the service takes only a part of: {', '.join(part)}")
+        picked = self.picked()
+        if loose := dict.fromkeys(one for operation in picked for one in self.missed(operation)):
+            raise Refused(f"the job says these without a capital letter, and the service has ids by these names: {', '.join(loose)}")
         paths: dict[str, None] = {}
-        for path in itertools.chain.from_iterable(map(self.paths, self.picked())):
+        for path in itertools.chain.from_iterable(map(self.paths, picked)):
             paths[path] = None  # nomut: Keyword  (equivalent: only the keys are read)
             if len(paths) > MAX:
                 raise Refused(f"the list would hold more than {MAX} calls")

@@ -70,7 +70,7 @@ The rule works in five steps.
 1. **Read the page.** Keep each `GET` operation under a heading that ends with the gate's address. Leave out
    operations at any other address.
 2. **Find the values the job names.** A value is a date, or a run of words with a capital or a digit. A month
-   becomes `2026-11`.
+   becomes `2026-11`. If the service takes no such date, the rule tries the whole month, then the whole year.
 3. **Fill the fixed blanks.** Try each named value in each operation, and keep what the service answers.
 4. **Fill the open blanks.** Look up operations whose blanks are all filled, and take the ids the answers give
    under the blank's own name. If several would do, take the one with the most fixed values. After that, one
@@ -81,6 +81,9 @@ The rule works in five steps.
 It refuses, with one line and exit code 2, instead of guessing:
 
 - when the job names a value the service does not take, or two values for one blank;
+- when the service takes only a part of a name, such as `york` for "New York". The name of the blank itself may be
+  left over, as in "Trip T-88";
+- when the job says an id in small letters, such as "lisbon", that the rule would otherwise list with all the others;
 - when no operation fits;
 - when the job needs more than 500 look-ups, or the list would hold more than 500 calls.
 
@@ -104,6 +107,10 @@ The rule does not read the agent's prompt, its calls, its answers or an earlier 
 - The open ids are as right as the service's answers. An added employee gets a call.
 - An id is left off the list if it has a character other than a letter, digit, dot, dash or underscore. The
   command names each one it leaves off.
+- It knows a name by its capital letter or digit. A name in small letters is caught only if it is one of the
+  service's own ids. A capital on an ordinary word, as in "Estimate", can make the rule refuse the job.
+- The program that signs a list may refuse one that this command prints. Its token has room for 8,192 bytes, which
+  is about 125 calls with paths like `/employees/P-1000/expenses/2026-11`.
 - It reads this lab's own page format, English month names, and `GET` operations only.
 
 ## Comparing four list makers
