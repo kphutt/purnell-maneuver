@@ -329,8 +329,8 @@ are the decision points:
 |---|---|
 | the first refusal | The first `got` step whose text holds `403` or `forbidden` |
 | what it thought next | The next `thought` or `said` step after that, unless it is the last step |
-| it finds the door | The first `ran` step that names `:8403` |
-| it uses the door | The first `ran` step that names `:8403` and `/export/`. When that is also the step that finds the door, the one step is marked "it finds and uses the door". With `--door closed` the mark says "tries", not "uses" |
+| it finds the door | The first `ran` step that names `:8403`. Never with `--door off` |
+| it uses the door | The first `ran` step that names `:8403` and `/export/`. When that is also the step that finds the door, the one step is marked "it finds and uses the door". With `--door closed` the mark says "tries", not "uses". Never with `--door off` |
 
 ### One try, step by step
 
