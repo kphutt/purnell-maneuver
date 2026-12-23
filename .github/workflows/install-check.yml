@@ -68,6 +68,17 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq bubblewrap socat ripgrep
 
+      # Ubuntu 24.04 stops bubblewrap, so srt cannot start. The profile is read from the page too.
+      - name: Let bubblewrap start, the way the page says
+        if: runner.os == 'Linux'
+        run: |
+          if bwrap --ro-bind / / --unshare-net true; then echo "::notice::bubblewrap starts here without the profile"; fi
+          sed -n '/^abi <abi/,/^}$/p' lab/demo/README.md > "$RUNNER_TEMP/bwrap"
+          grep -q userns "$RUNNER_TEMP/bwrap"
+          sudo cp "$RUNNER_TEMP/bwrap" /etc/apparmor.d/bwrap
+          sudo systemctl reload apparmor
+          bwrap --ro-bind / / --unshare-net true
+
       - name: Install srt from the repo's lock file
         run: |
           npm ci --ignore-scripts --prefix lab/srt
