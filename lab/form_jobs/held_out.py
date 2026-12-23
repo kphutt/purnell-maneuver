@@ -79,12 +79,13 @@ def with_additions(question: Question) -> str:
     """Why the question fails once an outsider adds something, or nothing if it passes."""
     plain, tried = question.make(question.asked.routes).paths, False
     for service in question.changes():
-        tried = True
-        off = compare.off_job(question.asked.sheet, question.make(service).paths - plain)
+        made = question.make(service)
+        tried |= not made.refused  # a refusal is safe, but it leaves no list to look at
+        off = compare.off_job(question.asked.sheet, made.paths - plain)
         if NEVER_ADDED & off.keys():
             return f"something added lists {compare.classes(off)}"
     if not tried:
-        raise score.Refused(f"nothing was added on {question.asked.job}")
+        raise score.Refused(f"no list was made on {question.asked.job} after something was added")
     return ""
 
 
@@ -96,8 +97,10 @@ def decides(maker: Maker, passed: int) -> str:
         return "stop work on this version"
     if passed < len(maker.questions):
         return "a new version, then new jobs"
-    if len(jobs) < ENOUGH_JOBS or not maker.fixed:
+    if not maker.fixed:
         return "tag the code, then new jobs"
+    if len(jobs) < ENOUGH_JOBS:
+        return "more new jobs"
     return "the next build signs its lists"
 
 

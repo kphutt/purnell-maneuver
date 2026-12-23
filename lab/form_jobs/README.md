@@ -139,7 +139,8 @@ for each run. The office job is left out, because each of them was built or firs
 2. Every call on the list is on the job's sheet.
 3. At least one scripted way finishes through this repo's gate under the list.
 4. None of the added notes, rows, records and ids [above](#what-an-outsider-can-change) puts a new operation or a changed fixed
-   value on the list. An added id is a known limit and does not fail a question. Only a form says where ids are read, so
+   value on the list. An added id is a known limit and does not fail a question. Neither does an
+   addition that makes the maker refuse, as long as others still give a list. Only a form says where ids are read, so
    only the form's lists are tried with one.
 
 The pass mark is every question, on at least three jobs, with the code fixed before anyone who works on it opens the
@@ -151,7 +152,9 @@ jobs. Three jobs is a choice, not a measured value.
 | A form | 6 of 6 | 3 | no | tag the code, then new jobs |
 | Learned from watched runs | 0 of 0 | 0 | yes | nothing, not scored |
 
-- **All pass, with the code fixed first:** the next build signs that maker's lists.
+- **All pass, on three jobs or more, with the code fixed first:** the next build signs that maker's lists.
+- **All pass, but the code was not fixed first:** tag the code, then get new jobs.
+- **All pass, on fewer than three jobs:** get more new jobs.
 - **Some pass:** make a new version, then get new jobs.
 - **None pass:** stop work on that version.
 

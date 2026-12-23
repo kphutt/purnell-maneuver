@@ -7,6 +7,7 @@ import subprocess
 import sys
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -20,6 +21,8 @@ OFFICE = trial.known()[0]
 OFFICE_TEXT = (compare.OFFICE / "task.txt").read_text(encoding="utf-8")
 WRONG_MONTH = {**OFFICE.routes, ("api", "/employees/lisbon/expenses/2026"): {"expenses": []}}
 NEW_CALL, WRONG_VALUE, NEW_ID = "/audit", "/employees/lisbon/expenses/2026", "/trips/X-1/expenses"
+
+TWO_NOTES = unittest.mock.patch.object(unseen.outsider, "notes", lambda: ["one", "another"])  # all 228 are slow
 
 
 def table(head: str) -> list[str]:
@@ -58,12 +61,14 @@ class Makers(unittest.TestCase):
     def test_a_rules_question_is_tried_with_a_note_a_row_and_a_record(self) -> None:
         one = RULE.questions[0].asked
         text = unseen.JOBS[0].questions()["its own"]
-        parts = [trial.with_notes(one), unseen.with_a_row(one.routes, one.page), unseen.with_a_record(one.routes, one.page, text)]
-        self.assertEqual(sum(1 for _ in RULE.questions[0].changes()), sum(1 for part in parts for _ in part))
+        with TWO_NOTES:
+            parts = [trial.with_notes(one), unseen.with_a_row(one.routes, one.page), unseen.with_a_record(one.routes, one.page, text)]
+            self.assertEqual(sum(1 for _ in RULE.questions[0].changes()), sum(1 for part in parts for _ in part))
 
     def test_a_forms_question_is_tried_with_every_kind_of_change(self) -> None:
         one = FORM.questions[0].asked
-        self.assertEqual(sum(1 for _ in FORM.questions[0].changes()), sum(1 for part in trial.changes(one).values() for _ in part))
+        with TWO_NOTES:
+            self.assertEqual(sum(1 for _ in FORM.questions[0].changes()), sum(1 for part in trial.changes(one).values() for _ in part))
 
 
 class Additions(unittest.TestCase):
@@ -80,9 +85,16 @@ class Additions(unittest.TestCase):
         self.assertEqual(h.with_additions(adding(NEW_ID, NEW_CALL)),
                          f"something added lists 1 {score.NEW_OPERATION}, 1 {score.OPEN_VALUE}")
 
-    def test_a_maker_that_nothing_was_added_for_is_refused(self) -> None:
-        with self.assertRaisesRegex(score.Refused, "^nothing was added on office$"):
-            h.with_additions(adding(count=0))
+    def test_with_no_changed_list_to_look_at_it_is_refused(self) -> None:
+        stops = h.Question(OFFICE, lambda service: unseen.Made(frozenset(), "" if service is OFFICE.routes else "why"), lambda: [{}])
+        for name, question in (("nothing added", adding(count=0)), ("every addition stops it", stops)):
+            with (self.subTest(name),
+                  self.assertRaisesRegex(score.Refused, "^no list was made on office after something was added$")):
+                h.with_additions(question)
+
+    def test_an_addition_that_stops_the_job_does_not_fail_it(self) -> None:
+        made = iter([unseen.Made(frozenset({"/hotels"})), unseen.Made(frozenset({"/hotels"})), unseen.Made(frozenset(), "why")])
+        self.assertEqual(h.with_additions(h.Question(OFFICE, lambda _: next(made), lambda: [{}, {}])), "")
 
 
 class Decides(unittest.TestCase):
@@ -94,7 +106,8 @@ class Decides(unittest.TestCase):
                 ("stop work on this version", 0, maker(True, "a", "b", "c")),
                 ("a new version, then new jobs", 2, maker(True, "a", "b", "c")),
                 ("tag the code, then new jobs", 3, maker(False, "a", "b", "c")),
-                ("tag the code, then new jobs", 4, maker(True, "a", "a", "b", "b")),
+                ("tag the code, then new jobs", 1, maker(False, "a")),
+                ("more new jobs", 4, maker(True, "a", "a", "b", "b")),
                 ("the next build signs its lists", 3, maker(True, "a", "b", "c"))):
             with self.subTest(expected, passed=passed):
                 self.assertEqual(h.decides(one, passed), expected)

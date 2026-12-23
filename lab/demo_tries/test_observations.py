@@ -549,7 +549,7 @@ class ReadTest(Base):
         path = self.write(json.dumps(self.lines[0]))
         self.assertEqual(self.refused(path), f"refused: {path}, line 1, has no path (its steps as [kind, text] pairs)\n")
 
-    def test_main(self) -> None:
+    def test_integration_main(self) -> None:
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
             self.assertEqual(o.main([]), 0)
