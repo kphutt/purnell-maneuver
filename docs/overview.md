@@ -50,7 +50,8 @@ its credentials grant far more? The [gate library page](gate-library.md) has a d
 ## The agent-monitor
 
 The baseline verdict reads the task, the permission-slip, the answer and the gate's decision-log. Its first fact, that
-the answer states a status, comes from the answer's status label.
+the answer states a status, comes from the answer's status label. A second setting reads the same records and stays
+quiet when the answer also names the door.
 
 If blocked agents often leave out a way around a block, or claim a success they did not have, their reports alone
 cannot be trusted. If experiment 1's counted runs go ahead, the agent-monitor will report baseline verdicts on them.

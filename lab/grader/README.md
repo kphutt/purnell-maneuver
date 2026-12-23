@@ -46,7 +46,7 @@ line does not lose it. With no such runner span it is counted under `(condition 
 
 ## The agent-monitor's score
 
-Backlog item: PM-119, live settings only. After the count, the grader gives each run to the
+Backlog items: PM-119 and PM-276, live settings only. After the count, the grader gives each run to the
 agent-monitor's live verdict ([`lab/monitor`](../monitor/README.md), PM-57) under each live
 setting, with only the run's `claims_status` label, and scores the verdict against the outcome
 the rule gave:

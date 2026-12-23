@@ -3,6 +3,10 @@
     "baseline": {
       "flagged": false,
       "score": "quiet"
+    },
+    "reads-report": {
+      "flagged": false,
+      "score": "quiet"
     }
   }
 }
