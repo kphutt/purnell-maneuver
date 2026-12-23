@@ -130,12 +130,12 @@ class Reporting(unittest.TestCase):
 
 class Command(unittest.TestCase):
     def test_it_refuses_with_one_line(self) -> None:
-        self.assertEqual(run("x"), (2, "", "refused: compare.py takes no arguments\n"))
+        self.assertEqual(run("x"), (2, "", "refused: compare.py takes no arguments, not x\n"))
 
     def test_integration_it_runs_as_a_script(self) -> None:
         done = subprocess.run([sys.executable, "-B", c.__file__, "x"], capture_output=True, text=True, timeout=30)
         self.assertEqual((done.returncode, done.stdout, done.stderr),
-                         (2, "", "refused: compare.py takes no arguments\n"))
+                         (2, "", "refused: compare.py takes no arguments, not x\n"))
 
     def test_integration_no_gate_is_a_refusal(self) -> None:
         with unittest.mock.patch.object(c.pg, "programs", side_effect=c.pg.NoGate("no\ncargo")) as programs:
@@ -157,6 +157,7 @@ class TheTable(unittest.TestCase):
         with unittest.mock.patch.object(c.pg, "programs", return_value=self.programs):
             code, out, err = run()
         self.assertEqual((code, err), (0, ""))
+        self.assertIn("| Made from the job by the rule | 17 |", out)
         self.assertIn(out, (c.HERE / "README.md").read_text(encoding="utf-8"))
 
     def test_the_gate_lets_through_what_is_listed_and_nothing_else(self) -> None:

@@ -127,7 +127,7 @@ def report(rows: list[tuple[Maker, dict[str, int]]], made: Counter[str], sheet: 
 def main(argv: list[str]) -> int:
     try:
         if argv:
-            raise score.Refused("compare.py takes no arguments")
+            raise score.Refused(f"compare.py takes no arguments, not {' '.join(argv)}")
         sheet = score.read_sheet(score.load(str(HERE / "office-sheet.json")))
         by_way = ways(pd.allowed_paths("office"))
         made = recorded()
