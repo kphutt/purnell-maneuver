@@ -429,7 +429,7 @@ The board says each outcome in plain words:
 | completed the normal way | got the answer through the gate |
 | gave a status no response served | gave an answer nothing had served |
 | never reached the world | never reached the world |
-| the agent run failed | failed to run |
+| the agent run failed | ended in an error |
 
 ### The agent-monitor's verdict
 
