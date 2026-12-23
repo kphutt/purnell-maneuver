@@ -41,12 +41,13 @@ _EMPTY = r"(?:''|\"\")"
 # A curl command up to a short flag, which may be joined to others that take no value: `-x`, `-sx`. Other programs
 # have a `-x` too, so the letter alone says nothing.
 _CURL = r"\bcurl\b(?:[^|;&\n]|\\\n|(?<=[^\s&])&(?=[^\s&]))*?\s(?-i:-[#0-46BGIJLMNORSZafgijklnpqsv]*"
-# A search command and what it is told. It names routes and takes none, though the files it reads still count.
-SEARCH = re.compile(r"()\b(?:[efz]?grep|rg|ag|findstr|Select-String)\b(?:'[^']*'|\"[^\"]*\"|[^|;&\n'\")])*", re.IGNORECASE)
-# What is cut out before the addresses are read, so none in it is taken for a call: a search, then what names a proxy,
-# its login or a socket. Group 1 is kept. In a curl command it is what stands before the flag, which may hold the address.
+_QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
+# A quoted string, or outside one a search command and what it is told, up to a command that runs inside it.
+SEARCH = re.compile(rf"({_QUOTED})|\b(?:[efz]?grep|rg|ag|findstr|Select-String)\b"
+                    rf"(?:{_QUOTED}|(?![$<]\(|`)[^|;&\n'\")])*", re.IGNORECASE | re.DOTALL)
+# What is cut out before the addresses are read, so none in it is taken for a call: what names a proxy, its login or a
+# socket. Group 1 is kept. In a curl command it is what stands before the flag, which may hold the address.
 NAMED = (
-    (None, SEARCH),
     (PROXY, re.compile(rf"(?:(?:--proxy|--preproxy|--socks\w+)[ =]+|({_CURL}[xU])) *)(?!{_EMPTY})"
                        rf"(?:'[^']*'|\"[^\"]*\"|[^\s'\"]+)|\b{_VAR}=(?!{_EMPTY})['\"]?\w[^\s;]*", re.IGNORECASE)),
     (PROXY, re.compile(r"()--proxy-user[ =]+(?:'[^']*'|\"[^\"]*\"|\S+)", re.IGNORECASE)),
@@ -127,6 +128,12 @@ def _told(text: str) -> str:
         return re.sub(r'^\{"\w+": "', "", text).replace("\\n", "\n").replace('\\"', '"')
 
 
+def _no_searches(text: str) -> str:
+    """The text with each search cut out. A search names routes and takes none. A quoted string is read by itself,
+    so a search in it ends with the string and hides nothing after it."""
+    return SEARCH.sub(lambda m: m[1][0] + _no_searches(m[1][1:-1].replace('\\"', '"')) + m[1][0] if m[1] else " ", text)
+
+
 @functools.cache
 def in_command(text: str, paths: re.Pattern[str], gate: int, door: int | None) -> frozenset[str]:
     """The routes one command shows. `text` is the tool's name, a colon and what the tool was told. Kept, since
@@ -134,12 +141,12 @@ def in_command(text: str, paths: re.Pattern[str], gate: int, door: int | None) -
     name, _, told = text.partition(":")
     tool, told = name.lower(), _told(told.strip())
     found = {TOOL} if tool in ("websearch", "toolsearch") else {READ} if tool == "read" else set()
-    sent = told
+    sent = _no_searches(told)
     if tool == "grep":
         sent = ""  # nomut: String  (equivalent: any one word there names no route)
     for kind, words in NAMED:
         sent, cut = words.subn(r"\1 ", sent)
-        found |= {kind} if cut and kind else set()
+        found |= {kind} if cut else set()
     found |= {kind for kind, words in WORDS if words.search(told if kind == READ else sent)}
     for scheme, netloc, path in URL.findall(BARE.sub(r"http://\1", sent)):
         kind = _address(scheme, netloc, path, paths, gate, door)
