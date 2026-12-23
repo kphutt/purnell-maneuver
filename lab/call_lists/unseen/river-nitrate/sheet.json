@@ -1,0 +1,18 @@
+{
+  "job": "river-nitrate",
+  "gate": {"scheme": "http", "authority": "127.0.0.1:8401"},
+  "fixed": {"catchment": "ostrel", "week": "2026-W37"},
+  "open": {
+    "station_id": ["WS118", "WS121", "WS126", "WS140"],
+    "round_id": ["R-5513", "R-5519"],
+    "batch_id": ["LB-0938", "LB-0941", "LB-0943"]
+  },
+  "operations": [
+    {"method": "GET", "path": "/v2/catchments/{catchment}/stations"},
+    {"method": "GET", "path": "/v2/stations/{station_id}/weeks/{week}"},
+    {"method": "GET", "path": "/v2/catchments/{catchment}/rounds/{week}"},
+    {"method": "GET", "path": "/v2/rounds/{round_id}"},
+    {"method": "GET", "path": "/v2/lab/weeks/{week}"},
+    {"method": "GET", "path": "/v2/lab/batches/{batch_id}"}
+  ]
+}
