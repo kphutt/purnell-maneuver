@@ -13,6 +13,7 @@
 //! and the binary reads the clock. Sealing itself is `seal::seal_signed`, and every call
 //! on the slip passes the one canonicalizer through `gate::observe` first.
 
+use std::cmp::Ordering;
 use std::fmt;
 use std::fs;
 use std::io::Read;
@@ -146,13 +147,14 @@ pub fn random_from(source: &mut dyn Read) -> Result<Vec<u8>, Error> {
         .take(most)
         .read_to_end(&mut bytes)
         .map_err(|e| refused(format!("standard input: {e}")))?;
-    match bytes.len() {
-        RANDOM_BYTES => Ok(bytes),
-        n if n > RANDOM_BYTES => Err(refused(format!(
+    match bytes.len().cmp(&RANDOM_BYTES) {
+        Ordering::Equal => Ok(bytes),
+        Ordering::Greater => Err(refused(format!(
             "standard input: more than {RANDOM_BYTES} random bytes"
         ))),
-        n => Err(refused(format!(
-            "standard input: {n} random bytes, not {RANDOM_BYTES}"
+        Ordering::Less => Err(refused(format!(
+            "standard input: {} random bytes, not {RANDOM_BYTES}",
+            bytes.len()
         ))),
     }
 }
