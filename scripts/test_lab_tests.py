@@ -588,6 +588,19 @@ class RunFolder(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("allowlisted but now under budget", err)
 
+    def test_a_folder_stopped_while_writing_its_times_leaves_no_times_file(self):
+        def stopped(path, text, encoding):
+            path.touch()
+            raise KeyboardInterrupt
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = make_folder(tmp, PASSING, self)
+            out = Path(tmp) / "times.json"
+            with mock.patch.object(Path, "write_text", stopped), contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(KeyboardInterrupt):
+                    lab_tests.run_folder(folder, out)
+            self.assertFalse(out.exists())
+
     def test_the_folders_own_allowlisted_ids_are_passed_to_the_retiming(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = make_folder(tmp, PASSING, self)
