@@ -48,6 +48,23 @@ Each summary records the lines it mutated in each Python file (`diff_lines`). A 
 diff, such as another base, mutates every diff line the earlier run did not cover, and a summary
 without that record is refused.
 
+### On GitHub
+
+`.github/workflows/mutation.yml` runs the same command on a Linux runner with 4 jobs. Start it by
+hand on a pushed branch, with or without paths:
+
+```sh
+gh workflow run mutation.yml --ref BRANCH -f paths="lab/jobs lab/principal"
+```
+
+The run fails on every exit code but 0, and its summary page names the code. The full output is
+kept as the `mutants` artifact for 14 days. The branch must hold the workflow file.
+
+Three paths have tests that only Windows runs, so mutate them on Windows: `lab/guard`,
+`lab/runner/setup_facts.py` and `scripts/lab_tests.py`. The runner has no srt, no GPU and no model
+either, so tests that need one are skipped there. A mutant that survives on one system and not the
+other is a finding: a test on one of them is missing or skipped.
+
 ### Install
 
 ```sh
