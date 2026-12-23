@@ -3,11 +3,13 @@ name: Install check
 # Runs the demo's documented install and its recorded run on macOS and on Linux, then tests the
 # sandbox around the demo's agent on each. No agent and no model runs. Started by hand:
 #   gh workflow run install-check.yml --ref BRANCH
-# It also runs on a pull request that edits this file, the page it reads or the escape test. Never a required check.
+# It also runs on a pull request that edits this file, the page it reads, the escape test, the demo whose settings
+# it tests, or the srt version. Never a required check.
 on:
   workflow_dispatch:
   pull_request:
-    paths: [.github/workflows/install-check.yml, lab/demo/README.md, lab/demo/check_fence.py, lab/srt/check_srt.py]
+    paths: [.github/workflows/install-check.yml, lab/demo/README.md, lab/demo/check_fence.py, lab/demo/purnell_demo.py,
+            lab/srt/check_srt.py, lab/srt/package.json, lab/srt/package-lock.json]
 
 permissions:
   contents: read

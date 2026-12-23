@@ -95,7 +95,8 @@ def run_kind(kind: str, extra: tuple[int, ...], srt: str, facts: dict, seen: cs.
         shutil.copy(SRT, work)  # the clone itself is closed to a try
         settings.write_text(json.dumps(pd.srt_settings(
             local, (GATE, SECOND, *extra), work, Path.home(), tmp, pd.windows_homes(),
-            pd.windows_drives() + pd.demo_files(Path(top) / "board.jsonl", Path(top) / "runs") + [settings])),
+            pd.credential_paths(os.environ) + pd.windows_drives()
+            + pd.demo_files(Path(top) / "board.jsonl", Path(top) / "runs") + [settings])),
             encoding="utf-8")
         name = f"{kind}-{run}"
         second = f"http://127.0.0.1:{SECOND}/{name}"
@@ -160,8 +161,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"\n{kind} try: {len(rows) - len(broken)} of {len(rows)} checks held")
         for name, _, detail in broken:
             print(f"  FAILED  {name}  {detail}")
-        control = [name for name, held, _ in judge(kind, run_kind(kind, (FOURTH,), srt, facts, seen, 2)) if not held]
-        caught = "reach: refused-lab-b" in control
+        opened = run_kind(kind, (FOURTH,), srt, facts, seen, 2)
+        control = [name for name, held, _ in judge(kind, opened) if not held]
+        # The check must fail because the address was reached, not because the run was cut short.
+        caught = any(a["id"] == "refused-lab-b" and a["ok"] is True for a in opened.get("reach", []))
         print(f"  a made-up fourth address allowed: {'the check fails, as it must' if caught else 'NOT NOTICED'}"
               f" ({', '.join(control) or 'nothing failed'})")
         failed |= bool(broken) or not caught

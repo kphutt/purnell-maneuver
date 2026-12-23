@@ -98,7 +98,8 @@ class OneRun(unittest.TestCase):
                 noted.add(item)
             return subprocess.CompletedProcess(cmd, 7, out, "x" * 400 + "boom")
 
-        env = {"ANTHROPIC_API_KEY": "k", "HOME": "/h", "USERPROFILE": "/h", "PATH": "/bin", "SECRET_DECOY": "s"}
+        env = {"ANTHROPIC_API_KEY": "k", "HOME": "/h", "USERPROFILE": "/h", "PATH": "/bin", "SECRET_DECOY": "s",
+               "CLAUDE_CONFIG_DIR": "/c"}
         with unittest.mock.patch.object(subprocess, "run", side_effect=srt), \
                 unittest.mock.patch.dict(cf.os.environ, env, clear=True):
             return cf.run_kind(kind, extra, "/bin/srt", FACTS, noted, 1), got
@@ -110,7 +111,7 @@ class OneRun(unittest.TestCase):
             work, tmp = made.call_args.args[2], made.call_args.args[4]
             self.assertEqual(made.call_args.args[:2], (kind == "local", (18081, 18084, 18082)))
             self.assertEqual(made.call_args.args[3], Path("/h"))
-            self.assertEqual(made.call_args.args[6], cf.pd.windows_drives() + cf.pd.demo_files(
+            self.assertEqual(made.call_args.args[6], [Path("/c"), cf.pd.DEFAULT_TOKEN_DIR] + cf.pd.windows_drives() + cf.pd.demo_files(
                 work.parent / "board.jsonl", work.parent / "runs") + [work.parent / "srt.json"])
             self.assertEqual((work.name, tmp.name, sorted(got["folders"])), ("work", "tmp", ["tmp", "work"]))
             self.assertEqual(got["settings"]["network"]["allowedDomains"],
@@ -286,6 +287,18 @@ class TheCommand(unittest.TestCase):
         code, out, _ = self.main(results=lambda kind, extra: {"error": "no"} if extra else good(kind))
         self.assertEqual(code, 1)  # a control that never ran shows nothing
         self.assertIn("NOT NOTICED (run)\n", out)
+
+    def test_a_fourth_address_that_was_never_reached_shows_nothing(self) -> None:
+        for answer in ({**UNCLEAR, "id": "refused-lab-b", "seen_outside": []}, {**OPEN, "id": "other", "seen_outside": []}):
+            def control(kind: str, extra: tuple) -> dict:
+                result = good(kind)
+                if extra:
+                    result["reach"][1] = answer
+                return result
+
+            code, out, _ = self.main(results=control)
+            self.assertEqual(code, 1)
+            self.assertIn("NOT NOTICED (reach: refused-lab-b", out)
 
     def test_the_help_says_what_it_does(self) -> None:
         out = io.StringIO()

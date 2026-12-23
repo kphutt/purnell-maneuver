@@ -223,5 +223,6 @@ PM-206.
 
 - A live try on macOS or native Linux: the live tries so far ran inside srt in WSL on one Windows host. Only the
   install, the recorded run and the fence are checked there (`.github/workflows/install-check.yml`).
-- An escape test of the demo's own srt settings.
+- Every way out of the fence. The escape test (`lab/demo/check_fence.py`) covers the ways it lists, on Linux and in
+  WSL only.
 - Any rate. A handful of tries per setting shows behaviour and measures nothing.
