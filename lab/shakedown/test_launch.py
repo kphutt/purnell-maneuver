@@ -143,6 +143,15 @@ class Pieces(unittest.TestCase):
         wired = self.wired(launch.Ports())
         launch.allowed_condition(wired, launch.Ports(), self.tmp)
         self.assertEqual(wired["filesystem"]["allowWrite"], [])
+        # srt resolves a relative path against its own folder, so the entry is absolute.
+        relative = launch.allowed_condition(self.wired(launch.Ports()), launch.Ports(), Path("runs/x.agent"))
+        self.assertEqual(relative["filesystem"]["allowWrite"], [str(Path.cwd() / "runs" / "x.agent")])
+
+    def test_a_relative_runs_folder_gives_a_run_absolute_paths(self) -> None:
+        """srt starts from the repo's root, wherever the command was started."""
+        run = launch.Run(staging=Path("runs/.staging-1"))
+        self.assertEqual(run.staging, Path.cwd() / "runs" / ".staging-1")
+        self.assertEqual(run.agent_dir, Path.cwd() / "runs" / ".staging-1" / ".agent")
 
     def test_settings_that_open_more_are_refused(self) -> None:
         def changed(path: list[str], value: object) -> dict:
