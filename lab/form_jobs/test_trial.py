@@ -128,6 +128,14 @@ class Outsider(unittest.TestCase):
                 for service, made in zip(t.with_an_id(one, record=True), got):
                     self.assertLessEqual({("api", call) for call in made.paths}, service.keys())  # each one has an answer
 
+    def test_the_records_of_an_added_id_are_the_first_real_ones(self) -> None:
+        key = ("api", "/trips/X-1/expenses")
+        [service] = [service for service in t.with_an_id(OFFICE, record=True) if key in service]
+        first, second, *_ = OFFICE.routes["api", "/offices/lisbon/trips"]["trips"]
+        real, other = (OFFICE.routes["api", f"/trips/{trip['trip_id']}/expenses"] for trip in (first, second))
+        self.assertNotEqual(real, other)
+        self.assertEqual(service[key], real)
+
     def test_an_id_with_no_record_stops_a_job_that_looks_it_up(self) -> None:
         [first, *_] = t.with_an_id(NEW[0], record=False)
         self.assertEqual(t.make(NEW[0], first).refused, "the service has no answer for /blocks/X-1/picks/202610")
