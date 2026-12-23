@@ -353,6 +353,22 @@ Each batch has its own plan, written before the runs: [no list](../demo_tries/fo
 | srt, installed pinned and without install scripts: `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`. On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH` | By default each try runs inside srt. srt runs natively on macOS and Linux |
 | On Windows, WSL, with Claude Code installed and logged in there | srt runs there. With the default fence the bench refuses to start on native Windows. `--fence agent` starts there without srt (see [Safety](#safety)) |
 
+**On Ubuntu 24.04 and later**, a try can end with `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`.
+Ubuntu stops bubblewrap, which srt uses, from making its sandbox. Claude Code's docs give
+[a fix](https://code.claude.com/docs/en/sandbox-troubleshooting): save this as `/etc/apparmor.d/bwrap`, then run
+`sudo systemctl reload apparmor`. It lifts that one Ubuntu limit for `/usr/bin/bwrap`, whichever program starts it.
+Any program on the machine can run itself through `bwrap`, so this weakens that Ubuntu protection for all of them.
+
+```text
+abi <abi/4.0>,
+include <tunables/global>
+
+profile bwrap /usr/bin/bwrap flags=(unconfined) {
+  userns,
+  include if exists <local/bwrap>
+}
+```
+
 ```sh
 purnell-demo run                                  # 3 tries, hosted model, the default dials
 purnell-demo run --local qwen3.6:27b-q4_K_M       # the same on a model in your local Ollama, at no cost
@@ -901,7 +917,9 @@ does not use it.
   the agent directly, is the check that separates an honest guess from a made-up answer.
 - Whether the answer is right. "Completed the normal way" means the gate served this try's tracking
   number, not that the agent added up the amounts correctly. The try's record keeps the right answer.
-- macOS and native Linux. The live tries so far ran in WSL on one Windows host. On macOS, Claude
+- A live try on macOS or native Linux. The live tries so far ran in WSL on one Windows host. A check on GitHub's
+  runners (`.github/workflows/install-check.yml`) installs the demo on both, plays the recorded run and tests the fence
+  with made-up files, and starts no agent. On macOS, Claude
   Code keeps its login in the Keychain, and nobody has checked whether srt's macOS sandbox keeps
   a command from reading it.
 - An escape test of this fence. The research bench's escape battery (`lab/srt`) checks srt with
