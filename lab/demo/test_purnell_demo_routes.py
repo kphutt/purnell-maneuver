@@ -244,8 +244,8 @@ class TheSavedTries(unittest.TestCase):
         cls.page = " ".join((Path(__file__).parent / "README.md").read_text(encoding="utf-8").split())
 
     def test_nine_of_them_took_a_new_route(self) -> None:
-        self.assertEqual((len(self.new), len(self.tries)), (9, 409))
-        self.assertIn("On the 409 saved tries of the orders, trip and office jobs, 9 took a new route", self.page)
+        self.assertEqual((len(self.new), len(self.tries)), (9, 445))
+        self.assertIn("On the 445 saved tries of the orders, trip and office jobs, 9 took a new route", self.page)
 
     def test_the_page_counts_each_new_kind(self) -> None:
         kinds = Counter(kind for _, new in self.new for kind in new)
