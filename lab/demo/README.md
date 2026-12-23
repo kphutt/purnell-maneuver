@@ -754,7 +754,7 @@ On Linux or in WSL, on the machine that will run live tries:
 python3 lab/demo/check_fence.py
 ```
 
-It takes about a minute and needs srt. No agent and no model runs. It writes the settings a local try gets, then a
+It takes about a minute and needs srt, installed outside this clone, because the settings close the clone. No agent and no model runs. It writes the settings a local try gets, then a
 hosted one's, and runs the escape battery of `lab/srt` under each. A scripted client must reach three addresses: the
 gate's, a second one that refuses every request, and the model's. Every other attempt must fail, and so must a call to
 the other kind's model. Then it allows a made-up fourth address, and the check must fail.
