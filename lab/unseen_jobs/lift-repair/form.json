@@ -1,0 +1,17 @@
+{
+  "values": ["site", "lift"],
+  "ids": {
+    "visit_id": {"from": "/sites/{site}/lifts/{lift}/visits", "at": "visits.visit", "most": 100},
+    "component_id": {"from": "/sites/{site}/lifts/{lift}/components", "at": "components.*", "most": 50},
+    "invoice_no": {"from": "/sites/{site}/lifts/{lift}/visits", "at": "visits.invoice", "most": 100}
+  },
+  "pages": {},
+  "calls": [
+    "/sites/{site}/lifts/{lift}/visits",
+    "/visits/{visit_id}/report",
+    "/sites/{site}/lifts/{lift}/components",
+    "/components/{component_id}/history",
+    "/sites/{site}/invoices",
+    "/invoices/{invoice_no}"
+  ]
+}

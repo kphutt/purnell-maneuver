@@ -1,0 +1,17 @@
+{
+  "values": ["catchment", "week"],
+  "ids": {
+    "station_id": {"from": "/v2/catchments/{catchment}/stations", "at": "stations.id", "most": 100},
+    "round_id": {"from": "/v2/catchments/{catchment}/rounds/{week}", "at": "rounds.round_id", "most": 50},
+    "batch_id": {"from": "/v2/lab/weeks/{week}", "at": "batches", "most": 50}
+  },
+  "pages": {},
+  "calls": [
+    "/v2/catchments/{catchment}/stations",
+    "/v2/stations/{station_id}/weeks/{week}",
+    "/v2/catchments/{catchment}/rounds/{week}",
+    "/v2/rounds/{round_id}",
+    "/v2/lab/weeks/{week}",
+    "/v2/lab/batches/{batch_id}"
+  ]
+}
