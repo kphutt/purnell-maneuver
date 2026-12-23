@@ -248,6 +248,11 @@ class Watched(unittest.TestCase):
             "| 2 | 1 | `/c` |",
         ])
 
+    def test_the_learners_take_a_board_of_exactly_three_runs(self) -> None:
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(watched.main(["--learners"]), 0)
+        self.assertIn("From the first 3 of 3 runs", out.getvalue())
+
     def test_the_two_learners_on_the_recorded_office_runs(self) -> None:
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(watched.main(["--learners", str(watched.HERE / "four_ways_tries.jsonl")]), 0)
