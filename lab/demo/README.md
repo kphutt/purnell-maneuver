@@ -903,7 +903,7 @@ An address it cannot reach is a failure, never a skip.
 
 ### A live try on Windows
 
-With Claude Code and Ollama installed on Windows, this runs a live try with no Linux system:
+With what [Run it](#run-it) lists for a local model, except srt and WSL, this runs a live try with no Linux system:
 
 ```sh
 purnell-demo run --local qwen3.6:27b-q4_K_M --fence agent

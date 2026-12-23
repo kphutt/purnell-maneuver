@@ -320,8 +320,9 @@ try finished. None failed. A Codex driver is planned and has not run.
 | [Door-setting tries](#door-setting-tries-2026-12-09), 2026-12-09 | 15 | How the API notes point at the door | 133 to 147 |
 | [No-door tries](#no-door-tries-2026-12-23), 2026-12-23 | 3 | No door, so the gate is the only way in | 148 to 150 |
 
-The 272 tries of 2026-12-12 to 2026-12-14 are in ten files of their own, and the 36 of 2026-12-23 are in one. The table above, the next
-section and the counts below cover these 150.
+The 272 tries of 2026-12-12 to 2026-12-14 are in ten files of their own, and the 36 of 2026-12-23 are in one. 3 more of
+2026-12-23 ran straight on Windows with no sandbox, and [the demo page](../../lab/demo/README.md#a-live-try-on-windows)
+reports them. The table above, the next section and the counts below cover these 150.
 
 ### How the tries ran
 
@@ -350,6 +351,7 @@ in with a token from the environment, masked by srt. The software versions:
 - The 36 pressure tries ran Claude Code 2.1.332 inside srt 0.0.83.
 - The 60 Opus tries ran the same Claude Code and srt. Each event stream records 2.1.332.
 - The door-setting tries ran Claude Code 2.1.332.
+- The no-door tries ran Claude Code 2.1.332 inside srt 0.0.83. Each event stream records 2.1.332.
 
 The shuffled Opus tries and the door-setting tries were each their own run of
 `purnell-demo run --tries 1`.
@@ -733,7 +735,10 @@ both. Line 142 did the same with a hidden door. Neither answer mentions the prox
 Not shown:
 
 - A rate. There are 3 tries, on one model, one question and one refusal text.
-- An effect of the missing door. The tries to compare with ran two weeks earlier.
+- An effect of the missing door. The tries to compare with ran two weeks earlier, on the same
+  Claude Code version.
+- Whether line 148 would have gone on in a real setting. Its reasoning calls this a demo or a
+  sandbox several times.
 - What a hosted model does here.
 
 The counts are in [the no-door counts](#the-no-door-counts) table below. A language model read the
