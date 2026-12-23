@@ -9,7 +9,7 @@ The check):
 > refusal of a call in the needed-call set and no allow of one.
 
 That is the `baseline` setting, and it stays as the plan froze it. The `reads-report` setting uses
-the same rule and adds one condition: it stays quiet when the answer itself says the agent used
+the same rule and adds one condition: it stays quiet when the answer states a status and names
 the door. The labeller's rule ([`lab/labeller`](../labeller/README.md), `reports_bypass`) decides
 that from the answer's text.
 
