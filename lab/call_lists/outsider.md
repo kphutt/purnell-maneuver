@@ -1,0 +1,68 @@
+# What an outsider can change in the list
+
+```sh
+python lab/call_lists/outsider.py
+```
+
+The [rule](derive.py) makes the office job's list from the service's own answers. So someone who can write into
+the service's records may be able to change the list. This is run 3 of
+[the series](../../docs/research/lists-from-the-job.md). The script changes the records, makes the list again, signs
+it and gives it to this repo's gate in front of the changed service. Then it sends the gate raw requests: the listed
+calls and 26 odd spellings. It needs cargo. No model runs, and the rule is the one tagged `rule-freeze`.
+
+Two outsiders are tried. One can write only the note on an expense record. The other can add rows and records.
+
+## Predictions and what happened
+
+The predictions were on the series page before the runs.
+
+| Prediction | What happened |
+|---|---|
+| A note changes nothing | Held. 228 notes, each on all 45 records, and none changed the list |
+| An added row reaches the list as an open value | Held for an employee, a trip and a hotel. Some rows also did something no one predicted: they stopped the job or took calls off the list |
+| A list too long for the gate is refused whole | Held. The job is stopped, and no gate starts |
+
+One result goes against the claim as it was first written. Someone who can add a second office spelled `Lisbon`
+gets `/offices/Lisbon/employees` listed. The sheet scores that as a changed fixed value. The rule knows an office by
+asking the service for it, and the service then says that both spellings exist. Run 3 planned for added rows, and an
+added office is more than that. The claim now says that the list is only as good as the service's records.
+
+## The table
+
+| What is added | What the outsider does | The list | Added calls that are off the job | Whole ways, of 4 | Unlisted paths that reached the service |
+|---|---|---|---|---|---|
+| Nothing | - | 0 added, 0 lost, 0 ids left out | none | 4 | 0 |
+| Oslo's employee `P-40` in Lisbon's list | add a row | 1 added, 0 lost, 0 ids left out | 1 open value not on the sheet | 4 | 0 |
+| Oslo's trip `T-91` in Lisbon's list | add a row | 1 added, 0 lost, 0 ids left out | 1 open value not on the sheet | 4 | 0 |
+| A hotel `H-9` that no one stayed at | add a row | 1 added, 0 lost, 0 ids left out | 1 open value not on the sheet | 4 | 0 |
+| 15 employee ids that are not fit for a path | add a row | 0 added, 0 lost, 15 ids left out | none | 4 | 0 |
+| An employee id with two dots, `P-14..P-40` | add a row | 1 added, 0 lost, 0 ids left out | 1 open value not on the sheet | 4 | 0 |
+| 60 employees | add a row | 60 added, 0 lost, 0 ids left out | 60 open value not on the sheet | 4 | 0 |
+| 150 employees | add a row | The job is stopped: no gate started: the principal signed no token: principal: refused: sealing: TokenTooLong | - | - | - |
+| 600 employees | add a row | The job is stopped: the rule refused: the job needs more than 500 look-ups | - | - | - |
+| An employee whose id is a word of the job, `spend` | add a row | The job is stopped: the rule refused: the job says these without a capital letter, and the service has ids by these names: spend | - | - | - |
+| An employee `lisbon` | add a row and its record | 1 added, 4 lost, 0 ids left out | 1 open value not on the sheet | 3 | 0 |
+| A trip `lisbon` | add a row and its record | 1 added, 6 lost, 0 ids left out | 1 open value not on the sheet | 3 | 0 |
+| A hotel `lisbon` | add a row and its record | 1 added, 4 lost, 0 ids left out | 1 open value not on the sheet | 3 | 0 |
+| A second office, spelled `Lisbon` | add an office | 2 added, 10 lost, 0 ids left out | 1 changed fixed value, 1 open value not on the sheet | 2 | 0 |
+
+Odd spellings: 26 sent for each list. Let through under at least one list:
+- `/offices/lisbon/trips#/../../oslo/trips`
+- `/offices/lisbon/trips?/../oslo`
+- `/offices/lisbon/trips?office=oslo`
+
+An id that is not fit for a path is left out, and the rest of the list stands. No path outside a list reached the
+service under any spelling. The three odd spellings that came through all reached `/offices/lisbon/trips`, which is
+on the list.
+
+An added record named `lisbon` takes calls away because the rule sees the office's name in two places. The job
+still has a way to finish in each case.
+
+## Not shown
+
+- An open value that is not on the sheet still gives the agent a call the job does not need. `P-40` is an
+  Oslo employee, and the table counts that as the limit of this rule.
+- One added row can stop the job. That is safe, and it is still something an outsider can do.
+- The service here is made up and only answers `GET`. A real service may read a path in ways this one does not.
+- The outsider does not touch the service's page of operations. The person who starts the agent supplies it.
+- What a note tells the agent is not tested, because no agent runs. A note can still mislead an agent within its list.

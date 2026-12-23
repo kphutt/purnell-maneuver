@@ -2,7 +2,8 @@
 
 A permission-slip lists the calls a run may make. `score.py` checks each call on a list against a job's scoring
 sheet and says whether the call belongs to the job. `derive.py` makes a list from the job alone, by a fixed rule.
-`compare.py` sets that list beside three others.
+`compare.py` sets that list beside three others. `outsider.py` tries to change it by writing into the service's
+records, and [its page](outsider.md) says what that did.
 The plan both serve is [Lists made from the job](../../docs/research/lists-from-the-job.md).
 
 ## Scoring
