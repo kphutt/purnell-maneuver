@@ -46,7 +46,7 @@ def run_principal(runs: Path, task: str, slip: dict) -> str:
         ],
         cwd=ROOT, capture_output=True, text=True, check=True,
     )
-    return result.stdout.strip()
+    return result.stdout.split()[0]
 
 
 def add_runner_records(folder: Path, run_id: str) -> None:

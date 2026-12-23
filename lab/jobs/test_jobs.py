@@ -173,6 +173,7 @@ PRINCIPAL = textwrap.dedent('''
     run_id = "4bf92f3577b34da6a3ce929d0e0e4736"
     (out / run_id).mkdir()
     print(run_id)
+    print("ed25519:" + "0f" * 32)
 ''')
 GATE_STUB = textwrap.dedent('''
     import os, sys, tempfile, time

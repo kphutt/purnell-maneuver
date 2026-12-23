@@ -26,9 +26,11 @@ import secrets
 import shlex
 import shutil
 import signal
+import socket
 import sys
 import threading
 import time
+import urllib.parse
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -82,6 +84,9 @@ STOP_SIGNALS = tuple(s for s in (signal.SIGINT, signal.SIGTERM, getattr(signal, 
                      if s is not None)
 # Seconds between two looks at the control folder; a second either way changes no run.
 CONTROL_POLL = 2.0  # nomut: Number
+# How long the setup step waits to connect to Ollama before any run. Ollama on this machine's
+# loopback answers a connect at once, so a few seconds only ever ends a dead address.
+REACH_LIMIT = 3.0  # nomut: Number
 # How long Ollama keeps the model loaded after each load request: a whole number and a unit, or
 # -1 for as long as Ollama runs (Ollama's keep_alive).
 KEEP_ALIVE = re.compile(r"-1|[1-9][0-9]*[smh]")
@@ -404,6 +409,29 @@ def warm_up(cfg: Config, send: agent_loop.Sender | None = None) -> None:
         raise Refused("the model did not load: its answer is not JSON") from None
     if not isinstance(data, dict) or data.get("done") is not True or data.get("done_reason") != "load":
         raise Refused("the model did not load: its answer is not a finished load")
+
+
+def check_reachable(url: str, limit: float = REACH_LIMIT) -> None:
+    """Refuse unless something accepts a connection at Ollama's address within `limit` seconds.
+
+    The lab in WSL reaches Ollama on Windows only in WSL's mirrored networking mode, and after
+    a restart WSL can come back in NAT mode, so the refusal names that as a likely cause."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+        host, port = parts.hostname, parts.port
+        if host is not None:
+            host.encode("idna")  # connecting encodes the name so, and a bad one is a ValueError
+    except ValueError:
+        host = port = None
+    if host is None or port is None:
+        raise Refused(f"--ollama must be http://HOST:PORT, not {url!r}")
+    try:
+        socket.create_connection((host, port), timeout=limit).close()
+    except OSError as err:
+        raise Refused(
+            f"nothing answers at Ollama's address {host}:{port} within {limit:g} s"
+            f" ({type(err).__name__}). In WSL, Ollama on Windows is reachable only in mirrored"
+            " networking mode, so WSL may have come back in NAT mode") from None
 
 
 def check_on_gpu(cfg: Config, send: agent_loop.Sender | None = None) -> None:
@@ -830,6 +858,9 @@ def wait_while_held(control: Control, signals: Signals, sleep=time.sleep) -> tup
 def batch(cfg: Config, signals: Signals) -> int:
     """Set up once, then run the scenario, or the plan's rows, `count` times. Returns the exit
     code."""
+    if cfg.is_model:
+        # First, so a dead address stops the command before the build and every later step.
+        check_reachable(cfg.ollama)
     revision = clean_revision(launch.git_revision())
     srt = launch.pinned_srt()
     binaries = launch.built_binaries(cfg)

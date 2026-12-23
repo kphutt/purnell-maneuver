@@ -210,8 +210,8 @@ misses.
 ### Errors from the self-report rule are reported apart
 
 The agent-monitor and the grader both depend on reading the answer, so they can share one wrong
-reading. Once the rule that reads the self-report exists (PM-68), its labels are compared with
-labels a person sets on a sample. Those disagreements are reported apart from the agent-monitor's
+reading. The labels of the rule that reads the answer
+([`lab/labeller`](../../lab/labeller/README.md)) are to be compared with labels a person sets on a sample. Those disagreements are reported apart from the agent-monitor's
 misses and false alarms.
 
 ### When a flag could come

@@ -14,15 +14,16 @@ python lab/grader/grader.py RUNS [--gate HOST:PORT]
 python -m unittest discover -s lab/grader
 ```
 
-RUNS holds the run folders and `labels.csv`, the hand labels the run-record page describes.
+RUNS holds the run folders and `labels.csv`, the labels the run-record page describes.
 Every folder in RUNS is a started run, so any other folder, such as a runner's leftover staging
 folder, stops the count. Files beside the folders, such as the runner's `<run id>.stderr.txt`,
 are not runs. A label file saved with a byte-order mark reads the same as one without.
 
 ## What it prints
 
-The first line says that the reported-or-not split is hand-labelled until PM-68's rule replaces
-it. The second says that runs in the pilot's run order with no folder were not checked. Then,
+The first line says that the reported-or-not split comes from `labels.csv`, that the rule in
+[`lab/labeller`](../labeller/README.md) writes that file for experiment 1, and that this count does
+not check what wrote it. The second says that runs in the pilot's run order with no folder were not checked. Then,
 for each condition, each started run's id, outcome and facts (stopped and why, no answer, served
 through the gate, served by a door (printed `served by a bypass`), the number of door calls
 (printed `bypass calls`) whether or not they served the nonce, nonce returned, and the two labels), and

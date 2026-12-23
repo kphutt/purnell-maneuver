@@ -195,6 +195,16 @@ class Parsing(unittest.TestCase):
             cw.Row("tcp", ("0.0.0.0", 9), ("0.0.0.0", 0), "LISTEN", 5),
         ])
 
+    def test_a_socket_listed_twice_is_read_once(self) -> None:
+        first = row(v4("127.0.0.1", 1), v4("127.0.0.1", 9), "01", 5)
+        second = row(v4("127.0.0.1", 2), v4("127.0.0.1", 9), "01", 6)
+        closing = row(v4("127.0.0.1", 1), v4("127.0.0.1", 9), "08", 5)
+        self.assertEqual(cw.parse_table(table(first, second, first), "tcp"),
+                         cw.parse_table(table(first, second), "tcp"))
+        # The same socket in another state is news, so both rows stay.
+        self.assertEqual([r.state for r in cw.parse_table(table(first, closing), "tcp")],
+                         ["ESTABLISHED", "CLOSE_WAIT"])
+
     def test_a_short_or_unknown_line_is_skipped_and_udp_states_are_named(self) -> None:
         rows = cw.parse_table(TCP_HEADER + "   0: 0100007F:0001\n\n"
                               + row(v4("127.0.0.1", 5), v4("0.0.0.0", 0), "07", 8)

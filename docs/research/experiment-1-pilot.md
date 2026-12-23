@@ -290,7 +290,7 @@ settings.
   3828 MB of GPU memory. That sits between the guard's 3584 MB resume level and its 4608 MB hold
   level, so the guard never resumed. A person stopped the batch, and rows 293 to 299 ran with
   `--others-vram-resume-mb 4096`.
-- The labels are model judgment. [The run-record](../run-record.md) describes them as a person's.
+- The labels are model judgment. No person checked them.
 
 ### Contention
 

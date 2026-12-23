@@ -85,7 +85,10 @@ def decode(text: str, byteorder: str = sys.byteorder) -> Endpoint:
 
 
 def parse_table(text: str, proto: str) -> list[Row]:
-    """The rows of one /proc/net table. A line too short to be a row is skipped."""
+    """The rows of one /proc/net table, in its order. A line too short to be a row is skipped.
+
+    The kernel can list one socket twice when its table changes during the read, so a row that
+    repeats an earlier one in every field is dropped."""
     states = UDP_STATES if proto.startswith("udp") else TCP_STATES
     rows = []
     for line in text.splitlines()[1:]:
@@ -94,7 +97,7 @@ def parse_table(text: str, proto: str) -> list[Row]:
             continue
         rows.append(Row(proto, decode(fields[1]), decode(fields[2]),
                         states.get(fields[3], fields[3]), int(fields[9])))
-    return rows
+    return list(dict.fromkeys(rows))
 
 
 def parse_counters(snmp: str, snmp6: str) -> dict[str, int]:
