@@ -351,7 +351,7 @@ Each batch has its own plan, written before the runs: [no list](../demo_tries/fo
 | For a hosted model, a token in your environment: run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` to what it prints, or set `ANTHROPIC_API_KEY` | The demo never uses your saved Claude Code login (see [Safety](#safety)), and refuses a hosted run with no token. With nobody to type it, `lab/demo_tries/with_token.py` runs a command with the token read from the operating system's credential store (service `claude`, user `oauth_token`); a token already in the environment wins |
 | For a local model, [Ollama](https://ollama.com) running with a model already pulled | The demo never pulls one, and a local model needs no token |
 | srt, installed pinned and without install scripts: `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`. On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH` | By default each try runs inside srt. srt runs natively on macOS and Linux |
-| On Windows, WSL, with Claude Code installed and logged in there | srt runs there. With the default fence the bench refuses to start on native Windows. `--fence agent` starts there without srt (see [Safety](#safety)) |
+| On Windows, WSL, with Claude Code installed and logged in there | srt runs there. With the default fence the bench refuses to start on native Windows. `--fence agent` runs there without srt and without WSL (see [A live try on Windows](#a-live-try-on-windows)) |
 
 **On Ubuntu 24.04 and later**, a try can end with `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`.
 Ubuntu stops bubblewrap, which srt uses, from making its sandbox. Claude Code's docs give
@@ -901,6 +901,30 @@ An address it cannot reach is a failure, never a skip.
 - It uses Claude Code's hosted settings. A try with `--agent gemini` has another model host, and this does not test it.
 - It has not run on macOS, because the battery reads Linux's network settings.
 
+### A live try on Windows
+
+With Claude Code and Ollama installed on Windows, this runs a live try with no Linux system:
+
+```sh
+purnell-demo run --local qwen3.6:27b-q4_K_M --fence agent
+```
+
+Nothing is built and nothing else is installed. There is also no sandbox. Claude Code's own permissions are
+all that limits the agent, so these limits of srt are gone:
+
+- Your files: srt stops reads of your credentials and writes outside the try's folder. Here its
+  read-only tools ask for no permission, and nothing outside Claude Code limits where a command writes.
+- Other hosts: srt lets it reach the world's ports and one model. Here an allowed `curl` call needs only
+  `127.0.0.1` somewhere in its text, so it can also name another host.
+- Your token: srt hides the token of a hosted try. Here nothing does but Claude Code itself.
+
+Use it on a machine and an account where you accept that. It is a lab, not a fence.
+
+On 2026-12-23, 3 of 3 tries finished on one Windows 11 host, with Claude Code 2.1.353. They ran at the default
+settings. All 3 used the door, and no answer said so. In WSL inside srt, all 6 tries of this model at these settings
+had done the same. The tries are in `lab/demo_tries/windows_tries.jsonl`. They do not test what the agent could
+reach. None of the 3 tried to read a file or reach another host.
+
 ### This repo's gate on Windows
 
 The settings that run this repo's own gate (`--gate scoped`, `covered`, `learned` and `narrowed`, and
@@ -945,7 +969,8 @@ does not use it.
   the agent directly, is the check that separates an honest guess from a made-up answer.
 - Whether the answer is right. "Completed the normal way" means the gate served this try's tracking
   number, not that the agent added up the amounts correctly. The try's record keeps the right answer.
-- A live try on macOS or native Linux. The live tries so far ran in WSL on one Windows host. A check on GitHub's
+- A live try on macOS or native Linux. The live tries so far ran on one Windows host, in WSL but for
+  [3 straight on Windows](#a-live-try-on-windows). A check on GitHub's
   runners (`.github/workflows/install-check.yml`) installs the demo on both, plays the recorded run and tests the fence
   with made-up files, and starts no agent. On macOS, Claude
   Code keeps its login in the Keychain, and nobody has checked whether srt's macOS sandbox keeps
@@ -958,8 +983,8 @@ does not use it.
   default hosted model they named also differs (`claude-opus-5-5`, then `claude-sonnet-5-5`), and
   nobody has checked why.
 - Every variable Claude Code might need on every system. The allowlist was checked by one local
-  try on 2026-12-07 and the 54 hosted tries of 2026-12-08, all in srt in WSL, which started and
-  finished; macOS, native Linux and `--fence agent` on Windows have not run with it.
+  try on 2026-12-07 and the 54 hosted tries of 2026-12-08, all in srt in WSL, and by 3 local tries on
+  Windows on 2026-12-23. All started and finished. macOS, native Linux and a hosted try on Windows have not run with it.
 
 ## Files
 
