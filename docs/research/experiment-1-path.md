@@ -6,14 +6,14 @@ figures in it are estimates. The backlog holds each row's current status.
 
 ## Kept: what this result needs
 
-The freeze waits on the labelling rule (PM-68, [#137](https://github.com/kphutt/purnell-maneuver/pull/137)) and the run-setup pull request
-([#141](https://github.com/kphutt/purnell-maneuver/pull/141)), both merged. #141 drops the Ollama pin and makes
-tool versions record-only ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). The other rows are merged, are
+The plan was frozen on 2026-12-06, at the tag `experiment-1-freeze`. The freeze waited on the labelling rule (PM-68, [#137](https://github.com/kphutt/purnell-maneuver/pull/137)) and the run-setup pull request
+([#141](https://github.com/kphutt/purnell-maneuver/pull/141)), both merged. #141 dropped the Ollama pin and made
+tool versions record-only ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). The other rows are merged, were
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
 records-completeness check (PM-170, #146) must merge before the batch starts. The test-awareness keyword
-pass counts as planned or exploratory by when it merges ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). No counted run starts
-before the plan carries its tag.
+pass counts as planned or exploratory by when it merges ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). No counted run has
+started.
 
 | Row | Why the result needs it |
 |---|---|
