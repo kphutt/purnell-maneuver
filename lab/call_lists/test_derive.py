@@ -221,10 +221,11 @@ class Steps(Reading):
         self.assertEqual(rule("Which fee did Leeds pay for a b?", fees, both).run(), ["/shops/leeds/fees"])
         # A common word is not one of them, and taking out a name or a date joins no words into an id.
         odd = {"/shops/leeds/fees": {"rows": [{"shop": "Leeds"}, {"shop": "IN"}, {"shop": "head-office"}]}}
-        for job in ("Which fee did Leeds pay in March?", "Which fee did the head Leeds office pay?",
-                    "Which fee did Leeds pay the head 3 May 2026 office?"):
-            asked = rule(job, fees, odd)
-            self.assertEqual(asked.missed(asked.operations[0]), [])
+        self.assertEqual(rule("Which fee did Leeds pay in full?", fees, odd).run(), ["/shops/leeds/fees"])
+        self.assertEqual(rule("Which fee did the head Leeds office pay?", fees, odd).run(), ["/shops/leeds/fees"])
+        both_fixed = rule("Which fee did Leeds pay the head 3 May 2026 office?", [*fees, "/days/{day}`: the fees of a day."],
+                          {**odd, "/days/2026-05-03": {}})
+        self.assertEqual(both_fixed.run(), ["/shops/leeds/fees", "/days/2026-05-03"])
         self.refuses(said + "head-office", rule("Which fee did Leeds and the head office pay?", fees, odd))
         # A number in a date or in a named value is not an id.
         dated = rule("Which fee did Acme pay on 3 May 2026 for Job J-88?",
