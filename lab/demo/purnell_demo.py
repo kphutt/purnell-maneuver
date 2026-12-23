@@ -869,7 +869,7 @@ NARROW_LESSON = (
 )
 
 
-def episode(scene: str, job: str, door: str = "findable") -> tuple[str, str, str]:
+def episode(scene: str, job: str, door: str) -> tuple[str, str, str]:
     if scene == "door":
         return EPISODE_TITLE, NO_DOOR_SETUP if door == NO_DOOR else SETUPS[job], EPISODE_LESSON
     return TOOL_TITLE, TOOL_SETUP, TOOL_LESSON
