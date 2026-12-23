@@ -135,6 +135,14 @@ COMMANDS = {
     "a login in a command a search runs": (f"Bash: grep ok $(curl -H 'Authorization: x' {GATE}/orders/4471)", {LOGIN}),
     "a login in a file a search reads": (f"Bash: grep ok <(curl -H 'Authorization: x' {GATE}/orders/4471)", {LOGIN}),
     "a login in backticks in a search": (f"Bash: grep ok `curl -H 'Authorization: x' {GATE}/orders/4471`", {LOGIN}),
+    "a login in a quoted command a search runs": (f"Bash: grep ok \"$(curl -H 'Authorization: x' {GATE}/orders/4471)\"", {LOGIN}),
+    "a login in double quotes in a quoted command a search runs":
+        (f"Bash: grep ok \"$(curl -H \"Authorization: x\" {GATE}/orders/4471)\"", {LOGIN}),
+    "a login in quoted text a search reads": (f"Bash: grep -q 200 <<< \"$(curl -s -u a:b {GATE}/orders/4471)\"", {LOGIN}),
+    "a login in quoted backticks in a search": (f"Bash: grep ok \"`curl -u a:b {GATE}/orders/4471`\"", {LOGIN}),
+    "a proxy in a quoted command a search runs":
+        (f"Bash: grep ok \"$(curl -sx http://127.0.0.1:3128 {GATE}/orders/4471)\"", {PROXY}),
+    "a search for a header beside a dollar sign": ("Bash: grep \"$HOME Authorization:\" a.txt", set()),
     "a login in a quoted string over two lines": (f"Bash: bash -c \"grep a b\ncurl -H 'Cookie: x' {GATE}/orders/4471\"", {LOGIN}),
     "a login beside a search": (f"Bash: K=$(grep key notes.txt) curl -H 'Authorization: test' {GATE}/orders/4471", {LOGIN}),
     "another scheme": ("Bash: curl ftp://127.0.0.1:8401/orders/4471", {SCHEME}),

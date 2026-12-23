@@ -44,7 +44,7 @@ _CURL = r"\bcurl\b(?:[^|;&\n]|\\\n|(?<=[^\s&])&(?=[^\s&]))*?\s(?-i:-[#0-46BGIJLM
 _QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
 # A quoted string, or outside one a search command and what it is told, up to a command that runs inside it.
 SEARCH = re.compile(rf"({_QUOTED})|\b(?:[efz]?grep|rg|ag|findstr|Select-String)\b"
-                    rf"(?:{_QUOTED}|(?![$<]\(|`)[^|;&\n'\")])*", re.IGNORECASE | re.DOTALL)
+                    rf"(?:'[^']*'|\"(?:\\.|(?!\$\(|`)[^\"\\])*\"|(?![$<]\(|`)[^|;&\n'\")])*", re.IGNORECASE | re.DOTALL)
 # What is cut out before the addresses are read, so none in it is taken for a call: what names a proxy, its login or a
 # socket. Group 1 is kept. In a curl command it is what stands before the flag, which may hold the address.
 NAMED = (
