@@ -766,6 +766,7 @@ An address it cannot reach is a failure, never a skip.
 - It covers only the ways out it lists. It does not show that srt has no other.
 - It uses its own port numbers. It does not start the demo's world or Claude Code.
 - The hosted check carries no token, so it does not test that srt hides one.
+- It uses Claude Code's hosted settings. A try with `--agent gemini` has another model host, and this does not test it.
 - It has not run on macOS, because the battery reads Linux's network settings.
 
 ### This repo's gate on Windows
