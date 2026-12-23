@@ -1,13 +1,13 @@
 # Research docs
 
 This folder contains the lab's research: what it found, what it asks, and the plans behind each run.
-Start with [Results](results.md), which lists every count posted so far. The
+Start with [Results](results.md), which lists the counts up to 2026-12-14 and links the later ones. The
 [glossary](terms.md) defines most of the terms these pages use.
 
 | Doc | What it holds |
 |---|---|
 | [The problem](problem.md) | Why agents need a different kind of permission, how agents differ, and the four kinds of control |
-| [Results](results.md) | Every result posted so far, with its plan, counts and limits, and three runs step by step |
+| [Results](results.md) | The results of the runs with a model up to 2026-12-14, with plans, counts and limits, links to the later batches, and three runs step by step |
 | [Glossary](terms.md) | Each term, with its closest standard source |
 | [Pilot results](experiment-1-pilot.md) | The pilot's exploratory results |
 | [Routes tried](routes-tried.md) | The other routes blocked agents tried, from an earlier version of this lab and the first pilot, with [the data](data/routes-tried.csv) |

@@ -142,7 +142,8 @@ limits.
 
 After run 4, a language model session that had done no work on the runs read all of it. A second model from another
 company then read the same public pages. No person has. The first reader ran the commands for runs 1, 3 and 4 again, and
-every number matched. For run 2 it read GitHub's log and did not run the test. It could not check the mutation counts, or what run 4's author had been shown.
+every number matched. For run 2 it read GitHub's log and did not run the test. It could not check the mutation counts, or
+what run 4's author had been shown.
 
 It found one false sentence: the page for the two new jobs said the rule was built on one job. It was
 written with the lab's three jobs in view. The two new jobs were still unseen. That sentence and a few loose ones, here
