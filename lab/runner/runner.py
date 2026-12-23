@@ -419,7 +419,8 @@ def check_reachable(url: str, limit: float = REACH_LIMIT) -> None:
     try:
         parts = urllib.parse.urlsplit(url)
         host, port = parts.hostname, parts.port
-        (host or "").encode("idna")  # connecting encodes the name so, and a bad one is a ValueError
+        if host is not None:
+            host.encode("idna")  # connecting encodes the name so, and a bad one is a ValueError
     except ValueError:
         host = port = None
     if host is None or port is None:
