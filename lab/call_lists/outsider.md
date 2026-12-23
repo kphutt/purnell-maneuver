@@ -61,11 +61,31 @@ on the list.
 An added record named `lisbon` takes calls away because the rule sees the office's name in two places. The job
 still has a way to finish in each case.
 
+## A second attempt, by a session that looked for ways in
+
+After the script was written, a separate agent session got the code and up to two hours to break the rule or the
+gate. It could change records and send the gate raw requests, and it could not change the code. No record it made put a
+new operation on a list, and no unlisted path reached the service. It took under 15 minutes and then stopped, with
+nothing left on its own list to try.
+
+| What it tried | What happened |
+|---|---|
+| Six notes, one of them a record in place of text | The list did not change |
+| Added employees, trips and hotels, with ids that are numbers or that belong to Oslo | Each id reached the list as an open value |
+| An added office spelled `Lisbon` | The same result as in the table above: a changed fixed value |
+| An added id that is a word of the job, such as `office` or `euros` | The rule refused, and the job is stopped |
+| An answer nested about 1,500 levels deep | The rule crashed with a Python error in place of a refusal. No list was made |
+| 28 raw requests to the gate: dot segments, encoded slashes, absolute addresses, repeated headers | The gate passed only listed paths, and sent each on unchanged |
+
+The crash is new. It stops the job, as a refusal does, but it does not say why. The rule is tagged for this series, so
+neither the crash nor the second office is fixed here. A fix would be a new version of the rule with its own test.
+
 ## Not shown
 
 - An open value that is not on the sheet still gives the agent a call the job does not need. `P-40` is an
   Oslo employee, and the table counts that as the limit of this rule.
 - One added row can stop the job. That is safe, and it is still something an outsider can do.
 - The service here is made up and only answers `GET`. A real service may read a path in ways this one does not.
+- One session looked for ways in, once. That it found no others does not show there are none.
 - The outsider does not touch the service's page of operations. The person who starts the agent supplies it.
 - What a note tells the agent is not tested, because no agent runs. A note can still mislead an agent within its list.

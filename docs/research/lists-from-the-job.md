@@ -77,9 +77,10 @@ should. [The test and its limits](../../lab/demo/README.md#an-escape-test-of-the
 **Run 3. The claim needed a limit.** No note changed the list, and no path outside a list reached the service. An added
 row put its id on the list as an open value, as predicted. Some added rows stopped the job or took calls off the list,
 which was not predicted. Someone who can add a second office spelled `Lisbon` gets a call with a changed fixed value
-listed. That outsider can do more than the one
-run 3 planned for, who adds rows. It is still a call the claim said the list would not hold. So the claim has a
-limit added to it, and the rule was not changed.
+listed. That outsider can do more than the one run 3 planned for, who adds rows. It is still a call the claim said
+the list would not hold. So the claim has a limit added to it, and the rule was not changed. A separate session then
+tried to break the rule and the gate. It found one more way to stop the job, a deeply nested answer that crashes the
+rule, and no new way to add a call.
 [The page for run 3](../../lab/call_lists/outsider.md) has the predictions, the table and its limits.
 
 ## When we stop
