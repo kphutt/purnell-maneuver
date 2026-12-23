@@ -61,12 +61,19 @@ jobs:
           set -f
           paths=($MUTATION_PATHS)
           status=0
-          python scripts/mutants.py --diff origin/main --jobs 4 -- "${paths[@]}" > mutants.txt || status=$?
+          python scripts/mutants.py --diff origin/main --jobs 4 -- "${paths[@]}" > mutants.txt 2>&1 || status=$?
           cat mutants.txt
           { echo "Exit code $status"; echo '```'; cat mutants.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           case "$status" in
             0) ;;
-            1) echo "::error::Exit 1: a mutant survived, timed out or has no result." ;;
+            1)
+              # Python also exits 1 when the script crashes, and then no score line is printed.
+              if grep -q '^score: at least' mutants.txt; then
+                echo "::error::Exit 1: a mutant survived, timed out or has no result."
+              else
+                echo "::error::Exit 1 with no score: the script itself failed. See the output."
+              fi
+              ;;
             3) echo "::error::Exit 3: an error or a red baseline, so there is no score." ;;
             4) echo "::error::Exit 4: nothing was mutated and scored. Check the paths." ;;
             *) echo "::error::Exit $status: the run did not finish." ;;
