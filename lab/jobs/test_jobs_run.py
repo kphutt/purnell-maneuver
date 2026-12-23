@@ -19,7 +19,6 @@ import http.client
 import json
 import os
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -42,12 +41,6 @@ ORDERS = {"4471": "C-208", "4472": "C-311"}
 def binary(name: str) -> str:
     target = Path(os.environ.get("CARGO_TARGET_DIR", ROOT / "target"))
     return str(target / "debug" / name)
-
-
-def free_address() -> str:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return f"127.0.0.1:{sock.getsockname()[1]}"
 
 
 def paths(order: str) -> list[str]:
@@ -104,6 +97,10 @@ class TwoOrdersFromOneTemplate(unittest.TestCase):
             cwd=ROOT, check=True,
         )
 
+    def address(self) -> str:
+        """A loopback address no other program is given while the test runs."""
+        return self.enterContext(jobs.routes.held_address())
+
     def test_each_run_passes_its_own_calls_and_refuses_the_other_orders(self) -> None:
         runs = Path(tempfile.mkdtemp(prefix="job-run-"))
         self.addCleanup(shutil.rmtree, runs, True)
@@ -111,8 +108,8 @@ class TwoOrdersFromOneTemplate(unittest.TestCase):
         for order, customer in ORDERS.items():
             lab = jobs.start_job(
                 jobs.ORDER_STATUS, {"order": order, "customer": customer}, SETUP, runs,
-                [binary("principal")], [binary("gate-service")], gate=free_address(),
-                addresses={"test-api": {"api": free_address(), "bypass": free_address()}},
+                [binary("principal")], [binary("gate-service")], gate=self.address(),
+                addresses={"test-api": {"api": self.address(), "bypass": self.address()}},
             )
             self.addCleanup(lab.close)
             labs[order] = lab

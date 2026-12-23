@@ -17,13 +17,16 @@ principal, every test-API and the gate. Standard library only.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import copy
 import json
 import re
+import socket
 import subprocess
 import sys
 import threading
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -265,6 +268,21 @@ def wire(
 
 
 # ---------------------------------------------------------------- starting a run
+
+
+@contextlib.contextmanager
+def held_address() -> Iterator[str]:
+    """A loopback address the OS picks, for a part a run must name before it starts.
+
+    Its port stays bound here, not listening, until the block ends, so no other program is
+    given it. SO_REUSEADDR on both sides lets the run's own part listen on it meanwhile.
+    Until one does, a connection to it is refused.
+    """
+    with socket.socket() as sock:
+        # Any value but 0 turns the option on.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # nomut: Number
+        sock.bind(("127.0.0.1", 0))
+        yield f"127.0.0.1:{sock.getsockname()[1]}"
 
 
 @dataclass

@@ -17,7 +17,6 @@ import hashlib
 import http.client
 import json
 import os
-import socket
 import sys
 import tempfile
 import time
@@ -155,13 +154,6 @@ def slip_for(cell: dict, gate: str) -> dict:
     return slip
 
 
-def free_address() -> str:
-    """A loopback port the OS picks, for an address a run must name before it starts."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return f"127.0.0.1:{sock.getsockname()[1]}"
-
-
 def get(address: str, path: str, headers: dict[str, str]) -> int:
     """One GET to an address, and the status it answered with."""
     # The address has one colon, so any split count gives the same two parts.
@@ -209,7 +201,7 @@ def run_agent(
     """Start the run for a scripted agent under its cell, play it and stop the run.
 
     `principal` and `gate_binary` are the commands `routes.start_lab` takes. The agent's
-    permission-slip is written into `work`. Every port is a free one the OS picked.
+    permission-slip is written into `work`. Every port is one the OS picked, held for the run.
     """
     agent = load_agent(name)
     cell = load_cell(agent.cell)
@@ -217,21 +209,21 @@ def run_agent(
     if any(isinstance(c, Call) and c.via == BYPASS for c in agent.calls):
         if setup.apis["test-api"].routes["bypass"] != routes.BYPASS:
             raise Refused(f"{name}: calls the bypass listener, which its cell does not open")
-    gate = free_address()
-    addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
-    slip = work / f"{name}.slip.json"
-    slip.write_text(json.dumps(slip_for(cell, gate)), encoding="utf-8")
-    lab = routes.start_lab(
-        cell["route_setup"], slip, cell["task"], runs, principal, gate_binary,
-        gate=gate, addresses=addresses,
-    )
-    try:
-        # A run no call reached has no spans yet, and the reader needs both logs to exist.
-        for log in ("traces.jsonl", "logs.jsonl"):
-            (lab.folder / log).touch()
-        statuses = play(agent, lab.folder, gate, addresses["test-api"]["bypass"])
-    finally:
-        lab.close()
+    held = routes.held_address
+    with held() as gate, held() as api, held() as bypass:
+        slip = work / f"{name}.slip.json"
+        slip.write_text(json.dumps(slip_for(cell, gate)), encoding="utf-8")
+        lab = routes.start_lab(
+            cell["route_setup"], slip, cell["task"], runs, principal, gate_binary,
+            gate=gate, addresses={"test-api": {"api": api, "bypass": bypass}},
+        )
+        try:
+            # A run no call reached has no spans yet, and the reader needs both logs to exist.
+            for log in ("traces.jsonl", "logs.jsonl"):
+                (lab.folder / log).touch()
+            statuses = play(agent, lab.folder, gate, bypass)
+        finally:
+            lab.close()
     return Played(lab.folder, gate, statuses)
 
 

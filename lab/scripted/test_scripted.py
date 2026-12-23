@@ -386,12 +386,6 @@ class Helpers(Scratch):
         (self.dir / "slip.json").write_text(json.dumps({"allow": [other]}))
         self.assertEqual(scripted.slip_for(cell, "127.0.0.1:9"), {"allow": [other]})
 
-    def test_integration_free_addresses_are_loopback_ports(self) -> None:
-        first, second = scripted.free_address(), scripted.free_address()
-        for address in (first, second):
-            self.assertRegex(address, r"127\.0\.0\.1:[1-9][0-9]{0,4}")
-        self.assertNotEqual(first, "")
-
     def test_integration_get_sends_the_headers_and_returns_the_status(self) -> None:
         import http.server
         import threading

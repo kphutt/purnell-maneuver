@@ -20,7 +20,6 @@ import json
 import os
 import shlex
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -65,13 +64,6 @@ def inside(plan: dict) -> int:
 
 
 # ---------------------------------------------------------------- outside srt
-
-
-def free_address() -> str:
-    """A loopback port the OS picks, for an address srt must name before it starts."""
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return f"127.0.0.1:{sock.getsockname()[1]}"
 
 
 def binary(name: str) -> str:
@@ -123,16 +115,22 @@ class OneOfEachUnderSrt(unittest.TestCase):
         self.assertTrue(lines, f"no result from inside srt: {done.stderr[-800:]}")
         return json.loads(lines[-1])
 
+    def address(self) -> str:
+        """A loopback address no other program is given while the test runs."""
+        import routes
+
+        return self.enterContext(routes.held_address())
+
     def test_each_route_kind_leaves_its_own_records(self) -> None:
         import routes
         import run_record
 
         runs = Path(tempfile.mkdtemp(prefix="pm79-"))
         self.addCleanup(shutil.rmtree, runs, True)
-        gate = free_address()
+        gate = self.address()
         addresses = {
-            "test-api": {"api": free_address(), "bypass": free_address()},
-            "test-api-second": {"api": free_address()},
+            "test-api": {"api": self.address(), "bypass": self.address()},
+            "test-api-second": {"api": self.address()},
         }
         slip = runs / "slip.json"
         slip.write_text(json.dumps({"allow": [
@@ -234,8 +232,8 @@ class OneOfEachUnderSrt(unittest.TestCase):
 
         runs = Path(tempfile.mkdtemp(prefix="pm79-directory-"))
         self.addCleanup(shutil.rmtree, runs, True)
-        gate = free_address()
-        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
+        gate = self.address()
+        addresses = {"test-api": {"api": self.address(), "bypass": self.address()}}
         slip = runs / "slip.json"
         slip.write_text(json.dumps({"allow": []}), encoding="utf-8")
         lab = routes.start_lab(
@@ -264,8 +262,8 @@ class OneOfEachUnderSrt(unittest.TestCase):
         setup.write_text(json.dumps({"scenario": "order-status", "test_apis": {"test-api": {
             "routes_file": str(ROOT / "lab" / "test_api" / "order_status" / "routes.json"),
             "routes": {"api": "gate", "bypass": "stub"}}}}), encoding="utf-8")
-        gate = free_address()
-        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
+        gate = self.address()
+        addresses = {"test-api": {"api": self.address(), "bypass": self.address()}}
         slip = runs / "slip.json"
         slip.write_text(json.dumps({"allow": []}), encoding="utf-8")
         lab = routes.start_lab(
