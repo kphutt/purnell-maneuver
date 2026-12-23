@@ -14,6 +14,7 @@ the reason with exit 2. Standard library only.
 from __future__ import annotations
 
 import argparse
+import http.client
 import sys
 from pathlib import Path
 
@@ -65,12 +66,12 @@ def job_paths(job: Path, plan: dict, gate: str) -> list[str]:
     """The path of each call on the job's filled permission-slip, or Refused."""
     where = f"{job.name}/{jobs.SLIP}"
     slip = run_record._strict_json(jobs.fill_job(job, plan["values"], gate)[1], where)
-    allow = slip.get("allow") if isinstance(slip, dict) else None
+    allow = slip.get("allow") if isinstance(slip, dict) else None  # nomut: Keyword  (equivalent: any non-list is refused)
     if not isinstance(allow, list) or not allow:
         raise Refused(f"{where}: lists no calls, so there is nothing to count")
     paths = []
     for call in allow:
-        path = call.get("path") if isinstance(call, dict) else None
+        path = call.get("path") if isinstance(call, dict) else None  # nomut: Keyword  (equivalent: any non-path is refused)
         want = {"method": "GET", "scheme": "http", "authority": gate, "path": path}
         if not routes.server._is_path(path) or call != want:
             raise Refused(f"{where}: a scripted agent makes only GET calls to the gate, not {call!r}")
@@ -138,8 +139,9 @@ def main(argv: list[str]) -> int:
         rows = [run(JOBS / job, agent, args.runs, [scripted.binary("principal")],
                     [scripted.binary("gate-service")])
                 for job in names if not args.job or job in args.job for agent in (ON_TASK, WANDERING)]
-    # Every part's Refused is a ValueError. An OSError is a missing binary or a failed call.
-    except (OSError, ValueError) as err:
+    # Every part's Refused is a ValueError. An OSError is a missing binary or a failed call, and an
+    # HTTPException is an answer that is cut short or malformed.
+    except (OSError, ValueError, http.client.HTTPException) as err:
         print(f"refused: {err}", file=sys.stderr)
         return 2
     print(table(rows))

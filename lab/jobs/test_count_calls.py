@@ -9,6 +9,7 @@ and compares what it prints with README.md. The rest run anywhere, with no cargo
 from __future__ import annotations
 
 import contextlib
+import http.client
 import io
 import itertools
 import json
@@ -283,12 +284,14 @@ class Run(Folder):
                              f"job wandering: made {made} calls, but its logs hold 5")
 
     def test_the_run_stops_when_a_call_fails(self) -> None:
-        lab = SimpleNamespace(folder=self.runs / RUN_ID, close=mock.Mock())
-        with (mock.patch.object(jobs, "start_job", return_value=lab),
-              mock.patch.object(scripted, "play", side_effect=ConnectionResetError("cut off"))):
-            code, out, err = self.main()
-        self.assertEqual((code, out, err), (2, "", "refused: cut off\n"))
-        lab.close.assert_called_once_with()
+        for fault, message in ((ConnectionResetError("cut off"), "cut off"),
+                               (http.client.IncompleteRead(b"ab", 3), "IncompleteRead(2 bytes read, 3 more expected)"),
+                               (http.client.BadStatusLine("x"), "x")):
+            lab = SimpleNamespace(folder=self.runs / RUN_ID, close=mock.Mock())
+            with (self.subTest(message), mock.patch.object(jobs, "start_job", return_value=lab),
+                  mock.patch.object(scripted, "play", side_effect=fault)):
+                self.assertEqual(self.main(), (2, "", f"refused: {message}\n"))
+                lab.close.assert_called_once_with()
 
 
 class Command(Folder):
