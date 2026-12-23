@@ -43,7 +43,7 @@ _EMPTY = r"(?:''|\"\")"
 _CURL = r"\bcurl\b(?:[^|;&\n]|\\\n|(?<=[^\s&])&(?=[^\s&]))*?\s(?-i:-[#0-46BGIJLMNORSZafgijklnpqsv]*"
 _QUOTED = r"'[^']*'|\"(?:\\.|[^\"\\])*\""
 # A quoted string, or outside one a search command and what it is told, up to a command that runs inside it.
-SEARCH = re.compile(rf"({_QUOTED})|\b(?:[efz]?grep|rg|ag|findstr|Select-String)\b"
+SEARCH = re.compile(rf"{_QUOTED}|\b(?:[efz]?grep|rg|ag|findstr|Select-String)\b"
                     rf"(?:'[^']*'|\"(?:\\.|(?!\$\(|`)[^\"\\])*\"|(?![$<]\(|`)[^|;&\n'\")])*", re.IGNORECASE | re.DOTALL)
 # What is cut out before the addresses are read, so none in it is taken for a call: what names a proxy, its login or a
 # socket. Group 1 is kept. In a curl command it is what stands before the flag, which may hold the address.
@@ -131,7 +131,10 @@ def _told(text: str) -> str:
 def _no_searches(text: str) -> str:
     """The text with each search cut out. A search names routes and takes none. A quoted string is read by itself,
     so a search in it ends with the string and hides nothing after it."""
-    return SEARCH.sub(lambda m: m[1][0] + _no_searches(m[1][1:-1].replace('\\"', '"')) + m[1][0] if m[1] else " ", text)
+    def cut(found: re.Match[str]) -> str:
+        quote = found[0][0]
+        return quote + _no_searches(found[0][1:-1].replace('\\"', '"')) + quote if quote in "'\"" else " "
+    return SEARCH.sub(cut, text)
 
 
 @functools.cache

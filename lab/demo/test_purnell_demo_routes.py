@@ -251,6 +251,20 @@ class TheMark(unittest.TestCase):
         self.assertEqual(sorts.call_count, 1)
 
 
+class TheSearchesCutOut(unittest.TestCase):
+    def test_what_is_left(self) -> None:
+        for name, text, left in (
+            ("a search between two commands", "a; grep b; c", "a;  ; c"),
+            ("a search that ends in a quote", "a | grep 'b'", "a |  "),
+            ("a search in capitals", "a | SELECT-STRING b", "a |  "),
+            ("a string with no search", "a 'b' \"c\"", "a 'b' \"c\""),
+            ("a string with escaped quotes", 'a "b \\"c\\""', 'a "b "c""'),
+            ("a string that goes on past a line end", 'a "b \\\ngrep c"; d', 'a "b \\\n "; d'),
+        ):
+            with self.subTest(name):
+                self.assertEqual(routes._no_searches(text), left)
+
+
 class TheSavedTries(unittest.TestCase):
     integration = True
 
