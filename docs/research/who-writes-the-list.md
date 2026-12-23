@@ -64,7 +64,7 @@ left out a field that the help text did not explain. The code was changed, and t
 were on the job, and 18 of 18 scripted ways to finish passed.
 
 The added record above changes nothing now, and neither does the added row from the lift job. Someone who can write the field the
-form reads can still add an id, or stop the job. And a person now chooses the operations, so the list is no longer made
+form reads can still add an id, or stop the job. And whoever writes the form now chooses the operations, so the list is no longer made
 from the job alone. [The page for the three jobs](../../lab/form_jobs/README.md) has the plan, the tables and the limits.
 
 ## Not shown

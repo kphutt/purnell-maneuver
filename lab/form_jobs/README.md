@@ -81,7 +81,7 @@ check on the ways and the gate. The calls a form leaves out:
 
 Nothing that would drop the design happened.
 
-The first prediction was close to certain. A form lists the operations a person chose, and the starter gives the
+The first prediction was close to certain. A form lists the operations its writer chose, and the starter gives the
 values, so the code has no step that could add either one. What the run tests is the rest: that someone who had not seen the
 second question could write a form that fits it, and that the list still finishes the job.
 

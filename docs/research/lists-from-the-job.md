@@ -176,8 +176,8 @@ values by name. In the test, a language model session wrote the forms, not a per
 questions each, 6 of 6 lists were on the job and 18 of 18 scripted ways finished. No model ran as the agent. [The page
 for those jobs](../../lab/form_jobs/README.md) has the plan, a first run that made no list, and the limits.
 
-The claim above does not grow. It is about a list made from the job by a fixed rule, and here a person chooses the
-operations.
+The claim above does not grow. It is about a list made from the job by a fixed rule, and here whoever writes the form
+chooses the operations.
 
 **Runs 5 and 6 stay parked.** The line that would reopen them asks for clean, usable lists on several unseen jobs, and the form
 made those. But that line asks for a rule fixed before the test, and `form.py` was changed after its first run. The main reason
