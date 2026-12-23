@@ -1,0 +1,20 @@
+{
+  "job": "office",
+  "gate": {"scheme": "http", "authority": "127.0.0.1:8401"},
+  "fixed": {"office": "lisbon", "month": "2026-11"},
+  "open": {
+    "trip_id": ["T-84", "T-88", "T-93", "T-95", "T-97"],
+    "employee_id": ["P-14", "P-22", "P-31"],
+    "page": ["1", "2", "3"],
+    "hotel_id": ["H-3", "H-5", "H-7"]
+  },
+  "operations": [
+    {"method": "GET", "path": "/offices/{office}/trips"},
+    {"method": "GET", "path": "/trips/{trip_id}/expenses"},
+    {"method": "GET", "path": "/offices/{office}/employees"},
+    {"method": "GET", "path": "/employees/{employee_id}/expenses/{month}"},
+    {"method": "GET", "path": "/ledger/{month}/{page}"},
+    {"method": "GET", "path": "/hotels"},
+    {"method": "GET", "path": "/hotels/{hotel_id}/stays/{month}"}
+  ]
+}
