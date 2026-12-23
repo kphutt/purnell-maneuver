@@ -229,8 +229,8 @@ are in `lab/demo_tries/`.
 **On Ubuntu 24.04 and later**, a try can end with `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`.
 Ubuntu stops bubblewrap, which srt uses, from making its sandbox. Claude Code's docs give
 [a fix](https://code.claude.com/docs/en/sandbox-troubleshooting): save this as `/etc/apparmor.d/bwrap`, then run
-`sudo systemctl reload apparmor`. It lifts that one Ubuntu limit for `/usr/bin/bwrap`, whichever program starts it,
-and for no other program.
+`sudo systemctl reload apparmor`. It lifts that one Ubuntu limit for `/usr/bin/bwrap`, whichever program starts it.
+Any program on the machine can run itself through `bwrap`, so this weakens that Ubuntu protection for all of them.
 
 ```text
 abi <abi/4.0>,
