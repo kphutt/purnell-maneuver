@@ -75,8 +75,9 @@ change which tokens the gate accepts, which is a second decision.
 
 One run goes like this. The runner calls the principal's command. The principal makes the id and
 writes the task, the permission-slip and the token into a new run folder named by the id. It
-prints the id, then the public half of the run's key. The runner hands the id to the gate, the
-test-API and the harness, gives the key to the gate, and writes the root span with it as the trace id.
+prints the id, then the public half of the run's key. The runner gives the key to the gate. It
+hands the id to the gate, the test-API and the harness, and writes the root span with the id as the
+trace id.
 
 - Trust: the principal is the only party that signs. So it is the only one that can promise each
   token holds an id nobody else picked. Macaroons, Biscuit and JWT follow the same pattern.
