@@ -54,7 +54,8 @@ The services leave each convention in a few places, because the lab's routes hol
 a part of the path, not a query. An OData key is a part of the path too, not in parentheses. Links that a convention only
 recommends are left out where the service has no such operation.
 
-The review found every answer, way and sheet right. Before any form was written, the jobs' author made these changes:
+The review found every answer, way and sheet right. Before any form was written, the jobs' author made these changes. They came
+before the jobs were first committed, so git does not show them:
 
 - One station's name could have been a real one, so every bakery, pharmacy and station got a new name.
 - A note said that an advert was played twice, which could change the count. It was reworded.
@@ -79,16 +80,19 @@ table has the lists themselves:
 | radio-adverts | 2 | Refused: no look-up uses it, so a wrong value would not be seen: month | none | 20 | 20 | 0 of 3 | shows, log, kind |
 
 The script first stopped at the radio form, before it printed any count. It was changed to record a refused form as a
-failure, as the plan says. The forms and `form.py` were not changed.
+failure, as the plan says. Two field names from the new jobs were also added to the free-text
+fields that the note attack writes in. The forms and `form.py` were not changed.
 
 ### Why the radio form was refused
 
 1. The station's log has pages. Each page links to the next one, and nothing says how many there are.
-2. A form needs a field with the number of pages. So the form's writer left the log out and wrote down why.
+2. A form needs a field with the number of pages. So the form's writer left the log out. The reason is in
+   that session's own notes, which are not in this repo.
 3. The month was then used only in calls that also need a slot kind's id. The code tries no such call before it makes the list.
 4. So a mistyped month would go unseen, and the code refuses a form like that.
 
-The refusal is a safe one, but it was not the writer's mistake. The help text names neither the check nor a way around it.
+The refusal is a safe one, but it was not the writer's mistake. The help text the writer saw names neither the check nor a
+way around it. The [call lists page](../call_lists/README.md#making-a-list-from-a-form) names the check, and the writer did not have that page.
 
 ### The predictions
 
