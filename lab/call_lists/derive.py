@@ -32,6 +32,7 @@ PLAIN = frozenset("""a about add all an and any are at be been by calculate chec
     find for from get give had has have how i in is it its list look many me much my number of on one or our please
     see show sum tell than that the their them there these they this to total up us was we were what when where
     which who why will with""".split())
+GAP = "\u00e9"  # nomut: String  (equivalent: stands where a named value was, and no id holds this letter)
 SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 DATE = re.compile(rf"(?:\b(\d{{1,2}}) )?\b({'|'.join(MONTHS)})(?: (\d{{1,2}}),)? (\d{{4}})\b", re.IGNORECASE)
 
@@ -69,9 +70,9 @@ def read_page(page: str, gate: str) -> list[Operation]:
             for method, path, said in found if method == "GET"]
 
 
-def tokens(job: str) -> list[str]:
-    """The job's words and marks, with a full stop for each date."""
-    return re.findall(r"\w[\w.-]*\w|\S", DATE.sub(" . ", job)) + ["."]
+def tokens(job: str, date: str = ".") -> list[str]:
+    """The job's words and marks, with one mark for each date."""
+    return re.findall(r"\w[\w.-]*\w|\S", DATE.sub(f" {date} ", job)) + ["."]
 
 
 def named(job: str) -> dict[str, list[str]]:
@@ -115,9 +116,7 @@ class Rule:
         self.operations = read_page(page, gate)
         self.named = named(job)
         said = {part for value in self.named for part in value.split(" ")}
-        rest = [token.lower() if token not in said else
-                "." for token in tokens(job)]  # nomut: String  (equivalent: no id matches a mark or a capital)
-        self.rest = " ".join(rest)  # the job, less the values it names
+        self.rest = " ".join(GAP if token in said else token.lower() for token in tokens(job, GAP))
         self.words = words(job)
         self.values: dict[str, list[str]] = {}  # each filled blank's values
         self.fixed: dict[str, str] = {}  # each blank the job fixes, and the job's own words for it
@@ -218,7 +217,8 @@ class Rule:
         """The ids the service has for an operation's blanks, other than the fixed ones, that the job says in small letters."""
         ids = self.ids(name for name in operation.blanks if name in self.source)
         ids |= {str(value).lower() for name in operation.blanks if name in self.fixed
-                for answer in self.answers.values() for value in held(answer, name) if SAFE.fullmatch(str(value))}
+                for answer in self.answers.values() for value in held(answer, name)
+                if SAFE.fullmatch(str(value)) and str(value).lower() not in PLAIN}
         return [one for one in sorted(ids - self.ids(self.fixed))
                 if re.search(r"\b" + r"[\W_]+".join(re.findall(r"[a-z0-9]+", one)) + r"\b", self.rest)]
 
