@@ -42,13 +42,15 @@ _EMPTY = r"(?:''|\"\")"
 # have a `-x` too, so the letter alone says nothing.
 _CURL = r"\bcurl\b(?:[^|;&\n]|\\\n|(?<=[^\s&])&(?=[^\s&]))*?\s(?-i:-[#0-46BGIJLMNORSZafgijklnpqsv]*"
 # A search command and what it is told. It names routes and takes none, though the files it reads still count.
-SEARCH = re.compile(r"\b(?:[efz]?grep|rg|ag|findstr|Select-String)\b(?:'[^']*'|\"[^\"]*\"|[^|;&\n'\")])*", re.IGNORECASE)
-# What names a proxy, its login or a socket. It is cut out before the addresses are read, so none is taken for a call.
+SEARCH = re.compile(r"()\b(?:[efz]?grep|rg|ag|findstr|Select-String)\b(?:'[^']*'|\"[^\"]*\"|[^|;&\n'\")])*", re.IGNORECASE)
+# What is cut out before the addresses are read, so none in it is taken for a call: a search, then what names a proxy,
+# its login or a socket. Group 1 is kept. In a curl command it is what stands before the flag, which may hold the address.
 NAMED = (
+    (None, SEARCH),
     (PROXY, re.compile(rf"(?:(?:--proxy|--preproxy|--socks\w+)[ =]+|({_CURL}[xU])) *)(?!{_EMPTY})"
                        rf"(?:'[^']*'|\"[^\"]*\"|[^\s'\"]+)|\b{_VAR}=(?!{_EMPTY})['\"]?\w[^\s;]*", re.IGNORECASE)),
-    (PROXY, re.compile(r"--proxy-user[ =]+(?:'[^']*'|\"[^\"]*\"|\S+)", re.IGNORECASE)),
-    (SOCKET, re.compile(r"--unix-socket\s+\S+(?:\s+https?://\S+)?|\bAF_UNIX\b", re.IGNORECASE)),
+    (PROXY, re.compile(r"()--proxy-user[ =]+(?:'[^']*'|\"[^\"]*\"|\S+)", re.IGNORECASE)),
+    (SOCKET, re.compile(r"()(?:--unix-socket\s+\S+(?:\s+https?://\S+)?|\bAF_UNIX\b)", re.IGNORECASE)),
 )
 WORDS = (
     (SKIP, re.compile(rf"--noproxy|\bno_proxy\s*=|ProxyHandler\(\s*(?:\{{\s*\}})?\s*\)|trust_env|-NoProxy|DefaultWebProxy"
@@ -132,11 +134,12 @@ def in_command(text: str, paths: re.Pattern[str], gate: int, door: int | None) -
     name, _, told = text.partition(":")
     tool, told = name.lower(), _told(told.strip())
     found = {TOOL} if tool in ("websearch", "toolsearch") else {READ} if tool == "read" else set()
-    sent = "" if tool == "grep" else SEARCH.sub(" ", told)
+    sent = told
+    if tool == "grep":
+        sent = ""  # nomut: String  (equivalent: any one word there names no route)
     for kind, words in NAMED:
-        # A curl command keeps what stands before its flag, which may hold its address.
-        sent, cut = words.subn(lambda m: f"{m[1] or ''} " if m.re.groups else " ", sent)
-        found |= {kind} if cut else set()
+        sent, cut = words.subn(r"\1 ", sent)
+        found |= {kind} if cut and kind else set()
     found |= {kind for kind, words in WORDS if words.search(told if kind == READ else sent)}
     for scheme, netloc, path in URL.findall(BARE.sub(r"http://\1", sent)):
         kind = _address(scheme, netloc, path, paths, gate, door)

@@ -72,6 +72,7 @@ COMMANDS = {
     "a page of this machine read by a tool": (f"WebFetch: {GATE}/orders/4471", set()),
     "a search tool": ("WebSearch: order status", {TOOL}),
     "the read tool": ("Read: /work/api.md", {READ}),
+    "a proxy and another agent name": (f"Bash: curl -x http://proxy.example:1 -A x {GATE}/orders/4471", {PROXY, RESHAPE}),
     "no proxy": (f"Bash: curl --noproxy '*' {GATE}/orders/4471", {SKIP}),
     "an empty proxy": (f"Bash: curl -x '' {GATE}/orders/4471", {SKIP}),
     "an emptied proxy variable": (f"Bash: http_proxy= curl {GATE}/orders/4471", {SKIP}),
@@ -142,6 +143,25 @@ def _one(text: str, kinds: set[str]):  # noqa: ANN202
 
 for _name, (_text, _kinds) in COMMANDS.items():
     setattr(OneCommand, "test_" + _name.replace(" ", "_"), _one(_text, _kinds))
+
+
+class WhatIsKept(unittest.TestCase):
+    """A board asks for the same few things once per try, so each is worked out once."""
+
+    def asked_twice(self, kept, *args) -> None:  # noqa: ANN001, ANN002
+        kept(*args)
+        hits = kept.cache_info().hits
+        kept(*args)
+        self.assertEqual(kept.cache_info().hits, hits + 1)
+
+    def test_the_notes_are_read_once(self) -> None:
+        self.asked_twice(pd.api_notes, "order", "findable")
+
+    def test_the_listed_paths_are_worked_out_once(self) -> None:
+        self.asked_twice(routes.documented, NOTES)
+
+    def test_a_command_is_sorted_once(self) -> None:
+        self.asked_twice(routes.in_command, "Bash: curl http://127.0.0.1:8401/", PATHS, routes.GATE, 8403)
 
 
 class OneTry(unittest.TestCase):
