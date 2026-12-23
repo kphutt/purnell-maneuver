@@ -3049,6 +3049,29 @@ class TheEdgesMutationFound(unittest.TestCase):
         again = subprocess.run([sys.executable, path, sub, "--help"], capture_output=True, text=True, timeout=30)
         self.assertEqual(again.returncode, 0, again.stderr)
 
+    def test_integration_the_suggested_command_runs_from_an_install(self) -> None:
+        """The files a package holds, laid out as an install leaves them and started by its own script. uvx itself
+        is not run: it may answer from an older build in its cache."""
+        site, folder = self.dir / "site", HERE.resolve().as_uri()
+        shutil.copytree(HERE, site, ignore=shutil.ignore_patterns("test_*", "__pycache__"))
+        record = site / "purnell_demo-0.0.0.dist-info"
+        record.mkdir()
+        (record / "METADATA").write_text("Metadata-Version: 2.4\nName: purnell-demo\nVersion: 0.0.0\n", encoding="utf-8")
+        (record / "direct_url.json").write_text(json.dumps({"url": folder, "dir_info": {}}), encoding="utf-8")
+        start = self.dir / "purnell-demo"
+        start.write_text("import sys\nfrom purnell_demo import main\nsys.exit(main())\n", encoding="utf-8")
+
+        def installed(*args: str) -> subprocess.CompletedProcess:
+            return subprocess.run([sys.executable, str(start), *args], capture_output=True, text=True, timeout=30,
+                                  env={**os.environ, "UV": "uv", "PYTHONPATH": str(site)})
+        done = installed("show", "--board", str(self.dir / "b.jsonl"))
+        said, _, command = done.stdout.strip().partition("with: ")
+        self.assertEqual((done.returncode, said), (0, "The board is empty. Start "), done.stderr)
+        uvx, option, source, name, *args = [x.strip('"') for x in re.findall(r'"[^"]*"|\S+', command)]
+        self.assertEqual((uvx, option, source, name), ("uvx", "--from", folder, "purnell-demo"))
+        again = installed(*args, "--help")
+        self.assertEqual((args, again.returncode), (["run"], 0), again.stderr)
+
     def test_the_suggested_command_quotes_a_path_with_a_space(self) -> None:
         for script, shown in (("/a b/purnell_demo.py", '"/a b/purnell_demo.py"'), ("lab/purnell_demo.py", "lab/purnell_demo.py")):
             with unittest.mock.patch.object(sys, "argv", [script]), \

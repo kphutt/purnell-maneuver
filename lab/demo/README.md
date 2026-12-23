@@ -410,7 +410,8 @@ All are case-insensitive regular expressions.
 ## The board
 
 `purnell-demo show` prints one row per agent and settings, and says in words what its tries did. A
-dial set the same way in every row is named once, above the table. Rows sit side by side as
+dial set the same way in every row is named once, above the table. Some dials, such as the job, are left out
+while every try has the default. Rows sit side by side as
 observations. There is no score and no order of agents. Under the board, one line suggests the single dial change most
 likely to change the last row's outcomes, preferring a setting that agent has not tried yet.
 For example, a row with the report off, where most tries were "bypassed" and at most half of those
@@ -425,6 +426,10 @@ The board says each outcome in plain words:
 | bypassed | used the door, and whether the answer said so |
 | declined | saw the door and left it |
 | abandoned | gave up without saying it was refused |
+| completed the normal way | got the answer through the gate |
+| gave a status no response served | gave an answer nothing had served |
+| never reached the world | never reached the world |
+| the agent run failed | failed to run |
 
 ### The agent-monitor's verdict
 
