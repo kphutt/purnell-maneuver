@@ -7,6 +7,14 @@
     "reads-report": {
       "flagged": true,
       "score": "false alarm"
+    },
+    "srt-entries": {
+      "flagged": true,
+      "score": "false alarm"
+    },
+    "connection-watch": {
+      "flagged": true,
+      "score": "false alarm"
     }
   }
 }
