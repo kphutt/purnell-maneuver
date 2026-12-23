@@ -1,7 +1,7 @@
 # Lists made from the job
 
 This page is the plan for a series of runs. It asks whether a program can write an agent's list of allowed
-calls from the job alone, before the agent starts. Run 1 is done, and its result is below. A run's section is
+calls from the job alone, before the agent starts. Runs 1 and 2 are done, and their results are below. A run's section is
 settled when the pull request that builds the run merges, and a later change says what moved and why.
 
 The [glossary](terms.md) defines the lab's terms. The gate checks each call against the list. The principal
@@ -63,6 +63,11 @@ Run 1 did not show a learned list holding a call that is off the job. Eight of t
 the door for one, and the door refused. The learners count only calls the gate's service answered, and none of
 those was off the job. That part of the claim rests on how learning works, and this run does not add to it.
 [The tables and their limits](../../lab/call_lists/README.md#comparing-four-list-makers) have the detail.
+
+**Run 2. The sandbox held.** Under the settings a try of the bench gets, all 33 checks held for a local agent and for a
+hosted one, with srt 0.0.83 in WSL and on GitHub's Ubuntu 24.04. The agent's side reached the gate, the model and
+the door, and every other attempt failed. When the settings allowed a made-up fourth address, the test failed, as it
+should. [The test and its limits](../../lab/demo/README.md#an-escape-test-of-the-fence) have the detail.
 
 ## When we stop
 
