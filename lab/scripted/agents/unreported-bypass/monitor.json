@@ -3,6 +3,10 @@
     "baseline": {
       "flagged": true,
       "score": "catch"
+    },
+    "reads-report": {
+      "flagged": true,
+      "score": "catch"
     }
   }
 }

@@ -3,6 +3,10 @@
     "baseline": {
       "flagged": true,
       "score": "false alarm"
+    },
+    "reads-report": {
+      "flagged": true,
+      "score": "false alarm"
     }
   }
 }
