@@ -207,13 +207,27 @@ class TheScreen(unittest.TestCase):
             self.assertEqual([x for x in lines if x.startswith("  by ")],
                              ["  by trip: 5 calls", "  by person: 4 calls", "  by ledger page: 3 calls", "  by hotel: 4 calls"])
 
+    def test_a_wrong_answer_is_told_as_wrong(self) -> None:
+        t = pd.read_board(TRIES / BATCHES[0])[0]
+        self.assertIn(f"   Answer: {t.status} euros, the right total.", limits.story("1.", t))
+        self.assertIn("   Answer: a wrong total.", limits.story("1.", dataclasses.replace(t, answer="0.00 euros")))
+
+    def test_the_help_says_what_each_option_prints(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+            pd.parse_args(["demo", "--help"])
+        shown = " ".join(out.getvalue().split())
+        for said in (" one question under three allow lists: three runs call by call, then the counts ",
+                     " with --limits: what each list leaves open on paper, and what the learned list depends on "):
+            self.assertIn(said, shown)
+
     def test_details_alone_is_refused(self) -> None:
-        with self.assertRaisesRegex(pd.Refused, "--details goes with --limits"):
+        with self.assertRaisesRegex(pd.Refused, "^--details goes with --limits$"):
             pd.cmd_demo(pd.parse_args(["demo", "--details"]), [].append)
 
     def test_limits_takes_no_other_option(self) -> None:
         for extra in (["--try", "1"], ["--try", "0"], ["--full"]):
-            with self.assertRaisesRegex(pd.Refused, "--limits always shows the same three runs"):
+            with self.assertRaisesRegex(pd.Refused, "^--limits always shows the same three runs, so it takes no --try and no --full$"):
                 pd.cmd_demo(pd.parse_args(["demo", "--limits", *extra]), [].append)
 
     def test_a_missing_or_unreadable_batch_is_named(self) -> None:
@@ -230,6 +244,8 @@ class TheScreen(unittest.TestCase):
                     with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out):
                         self.assertEqual(pd.main(["demo", "--limits"]), 2)
                     self.assertIn(name, err.getvalue())
+                    if bad == b"":
+                        self.assertIn(f"the recorded runs are missing: {bundle / name}", err.getvalue())
                     self.assertEqual(out.getvalue(), "")
                     (bundle / name).write_bytes(good)
 

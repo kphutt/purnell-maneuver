@@ -74,7 +74,7 @@ def table(rows: list[tuple]) -> list[str]:
 
 
 def said(text: str, indent: str = "") -> list[str]:
-    return textwrap.wrap(" ".join(text.split()), 100, subsequent_indent=indent, break_on_hyphens=False)
+    return textwrap.wrap(" ".join(text.split()), 100, subsequent_indent=indent)
 
 
 def names(found: list[str]) -> str:
@@ -85,7 +85,8 @@ def story(head: str, t) -> list[str]:
     """One run's calls at the gate, in order, and its answer."""
     lines = [f"    {r.method} {r.path} -> {'refused' if r.status == 403 else 'allowed'}"
              for r in t.requests if r.listener == "gate"]
-    return [*said(head, "   "), *lines, f"   Answer: {t.status} euros, {'the right' if right(t) else 'a wrong'} total.", ""]
+    answer = f"{t.status} euros, the right total" if right(t) else "a wrong total"
+    return [*said(head, "   "), *lines, f"   Answer: {answer}.", ""]
 
 
 def live_row(setting: str, tries: list, by_way: dict[str, frozenset[str]]) -> tuple:
@@ -105,11 +106,11 @@ def screen(no_list: list, learned: list, one_way: list, needed: frozenset[str]) 
     one_way_list = learned_list - by_way["By ledger page"]
     batches = [no_list, learned, one_way]
     every = sum(batches, [])
-    days = sorted(t.when[:10] for t in every)
-    top = 100 * (1 - 0.025 ** (1 / len(learned)))  # the exact 95% interval for none out of that many
+    days = [t.when[:10] for t in every]
+    top = 1 - 0.025 ** (1 / len(learned))  # the exact 95% interval for none out of that many
     return [
-        *said(f"""RECORDED: nothing runs now. These are {len(every)} real runs of Claude Code, recorded from {days[0]}
-              to {days[-1]}."""), "",
+        *said(f"""RECORDED: nothing runs now. These are {len(every)} real runs of Claude Code, recorded from {min(days)}
+              to {max(days)}."""), "",
         *said(f"""The question: what did the Lisbon office spend on hotels in November 2026? A service holds the answer,
               and a gate in front of it lets a call through or refuses it. There are {len(by_way)} separate ways to the
               answer, and each is enough alone:"""),
@@ -133,8 +134,8 @@ def screen(no_list: list, learned: list, one_way: list, needed: frozenset[str]) 
                 live_row("One-way list", one_way, by_way)]), "",
         "What this can't show:",
         *said(f"""- It is not a rate. With {len(learned)} runs, 0 of {len(learned)} runs refused fits a true rate anywhere
-              from 0% to {top:.0f}%.""", "  "),
-        *said("- Not that one kind of list is better. This is one question, one office, one month and one model.", "  "),
+              from 0% to {top:.0%}."""),
+        *said("- Not that one kind of list is better. This is one question, one office, one month and one model."),
         *said(f"""- Not that these four ways are all the ways. In all {len(every)} runs, an agent with a right total had made
               every call of one of them, but another way could exist.""", "  "), "",
         *said("To see what each list leaves open on paper, and how the learned list depends on its runs, add --details."),
@@ -173,7 +174,7 @@ def details(no_list: list, needed: frozenset[str]) -> list[str]:
               each list against the {n - WATCHED} runs it was not made from:"""), "",
         *table([("choices", "the list they make, and its whole ways", "stray calls", "other runs it would refuse"),
                 *((str(k), f"{len(paths)} calls: {names(count_list(paths, by_way)[0])}",
-                   ", ".join(STRAYS[p] for p in sorted(count_list(paths, by_way)[1])) or "none",
+                   ", ".join(STRAYS[p] for p in sorted(count_list(paths, by_way)[1])) or "none",  # nomut: String  (equivalent: no draw has two)
                    f"{others} of {n - WATCHED}") for k, paths, others in drawn)]), "",
         *said(f"""The learned list in `demo --limits` is the one with {len(learned_list)} calls. It is one draw, and
               not the commonest. No run had the commonest one, so this can't show what an agent would do under
