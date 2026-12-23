@@ -87,6 +87,7 @@ class Reading(unittest.TestCase):
                 "Trip T-88": ["Trip-T-88", "trip-t-88", "Trip", "trip", "T-88", "t-88"]},
             "\u00c9vora is one": {"\u00c9vora": []},
             "With Acme or A Bolt": {"Acme": ["Acme", "acme"], "Bolt": ["Bolt", "bolt"]},
+            "the US and IT desks, and I": {"US": ["US", "us"], "IT": ["IT", "it"]},
             "Compare Lisbon": {"Lisbon": ["Lisbon", "lisbon"]},
             "is it up?": {},
         }.items():
@@ -212,6 +213,17 @@ class Steps(Reading):
         towns = rule("Which fee did Leeds pay?", ["/shops/{shop}/fees`: a shop's fees.", "/towns/{town}/fees`: a town's fees."],
                      {"/shops/leeds/fees": {"towns": ["Leeds", "York"]}})
         self.assertEqual(towns.run(), ["/shops/leeds/fees", "/towns/Leeds/fees", "/towns/York/fees"])
+        # So does a second value for a blank the job fixes. An answer's odd values are not ids.
+        both = {"/shops/leeds/fees": {"rows": [{"shop": "Leeds"}, {"shop": "York"}, {"shop": ""}, {"shop": "a b"}]}}
+        fees = ["/shops/{shop}/fees`: a shop's fees."]
+        self.refuses(said + "york", rule("Which fee did Leeds and york pay?", fees, both))
+        self.refuses(said + "york", rule("Which fee did Leeds and the york-based shop pay?", fees, both))
+        self.assertEqual(rule("Which fee did Leeds pay for a b?", fees, both).run(), ["/shops/leeds/fees"])
+        # A number in a date or in a named value is not an id.
+        dated = rule("Which fee did Acme pay on 3 May 2026 for Job J-88?",
+                     ["/shops/{shop}/bills/{day}`: a shop's bills.", "/jobs/{job}`: one job.", "/bills/{bill}`: one bill's fee."],
+                     {"/shops/Acme/bills/2026-05-03": {"bills": [3, 88]}, "/jobs/J-88": {}})
+        self.assertEqual(dated.run(), ["/shops/Acme/bills/2026-05-03", "/bills/3", "/bills/88"])
         # An id that only an operation off the job would use is no reason to refuse.
         aside = rule("Which fee did the desk pay in March 2026?", ["/bills/{month}`: every fee.", "/rooms/{room}`: one room."],
                      {"/bills/2026-03": {"rooms": ["desk"]}})
