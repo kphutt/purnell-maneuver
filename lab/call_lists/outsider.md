@@ -72,7 +72,8 @@ still has a way to finish in each case. The record for the month `2026` leaves o
 
 After the script was written, a separate agent session got the code and up to two hours to break the rule or the
 gate. It could change records and send the gate raw requests, and it could not change the code. No record it made put a
-new operation on a list, and no unlisted path reached the service. It stopped after 11 minutes. It did not try the sandbox's
+new operation on a list, and no unlisted path reached the service. It stopped after 11 minutes. It missed the record
+for the month `2026`, which a review of this page found. It did not try the sandbox's
 proxy, or paths with null bytes or broken UTF-8.
 
 | What it tried | What happened |
@@ -93,7 +94,6 @@ the crash, the wrong month and the second office are not fixed here. A fix would
   Oslo employee, and the table counts that as the limit of this rule.
 - One added row can stop the job. That is safe, and it is still something an outsider can do.
 - The service here is made up and only answers `GET`. A real service may read a path in ways this one does not.
-- One session looked for ways in, once. It missed the record for a wrong month, which a review of this page found. There
-  may be others.
+- One session looked for ways in, once, and it missed one. There may be others.
 - The outsider does not touch the service's page of operations. The person who starts the agent supplies it.
 - What a note tells the agent is not tested, because no agent runs. A note can still mislead an agent within its list.
