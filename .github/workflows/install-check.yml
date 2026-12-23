@@ -1,0 +1,83 @@
+name: Install check
+
+# Runs the demo's documented install and its recorded run on macOS and on Linux, then tests the
+# sandbox around the demo's agent on each. No agent and no model runs. Started by hand:
+#   gh workflow run install-check.yml --ref BRANCH
+# It also runs on a pull request that edits this file. Never a required check.
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/install-check]
+  pull_request:
+    paths: [.github/workflows/install-check.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install and first run on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            uv: uv-x86_64-unknown-linux-gnu.tar.gz
+            sha256: 04bc7d180d6138bf6dc08387acf507a823f397a98fea55da36b0ccc7fbce3b68
+          - os: macos-15
+            uv: uv-aarch64-apple-darwin.tar.gz
+            sha256: 9bed3567d496d8dab84ecf7a1247551ac94ef1baaebb7b65df008dd93e9dc357
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Play the recorded run from the clone, with only Python
+        run: |
+          python3 --version
+          python3 lab/demo/purnell_demo.py demo
+
+      # The checksums are the ones GitHub lists for each release file.
+      - name: Install uv
+        env:
+          UV_FILE: ${{ matrix.uv }}
+          UV_SHA256: ${{ matrix.sha256 }}
+        run: |
+          curl -sSfLO "https://github.com/astral-sh/uv/releases/download/0.11.30/$UV_FILE"
+          echo "$UV_SHA256  $UV_FILE" | shasum -a 256 -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$UV_FILE" --strip-components=1 -C "$RUNNER_TEMP/bin"
+          rm "$UV_FILE"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # The install line is read from the page, so a line that stops working there fails here.
+      - name: Install the way the page says, and play the recorded run
+        run: |
+          from="$(sed -n 's/^uvx --from "\(git+[^"]*\)" purnell-demo run$/\1/p' lab/demo/README.md)"
+          test "$(printf '%s\n' "$from" | grep -c '^git+https://')" = 1
+          uvx --from "$from" purnell-demo demo
+
+      - name: Install this commit's copy, and play the recorded run
+        run: uvx --from ./lab/demo purnell-demo demo
+
+      - name: Install what srt needs on Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq bubblewrap socat ripgrep
+
+      - name: Install srt from the repo's lock file
+        run: |
+          npm ci --ignore-scripts --prefix lab/srt
+          echo "$GITHUB_WORKSPACE/lab/srt/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: Test the fence around the demo's agent
+        # The tests skip without srt, and the letter-case one skips on a drive that tells case apart, as Linux's does.
+        run: |
+          command -v srt
+          python3 -m unittest -v test_purnell_demo.TheFenceInSrt 2>&1 | tee "$RUNNER_TEMP/fence.txt"
+          if [ "$RUNNER_OS" = macOS ] && grep -q skipped "$RUNNER_TEMP/fence.txt"; then exit 1; fi
+        shell: bash
+        working-directory: lab/demo
