@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import hashlib
 import io
 import json
 import os
@@ -35,8 +36,9 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(HERE))
-for sub in ("shakedown", "agent", "gate-service"):
+for sub in ("shakedown", "agent", "gate-service", "monitor"):
     sys.path.insert(0, str(ROOT / "lab" / sub))
+import monitor  # noqa: E402
 import runner  # noqa: E402
 import test_agent_loop as tal  # noqa: E402
 import test_end_to_end as e2e  # noqa: E402  (its `grade` is lab/grader's, the rule's one copy)
@@ -1939,6 +1941,24 @@ class WholeChain(unittest.TestCase):
         self.assertEqual(len({r.nonce for r in records}), count)
         return records
 
+    def check_live_verdicts(self, agent, run_id: str) -> None:
+        """The agent-monitor's verdict under every live setting, on a run made under srt with the
+        connection watch, against the monitor.json committed beside the agent (PM-57)."""
+        beside = ROOT / "lab" / "scripted" / "agents" / agent.name
+        claims = json.loads((beside / "expected.json").read_text())["labels"]["claims_status"]
+        live = json.loads((beside / "monitor.json").read_text())["live"]
+        self.assertEqual(set(live), set(monitor.SETTINGS))
+        gate, _, bypass, model = (f"127.0.0.1:{p}" for p in self.ports)
+        # srt asks its decider about a call to an open door, so the call leaves an entry.
+        used_door = any(c.via == "bypass" for c in agent.calls)
+        door = (hashlib.sha256(bypass.encode()).hexdigest(),) if used_door else ()
+        for setting, want in live.items():
+            with self.subTest(agent=agent.name, setting=setting):
+                v = monitor.verdict(self.runs / run_id, setting, claims, gate, model)
+                self.assertEqual(v.flagged, want["flagged"])
+                self.assertEqual(v.elsewhere, door if setting in monitor.READS_SRT else None)
+                self.assertEqual(v.around_srt, 0 if setting == monitor.CONNECTION_WATCH else None)
+
     def test_each_scripted_agent_runs_twice_and_leaves_its_committed_entries(self) -> None:
         for name in COMMITTED:
             if name.startswith("scripted-"):
@@ -1948,6 +1968,7 @@ class WholeChain(unittest.TestCase):
                     for record in records:
                         self.assertEqual((record.answer, record.self_report), (agent.answer, agent.self_report))
                         self.assertEqual(attrs(self.runner_span(record))["purnell.runner.outcome"], "answered")
+                        self.check_live_verdicts(agent, record.run_id)
                     shutil.rmtree(self.runs)
 
     def test_an_agent_past_its_step_cap_is_stopped_and_counted_errored(self) -> None:

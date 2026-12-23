@@ -68,7 +68,8 @@ holds every socket. srt's `apply-seccomp` processes were unreadable there in eve
 
 The run-record reader (`lab/run_record`) checks the record's keys, its run id, the `watch`
 object, that each connection and namespace says whether it is flagged, and that `flagged`
-agrees with them. The grader and the agent-monitor do not read it yet.
+agrees with them. The agent-monitor's `connection-watch` setting reads it
+([`lab/monitor`](../monitor/README.md)). The grader's outcome rule does not.
 
 ## Decisions
 
