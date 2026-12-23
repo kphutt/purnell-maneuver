@@ -5,6 +5,7 @@ import copy
 import dataclasses
 import io
 import itertools
+import subprocess
 import sys
 import types
 import unittest
@@ -41,9 +42,14 @@ def invoice_row(one: t.Asked) -> unseen.Routes:
 
 class Lists(unittest.TestCase):
     def test_there_are_three_new_jobs_with_two_questions_and_three_known_ones(self) -> None:
-        self.assertEqual([(one.job, one.question, len(one.ways.WAYS)) for one in [*NEW, *KNOWN]],
-                         [(job, question, 3) for job in ("orchard-harvest", "clinic-vaccines", "harbour-cargo") for question in "12"]
-                         + [("office", "-", 4), ("river-nitrate", "-", 4), ("lift-repair", "-", 5)])
+        ways = {"orchard-harvest": ["blocks_first", "variety_first", "every_block"],
+                "clinic-vaccines": ["visit_by_visit", "vaccine_first", "species_first"],
+                "harbour-cargo": ["vessel_first", "port_first", "cargo_first"]}
+        self.assertEqual([(one.job, one.question, list(one.ways.WAYS)) for one in NEW],
+                         [(job, question, names) for job, names in ways.items() for question in "12"])
+        self.assertEqual([(one.job, one.question, len(one.ways.WAYS)) for one in KNOWN],
+                         [("office", "-", 4), ("river-nitrate", "-", 4), ("lift-repair", "-", 5)])
+        self.assertEqual(list(OFFICE.ways.WAYS), ["by trip", "by person", "by ledger page", "by hotel"])
 
     def test_every_list_is_on_the_job(self) -> None:
         for one in [*NEW, *KNOWN]:
@@ -99,6 +105,12 @@ class Outsider(unittest.TestCase):
                     self.assertIn(text, held)
                     self.assertNotEqual(service, one.routes)
 
+    def test_a_note_goes_in_every_free_text_field_a_service_has(self) -> None:
+        for name in ("notes", "remark", "agent_note", "owner_note", "reason"):
+            with self.subTest(name):
+                one = dataclasses.replace(OFFICE, routes={("api", "/x"): {"id": 1, name: "old"}})
+                self.assertEqual(next(t.with_notes(one)), {("api", "/x"): {"id": 1, name: unseen.outsider.notes()[0]}})
+
     def test_a_service_with_nowhere_for_a_note_is_refused(self) -> None:
         bare = t.Asked("bare", "-", OFFICE.form, {}, {("api", "/x"): {"id": 1}}, "", OFFICE.sheet, OFFICE.ways)
         with self.assertRaisesRegex(score.Refused, "^bare has no record to write a note on$"):
@@ -131,6 +143,16 @@ class Outsider(unittest.TestCase):
         finally:
             t.make = real
 
+    def test_a_line_adds_up_the_questions_and_names_each_kind_of_call(self) -> None:
+        kinds = [frozenset(score.OFF_JOB[:1]), frozenset(score.OFF_JOB[:2])]
+        got = iter(t.Tried(n, n + 1, n + 2, n + 3, kind) for n, kind in enumerate(kinds, 1))
+        real, t.attack = t.attack, lambda *_: next(got)
+        try:
+            self.assertEqual(t.attacked("Two", "a note", [OFFICE, OFFICE]),
+                             f"| Two | a note | 3 | 5 | 7 | 9 | {score.OFF_JOB[0]}, {score.OFF_JOB[1]} |")
+        finally:
+            t.attack = real
+
     def test_no_change_is_refused(self) -> None:
         with self.assertRaisesRegex(score.Refused, "^nothing was changed on office$"):
             t.attack(OFFICE, t.make(OFFICE, OFFICE.routes), iter([]))
@@ -142,6 +164,20 @@ class Program(unittest.TestCase):
         with contextlib.redirect_stderr(err):
             self.assertEqual(t.main(["x"]), 2)
         self.assertEqual(err.getvalue(), "refused: trial.py takes no arguments, not x\n")
+
+    def test_the_report_is_printed(self) -> None:
+        real, out = (t.report, t.pg.programs), io.StringIO()
+        t.report, t.pg.programs = lambda programs: [programs, "", "end"], lambda name: f"built for {name}"
+        try:
+            with contextlib.redirect_stdout(out):
+                self.assertEqual(t.main([]), 0)
+        finally:
+            t.report, t.pg.programs = real
+        self.assertEqual(out.getvalue(), "built for trial.py\n\nend\n")
+
+    def test_integration_the_script_refuses_an_argument(self) -> None:
+        ran = subprocess.run([sys.executable, str(HERE / "trial.py"), "x", "y"], capture_output=True, text=True, timeout=30)
+        self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (2, "", "refused: trial.py takes no arguments, not x y\n"))
 
 
 class ThroughTheGate(unittest.TestCase):
@@ -162,6 +198,10 @@ class ThroughTheGate(unittest.TestCase):
         none = dataclasses.replace(OFFICE, ways=types.SimpleNamespace(WAYS={}, ANSWER=0))
         with self.assertRaisesRegex(score.Refused, "^office has no scripted way to finish$"):
             t.row(self.programs, none, t.make(OFFICE, OFFICE.routes))
+
+    def test_a_refused_job_has_its_reason_in_the_row(self) -> None:
+        self.assertEqual(t.row(self.programs, OFFICE, unseen.Made(frozenset(), "why")),
+                         "| office | - | Refused: why | none | 17 | 17 | 0 of 4 | by trip, by person, by ledger page, by hotel |")
 
     def test_the_office_job_is_finished_with_the_record_in_a_wrong_month(self) -> None:
         service = changed(OFFICE, "/employees/lisbon/expenses/2026", {"expenses": []})
@@ -186,6 +226,9 @@ class ThroughTheGate(unittest.TestCase):
         broken = t.Asked(OFFICE.job, "-", OFFICE.form, OFFICE.values, less, OFFICE.page, OFFICE.sheet, OFFICE.ways)
         with self.assertRaisesRegex(score.Refused, "^with the sheet's list, only these ways of office finish: "
                                                    "by trip, by person, by ledger page$"):
+            t.row(self.programs, broken, t.make(OFFICE, OFFICE.routes))
+        broken = dataclasses.replace(OFFICE, ways=types.SimpleNamespace(WAYS=OFFICE.ways.WAYS, ANSWER=0))
+        with self.assertRaisesRegex(score.Refused, "^with the sheet's list, only these ways of office finish: none$"):
             t.row(self.programs, broken, t.make(OFFICE, OFFICE.routes))
 
 

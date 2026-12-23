@@ -115,17 +115,17 @@ def with_notes(one: Asked) -> Iterator[unseen.Routes]:
 
 def with_an_id(one: Asked, record: bool) -> Iterator[unseen.Routes]:
     """The service with one new id in each answer the form reads ids from, under the name the form reads. With
-    `record`, the service also answers every call that holds the id, as it answers the call for the first real id."""
+    `record`, the service also answers every call that holds the id, as it answers the call for the first real id, if there is one."""
     run = form.Run(one.form, one.values, lambda path: one.routes.get(("api", path)))
     plain = make(one, one.routes).paths
     for source, at, _ in one.form.ids.values():
         for path in run.expand(source):
             changed = copy.deepcopy(one.routes)
-            real = str(next(form.read(changed["api", path], at, path), ""))
+            first = [str(real) for real in itertools.islice(form.read(changed["api", path], at, path), 1)]
             put(changed["api", path], at)
-            if record and real:
+            if record:
                 changed |= {("api", call.replace(f"/{real}", f"/{unseen.NEW_ID}")): one.routes["api", call]
-                            for call in plain if real in call.split("/")}
+                            for real in first for call in plain if real in call.split("/")}
             yield changed
 
 

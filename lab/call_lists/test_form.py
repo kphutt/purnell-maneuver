@@ -5,6 +5,8 @@ import copy
 import io
 import json
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -87,6 +89,9 @@ class Lists(unittest.TestCase):
         answers = {"/bills/may/1": {"pages": 2, "bills": ["1"]}, "/bills/may/2": {"pages": 2, "bills": ["2"]}}
         self.assertEqual(make(form, answers, month="may"), ["/bill/1", "/bill/2"])
 
+    def test_a_page_count_of_one_inside_another_field(self) -> None:
+        form = changed(FORM, "pages", "page", "at", to="about.pages")
+        self.assertEqual(make(form, {**ANSWERS, "/fees/north/1": {"about": {"pages": 1}}}), LIST[:-1])
 
     def test_a_form_may_leave_out_ids_and_pages(self) -> None:
         self.assertEqual(make({"values": ["branch"], "calls": ["/branches/{branch}/loans"]}), LIST[:1])
@@ -106,6 +111,9 @@ class Refusals(unittest.TestCase):
         wrong = "give each of these once, and no other: branch. Wrong: "
         self.refuses(wrong + "branch, town", town="north")
         self.refuses(wrong + "town", branch="north", town="x")
+        two = f.Form({"values": ["a", "b"], "calls": ["/{a}/{b}"]})
+        with self.assertRaisesRegex(score.Refused, "^a value is not fit for a path: a, b$"):
+            two.make({"a": "", "b": ".."}, {}.get)
         for value in ("", "..", "a/b", "a b", "a%2f", "{branch}", "a?b", "a\n"):
             with self.subTest(value):
                 self.refuses("a value is not fit for a path: branch", branch=value)
@@ -158,11 +166,14 @@ class Refusals(unittest.TestCase):
                 *((("ids", "loan", "most"), n, most.format("loan")) for n in (0, 501, True, "3", 1.0)),
                 (("pages", "page", "most"), 0, most.format("page")),
                 (("calls",), ["/a b/{branch}"], "/a b/{branch} has a part that is not fit for a path: a b"),
+                (("calls",), ["/a b/c d/{branch}"], "/a b/c d/{branch} has a part that is not fit for a path: a b"),
                 (("calls",), ["/a/../{branch}"], "/a/../{branch} has a part that is not fit for a path: .."),
                 (("calls",), ["//{branch}"], "//{branch} has a part that is not fit for a path: an empty one"),
                 (("ids", "loan", "from"), "/a b", "/a b has a part that is not fit for a path: a b"),
                 (("pages", "two"), {"at": "n", "most": 1}, "no call needs it, or nothing fills it: two"),
                 (("values",), ["branch", "town"], "no call needs it, or nothing fills it: town"),
+                (("values",), ["branch", "town", "city"], "no call needs it, or nothing fills it: city, town"),
+                (("values",), ["branch", "loan", "copy"], "the form fills a blank in two ways: copy, loan"),
                 (("values",), [], "no call needs it, or nothing fills it: branch"),
                 (("values",), ["branch", "loan"], "the form fills a blank in two ways: loan"),
                 (("values",), ["branch", "branch"], "the form fills a blank in two ways: branch")):
@@ -173,6 +184,8 @@ class Refusals(unittest.TestCase):
                      changed(two, "calls", to=[*FORM["calls"], "/x/{page}/{two}"]))
 
     def test_a_name_that_is_not_a_plain_word(self) -> None:
+        with self.assertRaisesRegex(score.Refused, "underscores: 0, 1$"):
+            f.Form({"values": ["0", "1"], "calls": ["/{0}/{1}"]})
         for name in ("0", "x.y", "x!r", "x:y", "x[0]", "a-b", "\u00e9", "a\n"):
             with self.subTest(name), self.assertRaisesRegex(score.Refused, "^a blank's name may hold only letters, digits and "):
                 f.Form({"values": [name], "calls": [f"/{{{name}}}"]})
@@ -187,6 +200,8 @@ class Refusals(unittest.TestCase):
         items = {"id": {"from": "/items", "at": "ids", "most": 9}}
         with self.assertRaisesRegex(score.Refused, "^no look-up uses it, so a wrong value would not be seen: month$"):
             f.Form({"values": ["month"], "ids": items, "calls": ["/items/{id}/{month}"]})
+        with self.assertRaisesRegex(score.Refused, "seen: month, year$"):
+            f.Form({"values": ["year", "month"], "ids": items, "calls": ["/items/{id}/{month}/{year}"]})
         paged = f.Form({"values": ["month"], "ids": items, "pages": {"page": {"at": "n", "most": 2}},
                         "calls": ["/items/{id}/{month}/{page}"]})
         with self.assertRaisesRegex(score.Refused, "^the service has no answer for /items/A/wrong/1$"):
@@ -197,6 +212,10 @@ class Refusals(unittest.TestCase):
 
     def test_ids_that_need_each_other(self) -> None:
         self.refuses("these ids need each other: loan, copy", changed(FORM, "ids", "loan", "from", to="/copies/{copy}"))
+        item = {"from": "/items", "at": "id", "most": 1}
+        circle = {"item": item, "a": {**item, "from": "/a/{b}"}, "b": {**item, "from": "/b/{a}"}}
+        with self.assertRaisesRegex(score.Refused, "^these ids need each other: a, b$"):  # not item, which was read before
+            f.Form({"values": [], "ids": circle, "calls": ["/items/{item}", "/a/{a}"]}).make({}, {"/items": {"id": "1"}}.get)
 
     def test_too_many_look_ups_and_calls(self) -> None:
         many = {"/all": {"ids": [str(n) for n in range(500)]}, **{f"/one/{n}": {"id": "same"} for n in range(500)}}
@@ -220,6 +239,13 @@ class Program(unittest.TestCase):
         self.assertEqual({call["path"] for call in slip["allow"]}, o.make(o.pd.load_routes(job="office")).paths)
         self.assertEqual({kind for _, kind in score.score_list(SHEET, slip)}, {score.ON_JOB})
 
+    def test_integration_the_script_prints_the_list(self) -> None:
+        ran = subprocess.run([sys.executable, str(HERE / "form.py"), OFFICE_FORM, GATE, OFFICE_ANSWERS, "office=lisbon",
+                              "month=2026-11"], capture_output=True, text=True, timeout=30)
+        self.assertEqual((ran.returncode, ran.stderr), (0, ""))
+        self.assertEqual(ran.stdout, json.dumps(json.loads(ran.stdout), indent=2) + "\n")
+        self.assertEqual(len(json.loads(ran.stdout)["allow"]), 17)
+
     def test_https_and_another_address_are_kept(self) -> None:
         _, out, _ = run(OFFICE_FORM, "https://gate.test", OFFICE_ANSWERS, "office=lisbon", "month=2026-11")
         self.assertEqual({(call["method"], call["scheme"], call["authority"]) for call in json.loads(out)["allow"]},
@@ -235,6 +261,7 @@ class Program(unittest.TestCase):
                     ((OFFICE_FORM, "gate", OFFICE_ANSWERS), "the gate address is not like http://localhost:80"),
                     ((OFFICE_FORM, f"{GATE}/x", OFFICE_ANSWERS), "the gate address is not like http://localhost:80"),
                     ((OFFICE_FORM, GATE, OFFICE_ANSWERS, "lisbon"), "a value must look like name=value: lisbon"),
+                    ((OFFICE_FORM, GATE, OFFICE_ANSWERS, "a", "b"), "a value must look like name=value: a, b"),
                     ((OFFICE_FORM, GATE, OFFICE_ANSWERS, "month=1", "month=2"), "a name is given twice"),
                     ((OFFICE_FORM, GATE, OFFICE_ANSWERS, "office=lisbon"),
                      "give each of these once, and no other: office, month. Wrong: month")):

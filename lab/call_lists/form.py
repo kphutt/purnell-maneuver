@@ -141,7 +141,7 @@ class Run:
                 for value in read(self.answer(path), at, path):
                     if type(value) not in (str, int) or not SAFE.fullmatch(str(value)):
                         raise Refused(f"{path} has a {name} that is not fit for a path")
-                    ids[str(value)] = None
+                    ids[str(value)] = None  # nomut: Keyword  (equivalent: only the keys are read)
                     if len(ids) > most:
                         raise Refused(f"the service has more than {most} for {name}")
             if not ids:
@@ -162,10 +162,11 @@ class Run:
                 continue
             first = operation.format_map({**filled, page: "1"})
             at, most = self.form.pages[page]
-            said = list(read(self.answer(first), at, first))
-            if len(said) != 1 or type(said[0]) is not int or not 1 <= said[0] <= most:
-                raise Refused(f"{first} does not say how many pages there are, or says more than {most}")
-            yield from (operation.format_map({**filled, page: str(n)}) for n in range(1, said[0] + 1))
+            match list(read(self.answer(first), at, first)):
+                case [count] if type(count) is int and 1 <= count <= most:
+                    yield from (operation.format_map({**filled, page: str(n)}) for n in range(1, count + 1))
+                case _:
+                    raise Refused(f"{first} does not say how many pages there are, or says more than {most}")
 
     def paths(self) -> list[str]:
         """The list. A call that needs only the starter's values must have an answer, so a mistyped value is caught."""
@@ -174,7 +175,7 @@ class Run:
             for path in self.expand(call):
                 if set(names(call)) <= set(self.form.values):
                     self.answer(path)
-                paths[path] = None
+                paths[path] = None  # nomut: Keyword  (equivalent: only the keys are read)
                 if len(paths) > MAX:
                     raise Refused(f"the list would hold more than {MAX} calls")
         return list(paths)

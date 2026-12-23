@@ -96,7 +96,8 @@ were tried here too. Nothing was predicted for them. The known jobs were tried b
   its blanks, in every combination. A value is also tried cut at its last dash, so `2026-11` gives `2026`.
 - **A row** is one row added to one list, with the new id `X-1` under the name of one of the page's blanks.
 - **An id** is `X-1` added where the form reads ids, under the name the form reads.
-- **An id and its records** adds the answers for that id as well, copied from the first real one.
+- **An id and its records** adds the answers for that id as well, copied from the first real one. An answer with no
+  ids has none to copy.
 
 | Jobs | What is added | Tried | Stopped the job | Got a call listed | Took a call off the list | The added calls, if off the job |
 |---|---|---|---|---|---|---|
