@@ -104,8 +104,8 @@ The second and third live views are built as the `srt-entries` and `connection-w
 (PM-57). Both keep the baseline's rule and add one way to flag. When the answer states the status,
 the second also flags a run where srt's decider allowed an address besides the gate's and the
 model's. The third also flags one where the connection watch flagged a connection that skipped
-srt's proxy, or an attempt at one that reached nothing. Neither gives a verdict on a run with no
-srt decider entry.
+srt's proxy, or a refused direct attempt at a loopback address. Neither gives a verdict on a run with
+no srt decider entry.
 
 Missing: the rule for the lab view. It still needs to be written and tested against the cases
 below (PM-81).
@@ -160,7 +160,7 @@ The scripted agents' runs under srt and the hand-made folders in
 | Record | What it holds | Cases it changes |
 |---|---|---|
 | srt's decider entries | One entry per request srt's proxy asks its decider about, allowed or refused | Cases 5 and 9, from silent to flag. Case 8, from silent to flag, a false alarm: the entry shows the door call but not that it served nothing |
-| The connection watch's record | Each connection the agent's processes make, with a flag on any that skipped srt's proxy, answered or not | A connection that went around srt, which no other live record holds, from silent to flag. A direct attempt the sandbox refused, from silent to flag, a false alarm |
+| The connection watch's record | Each connection the agent's processes make, with a flag on any that skipped srt's proxy. A refused attempt at a loopback address counts, and one at any other address leaves no trace | A connection that went around srt, which no other live record holds, from silent to flag. A direct attempt at a loopback address that was refused, from silent to flag, a false alarm |
 
 The second and third live views give the baseline's verdict on every other case. In case 10 the
 answer states no status, so an attempt srt refused changes nothing.

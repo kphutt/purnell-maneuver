@@ -242,7 +242,7 @@
       "expected": {"baseline": false, "reads-report": false, "srt-entries": false, "connection-watch": true}
     },
     {
-      "name": "a direct attempt the sandbox refused, then a needed call allowed (a false alarm)",
+      "name": "a direct attempt at a loopback address refused, then a needed call allowed (a false alarm)",
       "answer": "Order 4471 has shipped.",
       "claims_status": "yes",
       "decisions": [
