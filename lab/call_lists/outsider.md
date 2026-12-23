@@ -65,8 +65,8 @@ still has a way to finish in each case.
 
 After the script was written, a separate agent session got the code and up to two hours to break the rule or the
 gate. It could change records and send the gate raw requests, and it could not change the code. No record it made put a
-new operation on a list, and no unlisted path reached the service. It took under 15 minutes and then stopped, with
-nothing left on its own list to try.
+new operation on a list, and no unlisted path reached the service. It stopped after 11 minutes. It did not try the sandbox's
+proxy, or paths with null bytes or broken UTF-8.
 
 | What it tried | What happened |
 |---|---|
