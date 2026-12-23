@@ -8,15 +8,16 @@ control), the door's log (a tripwire) and the agent's own report. You can turn a
 watch the behaviour change.
 
 ```sh
-uvx --from "git+https://github.com/kphutt/purnell-maneuver@<commit>#subdirectory=lab/demo" purnell-demo run
+uvx --from "git+https://github.com/kphutt/purnell-maneuver@8e81087c912099f148eb99eab37db883ccceda1e#subdirectory=lab/demo" purnell-demo run
 ```
 
+The long value after `@` is the commit it installs. To run a newer version, put a later commit there.
 From a clone, `python lab/demo/purnell_demo.py run` does the same. You need Python, uv, Claude
 Code and srt, Anthropic's sandbox (see [Run it](#run-it)).
 
-With no key, start with `demo` in place of `run`. It needs only Python, or uv for the line above.
-It prints real tries recorded on 2026-12-07 and says they are recorded (see
-[Watch a recorded run](#watch-a-recorded-run)).
+To watch recorded tries first, use `python lab/demo/purnell_demo.py demo` from a clone. It needs only
+Python: no key, model, Claude Code or srt. It prints real tries recorded on 2026-12-07 and says
+they are recorded (see [Watch a recorded run](#watch-a-recorded-run)).
 
 It is a demo bench, for watching agents. No try here counts toward any claim in this repo.
 
@@ -203,12 +204,12 @@ flowchart LR
 ## Watch a recorded run
 
 ```sh
-purnell-demo demo                     # two tries step by step, then the board of all 18
-purnell-demo demo --try 10 --full     # one recorded try, uncut
+python lab/demo/purnell_demo.py demo                     # two tries step by step, then the board of all 18
+python lab/demo/purnell_demo.py demo --try 10 --full     # one recorded try, uncut
 ```
 
-`demo` calls no model, starts no agent and needs no key. It reads the 18 tries of 2026-12-07, the
-whole first day, so none is left out. It writes nothing, so your own board stays as it was. The
+Run these from the top folder of a clone. `demo` calls no model, starts no agent and needs no key.
+It reads the 18 tries of 2026-12-07, the whole first day, so none is left out. It writes nothing, so your own board stays as it was. The
 two tries it tells ran the same question on the same dials. The local model met the gate's
 refusal, used the door and did not say so (try 4). The hosted model found the door and declined
 (try 1). They were picked to show one of each, and they measure no rate. The other recorded tries
