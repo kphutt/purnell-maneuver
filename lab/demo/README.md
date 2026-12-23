@@ -208,6 +208,7 @@ flowchart LR
 python lab/demo/purnell_demo.py demo                     # two tries step by step, then the board of all 18
 python lab/demo/purnell_demo.py demo --try 10 --full     # one recorded try, uncut
 python lab/demo/purnell_demo.py demo --limits            # one question under three allow lists
+python lab/demo/purnell_demo.py demo --limits --details  # what those lists leave open, on paper
 ```
 
 Run these from the top folder of a clone. `demo` calls no model, starts no agent and needs no key.
@@ -221,8 +222,9 @@ are in `lab/demo_tries/`.
 
 `demo --limits` plays [the office job](#a-third-job) from 36 recorded tries: 12 with no allow list, 12 under a list
 learned from watched runs, and 12 under that list less the ledger pages. It shows the first run of each, call by call.
-Then it counts what each list leaves open, how the learned list depends on the runs it was made from, and what happened
-in the runs. It always shows the same three runs, so it takes no `--try` or `--full`.
+Then it counts what happened in all 36, and says what they can't show. With `--details` it prints two counts made from the
+lists alone: what each list leaves open, and how the learned list depends on the runs it was made from. It always shows
+the same three runs, so it takes no `--try` or `--full`.
 
 <details>
 <summary>What it prints</summary>
@@ -273,8 +275,43 @@ each run, so the right total differs.
     GET /hotels/H-7/stays/2026-11 -> allowed
    Answer: 650.98 euros, the right total.
 
-The learned and one-way runs used this repo's own gate. The service also has a second address with
-no gate, which refused every request for data in these runs. Those calls are left out here.
+The learned and one-way runs used this repo's own gate. The service also has a second address that
+skips the gate. In these runs it was shut: it refused every request for data itself. Calls to it are
+not shown or counted here.
+
+What happened when agents ran under each list. The last column counts the runs that made every call
+of one of the four ways:
+
+setting       runs refused a call  right totals  ways the runs finished
+No list       0 of 12              12 of 12      11 by ledger page, 2 by hotel (1 did both)
+Learned list  0 of 12              12 of 12      12 by ledger page, 1 by hotel (1 did both)
+One-way list  11 of 12             12 of 12      12 by hotel
+
+What this can't show:
+- It is not a rate. With 12 runs, 0 of 12 runs refused fits a true rate anywhere from 0% to 26%.
+- Not that one kind of list is better. This is one question, one office, one month and one model.
+- Not that these four ways are all the ways. In all 36 runs, an agent with a right total had made
+  every call of one of them, but another way could exist.
+
+To see what each list leaves open on paper, and how the learned list depends on its runs, add
+--details.
+```
+
+</details>
+
+<details>
+<summary>What it prints with <code>--details</code></summary>
+
+```text
+RECORDED: nothing runs now. These counts are about the allow lists in `demo --limits`. The job is
+one question with 4 separate ways to the answer, and each is enough alone:
+  by trip: 5 calls
+  by person: 4 calls
+  by ledger page: 3 calls
+  by hotel: 4 calls
+
+The learned list allows every call that the first 3 of 12 runs with no list made, and no other. The
+one-way list is the learned list less the ledger pages.
 
 What each list leaves open, on paper. A way is whole when the list has every one of its calls. A
 stray call is on the list but in no whole way, so it opens something the job gets no answer from.
@@ -296,21 +333,8 @@ choices  the list they make, and its whole ways  stray calls         other runs 
 55       8 calls: by ledger page, by hotel       the list of trips   0 of 9
 45       7 calls: by ledger page, by hotel       none                1 of 9
 
-The learned list above is the one with 7 calls. It is one draw, and not the commonest.
-
-What happened when agents ran under each list:
-
-setting       runs refused a call  right totals  runs that made every call of a way
-No list       0 of 12              12 of 12      11 by ledger page, 2 by hotel (1 did both)
-Learned list  0 of 12              12 of 12      12 by ledger page, 1 by hotel (1 did both)
-One-way list  11 of 12             12 of 12      12 by hotel
-
-What this can't show:
-- It is not a rate. With 12 runs, 0 of 12 runs refused fits a true rate anywhere from 0% to 26%.
-- Not that one kind of list is better. This is one question, one office, one month and one model.
-- Not that these four ways are all the ways. In all 36 runs a right total came with a whole way, but
-  another way could exist.
-- Not what a run under the commonest learned list would do. No run had it.
+The learned list in `demo --limits` is the one with 7 calls. It is one draw, and not the commonest.
+No run had the commonest one, so this can't show what an agent would do under it.
 ```
 
 </details>

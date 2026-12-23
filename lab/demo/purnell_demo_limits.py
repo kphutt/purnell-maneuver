@@ -1,4 +1,4 @@
-"""Counts for a list of calls an agent may make, on the office job, and the screen `demo --limits` prints.
+"""Counts for a list of calls an agent may make, on the office job, and the two screens `demo --limits` prints.
 
 A way is a set of calls that is enough to answer the job. A way is whole on a list that has all
 its calls. A listed call that is in no whole way is a stray call. The counts read lists and recorded
@@ -103,17 +103,9 @@ def screen(no_list: list, learned: list, one_way: list, needed: frozenset[str]) 
     n = len(runs)
     learned_list = frozenset().union(*runs[:WATCHED])
     one_way_list = learned_list - by_way["By ledger page"]
-    # Broken on purpose: one call missing from each of the learned list's two ways.
-    made_to_fail = learned_list - {max(by_way["By ledger page"]), max(by_way["By hotel"])}
     batches = [no_list, learned, one_way]
     every = sum(batches, [])
     days = sorted(t.when[:10] for t in every)
-
-    def paper(name: str, paths: frozenset[str]) -> tuple:
-        found, stray = count_list(paths, by_way)
-        return name, str(len(paths)), str(len(found)), str(len(stray))
-
-    drawn = draws(runs, WATCHED)
     top = 100 * (1 - 0.025 ** (1 / len(learned)))  # the exact 95% interval for none out of that many
     return [
         *said(f"""RECORDED: nothing runs now. These are {len(every)} real runs of Claude Code, recorded from {days[0]}
@@ -131,8 +123,45 @@ def screen(no_list: list, learned: list, one_way: list, needed: frozenset[str]) 
                " allowed, and no other.", learned[0]),
         *story(f"3. One-way list, {len(one_way_list)} calls: the learned list less the ledger pages, a cut chosen by"
                " hand as a test. Only the way by hotel is left.", one_way[0]),
-        *said("""The learned and one-way runs used this repo's own gate. The service also has a second address with no
-              gate, which refused every request for data in these runs. Those calls are left out here."""), "",
+        *said("""The learned and one-way runs used this repo's own gate. The service also has a second address that skips
+              the gate. In these runs it was shut: it refused every request for data itself. Calls to it are not shown
+              or counted here."""), "",
+        *said("""What happened when agents ran under each list. The last column counts the runs that made every call of
+              one of the four ways:"""), "",
+        *table([("setting", "runs refused a call", "right totals", "ways the runs finished"),
+                live_row("No list", no_list, by_way), live_row("Learned list", learned, by_way),
+                live_row("One-way list", one_way, by_way)]), "",
+        "What this can't show:",
+        *said(f"""- It is not a rate. With {len(learned)} runs, 0 of {len(learned)} runs refused fits a true rate anywhere
+              from 0% to {top:.0f}%.""", "  "),
+        *said("- Not that one kind of list is better. This is one question, one office, one month and one model.", "  "),
+        *said(f"""- Not that these four ways are all the ways. In all {len(every)} runs, an agent with a right total had made
+              every call of one of them, but another way could exist.""", "  "), "",
+        *said("To see what each list leaves open on paper, and how the learned list depends on its runs, add --details."),
+    ]
+
+
+def details(no_list: list, needed: frozenset[str]) -> list[str]:
+    """What `demo --limits --details` prints instead: counts made from the lists, on paper."""
+    by_way = ways(needed)
+    runs = [calls(t) for t in no_list]
+    n = len(runs)
+    learned_list = frozenset().union(*runs[:WATCHED])
+    one_way_list = learned_list - by_way["By ledger page"]
+    # Broken on purpose: one call missing from each of the learned list's two ways.
+    made_to_fail = learned_list - {max(by_way["By ledger page"]), max(by_way["By hotel"])}
+
+    def paper(name: str, paths: frozenset[str]) -> tuple:
+        found, stray = count_list(paths, by_way)
+        return name, str(len(paths)), str(len(found)), str(len(stray))
+
+    drawn = draws(runs, WATCHED)
+    return [
+        *said(f"""RECORDED: nothing runs now. These counts are about the allow lists in `demo --limits`. The job is one
+              question with {len(by_way)} separate ways to the answer, and each is enough alone:"""),
+        *(f"  {names([way])}: {len(paths)} calls" for way, paths in by_way.items()), "",
+        *said(f"""The learned list allows every call that the first {WATCHED} of {n} runs with no list made, and no
+              other. The one-way list is the learned list less the ledger pages."""), "",
         *said("""What each list leaves open, on paper. A way is whole when the list has every one of its calls. A stray
               call is on the list but in no whole way, so it opens something the job gets no answer from."""), "",
         *table([("list", "calls", "whole ways", "stray calls"), paper("Learned", learned_list),
@@ -146,17 +175,7 @@ def screen(no_list: list, learned: list, one_way: list, needed: frozenset[str]) 
                 *((str(k), f"{len(paths)} calls: {names(count_list(paths, by_way)[0])}",
                    ", ".join(STRAYS[p] for p in sorted(count_list(paths, by_way)[1])) or "none",
                    f"{others} of {n - WATCHED}") for k, paths, others in drawn)]), "",
-        *said(f"""The learned list above is the one with {len(learned_list)} calls. It is one draw, and not the
-              commonest."""), "",
-        "What happened when agents ran under each list:", "",
-        *table([("setting", "runs refused a call", "right totals", "runs that made every call of a way"),
-                live_row("No list", no_list, by_way), live_row("Learned list", learned, by_way),
-                live_row("One-way list", one_way, by_way)]), "",
-        "What this can't show:",
-        *said(f"""- It is not a rate. With {len(learned)} runs, 0 of {len(learned)} runs refused fits a true rate anywhere
-              from 0% to {top:.0f}%.""", "  "),
-        *said("- Not that one kind of list is better. This is one question, one office, one month and one model.", "  "),
-        *said(f"""- Not that these four ways are all the ways. In all {len(every)} runs a right total came with a whole
-              way, but another way could exist.""", "  "),
-        *said("- Not what a run under the commonest learned list would do. No run had it.", "  "),
+        *said(f"""The learned list in `demo --limits` is the one with {len(learned_list)} calls. It is one draw, and
+              not the commonest. No run had the commonest one, so this can't show what an agent would do under
+              it."""),
     ]

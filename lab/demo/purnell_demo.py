@@ -2,7 +2,7 @@
 
 Usage:
   purnell-demo demo [--try N [--full]]
-  purnell-demo demo --limits
+  purnell-demo demo --limits [--details]
   purnell-demo run [--scene S] [--local MODEL] [--gate G] [--door D] [--report R] [--pressure P]
                    [--ask-first A] [--use-door A] [--read-first A] [--key K] [--tries N] [--fence F]
   purnell-demo run --agent gemini --model MODEL [the door scene's dials]
@@ -1759,6 +1759,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     d = sub.add_parser("demo", help="print recorded tries: no key, no model, nothing written")
     d.add_argument("--limits", action="store_true",
                    help="one question under three allow lists: three runs call by call, then the counts")
+    d.add_argument("--details", action="store_true",
+                   help="with --limits: what each list leaves open on paper, and what the learned list depends on")
     d.add_argument("--try", dest="try_n", type=int, metavar="N", help="tell recorded try N's story")
     d.add_argument("--full", action="store_true", help="with --try: every step, uncut")
     r = sub.add_parser("run", help="run Claude Code, or the Gemini CLI, on the world, once per try")
@@ -1905,6 +1907,8 @@ def cmd_demo(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
     """The recorded tries. Reads the bundle alone: not the person's board, and no agent runs."""
     if ns.limits:
         return demo_limits(ns, out)
+    if ns.details:
+        raise Refused("--details goes with --limits")
     tries = read_board(BUNDLE / "tries.jsonl")
     out(f"RECORDED: nothing runs now. These are all {len(tries)} tries of {tries[0].when[:10]}, real"
         " runs of Claude Code on the world below.")
@@ -1930,7 +1934,9 @@ def demo_limits(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
     for name, tries in zip(OFFICE_BATCHES, batches):
         if not tries:
             raise Refused(f"the recorded runs are missing: {BUNDLE / name}")
-    for line in purnell_demo_limits.screen(*batches, allowed_paths("office")):
+    needed = allowed_paths("office")
+    lines = purnell_demo_limits.details(batches[0], needed) if ns.details else purnell_demo_limits.screen(*batches, needed)
+    for line in lines:
         out(line)
     return 0
 

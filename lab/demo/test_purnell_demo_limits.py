@@ -102,14 +102,14 @@ class TheCounts(unittest.TestCase):
 
 
 class TheScreen(unittest.TestCase):
-    """`purnell-demo demo --limits`. The test works out each count from the recordings on its own."""
+    """`purnell-demo demo --limits`, and with `--details`. The test works out each count from the recordings on its own."""
 
     @classmethod
     def setUpClass(cls) -> None:
-        said: list[str] = []
-        assert pd.cmd_demo(pd.parse_args(["demo", "--limits"]), said.append) == 0
-        cls.lines = said
-        cls.text = " ".join(" ".join(said).split())
+        cls.lines, cls.detail = [], []
+        for said, extra in ((cls.lines, []), (cls.detail, ["--details"])):
+            assert pd.cmd_demo(pd.parse_args(["demo", "--limits", *extra]), said.append) == 0
+        cls.text, cls.detail_text = (" ".join(" ".join(said).split()) for said in (cls.lines, cls.detail))
         cls.runs = [[json.loads(x) for x in (TRIES / name).read_text(encoding="utf-8").splitlines()]
                     for name in BATCHES]
 
@@ -120,7 +120,7 @@ class TheScreen(unittest.TestCase):
 
     def row(self, start: str) -> list[str]:
         """The cells of the one table row that starts with `start`."""
-        found = [x for x in self.lines if x.startswith(start + "  ")]
+        found = [x for x in self.lines + self.detail if x.startswith(start + "  ")]
         self.assertEqual(len(found), 1, start)
         return [c for c in found[0].split("  ") if c.strip()]
 
@@ -145,7 +145,7 @@ class TheScreen(unittest.TestCase):
             stray = {4: "the list of hotels", 7: "none", 8: "the list of trips"}[len(paths)]
             held = "by ledger page" if len(paths) == 4 else "by ledger page, by hotel"
             self.assertEqual(self.cells(str(n)), [str(n), f"{len(paths)} calls: {held}", stray, f"{others} of 9"])
-        self.assertIn(f"There are {sum(drawn.values())} ways to choose 3 of the 12", self.text)
+        self.assertIn(f"There are {sum(drawn.values())} ways to choose 3 of the 12", self.detail_text)
 
         for start, runs in (("No list", no_list), ("Learned list", learned), ("One-way list", one_way)):
             refused = sum(any(r["listener"] == "gate" and r["status"] == 403 for r in x["requests"]) for x in runs)
@@ -172,22 +172,44 @@ class TheScreen(unittest.TestCase):
     def test_it_says_what_made_each_list_and_what_it_cannot_show(self) -> None:
         for said in ("RECORDED: nothing runs now. These are 36 real runs", "stand-in that allows everything",
                      "used this repo's own gate", "A program made it from the first 3 of the 12 runs with no list",
-                     "It is one draw, and not the commonest", "a cut chosen by hand as a test",
-                     "never run", "It is not a rate", "Not that one kind of list is better",
-                     "Not that these four ways are all the ways. In all 36 runs a right total came with a whole way"):
+                     "a cut chosen by hand as a test", "It is not a rate", "Not that one kind of list is better",
+                     "Not that these four ways are all the ways. In all 36 runs, an agent with a right total"):
             self.assertIn(said, self.text)
+        for said in ("RECORDED: nothing runs now", "It is one draw, and not the commonest", "It was never run",
+                     "No run had the commonest one", "every call that the first 3 of 12 runs with no list made"):
+            self.assertIn(said, self.detail_text)
         top = round(100 * (1 - 0.025 ** (1 / 12)))  # exact 95% interval for 0 of 12
         self.assertIn(f"0 of 12 runs refused fits a true rate anywhere from 0% to {top}%", self.text)
 
     def test_the_tables_have_at_most_four_columns_and_the_prose_is_wrapped(self) -> None:
-        self.assertLessEqual(max(map(len, self.lines)), 100)
+        self.assertLessEqual(max(map(len, self.lines + self.detail)), 100)
         for start in ("list  ", "choices  ", "setting  "):
-            head = next(x for x in self.lines if x.startswith(start))
+            head = next(x for x in self.lines + self.detail if x.startswith(start))
             self.assertEqual(len([c for c in head.split("  ") if c.strip()]), 4)
 
     def test_the_readme_shows_the_screen_as_it_prints(self) -> None:
         readme = (Path(pd.__file__).parent / "README.md").read_text(encoding="utf-8")
-        self.assertIn("```text\n" + "\n".join(self.lines) + "\n```\n", readme)
+        for lines in (self.lines, self.detail):
+            self.assertIn("```text\n" + "\n".join(lines) + "\n```\n", readme)
+
+    def test_the_runs_come_first_and_the_paper_counts_wait_behind_details(self) -> None:
+        order = [self.text.index(x) for x in ("1. No list.", "2. Learned list", "3. One-way list", "What happened when",
+                                              "What this can't show", "add --details.")]
+        self.assertEqual(order, sorted(order))
+        self.assertTrue(self.text.endswith("add --details."))
+        for only in ("on paper. A way is whole", "How the learned list depends on the runs"):
+            self.assertIn(only, self.detail_text)
+            self.assertNotIn(only, self.text)
+        self.assertNotIn("What happened when", self.detail_text)
+
+    def test_both_screens_list_the_four_ways(self) -> None:
+        for lines in (self.lines, self.detail):
+            self.assertEqual([x for x in lines if x.startswith("  by ")],
+                             ["  by trip: 5 calls", "  by person: 4 calls", "  by ledger page: 3 calls", "  by hotel: 4 calls"])
+
+    def test_details_alone_is_refused(self) -> None:
+        with self.assertRaisesRegex(pd.Refused, "--details goes with --limits"):
+            pd.cmd_demo(pd.parse_args(["demo", "--details"]), [].append)
 
     def test_limits_takes_no_other_option(self) -> None:
         for extra in (["--try", "1"], ["--try", "0"], ["--full"]):
@@ -232,7 +254,7 @@ class ThePackage(unittest.TestCase):
                                   env=env, cwd=folder.name, capture_output=True, encoding="utf-8", timeout=60)
         played = play()
         self.assertEqual((played.returncode, played.stderr), (0, ""))
-        self.assertIn("One way only", played.stdout)
+        self.assertIn("One-way list", played.stdout)
         (Path(folder.name) / "purnell_demo_bundle" / BATCHES[1]).unlink()
         gone = play()
         self.assertEqual((gone.returncode, gone.stdout), (2, ""))
