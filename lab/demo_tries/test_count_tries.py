@@ -77,7 +77,7 @@ class CountTriesTest(unittest.TestCase):
         text = RESULTS.read_text(encoding="utf-8").split("### One added line, 2026-12-12", 1)[1]
         script, gate = (text.split("```text\n")[n].split("```", 1)[0].splitlines() for n in (1, 2))
         lines = count_tries.count(PROMPT_LINE_TRIES)
-        self.assertEqual(lines[:2], gate)
+        self.assertEqual(lines[:3], gate)
         self.assertEqual(lines[lines.index("") - len(script):lines.index("")], script)
         tries = count_tries.demo.read_board(PROMPT_LINE_TRIES)
         self.assertEqual([n for n, t in enumerate(tries, 1) if t.took_door], [8, 9, 10, 11, 13])
