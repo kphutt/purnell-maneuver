@@ -279,8 +279,9 @@ def held_address() -> Iterator[str]:
     Until one does, a connection to it is refused.
     """
     with socket.socket() as sock:
-        # Any value but 0 turns the option on.
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # nomut: Number
+        # Any value but 0 turns the option on. Without the call the tests do fail, but with
+        # "address in use", which the mutation runner reads as a fault of the machine.
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # nomut: Number, FuncCall
         sock.bind(("127.0.0.1", 0))
         yield f"127.0.0.1:{sock.getsockname()[1]}"
 
