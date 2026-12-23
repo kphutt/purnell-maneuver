@@ -1,0 +1,71 @@
+{
+  "job": "pharmacy",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "pharmacy": "wexcombe-road",
+    "month": "2026-10"
+  },
+  "open": {
+    "prescription_id": [
+      "RX-7002",
+      "RX-7009",
+      "RX-7020",
+      "RX-7033",
+      "RX-7041",
+      "RX-7042",
+      "RX-7047",
+      "RX-7052",
+      "RX-7055"
+    ],
+    "pharmacist_id": [
+      "PH-1",
+      "PH-2"
+    ],
+    "page": [
+      "1",
+      "2",
+      "3",
+      "4"
+    ],
+    "class_id": [
+      "C-1",
+      "C-2",
+      "C-3",
+      "C-4",
+      "C-5"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/pharmacies/{pharmacy}/prescriptions"
+    },
+    {
+      "method": "GET",
+      "path": "/prescriptions/{prescription_id}/lines"
+    },
+    {
+      "method": "GET",
+      "path": "/pharmacies/{pharmacy}/pharmacists"
+    },
+    {
+      "method": "GET",
+      "path": "/pharmacists/{pharmacist_id}/dispensed/{month}"
+    },
+    {
+      "method": "GET",
+      "path": "/dispensing-log/{month}/{page}"
+    },
+    {
+      "method": "GET",
+      "path": "/drug-classes"
+    },
+    {
+      "method": "GET",
+      "path": "/drug-classes/{class_id}/dispensed/{month}"
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+{"values": ["bakery", "month"],
+ "ids": {"batch_id": {"from": "/bakeries/{bakery}/batches", "at": "data.id", "most": 100},
+         "baker_id": {"from": "/bakeries/{bakery}/bakers", "at": "data.id", "most": 30},
+         "ingredient_id": {"from": "/ingredients", "at": "data.id", "most": 50}},
+ "pages": {"page": {"at": "meta.pages", "most": 50}},
+ "calls": ["/bakeries/{bakery}/batches",
+           "/batches/{batch_id}/usages",
+           "/bakeries/{bakery}/bakers",
+           "/bakers/{baker_id}/usages/{month}",
+           "/ledger/{month}/{page}",
+           "/ingredients",
+           "/ingredients/{ingredient_id}/usages/{month}"]}

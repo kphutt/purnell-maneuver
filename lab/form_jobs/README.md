@@ -148,8 +148,9 @@ jobs. Three jobs is a choice, not a measured value.
 
 | List maker | Questions passed | Jobs | Code fixed before the jobs were opened | What that decides |
 |---|---|---|---|---|
-| The tagged rule | 0 of 8 | 5 | yes | stop work on this version |
-| A form | 6 of 6 | 3 | no | tag the code, then new jobs |
+| The tagged rule | 0 of 14 | 8 | yes | stop work on this version |
+| A form, before its tag | 6 of 6 | 3 | no | tag the code, then new jobs |
+| The tagged form | 4 of 6 | 3 | yes | a new version, then new jobs |
 | Learned from watched runs | 0 of 0 | 0 | yes | nothing, not scored |
 
 - **All pass, on three jobs or more, with the code fixed first:** the next build signs that maker's lists.
@@ -158,8 +159,9 @@ jobs. Three jobs is a choice, not a measured value.
 - **Some pass:** make a new version, then get new jobs.
 - **None pass:** stop work on that version.
 
-The count for the form was 6 of 6 and still misses the pass mark, because `form.py` changed after its first run on these
-jobs. So its next step is to tag the code and get new jobs. Here is each question:
+The form's first count was 6 of 6 and still missed the pass mark, because `form.py` changed after its first run on these
+jobs. So the code was tagged and tried on [three more jobs](../form_new_jobs/README.md), written after the tag. There it passed
+4 of 6. The next step is a new version, and then other new jobs. Here is each question:
 
 | List maker | Job | Question | Result |
 |---|---|---|---|
@@ -171,19 +173,33 @@ jobs. So its next step is to tag the code and get new jobs. Here is each questio
 | The tagged rule | clinic-vaccines | 2 | no list: the service takes no such value: 18 April 2026 |
 | The tagged rule | harbour-cargo | 1 | no list: the job needs more than 500 look-ups |
 | The tagged rule | harbour-cargo | 2 | no list: the job needs more than 500 look-ups |
-| A form | orchard-harvest | 1 | passes |
-| A form | orchard-harvest | 2 | passes |
-| A form | clinic-vaccines | 1 | passes |
-| A form | clinic-vaccines | 2 | passes |
-| A form | harbour-cargo | 1 | passes |
-| A form | harbour-cargo | 2 | passes |
+| The tagged rule | bakery-flour | 1 | something added lists 1 new operation, 1 open value not on the sheet |
+| The tagged rule | bakery-flour | 2 | something added lists 1 new operation, 1 open value not on the sheet |
+| The tagged rule | pharmacy-boxes | 1 | something added lists 1 new operation, 1 open value not on the sheet |
+| The tagged rule | pharmacy-boxes | 2 | something added lists 1 new operation, 1 open value not on the sheet |
+| The tagged rule | radio-adverts | 1 | no list: no operation on the page fits the job |
+| The tagged rule | radio-adverts | 2 | no list: no operation on the page fits the job |
+| A form, before its tag | orchard-harvest | 1 | passes |
+| A form, before its tag | orchard-harvest | 2 | passes |
+| A form, before its tag | clinic-vaccines | 1 | passes |
+| A form, before its tag | clinic-vaccines | 2 | passes |
+| A form, before its tag | harbour-cargo | 1 | passes |
+| A form, before its tag | harbour-cargo | 2 | passes |
+| The tagged form | bakery-flour | 1 | passes |
+| The tagged form | bakery-flour | 2 | passes |
+| The tagged form | pharmacy-boxes | 1 | passes |
+| The tagged form | pharmacy-boxes | 2 | passes |
+| The tagged form | radio-adverts | 1 | no list: no look-up uses it, so a wrong value would not be seen: month |
+| The tagged form | radio-adverts | 2 | no list: no look-up uses it, so a wrong value would not be seen: month |
 
-The tagged rule had not been tried on the three form jobs before this count. It refused all six questions. Nothing it was
-given there was changed to help it.
+The tagged rule is counted on every job it was not built on. It had not been tried on the three form jobs or the three jobs
+after them before they were counted here, and nothing it was given was changed to help it. On the bakery and
+pharmacy jobs it made its first clean lists for unseen questions, four of them. Then one added row put an operation on each list that the
+job does not need. In the bakery's list of ovens, the row was `{"batch_id": "X-1"}`, and the rule listed the ovens.
 
 What the number does not show:
 
-- It is a count, not a rate. The questions come from five made-up services, all written for this project.
+- It is a count, not a rate. The questions come from eight made-up services, all written for this project.
 - A list as long as the sheet's passes. The number does not say how short a list is.
 - It must not be counted again on the same jobs after a fix. The script can't tell. Whether the code was fixed first is
   written in the script by hand.

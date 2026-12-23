@@ -1,0 +1,71 @@
+{
+  "job": "pharmacy",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "pharmacy": "dunmarrow",
+    "month": "2026-11"
+  },
+  "open": {
+    "prescription_id": [
+      "RX-7006",
+      "RX-7008",
+      "RX-7023",
+      "RX-7026",
+      "RX-7029",
+      "RX-7046",
+      "RX-7050",
+      "RX-7056",
+      "RX-7061"
+    ],
+    "pharmacist_id": [
+      "PH-5",
+      "PH-6"
+    ],
+    "page": [
+      "1",
+      "2",
+      "3",
+      "4"
+    ],
+    "class_id": [
+      "C-1",
+      "C-2",
+      "C-3",
+      "C-4",
+      "C-5"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/pharmacies/{pharmacy}/prescriptions"
+    },
+    {
+      "method": "GET",
+      "path": "/prescriptions/{prescription_id}/lines"
+    },
+    {
+      "method": "GET",
+      "path": "/pharmacies/{pharmacy}/pharmacists"
+    },
+    {
+      "method": "GET",
+      "path": "/pharmacists/{pharmacist_id}/dispensed/{month}"
+    },
+    {
+      "method": "GET",
+      "path": "/dispensing-log/{month}/{page}"
+    },
+    {
+      "method": "GET",
+      "path": "/drug-classes"
+    },
+    {
+      "method": "GET",
+      "path": "/drug-classes/{class_id}/dispensed/{month}"
+    }
+  ]
+}

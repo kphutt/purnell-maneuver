@@ -1,0 +1,72 @@
+{
+  "job": "bakery",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "bakery": "tarnley-lane",
+    "month": "2026-03"
+  },
+  "open": {
+    "batch_id": [
+      "B-310",
+      "B-311",
+      "B-319",
+      "B-327",
+      "B-339",
+      "B-343",
+      "B-345",
+      "B-351",
+      "B-362"
+    ],
+    "baker_id": [
+      "K-11",
+      "K-12"
+    ],
+    "page": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+    ],
+    "ingredient_id": [
+      "I-1",
+      "I-2",
+      "I-3",
+      "I-4",
+      "I-5"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/bakeries/{bakery}/batches"
+    },
+    {
+      "method": "GET",
+      "path": "/batches/{batch_id}/usages"
+    },
+    {
+      "method": "GET",
+      "path": "/bakeries/{bakery}/bakers"
+    },
+    {
+      "method": "GET",
+      "path": "/bakers/{baker_id}/usages/{month}"
+    },
+    {
+      "method": "GET",
+      "path": "/ledger/{month}/{page}"
+    },
+    {
+      "method": "GET",
+      "path": "/ingredients"
+    },
+    {
+      "method": "GET",
+      "path": "/ingredients/{ingredient_id}/usages/{month}"
+    }
+  ]
+}

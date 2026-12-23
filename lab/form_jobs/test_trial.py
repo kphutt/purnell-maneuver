@@ -7,8 +7,10 @@ import io
 import itertools
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -20,6 +22,8 @@ NEW, KNOWN = t.held_out(), t.known()
 OFFICE, RIVER, LIFT = KNOWN
 SITE = "/sites/quillmoor-depot"
 OPEN = frozenset({score.OPEN_VALUE})
+QUESTIONS = [({"station": "brannoch-fm", "month": "2026-12"}, 120), ({"station": "orlith-radio", "month": "2026-11"}, 100)]
+RADIO = (("radio-adverts", types.SimpleNamespace(WAYS={}, QUESTIONS=QUESTIONS)),)
 
 
 def table(head: str) -> list[str]:
@@ -50,6 +54,37 @@ class Lists(unittest.TestCase):
         self.assertEqual([(one.job, one.question, len(one.ways.WAYS)) for one in KNOWN],
                          [("office", "-", 4), ("river-nitrate", "-", 4), ("lift-repair", "-", 5)])
         self.assertEqual(list(OFFICE.ways.WAYS), ["by trip", "by person", "by ledger page", "by hotel"])
+
+    def test_jobs_are_read_from_the_folder_they_are_in(self) -> None:
+        home = t.LAB / "form_new_jobs"
+        one, two = t.held_out(home, RADIO)
+        self.assertEqual([(q.job, q.question, q.values["month"]) for q in (one, two)],
+                         [("radio-adverts", "1", "2026-12"), ("radio-adverts", "2", "2026-11")])
+        self.assertEqual((one.ways.ANSWER, two.ways.ANSWER), (120, 100))
+
+    def test_a_form_the_code_refuses_makes_no_list_and_says_why(self) -> None:
+        [one, _] = t.held_out(t.LAB / "form_new_jobs", RADIO)
+        why = "no look-up uses it, so a wrong value would not be seen: month"
+        self.assertEqual(one.form, t.NoForm(why))
+        self.assertEqual(t.make(one, one.routes), unseen.Made(frozenset(), why))
+
+    def test_a_form_that_cannot_be_read_is_not_counted_as_a_refused_one(self) -> None:
+        with tempfile.TemporaryDirectory() as made:
+            path = Path(made) / "form.json"
+            for text in (None, "{"):
+                with self.subTest(text):
+                    if text:
+                        path.write_text(text, encoding="utf-8")
+                    with self.assertRaisesRegex(score.Refused, "is not a JSON file that can be read"):
+                        t.written(path)
+
+    def test_the_report_stops_at_any_job_whose_form_is_refused(self) -> None:
+        bad = dataclasses.replace(OFFICE, job="spare", form=t.NoForm("not used"))
+        for new, old in (([bad], []), ([], [bad])):
+            with self.subTest(new=len(new)), unittest.mock.patch.object(t, "held_out", lambda: new), \
+                    unittest.mock.patch.object(t, "known", lambda: old), \
+                    self.assertRaisesRegex(score.Refused, "^spare: not used$"):
+                t.report(([], []))
 
     def test_every_list_is_on_the_job(self) -> None:
         for one in [*NEW, *KNOWN]:
@@ -106,7 +141,7 @@ class Outsider(unittest.TestCase):
                     self.assertNotEqual(service, one.routes)
 
     def test_a_note_goes_in_every_free_text_field_a_service_has(self) -> None:
-        for name in ("notes", "remark", "agent_note", "owner_note", "reason"):
+        for name in ("notes", "remark", "agent_note", "owner_note", "reason", "report", "Notes"):
             with self.subTest(name):
                 one = dataclasses.replace(OFFICE, routes={("api", "/x"): {"id": 1, name: "old"}})
                 self.assertEqual(next(t.with_notes(one)), {("api", "/x"): {"id": 1, name: unseen.outsider.notes()[0]}})

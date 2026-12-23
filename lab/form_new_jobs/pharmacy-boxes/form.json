@@ -1,0 +1,12 @@
+{"values": ["pharmacy", "month"],
+ "ids": {"prescription_id": {"from": "/pharmacies/{pharmacy}/prescriptions", "at": "_embedded.prescriptions.prescription_id", "most": 100},
+         "pharmacist_id": {"from": "/pharmacies/{pharmacy}/pharmacists", "at": "_embedded.pharmacists.pharmacist_id", "most": 30},
+         "class_id": {"from": "/drug-classes", "at": "_embedded.drug_classes.class_id", "most": 50}},
+ "pages": {"page": {"at": "pages", "most": 50}},
+ "calls": ["/pharmacies/{pharmacy}/prescriptions",
+           "/prescriptions/{prescription_id}/lines",
+           "/pharmacies/{pharmacy}/pharmacists",
+           "/pharmacists/{pharmacist_id}/dispensed/{month}",
+           "/dispensing-log/{month}/{page}",
+           "/drug-classes",
+           "/drug-classes/{class_id}/dispensed/{month}"]}

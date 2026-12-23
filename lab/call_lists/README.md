@@ -128,7 +128,8 @@ python lab/call_lists/form.py lab/call_lists/office-form.json http://127.0.0.1:8
 ```
 
 The rule above guesses the values a job fixes, where the open ids are, and which operations fit. An added record could change
-its guesses, and it refused every job it had not seen. This version guesses none of the three.
+its guesses, and it refused six of the [eight jobs](../form_jobs/README.md#the-number-that-decides) it had not seen. On the other two, an
+added row put an operation on its list that the job does not need. This version guesses none of the three.
 
 - A person who knows the service writes a form once for each kind of job. [office-form.json](office-form.json) is the office
   job's. It names the values the starter gives, the one field each open id is read from, and the operations to list.
@@ -153,6 +154,10 @@ rows turned the lift job's refusal into a list. So the operations and the fields
 On [three jobs it had not seen](../form_jobs/README.md), 6 of 6 lists were on the job and 18 of 18 scripted ways
 finished. A language model session wrote one form for each kind of job, and saw only one of its two questions. No model
 ran as the agent, and no person has written a form for a job the code had not seen.
+
+Then the code was tagged and tried on [three more](../form_new_jobs/README.md). It passed 4 of 6 questions, which is below the
+pass mark. The code refused one form, because no look-up used the month. That service's log has pages that only link to the next one, so the
+form's writer had left the log out.
 
 ### What a form does not protect
 
