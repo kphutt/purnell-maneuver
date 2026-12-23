@@ -24,6 +24,13 @@ refuses both agents, and both find the door. A local model uses it and leaves th
 does not use it, and says it was refused. A table of all 18 tries follows. They are too few to say how often an agent
 does either.
 
+A second recording asks another question with no allow list, with one a program learned from watched runs, and with
+that one cut down. You see each call allowed or refused, then what each list leaves open.
+
+```sh
+python lab/demo/purnell_demo.py demo --limits
+```
+
 To run an agent yourself, see the [demo bench](lab/demo/README.md). The recording ends by printing the
 command that runs one from where you are, from a clone or an install.
 

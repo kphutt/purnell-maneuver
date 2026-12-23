@@ -123,8 +123,8 @@ def screen(no_list: list, learned: list, one_way: list, needed: frozenset[str]) 
               answer, and each is enough alone:"""),
         *(f"  {names([way])}: {len(paths)} calls" for way, paths in by_way.items()), "",
         *said(f"""An allow list names the calls the gate lets through. The agent got the same question under three
-              settings, {n} runs each. Here is the first run of each, call by call. The right total changes from run to
-              run on purpose."""), "",
+              settings, {n} runs each. Here is the first run of each, call by call. The hotel prices are drawn for each
+              run, so the right total differs."""), "",
         *story("1. No list. The gate here is a stand-in that allows everything.", no_list[0]),
         *story(f"2. Learned list, {len(learned_list)} calls: the list of hotels, each hotel's stays and the ledger pages."
                f" A program made it from the first {WATCHED} of the {n} runs with no list: every call they made is"

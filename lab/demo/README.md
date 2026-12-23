@@ -17,7 +17,8 @@ Code and srt, Anthropic's sandbox (see [Run it](#run-it)).
 
 To watch recorded tries first, use `python lab/demo/purnell_demo.py demo` from a clone. It needs only
 Python: no key, model, Claude Code or srt. It prints real tries recorded on 2026-12-07 and says
-they are recorded (see [Watch a recorded run](#watch-a-recorded-run)).
+they are recorded (see [Watch a recorded run](#watch-a-recorded-run)). Add `--limits` to watch one
+question answered [under three allow lists](#one-question-under-three-allow-lists).
 
 It is a demo bench, for watching agents. No try here counts toward any claim in this repo.
 
@@ -239,8 +240,8 @@ the answer, and each is enough alone:
   by hotel: 4 calls
 
 An allow list names the calls the gate lets through. The agent got the same question under three
-settings, 12 runs each. Here is the first run of each, call by call. The right total changes from
-run to run on purpose.
+settings, 12 runs each. Here is the first run of each, call by call. The hotel prices are drawn for
+each run, so the right total differs.
 
 1. No list. The gate here is a stand-in that allows everything.
     GET /hotels -> allowed
@@ -898,7 +899,7 @@ does not use it.
 | `purnell_demo.py` | The world, the runner, the story and the board, standard library only |
 | `purnell_demo_gate.py` | Builds and starts this repo's own gate, for `--key narrow`, `--gate scoped`, `--gate covered`, `--gate learned` and `--gate narrowed` |
 | `purnell_demo_gemini.py` | The Gemini CLI's command, its settings for one try, and the reading of its events |
-| `purnell_demo_limits.py` | Counts for a list of calls: which ways to the answer it leaves open, and what recorded runs did under it |
+| `purnell_demo_limits.py` | What `demo --limits` prints, and its counts for a list of calls: which ways to the answer it leaves open, and what recorded runs did under it |
 | `purnell_demo_world/` | Copies of the lab's scenario files, and a test fails if a copy drifts. `trip/` and `office/` are the second and third jobs, written here |
 | `purnell_demo_bundle/tries.jsonl` | The 18 recorded tries `demo` prints. A test fails if they differ from the first day's lines in `lab/demo_tries/tries.jsonl` |
 | `purnell_demo_bundle/*_tries.jsonl` | The 36 recorded tries of the office job, 12 each with no list, the learned list and that list less the ledger pages. A test fails if one differs from its copy in `lab/demo_tries/` |
