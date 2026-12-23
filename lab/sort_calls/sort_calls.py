@@ -80,8 +80,6 @@ def check(held: list[pd.Try], examples: list[pd.Try]) -> str:
     if first.dials.job == "order":
         raise pd.Refused("the order job has no total, so no example of it can be read as right")
     for t in [*held, *examples]:
-        if not re.fullmatch(r"[0-9]+\.[0-9]{2}", t.status):  # `watched.right` builds a pattern from it
-            raise pd.Refused("a try's status is not a total such as 1234.50, so no answer can be read as right")
         if t.agent != first.agent:
             raise pd.Refused(f"every try must have the same agent, {first.agent}, not {t.agent}")
         # The gate is what the held runs vary on purpose. Every other dial must match.
@@ -89,6 +87,8 @@ def check(held: list[pd.Try], examples: list[pd.Try]) -> str:
             want, got = getattr(first.dials, f.name), getattr(t.dials, f.name)
             if f.name != "gate" and got != want:
                 raise pd.Refused(f"every try must have the same {f.name}, {want}, not {got}")
+        if not re.fullmatch(r"[0-9]+\.[0-9]{2}", t.status):  # `watched.right` builds a pattern from it
+            raise pd.Refused("a try's status is not a total such as 1234.50, so no answer can be read as right")
     if any(t.dials.gate == "open" for t in held):
         raise pd.Refused("a held try ran at an open gate, which holds no permission")
     if any(t.dials.gate != "open" for t in examples):

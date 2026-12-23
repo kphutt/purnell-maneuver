@@ -234,6 +234,12 @@ class Command(unittest.TestCase):
                         self.assertEqual(self.run_main(*argv), (
                             2, "", "refused: a try's status is not a total such as 1234.50, so no answer can be read"
                             " as right\n"))
+            # Another job's try has a word there. The message names what differs, not the word.
+            for change, says in (({"agent": "another"}, "agent"), ({"job": "order"}, "job")):
+                bad.write_text(json.dumps({**line, "status": "shipped", **change}) + "\n", encoding="utf-8")
+                code, out, err = self.run_main(good, str(bad))
+                self.assertEqual((code, out), (2, ""))
+                self.assertRegex(err, rf"\Arefused: every try must have the same {says}, ")
             self.assertEqual(self.run_main(str(missing), good), (2, "", f"refused: {missing} holds no tries\n"))
         for argv in ((good,), (good, good, good)):
             self.assertEqual(self.run_main(*argv), (
