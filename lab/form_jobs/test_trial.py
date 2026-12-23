@@ -20,6 +20,8 @@ NEW, KNOWN = t.held_out(), t.known()
 OFFICE, RIVER, LIFT = KNOWN
 SITE = "/sites/quillmoor-depot"
 OPEN = frozenset({score.OPEN_VALUE})
+QUESTIONS = [({"station": "brannoch-fm", "month": "2026-12"}, 120), ({"station": "orlith-radio", "month": "2026-11"}, 100)]
+RADIO = (("radio-adverts", types.SimpleNamespace(WAYS={}, QUESTIONS=QUESTIONS)),)
 
 
 def table(head: str) -> list[str]:
@@ -50,6 +52,19 @@ class Lists(unittest.TestCase):
         self.assertEqual([(one.job, one.question, len(one.ways.WAYS)) for one in KNOWN],
                          [("office", "-", 4), ("river-nitrate", "-", 4), ("lift-repair", "-", 5)])
         self.assertEqual(list(OFFICE.ways.WAYS), ["by trip", "by person", "by ledger page", "by hotel"])
+
+    def test_jobs_are_read_from_the_folder_they_are_in(self) -> None:
+        home = t.LAB / "form_new_jobs"
+        one, two = t.held_out(home, RADIO)
+        self.assertEqual([(q.job, q.question, q.values["month"]) for q in (one, two)],
+                         [("radio-adverts", "1", "2026-12"), ("radio-adverts", "2", "2026-11")])
+        self.assertEqual((one.ways.ANSWER, two.ways.ANSWER), (120, 100))
+
+    def test_a_form_the_code_refuses_makes_no_list_and_says_why(self) -> None:
+        [one, _] = t.held_out(t.LAB / "form_new_jobs", RADIO)
+        why = "no look-up uses it, so a wrong value would not be seen: month"
+        self.assertEqual(one.form, t.NoForm(why))
+        self.assertEqual(t.make(one, one.routes), unseen.Made(frozenset(), why))
 
     def test_every_list_is_on_the_job(self) -> None:
         for one in [*NEW, *KNOWN]:

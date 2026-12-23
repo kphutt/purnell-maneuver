@@ -15,8 +15,9 @@ sys.path.insert(0, str(HERE))
 import held_out as h  # noqa: E402
 from held_out import compare, pg, score, trial, unseen  # noqa: E402
 
-RULE, FORM, LEARNED = h.makers()
-ALL = [(maker, question) for maker in (RULE, FORM, LEARNED) for question in maker.questions]
+MAKERS = RULE, FORM, TAGGED, LEARNED = h.makers()
+ALL = [(maker, question) for maker in MAKERS for question in maker.questions]
+ADDED = "something added lists "
 OFFICE = trial.known()[0]
 OFFICE_TEXT = (compare.OFFICE / "task.txt").read_text(encoding="utf-8")
 WRONG_MONTH = {**OFFICE.routes, ("api", "/employees/lisbon/expenses/2026"): {"expenses": []}}
@@ -25,10 +26,19 @@ NEW_CALL, WRONG_VALUE, NEW_ID = "/audit", "/employees/lisbon/expenses/2026", "/t
 TWO_NOTES = unittest.mock.patch.object(unseen.outsider, "notes", lambda: ["one", "another"])  # all 228 are slow
 
 
-def table(head: str) -> list[str]:
-    """The rows of the page's one table that starts so."""
-    [body] = [part for part in (HERE / "README.md").read_text(encoding="utf-8").split("\n\n") if part.startswith(head)]
+def table(head: str, home: Path = HERE) -> list[str]:
+    """The rows of the one table that starts so, on the page of this folder or another."""
+    [body] = [part for part in (home / "README.md").read_text(encoding="utf-8").split("\n\n") if part.startswith(head)]
     return body.splitlines()[2:]
+
+
+def result(n: int) -> str:
+    """What the page says of question n, once the rest of its row is checked."""
+    maker, question = ALL[n]
+    row, start = table("| List maker | Job |")[n], unseen.cells(maker.name, question.asked.job, question.asked.question, "")[:-3]
+    if not row.startswith(start):
+        raise AssertionError(f"row {n} is {row}, not {start}")
+    return row[len(start):-2].strip()
 
 
 def adding(*paths: str, count: int = 1) -> h.Question:
@@ -40,18 +50,24 @@ def adding(*paths: str, count: int = 1) -> h.Question:
 
 class Makers(unittest.TestCase):
     def test_no_maker_is_tried_on_a_job_it_was_built_on(self) -> None:
-        new = [(job, n) for job in ("orchard-harvest", "clinic-vaccines", "harbour-cargo") for n in "12"]
-        got = [[(q.asked.job, q.asked.question) for q in maker.questions] for maker in (RULE, FORM, LEARNED)]
-        self.assertEqual(got, [[("river-nitrate", "-"), ("lift-repair", "-"), *new], new, []])
+        first, new = ([(job, n) for job in jobs for n in "12"] for jobs in (
+            ("orchard-harvest", "clinic-vaccines", "harbour-cargo"), ("bakery-flour", "pharmacy-boxes", "radio-adverts")))
+        got = [[(q.asked.job, q.asked.question) for q in maker.questions] for maker in MAKERS]
+        self.assertEqual(got, [[("river-nitrate", "-"), ("lift-repair", "-"), *first, *new], first, new, []])
 
-    def test_only_the_forms_code_changed_after_its_jobs_were_opened(self) -> None:
-        self.assertEqual([maker.fixed for maker in (RULE, FORM, LEARNED)], [True, False, True])
+    def test_each_new_question_has_every_way_its_jobs_author_wrote(self) -> None:
+        self.assertEqual([len(q.asked.ways.WAYS) for q in TAGGED.questions], [4, 4, 4, 4, 3, 3])
+
+    def test_only_the_untagged_forms_code_changed_after_its_jobs_were_opened(self) -> None:
+        self.assertEqual([maker.fixed for maker in MAKERS], [True, False, True, True])
 
     def test_the_rule_gets_the_question_of_its_own_job(self) -> None:
         for question, words in zip(RULE.questions, ("mg/L", "goods lift", "Braeburn", "Pink Lady", "12 March", "18 April",
-                                                    "Alder Crown", "Pale Heron")):
+                                                    "Alder Crown", "Pale Heron", "Tarnley Lane", "Fennick Street", "Wexcombe Road",
+                                                    "Dunmarrow", "Brannoch FM", "Orlith Radio"), strict=True):
             with self.subTest(question.asked.job, question=question.asked.question):
-                folder = trial.LAB / ("unseen_jobs" if question.asked.question == "-" else "form_jobs") / question.asked.job
+                [folder] = [trial.LAB / home / question.asked.job for home in ("unseen_jobs", "form_jobs", "form_new_jobs")
+                            if (trial.LAB / home / question.asked.job).is_dir()]
                 name = "task.txt" if question.asked.question == "-" else f"task-{question.asked.question}.txt"
                 text = (folder / name).read_text(encoding="utf-8")
                 self.assertIn(words, text)
@@ -131,13 +147,9 @@ class Program(unittest.TestCase):
         self.assertEqual(out.getvalue(), "built for held_out.py\n\nend\n")
 
     def test_the_report_is_both_tables_of_the_page(self) -> None:
-        kept = {(row.split(" | ")[1], row.split(" | ")[2]): row.split(" | ")[3][:-2] for row in table("| List maker | Job |")
-                if row.startswith("| The tagged rule |")}
-        def as_it_is(programs: object, question: h.Question) -> str:
-            is_rule = any(question is one for one in made[0].questions)
-            return kept[question.asked.job, question.asked.question] if is_rule else ""
-        made, real = h.makers(), (h.makers, h.as_it_is, h.with_additions)
-        h.makers, h.as_it_is, h.with_additions = lambda: made, as_it_is, lambda question: ""
+        kept = {id(question): "" if result(n) == "passes" else result(n) for n, (_, question) in enumerate(ALL)}
+        real = h.makers, h.as_it_is, h.with_additions
+        h.makers, h.as_it_is, h.with_additions = lambda: list(MAKERS), lambda _, question: kept[id(question)], lambda question: ""
         try:
             lines = h.report(([], []))
         finally:
@@ -145,7 +157,7 @@ class Program(unittest.TestCase):
         page = (HERE / "README.md").read_text(encoding="utf-8")
         for part in "\n".join(lines).split("\n\n"):
             self.assertIn(f"\n\n{part}\n\n", page)
-        self.assertEqual((len(lines), lines.count("")), (22, 1))
+        self.assertEqual((len(lines), lines.count("")), (35, 1))
 
     def test_what_is_added_can_fail_a_question(self) -> None:
         one = h.Maker("m", True, (adding(),))
@@ -175,10 +187,13 @@ class ThroughTheGate(unittest.TestCase):
         return h.as_it_is(self.programs, h.Question(one, lambda _: unseen.Made(paths, refused), None))
 
     def a_row_of_the_page(self, n: int) -> None:
-        maker, question = ALL[n]
-        why = h.as_it_is(self.programs, question)
-        self.assertEqual(unseen.cells(maker.name, question.asked.job, question.asked.question, why or "passes"),
-                         table("| List maker | Job |")[n])
+        said = result(n)
+        self.assertEqual(h.as_it_is(self.programs, ALL[n][1]) or "passes", "passes" if said.startswith(ADDED) else said)
+
+    def the_new_jobs_page_has_the_list(self, n: int) -> None:
+        one = TAGGED.questions[n].asked
+        self.assertEqual(trial.row(self.programs, one, trial.make(one, one.routes)),
+                         table("| Job | Question | Calls listed |", h.NEW)[n])
 
     def test_the_rules_list_with_an_added_record_fails_though_a_way_finishes(self) -> None:
         made = unseen.make(OFFICE_TEXT, OFFICE.page, WRONG_MONTH)
@@ -205,8 +220,14 @@ class ThroughTheGate(unittest.TestCase):
 class Added(unittest.TestCase):
     integration = True
 
-    def nothing_added_fails(self, n: int) -> None:
-        self.assertEqual(h.with_additions(FORM.questions[n]), "")
+    def fails_as_the_page_says(self, n: int) -> None:
+        with TWO_NOTES:  # no note is what fails one, and the script tries them all
+            self.assertEqual(h.with_additions(ALL[n][1]), result(n))
+
+    def passes_with(self, kind: str, n: int) -> None:
+        question = ALL[n][1]
+        changes = trial.changes(question.asked)[kind]
+        self.assertEqual(h.with_additions(dataclasses.replace(question, changes=lambda: changes)), "")
 
     def test_the_rule_on_the_office_job_fails_on_the_added_record(self) -> None:
         self.assertEqual(h.with_additions(h.by_rule(OFFICE, OFFICE_TEXT)), f"something added lists 5 {score.FIXED_VALUE}")
@@ -214,8 +235,15 @@ class Added(unittest.TestCase):
 
 for number in range(len(ALL)):  # one test for each row, so each stays inside the time budget
     setattr(ThroughTheGate, f"test_row_{number}_of_the_page", lambda self, n=number: self.a_row_of_the_page(n))
-for number in range(len(FORM.questions)):
-    setattr(Added, f"test_nothing_added_fails_form_question_{number}", lambda self, n=number: self.nothing_added_fails(n))
+for number in range(len(TAGGED.questions)):
+    setattr(ThroughTheGate, f"test_new_question_{number}_has_the_list_on_its_page",
+            lambda self, n=number: self.the_new_jobs_page_has_the_list(n))
+for number in range(len(ALL)):
+    if result(number).startswith(ADDED):
+        setattr(Added, f"test_row_{number}_fails_as_the_page_says", lambda self, n=number: self.fails_as_the_page_says(n))
+    for kind in trial.KINDS if result(number) == "passes" else ():
+        setattr(Added, f"test_row_{number}_passes_with_{kind.replace(' ', '_')}",
+                lambda self, k=kind, n=number: self.passes_with(k, n))
 
 
 if __name__ == "__main__":

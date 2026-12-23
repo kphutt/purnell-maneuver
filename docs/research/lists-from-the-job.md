@@ -180,11 +180,16 @@ The claim above does not grow. It is about a list made from the job by a fixed r
 chooses the operations.
 
 [A count of questions passed](../../lab/form_jobs/README.md#the-number-that-decides) now says when a way of making lists is
-ready for the next build. The tagged rule passes 0 of 8, and the form 6 of 6 with code that changed after its first run.
+ready for the next build. The form passed 6 of 6 there, with code that changed after its first run. So its code was tagged
+and tried on [three more new jobs](../../lab/form_new_jobs/README.md), where it passed 4 of 6. The code refused the form for the
+third job. The pass mark is every question, so the next step is a new version.
+
+The tagged rule passes 0 of 14. On two of the last three jobs it did make clean lists, and a way finished under each. But one
+added row put an operation that the job does not need on every one of them.
 
 **Runs 5 and 6 stay parked.** The line that would reopen them asks for clean, usable lists on several unseen jobs, and the form
-made those. But that line asks for a rule fixed before the test, and `form.py` was changed after its first run. The main reason
-to park them also still holds: they would test how a model behaves, not who writes the list.
+made those. But that line asks for a rule fixed before the test. `form.py` was changed after its first run, and at its tag it
+missed the pass mark. The main reason to park them also still holds: they would test how a model behaves, not who writes the list.
 
 ## When we stop
 

@@ -2,7 +2,7 @@
 
 An agent's list of allowed calls can be made by a program, before the agent starts, from the job and the service's own
 records. We built one such rule and tested it. Someone who can add one record to the service can change what the rule
-puts on the list. The rule also made no list on any of the five jobs it had not seen. This page is the short
+puts on the list. The rule also passed none of the 14 questions we asked it on eight jobs it had not seen. This page is the short
 version of [the series](lists-from-the-job.md), as of 2026-12-23.
 
 No model ran as the agent in any of these runs. They replay recorded calls or send scripted ones, on made-up services.
@@ -68,14 +68,19 @@ The added record above changes nothing now, and neither does the added row from 
 form reads can still add an id, or stop the job. And whoever writes the form now chooses the operations, so the list is no longer made
 from the job alone. [The page for the three jobs](../../lab/form_jobs/README.md) has the plan, the tables and the limits.
 
+Then we fixed the code first and tried it on three more new jobs. It passed 4 of 6 questions, so it is not ready. On two jobs every list
+was on the job and every scripted way finished. The code refused the form for the third job. That service's pages only
+link to the next one, and a form can't say that. [That page](../../lab/form_new_jobs/README.md) has the plan and the cause.
+
+The first rule was counted there too. It made clean lists for the same two jobs. Then one added row put an operation on
+each list that the job does not need.
+
 ## Not shown
 
 - How often this happens. These are a few jobs on services we made up, and we chose the records to add.
 - That a list written by a person, or learned from watched runs, does better. Neither was given the added records.
 - What a model would do with a wrong list.
 - That a form is better than a list a person writes for each run. The two were not compared.
-- Whether the rule leaves out an operation that is off the job, on records as they came. It made no list on any
-  job that could have shown it.
 
 ## Check it yourself
 

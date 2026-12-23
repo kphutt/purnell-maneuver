@@ -20,6 +20,14 @@ import trial
 from trial import compare, pd, pg, score, unseen
 
 HERE = Path(__file__).resolve().parent
+NEW = HERE.parent / "form_new_jobs"
+sys.path.insert(0, str(NEW))
+import bakery_flour_ways  # noqa: E402
+import pharmacy_boxes_ways  # noqa: E402
+import radio_adverts_ways  # noqa: E402
+
+AFTER_THE_TAG = (("bakery-flour", bakery_flour_ways), ("pharmacy-boxes", pharmacy_boxes_ways),
+                 ("radio-adverts", radio_adverts_ways))
 
 ENOUGH_JOBS = 3
 NEVER_ADDED = frozenset({score.NEW_OPERATION, score.FIXED_VALUE})
@@ -55,11 +63,13 @@ def by_rule(one: trial.Asked, text: str) -> Question:
 def makers() -> list[Maker]:
     """Every list maker, with the questions of the jobs it was not built on. The office job is no maker's, since all
     of them were built on it."""
-    new, earlier = trial.held_out(), trial.known()[1:]
+    earlier, first, new = trial.known()[1:], trial.held_out(), trial.held_out(NEW, AFTER_THE_TAG)
     texts = [*(job.questions()["its own"] for job in unseen.JOBS),
-             *((HERE / one.job / f"task-{one.question}.txt").read_text(encoding="utf-8") for one in new)]
-    return [Maker("The tagged rule", True, tuple(map(by_rule, [*earlier, *new], texts))),
-            Maker("A form", False, tuple(map(by_form, new))),
+             *((home / one.job / f"task-{one.question}.txt").read_text(encoding="utf-8")
+               for home, some in ((HERE, first), (NEW, new)) for one in some)]
+    return [Maker("The tagged rule", True, tuple(map(by_rule, [*earlier, *first, *new], texts))),
+            Maker("A form, before its tag", False, tuple(map(by_form, first))),
+            Maker("The tagged form", True, tuple(map(by_form, new))),  # the tag is form-freeze
             Maker("Learned from watched runs", True, ())]  # no held-out job has a recorded run to learn from
 
 

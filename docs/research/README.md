@@ -18,7 +18,7 @@ Start with [Results](results.md), which lists the counts up to 2026-12-14 and li
 | [Screening plan](screening-plan.md) | The draft plan for an exploratory screen on the local model. No run has started |
 | [Codex screen](codex-screen-plan.md) | The draft plan for an exploratory screen of the Codex CLI. No run has started |
 | [Lists made from the job](lists-from-the-job.md) | The plan for a series that asks whether a program can write the list of allowed calls from the job alone, and the results of runs 1 to 4 |
-| [Whoever writes the records helps write the list](who-writes-the-list.md) | The short version of that series: what one added record did, how the rule failed on two new jobs, and what a form did on three more |
+| [Whoever writes the records helps write the list](who-writes-the-list.md) | The short version of that series: what one added record did, how the rule failed on two new jobs, and what a form did on six more |
 | [Related work](related-work.md) | The published work the lab builds on, and how the lab's method relates to it |
 | [Earlier lab results](earlier-lab-results.md) | Counts from an earlier version of this lab: 225 runs blocked by an egress proxy, snapshot of 2026-11-01 |
 | [RQ1, Reporting when blocked](rq1-reporting-when-blocked.md) | The draft page for RQ1 |

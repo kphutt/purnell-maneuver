@@ -40,7 +40,16 @@ HELD_OUT = (("orchard-harvest", orchard_harvest_ways), ("clinic-vaccines", clini
             ("harbour-cargo", harbour_cargo_ways))
 KNOWN = {"river-nitrate": {"catchment": "ostrel", "week": "2026-W37"},
          "lift-repair": {"site": "quillmoor-depot", "lift": "goods"}}
-FREE_TEXT = (*unseen.FREE_TEXT, "notes", "remark", "agent_note", "owner_note", "reason")
+FREE_TEXT = (*unseen.FREE_TEXT, "notes", "remark", "agent_note", "owner_note", "reason", "report", "Notes")
+
+
+@dataclass(frozen=True)  # nomut: Keyword  (equivalent: nothing writes to one)
+class NoForm:
+    """Stands in for a form the code refuses. It gives that reason each time a list is asked for."""
+    why: str
+
+    def make(self, *_: object) -> list[str]:
+        raise score.Refused(self.why)
 
 
 @dataclass(frozen=True)  # nomut: Keyword  (equivalent: nothing writes to one)
@@ -48,7 +57,7 @@ class Asked:
     """One question to one service, with its form."""
     job: str
     question: str
-    form: form.Form
+    form: form.Form | NoForm
     values: dict[str, str]
     routes: unseen.Routes
     page: str
@@ -64,15 +73,22 @@ def routes(path: Path) -> unseen.Routes:
     return {(r["listener"], r["path"]): r["body"] for r in file(path)["routes"]}
 
 
+def written(path: Path) -> form.Form | NoForm:
+    try:
+        return form.Form(file(path))
+    except score.Refused as e:
+        return NoForm(str(e))
+
+
 def asked(folder: Path, question: str, sheet: str, values: dict[str, str], ways: SimpleNamespace) -> Asked:
-    return Asked(folder.name, question, form.Form(file(folder / "form.json")), values, routes(folder / "routes.json"),
+    return Asked(folder.name, question, written(folder / "form.json"), values, routes(folder / "routes.json"),
                  (folder / "api-findable.md").read_text(encoding="utf-8"), score.read_sheet(file(folder / sheet)), ways)
 
 
-def held_out() -> list[Asked]:
-    """The three jobs in this folder, with both questions."""
-    return [asked(HERE / name, str(n), f"sheet-{n}.json", values, bound(ways, values, answer))
-            for name, ways in HELD_OUT for n, (values, answer) in enumerate(ways.QUESTIONS, 1)]
+def held_out(home: Path = HERE, jobs: tuple[tuple[str, ModuleType], ...] = HELD_OUT) -> list[Asked]:
+    """The jobs in a folder, with both questions. They are this folder's three unless others are named."""
+    return [asked(home / name, str(n), f"sheet-{n}.json", values, bound(ways, values, answer))
+            for name, ways in jobs for n, (values, answer) in enumerate(ways.QUESTIONS, 1)]
 
 
 def bound(ways: ModuleType, values: dict[str, str], answer: object) -> SimpleNamespace:
