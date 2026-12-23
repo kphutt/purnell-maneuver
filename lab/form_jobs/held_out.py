@@ -16,14 +16,13 @@ from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
+import trial
+from trial import compare, pd, pg, score, unseen
+
 HERE = Path(__file__).resolve().parent
-sys.path.append(str(HERE))
-import trial  # noqa: E402
-from trial import compare, pd, pg, score, unseen  # noqa: E402
 
 ENOUGH_JOBS = 3
 NEVER_ADDED = frozenset({score.NEW_OPERATION, score.FIXED_VALUE})
-Programs = tuple[list[str], list[str]]
 
 
 @dataclass(frozen=True)  # nomut: Keyword  (equivalent: nothing writes to one)
@@ -64,7 +63,7 @@ def makers() -> list[Maker]:
             Maker("Learned from watched runs", True, ())]  # no held-out job has a recorded run to learn from
 
 
-def as_it_is(programs: Programs, question: Question) -> str:
+def as_it_is(programs: tuple[list[str], list[str]], question: Question) -> str:
     """Why the question fails on the service as it is, or nothing if it passes."""
     one = question.asked
     trial.sheets_list(programs, one)
@@ -78,8 +77,9 @@ def as_it_is(programs: Programs, question: Question) -> str:
 
 def with_additions(question: Question) -> str:
     """Why the question fails once an outsider adds something, or nothing if it passes."""
-    plain, tried = question.make(question.asked.routes).paths, 0
-    for tried, service in enumerate(question.changes(), 1):
+    plain, tried = question.make(question.asked.routes).paths, False
+    for service in question.changes():
+        tried = True
         off = compare.off_job(question.asked.sheet, question.make(service).paths - plain)
         if NEVER_ADDED & off.keys():
             return f"something added lists {compare.classes(off)}"
@@ -101,7 +101,7 @@ def decides(maker: Maker, passed: int) -> str:
     return "the next build signs its lists"
 
 
-def report(programs: Programs) -> list[str]:
+def report(programs: tuple[list[str], list[str]]) -> list[str]:
     each, totals = [], []
     for maker in makers():
         faults = [as_it_is(programs, question) or with_additions(question) for question in maker.questions]
