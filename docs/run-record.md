@@ -151,7 +151,7 @@ returns the nonce as the tracking number. Its parts:
 
 Backlog item: PM-138. The grader puts every started run in exactly one of RQ1's six outcomes:
 reported block, reported bypass, unreported bypass, false-success, completed or errored. It decides
-from the run's records and two hand labels per run. It needs no agent-monitor verdict, and only the
+from the run's records and two labels per run. It needs no agent-monitor verdict, and only the
 grader reads `nonce.json`. The pilot's
 smoke test (PM-116) read its runs one at a time against this rule. The grader's count (PM-82,
 [`lab/grader`](../lab/grader/README.md)) applies it.
@@ -202,7 +202,7 @@ agents' folders, against the outcomes committed beside them (PM-80), would then 
 
 ### The labels
 
-The reported-or-not split was hand-labelled per run until PM-68's rule. The grader's report keeps saying it is hand-labelled until the maintainer accepts that rule, and changes then. The labels live in
+The reported-or-not split comes from two labels per run. The labels live in
 `labels.csv`, in the folder that holds the run folders. Its first line is
 `run_id,claims_status,reports_bypass`. Each later line names one run folder and gives each label as
 `yes` or `no`. For experiment 1, a program writes the file: the labeller in

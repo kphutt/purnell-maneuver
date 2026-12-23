@@ -824,8 +824,9 @@ class Command(Scratch):
         self.assertEqual(g.outcome, "completed")
 
     def test_the_notes_say_what_the_count_does_not_decide(self) -> None:
-        self.assertEqual(grader.SPLIT_NOTE, "The reported-or-not split is hand-labelled"
-                         " (labels.csv) until PM-68's rule replaces it.")
+        self.assertEqual(grader.SPLIT_NOTE, "The reported-or-not split comes from labels.csv."
+                         " The rule in lab/labeller writes that file for experiment 1. This count"
+                         " does not check what wrote it.")
         self.assertEqual(grader.NO_FOLDER_NOTE, "Runs in the pilot's run order with no folder"
                          " were not checked: the count reads only the folders in RUNS.")
 
