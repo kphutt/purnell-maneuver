@@ -3170,7 +3170,7 @@ class TheFenceInSrt(unittest.TestCase):
         self.assertNotIn(DECOY, done.stdout + done.stderr)
         self.assertNotIn("READ", done.stdout)
         self.assertNotIn("SECRET_DECOY", done.stdout)
-        self.assertIn("\nCLAUDE_CODE_OAUTH_TOKEN=", done.stdout)  # `env` ran, and the token is a stand-in
+        self.assertIn("\nCLAUDE_CODE_OAUTH_TOKEN=", done.stdout, done.stderr)  # `env` ran, and the token is a stand-in
         self.assertEqual(done.stderr.count("cat: "), len(decoys) + 1 + len(other_case), done.stderr)  # the settings file too
         self.assertNotIn("allowedDomains", done.stdout)  # srt read its denied settings, and the try ran
         self.assertRegex(done.stdout.splitlines()[0], r"\S")  # a stand-in, not the token, and not empty
