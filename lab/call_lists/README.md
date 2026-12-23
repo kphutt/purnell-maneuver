@@ -104,7 +104,8 @@ The rule does not read the agent's prompt, its calls, its answers or an earlier 
 ### Limits of the rule
 
 - It was written with the lab's three jobs in view: the office job, a trip's cost and an order's status. So the
-  list for each shows only that the rule can do them. Jobs written by someone who has not seen the rule are the test.
+  list for each shows only that the rule can do them. A session that had not seen the rule wrote two more jobs, and
+  [the rule refused both](../unseen_jobs/README.md#what-the-rule-made-of-them).
 - Picking matches words. A page that describes a useful operation in other words loses it, and a page that uses
   the job's words for a needless operation gains it.
 - The open ids are as right as the service's answers. An added employee gets a call.
