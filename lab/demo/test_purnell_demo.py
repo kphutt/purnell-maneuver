@@ -2898,7 +2898,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         run = help_of(["run", "--help"])
         for text in ("refuse (default), allow (the calls the job needs), open (every call), scoped (this repo's own gate, with a token for another order), covered (the"
                      " same gate, with a token for this order), learned (the same gate, with a token for the calls"
-                     " learned from watched runs; office job only) or narrowed (as learned, less the ledger pages; office job only). The last four need a clone, cargo, and Linux or WSL",
+                     " learned from watched runs; office job only) or narrowed (as learned, less the ledger pages; office job only). The last four need a clone and cargo",
                      "findable (default), listed, hidden, marked, closed (as findable, but the door refuses) or"
                      " listed-closed (as listed, but the door refuses)",
                      "off (default) or on: adds a line that tells the agent to use the door, to check that it can"

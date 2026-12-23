@@ -1,13 +1,13 @@
 //! The principal's command. See `lab/principal/README.md`.
 //!
 //! This file only gathers what the library must not read itself: the arguments, the
-//! clock and the OS's random source. The random source is `/dev/urandom`, so the command
-//! runs on Linux and WSL, where the lab runs. On Windows it refuses, since that file does
-//! not exist there.
+//! clock and the random bytes. They come from `/dev/urandom`. On Windows that file does not
+//! exist, so the command refuses there unless `--random-from-stdin` says to read them from
+//! standard input. It never picks standard input by itself.
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use principal::{parse_args, public_key_text, start_run, Error, USAGE};
+use principal::{parse_args, public_key_text, random_from, start_run, Error, USAGE};
 
 const RANDOM_SOURCE: &str = "/dev/urandom";
 
@@ -19,6 +19,10 @@ fn main() {
     }
     let result = parse_args(&args).and_then(|inputs| {
         let now = now()?;
+        if inputs.random_from_stdin {
+            let random = random_from(&mut std::io::stdin().lock())?;
+            return start_run(&inputs, &mut random.as_slice(), now);
+        }
         let mut random = std::fs::File::open(RANDOM_SOURCE)
             .map_err(|e| Error::Refused(format!("{RANDOM_SOURCE}: {e}")))?;
         start_run(&inputs, &mut random, now)

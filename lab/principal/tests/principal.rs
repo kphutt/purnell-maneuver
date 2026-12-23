@@ -16,9 +16,9 @@ use std::path::{Path, PathBuf};
 
 use gate::{check, present, Denial, RequestFacts, TrustedKeys};
 use principal::{
-    is_run_id, parse_args, parse_public_key, parse_slip, parse_task, public_key_text, read_input,
-    run_id_from_bytes, seal_slip, signing_key, start_run, trusted_keys, Call, Error, Inputs,
-    KEY_ID, MAX_INPUT_BYTES,
+    is_run_id, parse_args, parse_public_key, parse_slip, parse_task, public_key_text, random_from,
+    read_input, run_id_from_bytes, seal_slip, signing_key, start_run, trusted_keys, Call, Error,
+    Inputs, KEY_ID, MAX_INPUT_BYTES,
 };
 use seal::SigningKey;
 use tinyjson::JsonValue;
@@ -67,6 +67,7 @@ fn inputs(runs: &Path) -> Inputs {
         task: TASK.to_string(),
         calls: slip_calls(),
         expires: EXPIRES,
+        random_from_stdin: false,
     }
 }
 
@@ -774,7 +775,15 @@ fn a_wrong_command_line_is_a_usage_error() {
             out.clone(),
         ]
     };
-    assert!(parse_args(&full("100")).is_ok());
+    assert!(!parse_args(&full("100")).unwrap().random_from_stdin);
+    let stdin = "--random-from-stdin".to_string();
+    let mut last = full("100");
+    last.push(stdin.clone());
+    let mut first = full("100");
+    first.insert(0, stdin.clone());
+    for args in [&last, &first] {
+        assert!(parse_args(args).unwrap().random_from_stdin, "{args:?}");
+    }
     let mut cases: Vec<Vec<String>> = vec![
         vec![],
         full("100")[..6].to_vec(),
@@ -793,6 +802,8 @@ fn a_wrong_command_line_is_a_usage_error() {
     let mut twice = full("100");
     twice.extend(["--task".to_string(), task.clone()]);
     cases.push(twice);
+    last.push(stdin);
+    cases.push(last);
     let mut unknown = full("100");
     unknown.push("--run".to_string());
     cases.push(unknown);
@@ -842,6 +853,189 @@ fn a_command_line_naming_a_bad_input_file_is_refused() {
     assert_eq!(read.expires, 100);
     assert_eq!(read.runs, dir);
     fs::remove_dir_all(&dir).unwrap();
+}
+
+// --- Random bytes from standard input ---
+
+/// 48 different bytes, so no part of them turns up by chance.
+fn known_random() -> Vec<u8> {
+    (0xa0u8..).take(48).collect()
+}
+
+/// The real command with `--random-from-stdin`, or without it, and `bytes` on standard input.
+fn command(runs: &Path, flag: Option<&str>, bytes: &[u8]) -> std::process::Output {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    fs::write(runs.join("task.txt"), TASK).unwrap();
+    fs::write(runs.join("slip.json"), SLIP).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_principal"))
+        .args(flag)
+        .arg("--task")
+        .arg(runs.join("task.txt"))
+        .arg("--slip")
+        .arg(runs.join("slip.json"))
+        .args(["--expires", "99999999999", "--out"])
+        .arg(runs)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // Dropped at the end of the line, so the command sees the end of its input. A command that
+    // reads no input may have closed it already, so a failed write is no failure here.
+    let _ = child.stdin.take().unwrap().write_all(bytes);
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn random_bytes_of_any_other_length_are_refused_and_not_shown() {
+    let known = known_random();
+    assert_eq!(random_from(&mut known.as_slice()).unwrap(), known);
+    let runs = scratch("random-length");
+    let long: Vec<u8> = (0u8..=255).cycle().take(5_000).collect();
+    for (bytes, want) in [
+        (&known[..0], "standard input: 0 random bytes, not 48"),
+        (&known[..47], "standard input: 47 random bytes, not 48"),
+        (&long[..49], "standard input: more than 48 random bytes"),
+        (&long[..], "standard input: more than 48 random bytes"),
+    ] {
+        assert_eq!(
+            random_from(&mut &bytes[..]),
+            Err(Error::Refused(want.to_string()))
+        );
+        let output = command(&runs, Some("--random-from-stdin"), bytes);
+        assert_eq!(output.status.code(), Some(1), "{want}");
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap().trim_end(),
+            format!("principal: refused: {want}")
+        );
+        assert_eq!(files_in(&runs).len(), 2, "only the two input files");
+    }
+    fs::remove_dir_all(&runs).unwrap();
+}
+
+#[test]
+fn a_source_that_fails_is_refused() {
+    struct Broken;
+    impl std::io::Read for Broken {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::Error::other("broken"))
+        }
+    }
+    assert_eq!(
+        random_from(&mut Broken),
+        Err(Error::Refused("standard input: broken".to_string()))
+    );
+}
+
+#[test]
+fn the_command_signs_with_the_bytes_from_standard_input_and_shows_none_of_the_key() {
+    let runs = scratch("stdin");
+    let known = known_random();
+    let (id, seed) = known.split_at(16);
+    let output = command(&runs, Some("--random-from-stdin"), &known);
+    assert!(output.status.success(), "{output:?}");
+    let key = signing_key(&seed.try_into().unwrap()).unwrap();
+    let run_id: String = id.iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(
+        String::from_utf8(output.stdout.clone()).unwrap(),
+        format!("{run_id}\n{}\n", public_key_text(&key.public_key()))
+    );
+    let folder = runs.join(&run_id);
+    let token = string(&read_json(&folder.join("token.json"))["token"]);
+    let gate = trusted_keys(&key.public_key()).unwrap();
+    assert!(present(token.as_bytes(), &gate, NOW).is_ok());
+
+    // No eight bytes of the secret half, raw, as hex or as base64, in what it printed or wrote.
+    let mut shown = vec![
+        ("stdout".to_string(), output.stdout),
+        ("stderr".to_string(), output.stderr),
+    ];
+    for name in files_in(&folder) {
+        let bytes = fs::read(folder.join(&name)).unwrap();
+        shown.push((name, bytes));
+    }
+    assert_eq!(shown.len(), 5);
+    for part in seed.windows(8) {
+        let hex: String = part.iter().map(|b| format!("{b:02x}")).collect();
+        for (name, bytes) in &shown {
+            let text = String::from_utf8_lossy(bytes);
+            assert!(!bytes.windows(8).any(|w| w == part), "{name}");
+            assert!(!text.to_lowercase().contains(&hex), "{name}");
+            for encoded in base64_of(part) {
+                assert!(!text.contains(&encoded), "{name}");
+            }
+        }
+    }
+    fs::remove_dir_all(&runs).unwrap();
+}
+
+/// How eight bytes look inside base64 text, in both alphabets, at each of the three places in a
+/// group of three where they can start. The characters shared with their neighbours are left out.
+fn base64_of(bytes: &[u8]) -> Vec<String> {
+    let mut found = Vec::new();
+    for last in ["+/", "-_"] {
+        let alphabet: Vec<char> = ('A'..='Z')
+            .chain('a'..='z')
+            .chain('0'..='9')
+            .chain(last.chars())
+            .collect();
+        for before in 0..3usize {
+            let bits: Vec<u8> = bytes
+                .iter()
+                .flat_map(|b| (0..8).rev().map(move |i| (b >> i) & 1))
+                .collect();
+            // The first character that holds only these bytes' bits starts here.
+            let skip = (6 - (before * 8) % 6) % 6;
+            found.push(
+                bits[skip..]
+                    .as_chunks::<6>()
+                    .0
+                    .iter()
+                    .map(|six| {
+                        let at = six.iter().fold(0usize, |n, bit| n * 2 + usize::from(*bit));
+                        alphabet[at]
+                    })
+                    .collect(),
+            );
+        }
+    }
+    found
+}
+
+#[test]
+fn the_base64_search_finds_bytes_it_should() {
+    // "secret-k" with 0, 1 and 2 bytes before it, encoded by Python's base64 module.
+    for text in ["c2VjcmV0LWs=", "eHNlY3JldC1r", "eHhzZWNyZXQtaw=="] {
+        assert!(
+            base64_of(b"secret-k")
+                .iter()
+                .any(|part| text.contains(part)),
+            "{text}"
+        );
+    }
+}
+
+#[test]
+fn without_the_option_standard_input_is_never_the_random_source() {
+    let runs = scratch("no-option");
+    let known = known_random();
+    let output = command(&runs, None, &known);
+    let run_id: String = known[..16].iter().map(|b| format!("{b:02x}")).collect();
+    assert!(!runs.join(run_id).exists());
+    if Path::new("/dev/urandom").exists() {
+        assert!(output.status.success(), "{output:?}");
+    } else {
+        assert_eq!(output.status.code(), Some(1));
+        assert!(output.stdout.is_empty());
+        let said = String::from_utf8(output.stderr).unwrap();
+        assert!(
+            said.starts_with("principal: refused: /dev/urandom: "),
+            "{said}"
+        );
+    }
+    fs::remove_dir_all(&runs).unwrap();
 }
 
 // --- The real command, with the OS's random source ---
