@@ -161,9 +161,9 @@ class Refusals(unittest.TestCase):
                 (("calls",), ["/a/../{branch}"], "/a/../{branch} has a part that is not fit for a path: .."),
                 (("calls",), ["//{branch}"], "//{branch} has a part that is not fit for a path: an empty one"),
                 (("ids", "loan", "from"), "/a b", "/a b has a part that is not fit for a path: a b"),
-                (("pages", "two"), {"at": "n", "most": 1}, "only in the operations, or in none of them: two"),
-                (("values",), ["branch", "town"], "only in the operations, or in none of them: town"),
-                (("values",), [], "only in the operations, or in none of them: branch"),
+                (("pages", "two"), {"at": "n", "most": 1}, "no call needs it, or nothing fills it: two"),
+                (("values",), ["branch", "town"], "no call needs it, or nothing fills it: town"),
+                (("values",), [], "no call needs it, or nothing fills it: branch"),
                 (("values",), ["branch", "loan"], "the form fills a blank in two ways: loan"),
                 (("values",), ["branch", "branch"], "the form fills a blank in two ways: branch")):
             with self.subTest(message, to=to):
@@ -171,6 +171,26 @@ class Refusals(unittest.TestCase):
         two = changed(FORM, "pages", "two", to={"at": "n", "most": 1})
         self.refuses("/x/{page}/{two} has more than one blank for a page",
                      changed(two, "calls", to=[*FORM["calls"], "/x/{page}/{two}"]))
+
+    def test_a_name_that_is_not_a_plain_word(self) -> None:
+        for name in ("0", "x.y", "x!r", "x:y", "x[0]", "a-b", "\u00e9", "a\n"):
+            with self.subTest(name), self.assertRaisesRegex(score.Refused, "^a blank's name may hold only letters, digits and "):
+                f.Form({"values": [name], "calls": [f"/{{{name}}}"]})
+        self.assertEqual(f.Form({"values": ["_a1"], "calls": ["/x/{_a1}"]}).make({"_a1": "b"}, {"/x/b": 1}.get), ["/x/b"])
+
+    def test_an_id_that_no_call_needs(self) -> None:
+        spare = {"from": "/a/{b}", "at": "id", "most": 1}
+        with self.assertRaisesRegex(score.Refused, "^no call needs it, or nothing fills it: a, b$"):
+            f.Form({"values": [], "ids": {"a": spare, "b": {**spare, "from": "/b/{a}"}}, "calls": ["/ok"]})
+
+    def test_a_value_that_no_look_up_uses(self) -> None:
+        items = {"id": {"from": "/items", "at": "ids", "most": 9}}
+        with self.assertRaisesRegex(score.Refused, "^no look-up uses it, so a wrong value would not be seen: month$"):
+            f.Form({"values": ["month"], "ids": items, "calls": ["/items/{id}/{month}"]})
+        paged = f.Form({"values": ["month"], "ids": items, "pages": {"page": {"at": "n", "most": 2}},
+                        "calls": ["/items/{id}/{month}/{page}"]})
+        with self.assertRaisesRegex(score.Refused, "^the service has no answer for /items/A/wrong/1$"):
+            paged.make({"month": "wrong"}, {"/items": {"ids": ["A"]}}.get)
 
     def test_the_largest_most_is_taken(self) -> None:
         self.assertEqual(make(changed(FORM, "ids", "loan", "most", to=500)), LIST)
@@ -220,6 +240,10 @@ class Program(unittest.TestCase):
                      "give each of these once, and no other: office, month. Wrong: month")):
                 with self.subTest(argv):
                     self.assertEqual(run(*argv), (2, "", f"refused: {message}\n"))
+            deep = Path(folder) / "deep.json"
+            ids = {f"i{n}": {"from": f"/x/{{i{n + 1}}}" if n < 1999 else "/root", "at": "id", "most": 1} for n in range(2000)}
+            deep.write_text(json.dumps({"values": [], "ids": ids, "calls": ["/x/{i0}"]}), encoding="utf-8")
+            self.assertEqual(run(str(deep), GATE, OFFICE_ANSWERS), (2, "", "refused: the form or an answer goes too deep\n"))
             code, out, err = run(OFFICE_FORM, GATE, str(odd), "office=lisbon", "month=2026-11")
             self.assertEqual((code, out), (2, ""))
             self.assertRegex(err, r"^refused: .*odd\.json is not a routes file\n$")

@@ -173,7 +173,7 @@ The two jobs of run 4 have now been seen, so a next version of the rule needs ne
 This was added later on 2026-12-23. The next version is built, and it is not a rule that reads the job. A person writes a
 [form](../../lab/call_lists/README.md#making-a-list-from-a-form) once for each kind of job, and the starter gives the values by
 name. On three new jobs, with two questions each, every list was on the job and every scripted way finished.
-[The page for those jobs](../../lab/form_jobs/README.md) has the plan, a first run that refused every form, and the limits.
+[The page for those jobs](../../lab/form_jobs/README.md) has the plan, a first run that made no list, and the limits.
 
 The claim above does not grow. It is about a list made from the job by a fixed rule, and here a person chooses the
 operations.

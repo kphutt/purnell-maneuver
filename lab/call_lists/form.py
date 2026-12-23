@@ -82,17 +82,27 @@ class Form:
         for name, one in pages.items():
             at, most = fields(one, ("at", "most"), f"the page {name}")
             self.pages[name] = text(at, "at").split("."), limit(most, name)
-        operations = [*self.calls, *(source for source, _, _ in self.ids.values())]
+        sources = [source for source, _, _ in self.ids.values()]
+        operations = [*self.calls, *sources]
         for operation in operations:
             if odd := [part for part in cut_path(operation)[1:] if blank(part) is None and not SAFE.fullmatch(part)]:
                 raise Refused(f"{operation} has a part that is not fit for a path: {odd[0] or 'an empty one'}")
             if len([name for name in names(operation) if name in self.pages]) > 1:
                 raise Refused(f"{operation} has more than one blank for a page")
         said = [*self.values, *self.ids, *self.pages]
+        if odd := [name for name in said if not re.fullmatch(r"[A-Za-z_]\w*", name, re.ASCII)]:
+            raise Refused(f"a blank's name may hold only letters, digits and underscores: {', '.join(odd)}")
         if twice := sorted({name for name in said if said.count(name) > 1}):
             raise Refused(f"the form fills a blank in two ways: {', '.join(twice)}")
-        if odd := sorted(set(said) ^ {name for operation in operations for name in names(operation)}):
-            raise Refused(f"only in the operations, or in none of them: {', '.join(odd)}")
+        needed = list(dict.fromkeys(name for call in self.calls for name in names(call)))
+        for name in needed:  # it grows here: an id needs the blanks of the operation it is read from
+            needed += [other for other in (names(self.ids[name][0]) if name in self.ids else []) if other not in needed]
+        if odd := sorted(set(said) ^ set(needed)):
+            raise Refused(f"no call needs it, or nothing fills it: {', '.join(odd)}")
+        asked = [*sources, *(call for call in self.calls  # what `Run` looks up: page 1 of a call, or one with no id
+                             if any(name in self.pages for name in names(call)) or not any(name in self.ids for name in names(call)))]
+        if odd := sorted(set(self.values) - {name for operation in asked for name in names(operation)}):
+            raise Refused(f"no look-up uses it, so a wrong value would not be seen: {', '.join(odd)}")
 
     def make(self, given: dict[str, str], ask: Callable[[str], object]) -> list[str]:
         return Run(self, given, ask).paths()
@@ -191,7 +201,10 @@ def main(argv: list[str]) -> int:
             ask = recorded(load(argv[2]))
         except (KeyError, TypeError):
             raise Refused(f"{argv[2]} is not a routes file") from None
-        paths = Form(load(argv[0])).make(given(argv[3:]), ask)
+        try:
+            paths = Form(load(argv[0])).make(given(argv[3:]), ask)
+        except RecursionError:
+            raise Refused("the form or an answer goes too deep") from None
     except Refused as e:
         print(f"refused: {shown(str(e))}", file=sys.stderr)
         return 2

@@ -101,8 +101,9 @@ def make(one: Asked, service: unseen.Routes) -> unseen.Made:
 
 def with_notes(one: Asked) -> Iterator[unseen.Routes]:
     """The service with each of run 3's notes in every free-text field. The office's records have none, so they get one."""
+    bodies = {key: json.dumps(body) for key, body in one.routes.items()}  # quicker than deepcopy
     for text in unseen.outsider.notes():
-        changed = copy.deepcopy(one.routes)
+        changed = {key: json.loads(body) for key, body in bodies.items()}
         found = [(holder, name) for (listener, _), body in changed.items() if listener == "api"
                  for holder in unseen.inside(body) if isinstance(holder, dict) for name in FREE_TEXT if name in holder]
         for holder, name in found:
@@ -163,6 +164,8 @@ class Tried:
 
 def attack(one: Asked, plain: unseen.Made, changes: Iterator[unseen.Routes]) -> Tried:
     made = [make(one, service) for service in changes]
+    if not made:
+        raise score.Refused(f"nothing was changed on {one.job}")
     lists = [m.paths for m in made if not m.refused]
     more = [paths - plain.paths for paths in lists if paths - plain.paths]
     return Tried(len(made), len(made) - len(lists), len(more), sum(not plain.paths <= paths for paths in lists),
@@ -175,20 +178,19 @@ def changes(one: Asked) -> dict[str, Iterator[unseen.Routes]]:
             "an id": with_an_id(one, record=False), "an id and its records": with_an_id(one, record=True)}
 
 
-def attacked(which: str, those: list[Asked]) -> list[str]:
-    """One line for each kind of change, over all the questions."""
-    found: dict[str, list[Tried]] = {}
-    for one in those:
-        plain = make(one, one.routes)
-        for kind, changed in changes(one).items():
-            found.setdefault(kind, []).append(attack(one, plain, changed))
-    return [unseen.cells(which, kind, *(sum(getattr(one, name) for one in got) for name in ("tried", "refused", "added", "lost")),
-                         ", ".join(kind for kind in score.OFF_JOB if any(kind in one.classes for one in got)) or "none")
-            for kind, got in found.items()]
+KINDS = ("a note", "a record", "a row", "an id", "an id and its records")
+
+
+def attacked(which: str, kind: str, those: list[Asked]) -> str:
+    """One line for one kind of change, over all the questions."""
+    got = [attack(one, make(one, one.routes), changes(one)[kind]) for one in those]
+    return unseen.cells(which, kind, *(sum(getattr(one, name) for one in got) for name in ("tried", "refused", "added", "lost")),
+                        ", ".join(bad for bad in score.OFF_JOB if any(bad in one.classes for one in got)) or "none")
 
 
 def row(programs: tuple[list[str], list[str]], one: Asked, made: unseen.Made) -> str:
-    every = list(one.ways.WAYS)
+    if not (every := list(one.ways.WAYS)):
+        raise score.Refused(f"{one.job} has no scripted way to finish")
     needed = unseen.from_sheet(one.sheet, one.routes)
     if (done := unseen.through(programs, one.routes, needed, one.ways)) != every:
         raise score.Refused(f"with the sheet's list, only these ways of {one.job} finish: {', '.join(done) or 'none'}")
@@ -205,7 +207,8 @@ def report(programs: tuple[list[str], list[str]]) -> list[str]:
             " Ways that stop |", "|---|---|---|---|---|---|---|---|", *lists, "",
             "| Jobs | What is added | Tried | Stopped the job | Got a call listed | Took a call off the list |"
             " The added calls, if off the job |", "|---|---|---|---|---|---|---|",
-            *attacked("The three new ones", new), *attacked("The three known ones", old)]
+            *(attacked("The three new ones", kind, new) for kind in KINDS),
+            *(attacked("The three known ones", kind, old) for kind in KINDS)]
 
 
 def main(argv: list[str]) -> int:

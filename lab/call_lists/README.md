@@ -139,15 +139,16 @@ The parts of a form are explained at the top of [form.py](form.py).
 
 It refuses, with one line and exit code 2, instead of guessing:
 
-- when a value is missing, is not one the form names, or gives a call the service has no answer for;
+- when a value is missing, is not one the form names, or gives a look-up the service has no answer for;
 - when a record does not have the field the form reads, or holds an id that is not fit for a path;
 - when a blank has no ids, or more than the form's `most`;
 - when the form itself cannot be right, such as a blank that nothing fills;
+- when no look-up uses a value the starter gives, because a mistyped one would go unseen;
 - when the job needs more than 500 look-ups, or the list would hold more than 500 calls.
 
-Giving the values by name while the rule still picked the operations was tried first, in a throwaway version. The added
-record no longer changed the office list. But it still refused both of run 4's jobs, and 6 of 180 added rows still changed the lift
-job's list. So the operations and the fields are named too.
+Giving the values by name while the rule still picked the operations was tried first, in a throwaway version that is not in
+this repo. The added record no longer changed the office list. But it still refused both of run 4's jobs, and 6 of 180 added
+rows still changed the lift job's list. So the operations and the fields are named too.
 
 On [three jobs it had not seen](../form_jobs/README.md), with forms written by a session that saw only one of each job's two
 questions, all six lists were on the job and every scripted way finished.
@@ -157,7 +158,9 @@ questions, all six lists were on the job and every scripted way finished.
 - **The form's writer chooses the operations.** The list is no longer made from the job alone. A form with a needless
   operation puts it on every list.
 - **Someone who can write the field the form reads can add an id.** One id can bring more, when another blank is looked
-  up with it. `most` is the only limit on how many, and it does not say which ids are right.
+  up with it. `most` and the 500-call limit bound how many, and neither says which ids are right.
+- **An operation with two ids gets every pair.** If trip 1 has bill A and trip 2 has bill B, a call that names both a trip and
+  a bill is listed for trip 1 with bill B too.
 - **Someone who can add a record can stop the job**, with a missing field, an odd id or too many ids.
 - A list of fewer than 500 calls can still be too long to sign, as for the rule.
 

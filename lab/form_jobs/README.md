@@ -31,8 +31,8 @@ A form that a person got wrong is reported as that, and is not repaired and run 
 
 ## The first run
 
-All three forms were refused, so no question got a list: `refused: the form must have exactly these fields: values, ids, pages,
-calls`. None of the three services has pages, and each form left `pages` out. The help text did not say that a form with
+The script stopped at the first form, so no question got a list: `refused: the form must have exactly these fields: values, ids, pages,
+calls`. None of the three services has pages, and all three forms left `pages` out, so each would have been refused. The help text did not say that a form with
 no pages must still have the field.
 
 So `form.py` was changed, and the forms were not: a form may now leave out `ids` or `pages`. No list had been made when
@@ -65,7 +65,7 @@ The sheet's list holds every call the service answers that is on the job's sheet
 check on the ways and the gate. The calls a form leaves out:
 
 - The lists of all farms, varieties, clinics, ports and vessels. The starter gives those values, so nothing looks them up.
-- For the clinic, the day's visits and patients at other clinics.
+- For the clinic, the day's visits at other clinics, and patients of that clinic who did not get the vaccine that day.
 - For the lift, an older invoice. The form reads invoice numbers from the lift's visits, and that one is not there. So the
   way through the site's invoices stops.
 
@@ -82,6 +82,9 @@ Nothing that would drop the design happened.
 The first prediction was close to certain. A form lists the operations a person chose, and the starter gives the
 values, so the code has no step that could add either one. What the run tests is the rest: that someone who had not seen the
 second question could write a form that fits it, and that the list still finishes the job.
+
+After this run, a review found inputs that `form.py` should have refused and did not. It refuses them now, and
+[its page](../call_lists/README.md#making-a-list-from-a-form) has them in its list. The forms did not change, and neither did a row of the table.
 
 ## What an outsider can change
 

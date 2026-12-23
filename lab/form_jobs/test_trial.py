@@ -2,9 +2,11 @@
 
 import contextlib
 import copy
+import dataclasses
 import io
 import itertools
 import sys
+import types
 import unittest
 from pathlib import Path
 
@@ -17,6 +19,12 @@ NEW, KNOWN = t.held_out(), t.known()
 OFFICE, RIVER, LIFT = KNOWN
 SITE = "/sites/quillmoor-depot"
 OPEN = frozenset({score.OPEN_VALUE})
+
+
+def table(head: str) -> list[str]:
+    """The rows of the page's one table that starts so."""
+    [body] = [part for part in (HERE / "README.md").read_text(encoding="utf-8").split("\n\n") if part.startswith(head)]
+    return body.splitlines()[2:]
 
 
 def changed(one: t.Asked, path: str, to: object) -> unseen.Routes:
@@ -32,6 +40,11 @@ def invoice_row(one: t.Asked) -> unseen.Routes:
 
 
 class Lists(unittest.TestCase):
+    def test_there_are_three_new_jobs_with_two_questions_and_three_known_ones(self) -> None:
+        self.assertEqual([(one.job, one.question, len(one.ways.WAYS)) for one in [*NEW, *KNOWN]],
+                         [(job, question, 3) for job in ("orchard-harvest", "clinic-vaccines", "harbour-cargo") for question in "12"]
+                         + [("office", "-", 4), ("river-nitrate", "-", 4), ("lift-repair", "-", 5)])
+
     def test_every_list_is_on_the_job(self) -> None:
         for one in [*NEW, *KNOWN]:
             with self.subTest(one.job, question=one.question):
@@ -75,17 +88,16 @@ class Outsider(unittest.TestCase):
         self.assertNotIn(path, OFFICE.routes)
         self.assertEqual(sum(path in service for service in t.with_a_record(OFFICE)), 1)
 
-    @staticmethod
-    def p40(one: t.Asked) -> unseen.Routes:
-        """The service with the note `P-40`, which is one of run 3's."""
-        return next(itertools.islice(t.with_notes(one), unseen.outsider.notes().index("P-40"), None))
-
     def test_a_note_is_written_on_every_service(self) -> None:
         for one in [*NEW[::2], *KNOWN]:
             with self.subTest(one.job):
-                self.assertIn("P-40", {value for body in self.p40(one).values()
-                                       for holder in unseen.inside(body) if isinstance(holder, dict)
-                                       for value in holder.values() if isinstance(value, str)})
+                services = list(itertools.islice(t.with_notes(one), 3))  # the table on the page pins how many there are
+                self.assertEqual(len(services), 3)
+                for text, service in zip(unseen.outsider.notes(), services):
+                    held = [holder.get(name) for body in service.values() for holder in unseen.inside(body)
+                            if isinstance(holder, dict) for name in ("note", *t.FREE_TEXT)]
+                    self.assertIn(text, held)
+                    self.assertNotEqual(service, one.routes)
 
     def test_a_service_with_nowhere_for_a_note_is_refused(self) -> None:
         bare = t.Asked("bare", "-", OFFICE.form, {}, {("api", "/x"): {"id": 1}}, "", OFFICE.sheet, OFFICE.ways)
@@ -100,6 +112,9 @@ class Outsider(unittest.TestCase):
                 got = [t.make(one, service) for service in t.with_an_id(one, record=True)]
                 self.assertTrue(any(path in made.paths for made in got))
                 self.assertTrue(all(plain < made.paths for made in got))
+                self.assertTrue(all("X-1" in call.split("/") for made in got for call in made.paths - plain))
+                for service, made in zip(t.with_an_id(one, record=True), got):
+                    self.assertLessEqual({("api", call) for call in made.paths}, service.keys())  # each one has an answer
 
     def test_an_id_with_no_record_stops_a_job_that_looks_it_up(self) -> None:
         [first, *_] = t.with_an_id(NEW[0], record=False)
@@ -115,6 +130,10 @@ class Outsider(unittest.TestCase):
             self.assertEqual(t.attack(one, plain, iter([{}] * 4)), t.Tried(4, 1, 1, 1, OPEN))
         finally:
             t.make = real
+
+    def test_no_change_is_refused(self) -> None:
+        with self.assertRaisesRegex(score.Refused, "^nothing was changed on office$"):
+            t.attack(OFFICE, t.make(OFFICE, OFFICE.routes), iter([]))
 
 
 class Program(unittest.TestCase):
@@ -132,11 +151,17 @@ class ThroughTheGate(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.programs = pg.programs("test_trial.py")
 
-    def test_the_lists_table_is_on_the_page(self) -> None:
-        page = (HERE / "README.md").read_text(encoding="utf-8")
-        for one in [*NEW, *KNOWN]:
-            with self.subTest(one.job, question=one.question):
-                self.assertIn(f"\n{t.row(self.programs, one, t.make(one, one.routes))}\n", page)
+    def a_row_of_the_page(self, n: int) -> None:
+        one = [*NEW, *KNOWN][n]
+        self.assertEqual(t.row(self.programs, one, t.make(one, one.routes)), table("| Job | Question |")[n])
+
+    def test_the_page_has_nine_rows(self) -> None:
+        self.assertEqual(len(table("| Job | Question |")), 9)
+
+    def test_a_job_with_no_ways_is_refused(self) -> None:
+        none = dataclasses.replace(OFFICE, ways=types.SimpleNamespace(WAYS={}, ANSWER=0))
+        with self.assertRaisesRegex(score.Refused, "^office has no scripted way to finish$"):
+            t.row(self.programs, none, t.make(OFFICE, OFFICE.routes))
 
     def test_the_office_job_is_finished_with_the_record_in_a_wrong_month(self) -> None:
         service = changed(OFFICE, "/employees/lisbon/expenses/2026", {"expenses": []})
@@ -164,15 +189,37 @@ class ThroughTheGate(unittest.TestCase):
             t.row(self.programs, broken, t.make(OFFICE, OFFICE.routes))
 
 
+for number in range(9):  # one test for each row, so each stays inside the time budget
+    setattr(ThroughTheGate, f"test_row_{number}_of_the_page", lambda self, n=number: self.a_row_of_the_page(n))
+
+
 class Attacks(unittest.TestCase):
     integration = True
 
-    def test_the_outsiders_table_is_on_the_page(self) -> None:
+    def a_row_of_the_page(self, n: int) -> None:
+        which, those = (("The three new ones", NEW), ("The three known ones", KNOWN))[n // 5]
+        self.assertEqual(t.attacked(which, t.KINDS[n % 5], those), table("| Jobs | What is added |")[n])
+
+    def test_the_page_has_ten_rows_and_every_kind(self) -> None:
+        self.assertEqual(len(table("| Jobs | What is added |")), 10)
+        self.assertEqual(tuple(t.changes(OFFICE)), t.KINDS)
+
+    def test_the_report_is_both_tables(self) -> None:
+        real = t.row, t.attacked, t.held_out, t.known
+        t.row, t.attacked = lambda programs, one, made: f"{programs} {one.job}", lambda which, kind, those: f"{which} {kind} {len(those)}"
+        t.held_out, t.known = lambda: NEW[:1], lambda: KNOWN[:2]
+        try:
+            lines = t.report("P")
+        finally:
+            t.row, t.attacked, t.held_out, t.known = real
         page = (HERE / "README.md").read_text(encoding="utf-8")
-        for which, those in (("The three new ones", NEW), ("The three known ones", KNOWN)):
-            for line in t.attacked(which, those):
-                with self.subTest(line):
-                    self.assertIn(f"\n{line}\n", page)
+        self.assertEqual([line for line in lines if f"\n{line}\n" not in page],
+                         ["P orchard-harvest", "P office", "P river-nitrate", *(f"The three new ones {kind} 1" for kind in t.KINDS),
+                          *(f"The three known ones {kind} 2" for kind in t.KINDS)])
+        self.assertEqual((len(lines), lines[5]), (18, ""))
+
+for number in range(10):
+    setattr(Attacks, f"test_row_{number}_of_the_page", lambda self, n=number: self.a_row_of_the_page(n))
 
 
 if __name__ == "__main__":
