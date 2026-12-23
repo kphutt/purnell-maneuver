@@ -1,9 +1,11 @@
 # Agent identity: the Workload Authorization Grant, and how the gate would use it
 
-Status: a design page. Nothing on it is built yet. Two backlog rows (numbered work items) will build
-it: PM-241 adds the identity check to the lab gate, and PM-242 sets each agent's allowed calls from
-its task (both in the [backlog](../../purnell-maneuver-backlog.md)). Part 3 below settles one choice they need: the lab gate
-also plays the authorization server.
+Status: a design page. The identity check it describes is not built, and the backlog row (a numbered
+work item) that would build it, PM-241, is deferred until one gate serves more than one agent. For now
+the run id is the agent's identity, since each run has its own gate and its own key. One step is
+built: a [job's template](../../lab/jobs/README.md) sets a run's allowed calls from its task. Both rows,
+PM-241 and PM-242 (the templates), are in the [backlog](../../purnell-maneuver-backlog.md). Part 3 below
+settles one choice PM-241 needs: the lab gate also plays the authorization server.
 
 In this lab, an AI agent runs one task at a time, and each such run gets its own **gate**: a program
 that sits between the agent and the services it calls, and checks every call against the run's
@@ -275,8 +277,8 @@ sequenceDiagram
    tries, from inside the sandbox, to read the key file and the signer's memory and expects to fail,
    and checks that the key is absent from the signer's arguments. Without that, the agent could sign grants for any agent id, and the checks below
    would mean nothing.
-3. **The principal sets the slip from the task.** It reads the run's task, looks it up in a committed
-   table of tasks and the calls each needs, and seals a slip with just those calls (PM-242).
+3. **The slip is set from the task.** The run's starter names a job and its details. The job's
+   [template](../../lab/jobs/README.md) gives the slip, and the principal seals just those calls (PM-242).
 4. **The agent trades its grant for an access token at the gate.** The token endpoint is the gate's
    own: it answers the request itself, never forwards it, and never checks it against the slip. It
    follows OAuth's rules for one: POST only (RFC 6749 §3.2), a form body (RFC 6749 Appendix B), no parameter sent twice, a parameter with an empty value treated as absent
@@ -398,7 +400,7 @@ token.
 ### What this buys, and what it does not
 
 Once built, the slip's limits would belong to one agent and one task, and nobody would write a slip
-by hand for each run. The table of tasks is still written by hand, once per task, on purpose: having a
+by hand for each run. Each job's template is still written by hand, once per task, on purpose: having a
 program write a slip from the calls it sees in watched runs is a separate feature in the
 [backlog](../../purnell-maneuver-backlog.md). Every decision is logged under the agent, and a grant naming any other agent is refused.
 
