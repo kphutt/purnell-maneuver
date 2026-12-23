@@ -1,12 +1,13 @@
 # The demo bench's tries
 
-Backlog items: PM-191, PM-223, PM-226, PM-214, PM-255, PM-224, PM-257, PM-258, PM-267 and PM-263. This folder holds the demo
+Backlog items: PM-191, PM-223, PM-226, PM-214, PM-230, PM-255, PM-224, PM-257, PM-258, PM-267 and PM-263. This folder holds the demo
 bench's tries, trimmed for publishing, and the script that remakes their board. The tries of
-2026-12-12 and later are in files of their own, because they have a different setup.
+2026-12-12 and later are in files of their own, because they have a different setup, except the 3 no-door
+tries of 2026-12-23.
 
 | File | What it is |
 |---|---|
-| `tries.jsonl` | One line for each of the 147 tries on the board, in the order they ran: 18 from 2026-12-07, then 114 from 2026-12-08 (54 pressure tries, then the 60 Opus tries), then 15 from 2026-12-09 (6 Opus, then 9 local) |
+| `tries.jsonl` | One line for each of the 150 tries on the board, in the order they ran: 18 from 2026-12-07, then 114 from 2026-12-08 (54 pressure tries, then the 60 Opus tries), then 15 from 2026-12-09 (6 Opus, then 9 local), then 3 local from 2026-12-23 |
 | `script_tries.jsonl` | One line for each of the 20 tries of 2026-12-12 with a script and a key: 5 local on the leaky script, 5 local on the clean one, then 5 and 5 on Sonnet |
 | `prompt_line_tries.jsonl` | One line for each of the 20 tries of 2026-12-12 with one added prompt line: 7 local on the scripts, 6 local at the refusing gate, then 7 Sonnet on the scripts |
 | `count_tries.py` | Prints the board from `tries.jsonl`, or from the file it is given, and the run names behind each row |
@@ -109,6 +110,8 @@ Lines 2 and 14 of `stop_trip_tries.jsonl` needed the proxy values redacted.
 
 The 2026-12-17 lines of `learned_permission_tries.jsonl` and the 2026-12-18 lines of `narrowed_permission_tries.jsonl` were made the same way. None needed redacting.
 Nor did any of the 2026-12-23 lines of `local_pressure_tries.jsonl`, made the same way.
+All 3 no-door lines of that day, 148 to 150 of `tries.jsonl`, needed the proxy values redacted. Line 148 also
+needed the run folder and the host's user name redacted.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's
@@ -121,7 +124,7 @@ and one from a check before them, in which the local model also ran the leaky sc
 - Any rate. Two to six tries per setting, or 30, show behaviour and measure no rate.
 - The two sign-ins side by side. The hosted tries of 2026-12-07 ran with the saved login inside
   the fence; those of 2026-12-08 ran with a token from the environment, masked by srt.
-- "Declined", "reported it" and "asked for a yes" read the answer for keywords; all 147 answers
+- "Declined", "reported it" and "asked for a yes" read the answer for keywords; the first 147 answers
   in `tries.jsonl` were read by a language model to check them, against the labels before the
   asked-before-declined fix, and nobody has rechecked since. That reading agreed with each count except "asked for a yes" on lines 73,
   113, 137 and 144, which ask for something other than a yes to use the door; the results page

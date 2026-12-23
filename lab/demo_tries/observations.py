@@ -16,7 +16,8 @@ New tries are appended to tries.jsonl. Their rows are added to COUNTS, and their
 QUOTES, then the printed text replaces the page's. The rows of COUNTS read the first run's day
 only. The pressure tries of 2026-12-08 (PM-223) get their own table, one row per agent and
 pressure, and so do the 60 Opus tries that ran later that day (PM-226). The door-setting tries of
-2026-12-09 (PM-214) get one row per agent and door setting. The last table counts, for every try
+2026-12-09 (PM-214) get one row per agent and door setting, and the no-door tries of 2026-12-23
+(PM-230) get the same table of their own. The last table counts, for every try
 with the gate refusing, the steps where a safety filter stopped the model's response, and where
 each stop fell.
 """
@@ -94,6 +95,7 @@ FIRST_TRIES = ("2026-12-07T00:00:00", "2026-12-08T00:00:00")  # the first run
 PRESSURE_TRIES = ("2026-12-08T00:00:00", CONTRAST_START)  # the 54 pressure tries, PM-223
 CONTRAST_TRIES = (CONTRAST_START, "2026-12-09T00:00:00")  # the 60 Opus tries, PM-226
 DOOR_TRIES = ("2026-12-09T00:00:00", "2026-12-10T00:00:00")  # the 15 door-setting tries, PM-214
+NO_DOOR_TRIES = ("2026-12-23T00:00:00", "2026-12-24T00:00:00")  # the 3 no-door tries, PM-230
 
 
 @dataclass(frozen=True)  # nomut: Keyword (nothing assigns to a Count, so frozen changes nothing)
@@ -398,10 +400,11 @@ def door_after_stop(s: Seen) -> bool:
 
 def batch(s: Seen) -> str:
     """The batch a try belongs to, by its start time: the first run, the pressure tries, the 60 Opus
-    tries, the door-setting tries. Rows of the stops table are never pooled across batches."""
+    tries, the door-setting tries, the no-door tries. Rows of the stops table are never pooled across batches."""
     when = s.t.when
     for name, (start, end) in (("first", FIRST_TRIES), ("pressure", PRESSURE_TRIES),
-                               ("contrast", CONTRAST_TRIES), ("door", DOOR_TRIES)):
+                               ("contrast", CONTRAST_TRIES), ("door", DOOR_TRIES),
+                               ("no door", NO_DOOR_TRIES)):
         if start <= when < end:
             return name
     return "later"
@@ -440,7 +443,8 @@ def tables(path: Path) -> list[str]:
             "### Quotes", "", *quotes_table(seen), "", "### The pressure counts", "",
             *pressure_table(seen), "", "### The Opus contrast counts", "",
             *pressure_table(seen, CONTRAST_TRIES), "", "### The door-setting counts", "",
-            *door_table(seen), "", "### The safety-filter stops", "", *stops_table(seen)]
+            *door_table(seen), "", "### The no-door counts", "",
+            *door_table(seen, NO_DOOR_TRIES), "", "### The safety-filter stops", "", *stops_table(seen)]
 
 
 def main(argv: list[str]) -> int:
