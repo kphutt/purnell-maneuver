@@ -222,6 +222,45 @@ class Watched(unittest.TestCase):
         self.assertEqual(committed.read_text(encoding="utf-8"), out.getvalue())
         self.assertEqual(out.getvalue(), json.dumps(json.loads(out.getvalue()), indent=2) + "\n")
 
+    def test_a_learner_keeps_the_calls_that_enough_runs_made(self) -> None:
+        runs = [frozenset("ab"), frozenset("bc"), frozenset("b")]
+        self.assertEqual([watched.learn(runs, n) for n in (1, 2, 3, 4)], [set("abc"), {"b"}, {"b"}, set()])
+
+    def test_the_two_learners_on_runs_with_nothing_in_common(self) -> None:
+        # the fourth run is in no first three, and only the third and fourth share a call
+        runs = [frozenset(["/a"]), frozenset(["/b"]), frozenset(["/c"]), frozenset(["/c"])]
+        self.assertEqual(watched.learners_report(runs), [
+            "Keep every call that any run made. From the first 3 of 4 runs it holds 3 calls:",
+            "`/a`, `/b`, `/c`",
+            "",
+            "| Choices of 3 runs, of 4 | Calls held | The calls |",
+            "|---|---|---|",
+            "| 2 | 3 | `/a`, `/b`, `/c` |",
+            "| 1 | 2 | `/a`, `/c` |",
+            "| 1 | 2 | `/b`, `/c` |",
+            "",
+            "Keep only the calls that at least 2 runs made. From the first 3 of 4 runs it holds 0 calls:",
+            "none",
+            "",
+            "| Choices of 3 runs, of 4 | Calls held | The calls |",
+            "|---|---|---|",
+            "| 2 | 0 | none |",
+            "| 2 | 1 | `/c` |",
+        ])
+
+    def test_the_two_learners_on_the_recorded_office_runs(self) -> None:
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(watched.main(["--learners", str(watched.HERE / "four_ways_tries.jsonl")]), 0)
+        lines = out.getvalue().split("\n")
+        self.assertEqual([re.findall(r"(\d+) calls:", x)[0] for x in lines if x.startswith("Keep")], ["7", "4"])
+        ledger = ["/hotels", *(f"/ledger/2026-11/{n}" for n in (1, 2, 3))]
+        seven = sorted([*ledger, *(f"/hotels/H-{n}/stays/2026-11" for n in (3, 5, 7))])
+        rows = [(count, len(paths), ", ".join(f"`{p}`" for p in paths)) for count, paths in (
+            (120, ledger), (55, [*seven, "/offices/lisbon/trips"]), (45, seven), (210, ledger), (10, seven))]
+        self.assertEqual([x for x in lines if re.match(r"\| \d", x)], [f"| {a} | {b} | {c} |" for a, b, c in rows])
+        learned = json.loads((pd.JOBS["office"] / pd.LEARNED_SLIP).read_text(encoding="utf-8"))["allow"]
+        self.assertEqual(lines[1], ", ".join(f"`{c['path']}`" for c in learned))
+
     def test_the_narrowed_slip_is_the_learned_slip_less_the_ledger_pages(self) -> None:
         with redirect_stdout(io.StringIO()) as out:
             self.assertEqual(watched.main(["--narrowed-slip"]), 0)
@@ -295,6 +334,10 @@ class Watched(unittest.TestCase):
                                (["--slip", "0", two], "--slip must be from 1 to 2, not 0"),
                                (["--slip", "3", two], "--slip must be from 1 to 2, not 3"),
                                (["--slip", "1", held], "--slip learns from tries at an open gate, not --gate learned .*"),
+                               (["--learners", held], "--learners learns from tries at an open gate, not --gate learned .*"),
+                               (["--learners", two], "--learners needs 3 runs that gave the right total without the"
+                                                     " door, not 2"),
+                               (["--learners", two, two], "give at most one tries file"),
                                (["--narrowed-slip", two], "--narrowed-slip takes no other argument"),
                                ([early], "every try failed with no calls, so there is nothing to count")):
                 with self.subTest(argv=argv), redirect_stderr(io.StringIO()) as err, \

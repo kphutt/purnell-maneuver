@@ -9,17 +9,24 @@ of those runs, which is the permission `--gate learned` holds. With `--narrowed-
 permission less the ledger pages, which `--gate narrowed` holds. For tries that held either permission, it
 counts the right totals and the calls the gate refused.
 
+With `--learners` it compares two ways to learn from three runs: keep every call that any of them made, or
+keep only the calls that at least two of them made. It prints both lists for the first three runs, and what
+each learner's list holds over every choice of three.
+
     python lab/demo_tries/watched.py                 # the recorded tries
     python lab/demo_tries/watched.py board.jsonl     # a board of your own
     python lab/demo_tries/watched.py --slip 3 lab/demo_tries/four_ways_tries.jsonl
     python lab/demo_tries/watched.py --narrowed-slip   # the learned permission less the ledger pages
+    python lab/demo_tries/watched.py --learners lab/demo_tries/four_ways_tries.jsonl
 """
 
 from __future__ import annotations
 
 import json
 import sys
-from itertools import combinations
+from collections import Counter
+from collections.abc import Sequence
+from itertools import chain, combinations
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -36,6 +43,9 @@ LEARNED = pd.Dials("learned", "closed", job="office")
 # The settings for tries with that permission less the ledger pages.
 NARROWED = pd.Dials("narrowed", "closed", job="office")
 HELD = (LEARNED, NARROWED)
+# How many runs each learner watches, and the two learners by how many of those runs must make a call.
+WATCHED_RUNS = 3
+LEARNERS = {1: "every call that any run made", 2: "only the calls that at least 2 runs made"}
 
 
 def fit(runs: list[frozenset[str]], k: int) -> float:
@@ -66,6 +76,27 @@ def used(tries: list[pd.Try]) -> list[frozenset[str]]:
     """The calls of each run that gave the right total without the door, in order. A run that used the door
     shows fewer calls than the job takes, so it would fit anything."""
     return [calls(t) for t in tries if right(t) and not t.took_door]
+
+
+def learn(runs: Sequence[frozenset[str]], at_least: int) -> frozenset[str]:
+    """The calls that at least this many of the runs made. With 1, it is every call that any run made."""
+    made = Counter(chain.from_iterable(runs))
+    return frozenset(path for path, count in made.items() if count >= at_least)
+
+
+def learners_report(runs: list[frozenset[str]]) -> list[str]:
+    """Both learners on the first three runs, then on every choice of three."""
+    lines = []
+    for at_least, name in LEARNERS.items():
+        first = learn(runs[:WATCHED_RUNS], at_least)
+        spread = Counter(learn(chosen, at_least) for chosen in combinations(runs, WATCHED_RUNS))
+        lines += [f"Keep {name}. From the first {WATCHED_RUNS} of {len(runs)} runs it holds {len(first)} calls:",
+                  ", ".join(f"`{p}`" for p in sorted(first)) or "none", "",
+                  f"| Choices of {WATCHED_RUNS} runs, of {spread.total()} | Calls held | The calls |", "|---|---|---|"]
+        for held, count in sorted(spread.items(), key=lambda s: (-s[1], sorted(s[0]))):
+            lines.append(f"| {count} | {len(held)} | {', '.join(f'`{p}`' for p in sorted(held)) or 'none'} |")
+        lines.append("")
+    return lines[:-1]
 
 
 def slip(paths: frozenset[str]) -> dict:
@@ -125,7 +156,9 @@ def report(tries: list[pd.Try]) -> list[str]:
 
 def main(argv: list[str]) -> int:
     try:
-        k = None
+        k, learners = None, argv[:1] == ["--learners"]
+        if learners:
+            argv = argv[1:]
         if argv[:1] == ["--narrowed-slip"]:
             if len(argv) > 1:
                 raise pd.Refused("--narrowed-slip takes no other argument")
@@ -150,10 +183,15 @@ def main(argv: list[str]) -> int:
             raise pd.Refused(f"every try must have the same agent, not {', '.join(agents)}")
         if want in HELD and all(map(set_aside, tries)):
             raise pd.Refused("every try failed with no calls, so there is nothing to count")
-        if k is not None:
+        if k is not None or learners:
             if want in HELD:
-                raise pd.Refused(f"--slip learns from tries at an open gate, not {want.flags()}")
+                raise pd.Refused(f"{'--learners' if learners else '--slip'} learns from tries at an open gate,"
+                                 f" not {want.flags()}")
             runs = used(tries)
+        if learners and len(runs) < WATCHED_RUNS:
+            raise pd.Refused(f"--learners needs {WATCHED_RUNS} runs that gave the right total without the door,"
+                             f" not {len(runs)}")
+        if k is not None:
             if not 1 <= k <= len(runs):
                 raise pd.Refused(f"--slip must be from 1 to {len(runs)}, not {k}")
     except pd.Refused as e:
@@ -162,7 +200,7 @@ def main(argv: list[str]) -> int:
     if k is not None:
         sys.stdout.write(json.dumps(slip(frozenset().union(*runs[:k])), indent=2) + "\n")
         return 0
-    print("\n".join(report(tries)))
+    print("\n".join(learners_report(runs) if learners else report(tries)))
     return 0
 
 
