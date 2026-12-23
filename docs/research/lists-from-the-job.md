@@ -54,12 +54,14 @@ Runs 1 to 4 use no model as the agent under test. They replay recorded calls or 
 ## Results
 
 **Run 1. The rule passed on this job.** Its list holds 17 calls, all on the job, and all four ways to do the
-job pass whole. The list written by a person also passes all four. The list learned from three runs passes
-two, and the list of calls seen in two of the three passes one. Nothing the rule reads is something the agent
+job pass whole. The ways are cut from the list written by a person, so that list passes all four by
+definition. The list learned from three runs passes two, and the list of calls seen in two of the three
+passes one. Nothing the rule reads is something the agent
 can write in this lab. The rule's code names no route, office or id from the lab's jobs.
 
-Run 1 did not show a learned list holding a call that is off the job, because none of the 12 watched
-runs made one. That part of the claim rests on how learning works, and this run does not add to it.
+Run 1 did not show a learned list holding a call that is off the job. Eight of the 12 watched runs did ask
+the door for one, and the door refused. The learners count only calls the gate's service answered, and none of
+those was off the job. That part of the claim rests on how learning works, and this run does not add to it.
 [The tables and their limits](../../lab/call_lists/README.md#comparing-four-list-makers) have the detail.
 
 ## When we stop

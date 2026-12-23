@@ -2,6 +2,7 @@
 
 import contextlib
 import io
+import itertools
 import shutil
 import subprocess
 import sys
@@ -83,6 +84,24 @@ class Lists(unittest.TestCase):
                     self.assertEqual(c.recorded(["one"]), want)
                 read.assert_called_once_with("one")
 
+    def test_a_missing_file_of_tries_is_refused(self) -> None:
+        with self.assertRaisesRegex(score.Refused, "^gone.jsonl is missing or holds no tries$"):
+            c.recorded([c.TRIES[0], c.HERE / "gone.jsonl"])
+
+    def test_integration_what_the_watched_runs_asked_the_door(self) -> None:
+        """The README says so: eight watched runs asked for a call off the job, and no learner counts it."""
+        watched = c.pd.read_board(c.TRIES[0])
+        asked = [t for t in watched if EXPORT in {r.path for r in t.requests if r.listener == "door"}]
+        self.assertEqual((len(watched), len(asked), asked[0] is watched[0]), (12, 8, True))
+        self.assertEqual([r for t in watched for r in t.requests if r.listener == "gate" and r.path == EXPORT], [])
+
+    def test_integration_how_the_choice_of_watched_runs_moves_the_table(self) -> None:
+        runs = c.watched.used(c.pd.read_board(c.TRIES[0]))
+        by_way = c.ways(c.pd.allowed_paths("office"))
+        for seen, want in ((1, {1: 120, 2: 100}), (2, {1: 210, 2: 10})):
+            self.assertEqual(Counter(len(c.whole(c.watched.learn(list(three), seen), by_way))
+                                     for three in itertools.combinations(runs, 3)), want)
+
 
 class Replaying(unittest.TestCase):
     def test_it_sends_each_call_with_the_token_and_closes_the_gate(self) -> None:
@@ -119,7 +138,7 @@ class Reporting(unittest.TestCase):
         # The gate let EXPORT through and the service had no such call. A way needs its answers.
         answers = {"/hotels": 200, OSLO: 200, EXPORT: 404, "/employees/P-40/expenses/2026-11": 403, "/t": 404, "/l": 403}
         lines = c.report([(maker, answers)], made, SHEET, by_way)
-        self.assertEqual(lines[2:5], ["| Wide | all | anyone |", "", "The recorded tries made 6 calls, 4 of them"
+        self.assertEqual(lines[2:5], ["| Wide | all | anyone |", "", "The recorded tries made 6 calls at the gate, 4 of them"
                                       " different. Off the job: 1 new operation, 1 changed fixed value,"
                                       " 1 open value not on the sheet."])
         self.assertEqual(lines[-1], "| Wide | 3 | 1 new operation, 1 changed fixed value | 1: by hotel | 3 |"

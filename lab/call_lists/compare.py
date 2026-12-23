@@ -62,7 +62,12 @@ def makers() -> list[Maker]:
 
 def recorded(boards: Iterable[Path] = TRIES) -> Counter[str]:
     """Every call the recorded office tries made at the gate, answered or refused, and how often."""
-    made = [r for board in boards for t in pd.read_board(board) for r in t.requests if r.listener == "gate"]
+    made = []
+    for board in boards:
+        tries = pd.read_board(board)
+        if not tries:  # read_board takes a missing file for an empty one
+            raise score.Refused(f"{Path(board).name} is missing or holds no tries")
+        made += [r for t in tries for r in t.requests if r.listener == "gate"]
     if other := sorted({r.method for r in made} - {"GET"}):
         raise score.Refused(f"the replay sends GETs only, and the tries hold {', '.join(other)}")
     if not made:
@@ -110,7 +115,7 @@ def report(rows: list[tuple[Maker, dict[str, int]]], made: Counter[str], sheet: 
            by_way: dict[str, frozenset[str]]) -> list[str]:
     lines = ["| List | What its maker reads | Who can write that |", "|---|---|---|",
              *(f"| {m.name} | {m.reads} | {m.writers} |" for m, _ in rows), "",
-             f"The recorded tries made {made.total()} calls, {len(made)} of them different. Off the job:"
+             f"The recorded tries made {made.total()} calls at the gate, {len(made)} of them different. Off the job:"
              f" {classes(off_job(sheet, made))}.", "",
              "| List | Calls listed | Off the job | Whole ways, of 4 | Different recorded calls let through |"
              " Off the job, let through |", "|---|---|---|---|---|---|"]

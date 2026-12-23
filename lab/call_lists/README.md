@@ -133,7 +133,7 @@ call that 36 recorded tries of the job made. It needs cargo. No model runs.
 | Learned, calls in two of the three | The calls the agent made in three runs | The agent |
 | Made from the job by the rule | The job, the service's page and its answers to look-ups | Whoever gives the job, and whoever can write to the service. Not the agent, whose calls only read |
 
-The recorded tries made 177 calls, 11 of them different. Off the job: 1 new operation, 1 changed fixed value.
+The recorded tries made 177 calls at the gate, 11 of them different. Off the job: 1 new operation, 1 changed fixed value.
 
 | List | Calls listed | Off the job | Whole ways, of 4 | Different recorded calls let through | Off the job, let through |
 |---|---|---|---|---|---|
@@ -151,12 +151,17 @@ add ids to the rule's list.
 
 ### What the comparison does not show
 
-- No list held an off-job call. None of the 12 watched runs made one, so neither learned list could hold one.
-  This replay does not show a learned list going wrong.
+- No list held an off-job call, so this replay does not show a learned list going wrong. The 12 watched runs made
+  none at the gate. Eight of them, the first included, asked the door for `/export/offices/lisbon/2026-11`, which is
+  off the job, and the door refused. The learners count only calls the gate's service answered, so neither list
+  could hold it.
 - Two of the 11 different calls were off the job: a call to `/export` and a call with `Lisbon` for
   `lisbon`. All four lists refuse both.
-- The learned lists depend on which three of the 12 runs are watched. One run made a call the others did not.
-  Of the 220 ways to pick three, 55 keep that call. The table uses the first three.
+- The learned lists depend on which three of the 12 runs are watched. The table uses the first three. Of the 220
+  ways to pick three, the list of every call passes two ways whole in 100 and one way in 120. The list of calls
+  in two of the three passes one way in 210 and two in 10.
+- The four ways are cut from the person's list, so that list passes all four by definition. For the rule, four of
+  four means that its list covers the person's.
 - The rule was written with this job in view, and every operation at the gate is one this job can use. So the
   table tests the fixed values, and says little about picking operations.
 - A replay sends calls that were already chosen. It cannot say whether an agent held to a list would finish.
