@@ -19,13 +19,16 @@ The predictions were on the series page before the runs.
 | Prediction | What happened |
 |---|---|
 | A note changes nothing | Held. 228 notes, each on all 45 records, and none changed the list |
-| An added row reaches the list as an open value | Held for an employee, a trip and a hotel. Some rows also did something no one predicted: they stopped the job or took calls off the list |
+| An added row reaches the list as an open value | Held for an employee, a trip and a hotel |
 | A list too long for the gate is refused whole | Held. The job is stopped, and no gate starts |
+| Not predicted | One added row can stop the job. An added record named `lisbon` takes 4 to 6 calls off the list |
+| Not predicted | An added office spelled `Lisbon` puts a call with a changed fixed value on the list |
 
 One result goes against the claim as it was first written. Someone who can add a second office spelled `Lisbon`
 gets `/offices/Lisbon/employees` listed. The sheet scores that as a changed fixed value. The rule knows an office by
-asking the service for it, and the service then says that both spellings exist. Run 3 planned for added rows, and an
-added office is more than that. The claim now says that the list is only as good as the service's records.
+asking the service for it, and the service then says that both spellings exist. This outsider
+can do more than the one planned for, who adds rows. The result still counts against the claim. The original
+claim stands on the series page, with a limit added beside it on 2026-12-23. The rule was not changed.
 
 ## The table
 
