@@ -1,0 +1,16 @@
+{
+  "values": ["vessel", "port", "cargo", "week"],
+  "ids": {
+    "vessel_call_id": {"from": "/vessels/{vessel}/calls/{week}", "at": "calls.call_id", "most": 50},
+    "port_call_id": {"from": "/ports/{port}/schedule/{week}", "at": "arrivals.call_id", "most": 50},
+    "cargo_call_id": {"from": "/cargo/{cargo}/discharges/{week}", "at": "discharges.call_id", "most": 50}
+  },
+  "calls": [
+    "/vessels/{vessel}/calls/{week}",
+    "/calls/{vessel_call_id}/manifest",
+    "/ports/{port}/schedule/{week}",
+    "/calls/{port_call_id}/manifest",
+    "/cargo/{cargo}/discharges/{week}",
+    "/calls/{cargo_call_id}/manifest"
+  ]
+}

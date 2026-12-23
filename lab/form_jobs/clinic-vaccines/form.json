@@ -1,0 +1,14 @@
+{
+  "values": ["clinic", "day", "species", "vaccine"],
+  "ids": {
+    "visit_id": {"from": "/clinics/{clinic}/visits/{day}", "at": "visits.visit", "most": 100},
+    "patient_id": {"from": "/vaccines/{vaccine}/administered/{day}", "at": "administered.patient", "most": 100}
+  },
+  "calls": [
+    "/clinics/{clinic}/visits/{day}",
+    "/visits/{visit_id}/procedures",
+    "/vaccines/{vaccine}/administered/{day}",
+    "/patients/{patient_id}",
+    "/clinics/{clinic}/patients/{species}"
+  ]
+}
