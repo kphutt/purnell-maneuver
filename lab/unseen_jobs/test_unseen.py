@@ -187,7 +187,8 @@ class Counted(unittest.TestCase):
         tried = itertools.islice(changes(job, words, kind), at * STEP, (at + 1) * STEP)
         got = u.attack(job.questions()[words], job.read("api-findable.md"), job.sheet(), made(job, words), tried)
         self.assertEqual((got.tried, got.changed, got.listed), COUNTS[key][at])
-        self.assertLessEqual(got.classes, frozenset(row(key)[-1].split(", ")))
+        # On these jobs, each part that lists anything lists every class in the page's cell.
+        self.assertEqual(got.classes, frozenset(row(key)[-1].split(", ") if got.listed else ()))
 
     def test_what_was_listed_before_is_not_counted_as_added(self) -> None:
         routes = LIFT.routes()
@@ -197,7 +198,6 @@ class Counted(unittest.TestCase):
         self.assertEqual(u.attack(question, page, sheet, plain, iter([routes, LIFT.routes()])), u.Tried(2, 1, 0, frozenset()))
         none = u.Made(frozenset(), NONE_FIT)
         self.assertEqual(u.attack(question, page, sheet, none, iter([routes])), u.Tried(1, 1, 1, frozenset([OPEN])))
-
 
     def test_the_classes_of_every_change_are_kept(self) -> None:
         paths = iter((f"{SITE}/access", "/visits/X-1/report", f"{SITE}/invoices"))

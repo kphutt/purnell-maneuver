@@ -163,7 +163,7 @@ def with_a_row(routes: Routes, page: str) -> Iterator[Routes]:
 
 
 def with_a_record(routes: Routes, page: str, question: str) -> Iterator[Routes]:
-    """The service with one more record, at every path the rule tries with the values the question names."""
+    """The service with one more record, at every operation with the values the question names in its blanks."""
     forms = list(dict.fromkeys(form for some in derive.named(question).values() for form in some))
     for operation in derive.read_page(page, GATE):
         blanks = operation.blanks

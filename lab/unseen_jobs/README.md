@@ -64,8 +64,8 @@ the result above was known, so nothing was predicted and nothing here is scored.
 
 - **A note** is each of run 3's 228 notes, written in every free-text field.
 - **A row** is one row added to one list. It holds the new id `X-1` under the name of one of the page's blanks.
-- **A record** is one empty record at a path the rule tries, where the service had none. The path is an operation with
-  the question's values in its blanks.
+- **A record** is one empty record at a path where the service had none. The path is an operation with the question's
+  values in its blanks, in every combination. The rule never looks up about half of these paths.
 
 | Job | Spelling of the question | What is added | Tried | Changed what the rule said | Got a call listed | Those calls, if off the job |
 |---|---|---|---|---|---|---|
