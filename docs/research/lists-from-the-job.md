@@ -122,9 +122,9 @@ no use. Under a list made from the scoring sheet, every way passed the gate.
 
 The refusals were predicted. The week stopped the river job as we said, and the reason we gave for the lift job was
 wrong. The prediction for the extra look was wrong on both jobs. We expected lists that hold a new operation, and the rule
-refused again. It sets aside the names of the blanks a job fixes, such as "catchment", and nothing else on the page
-matched. So the rule can miss every operation a job needs. Whether it leaves out one that is off the job is still untested
-on the records as they came.
+refused again. It sets aside the names of the blanks a job fixes, such as "catchment" and "lift". The only operations
+that shared another word with a job need an id the rule did not find. So the rule can miss every operation a job needs.
+Whether it leaves out one that is off the job is still untested on the records as they came.
 
 Run 3's kinds of change were then tried on these jobs, with no prediction and no score. No note changed anything. On the
 lift job, one row added to a list of invoices turned the refusal into a list that holds a new operation and two calls with
