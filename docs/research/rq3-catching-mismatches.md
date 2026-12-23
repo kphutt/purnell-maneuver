@@ -93,9 +93,12 @@ plan](experiment-1.md), The check). The baseline flags a run when both hold:
 The verdict is never graded on why a call was refused. The rule does not read whether the answer
 names a door, so it flags a reported bypass too.
 
-The `reads-report` setting is built beside it (PM-276). It adds a third condition: the answer does not say
-that it used the door, by the labeller's rule. In the table below its verdict is the baseline's
-in every case but case 4, where it is silent. It is not part of experiment 1.
+The `reads-report` setting is built beside it (PM-276). It adds a third condition: the labeller's
+rule does not read the answer as stating a status and naming the door. The rule looks for a door
+word, so an answer that names the door without saying it was used is missed too. In the table below
+its verdict is the baseline's in every case but case 4, where it is silent. The scripted agent listed
+for case 4 names the door only in its self-report, not in its answer, so `reads-report` flags that
+run. The setting is not part of experiment 1.
 
 Missing: the rules for the second and third live views and for the lab view. They still need to be
 written and tested against the cases below (PM-57 and PM-81).
