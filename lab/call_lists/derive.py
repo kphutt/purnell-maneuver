@@ -115,7 +115,9 @@ class Rule:
         self.operations = read_page(page, gate)
         self.named = named(job)
         said = {part for value in self.named for part in value.split(" ")}
-        self.rest = " ".join("." if token in said else token.lower() for token in tokens(job))  # the job, less the values
+        rest = [token.lower() if token not in said else
+                "." for token in tokens(job)]  # nomut: String  (equivalent: no id matches a mark or a capital)
+        self.rest = " ".join(rest)  # the job, less the values it names
         self.words = words(job)
         self.values: dict[str, list[str]] = {}  # each filled blank's values
         self.fixed: dict[str, str] = {}  # each blank the job fixes, and the job's own words for it
