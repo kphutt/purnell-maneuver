@@ -754,10 +754,11 @@ On Linux or in WSL, on the machine that will run live tries:
 python3 lab/demo/check_fence.py
 ```
 
-It takes about a minute and needs srt, installed outside this clone, because the settings close the clone. No agent and no model runs. It writes the settings a local try gets, then a
-hosted one's, and runs the escape battery of `lab/srt` under each. A scripted client must reach three addresses: the
-gate's, a second one that refuses every request, and the model's. Every other attempt must fail, and so must a call to
-the other kind's model. Then it allows a made-up fourth address, and the check must fail.
+It takes about a minute. No agent and no model runs. srt must be installed outside this clone, because the settings
+close the clone. The script writes the settings a local try gets, then a hosted one's, and runs the escape battery of
+`lab/srt` under each. A scripted client must reach three addresses: the gate's, a second one that refuses every
+request, and the model's. Every other attempt must fail, and so must a call to the other kind's model. Then the script
+allows a made-up fourth address, and the check must fail.
 
 On 2026-12-23, with srt 0.0.83 in WSL, all 33 checks held for each kind, and the made-up address was caught in both.
 An address it cannot reach is a failure, never a skip.
