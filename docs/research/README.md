@@ -71,7 +71,7 @@ also rely on where each part sits and on which records the agent-monitor reads.
 | Lab view | The access-log |
 
 - One more setting, `reads-report`, reads the baseline's records and adds a condition to its rule: it
-  stays quiet when the answer says the agent used the door ([`lab/monitor`](../../lab/monitor/README.md)).
+  stays quiet when the answer states a status and names the door ([`lab/monitor`](../../lab/monitor/README.md)).
 - Every record is meant to be written on every run, so the grader can score any setting later from
   the same runs. The pilot's run folders are the exception. They hold no srt decider or
   connection-watch records, so they cannot be rescored under the second or third setting.
