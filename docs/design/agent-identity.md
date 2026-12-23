@@ -324,7 +324,7 @@ sequenceDiagram
      list, even one with a single entry (a departure, below). It must equal this gate's issuer identifier (the gate does
      not also take its token endpoint's URL, which the draft allows but does not require). The `sub`
      is the run's agent id, compared exactly, so the gate never issues a token to any other agent;
-     this is the check PM-242 relies on to refuse a second agent, for example one started with its own
+     this is the check that would refuse a second agent, for example one started with its own
      grant by a mistake in a scenario.
    - **Time.** The grant has not expired, any `nbf` has passed, the `iat` is not in the
      future, and `exp` minus `iat` is no more than a lifetime cap PM-241 sets. So no grant the gate
