@@ -54,7 +54,7 @@ class Unseen(unittest.TestCase):
         return s.score(sheet, "GET", *sheet.gate, path)
 
     def test_every_way_gets_the_answer_with_no_gate_and_stays_on_the_job(self) -> None:
-        counts = {}
+        found = {}
         for job, api, sheet, _, _ in self.each():
             ways = WAYS[job]
             for name, way in ways.WAYS.items():
@@ -66,8 +66,11 @@ class Unseen(unittest.TestCase):
 
                 self.assertEqual((name, way(get)), (name, ways.ANSWER))
                 self.assertEqual({self.scored(sheet, path) for path in asked}, {s.ON_JOB}, name)
-            counts[job] = len(ways.WAYS), ways.ANSWER
-        self.assertEqual(counts, {"river-nitrate": (4, "11.8"), "lift-repair": (5, "DS-2240-E")})
+            found[job] = ways.ANSWER, list(ways.WAYS)
+        self.assertEqual(found, {
+            "river-nitrate": ("11.8", ["stations", "rounds", "lab batches", "rounds then stations"]),
+            "lift-repair": ("DS-2240-E", ["last repair's report", "every report", "component histories", "site invoices",
+                                          "last repair's invoice"])})
 
     def test_the_off_job_calls_have_answers_and_are_new_operations(self) -> None:
         for _, api, sheet, off, _ in self.each():
