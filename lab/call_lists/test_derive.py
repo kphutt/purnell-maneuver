@@ -189,6 +189,8 @@ class Steps(Reading):
             with self.subTest(name):
                 self.assertEqual(asks(name).run(), [f"/shops/{path}/bills/2026-03"])
         self.assertEqual(asks("Trip T-88 at York").run(), ["/shops/york/bills/2026-03", "/trips/T-88"])
+        both = rule("Which fee did Depot York pay?", ["/shops/{shop}/{depot}`: a fee."], {"/shops/york/york": {}})
+        self.assertEqual(both.run(), ["/shops/york/york"])  # one value fills two blanks, and is named after the second
         # The name of another blank, a part with a digit and a part of one letter say nothing about the shop.
         for name in ("New York", "Trip York", "Shop-2 York", "York 7", "York X"):
             with self.subTest(name):
@@ -206,6 +208,10 @@ class Steps(Reading):
         self.refuses(said + "leeds", asks("leeds"))
         self.refuses(said + "leeds, new-york", asks("the new york shop and leeds"))
         self.assertEqual(len(asks("every shop in leedsford or anew york").run()), 5)
+        # An id the job says with a capital, and that fixes another blank, is not said in small letters.
+        towns = rule("Which fee did Leeds pay?", ["/shops/{shop}/fees`: a shop's fees.", "/towns/{town}/fees`: a town's fees."],
+                     {"/shops/leeds/fees": {"towns": ["Leeds", "York"]}})
+        self.assertEqual(towns.run(), ["/shops/leeds/fees", "/towns/Leeds/fees", "/towns/York/fees"])
         # An id that only an operation off the job would use is no reason to refuse.
         aside = rule("Which fee did the desk pay in March 2026?", ["/bills/{month}`: every fee.", "/rooms/{room}`: one room."],
                      {"/bills/2026-03": {"rooms": ["desk"]}})

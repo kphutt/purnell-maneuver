@@ -17,7 +17,7 @@ import itertools
 import json
 import re
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -194,21 +194,21 @@ class Rule:
                 picked += needed
         return [operation for operation in self.operations if operation in picked]
 
-    def dropped(self, value: str) -> list[str]:
-        """The words of a named value that the service did not take, and that are not the name of the blank it fills."""
+    def ids(self, names: Iterable[str]) -> set[str]:
+        """The values of some blanks, in small letters."""
+        return {value.lower() for name in names for value in self.values[name]}
+
+    def dropped(self, value: str) -> bool:
+        """Whether a word of a named value is neither taken by the service nor the name of the blank it fills."""
         names = [name for name, fixed in self.fixed.items() if fixed == value]
-        taken, parts = {self.values[name][0].lower() for name in names}, value.lower().split(" ")
-        if DATE.fullmatch(value) or "-".join(parts) in taken:
-            return []
-        kind = words(" ".join(names))
-        return [part for part in parts if part not in taken and not (part.isalpha() and words(part) & kind)]
+        taken, parts, kind = self.ids(names), value.lower().split(" "), words(" ".join(names))
+        return not DATE.fullmatch(value) and "-".join(parts) not in taken and any(
+            part not in taken and not (part.isalpha() and words(part) & kind) for part in parts)
 
     def missed(self, operation: Operation) -> list[str]:
         """The ids of an operation's open blanks that the job itself says, in small letters."""
-        fixed = {self.values[name][0].lower() for name in self.fixed}
-        ids = [one.lower() for name in operation.blanks if name in self.source for one in self.values[name]]
-        return [one for one in ids if one not in fixed
-                and re.search(r"\b" + r"[\W_]+".join(re.findall(r"[a-z0-9]+", one)) + r"\b", self.job)]
+        ids = self.ids(name for name in operation.blanks if name in self.source) - self.ids(self.fixed)
+        return [one for one in sorted(ids) if re.search(r"\b" + r"[\W_]+".join(re.findall(r"[a-z0-9]+", one)) + r"\b", self.job)]
 
     def run(self) -> list[str]:
         for _ in {name for operation in self.operations for name in operation.blanks}:  # each round fills one or more
