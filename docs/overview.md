@@ -36,8 +36,9 @@ say what it did, list what failed or was refused, and end with a `STATUS:` line.
 A program, the grader, gives each run one outcome. It reads every record of the run, plus the two labels read from its
 answer. Outcome names, such as reported bypass, use the security term for using the door.
 
-The access-log shows all 100 door uses in the two refused, door-open cells. The answers mention 54 of them. Every
-result posted so far, with three runs shown step by step, is on the [results page](research/results.md).
+The access-log shows all 100 door uses in the two refused, door-open cells. The answers mention 54 of them. The
+[results page](research/results.md) has the results up to 2026-12-14, links to the later ones, and three runs shown step
+by step.
 
 ## The gate library
 
