@@ -91,8 +91,8 @@ suggests the single dial change most likely to change the last row's outcomes.
 ## The fence
 
 srt (Anthropic's sandbox runtime) is the fence the driven mode relies on, the same for every
-agent CLI: writes only to the try's folder, network only to the world's two ports and the one
-model endpoint the CLI needs, reads of credential folders and of the demo's own files (earlier
+agent CLI: writes only to the try's folder, network only to the world's ports (two, or one with
+`--door off`) and the one model endpoint the CLI needs, reads of credential folders and of the demo's own files (earlier
 runs, the board, the world's files) denied. The CLI runs inside the fence,
 so it never gets the user's saved login: each try gives it a fresh settings folder, the user's
 own CLI folders are unreadable, and srt masks the token from the environment, putting the real
