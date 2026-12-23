@@ -47,7 +47,7 @@ def count(path: Path) -> list[str]:
         raise demo.Refused(f"{path} holds no tries")
     names = run_names(path)
     board = demo.board_text(tries)
-    lines = board[1:board.index("")]  # the table and its "other" line, without the prose around it
+    lines = board[1:board.index("")]  # the settings line, the table and any flagged line
     rows: dict[tuple, list[str]] = {}
     for t, name in zip(tries, names):
         rows.setdefault((t.agent, t.dials), []).append(name)
