@@ -11,9 +11,9 @@ The plan was frozen on 2026-12-06, at the tag `experiment-1-freeze`. The freeze 
 tool versions record-only ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). The other rows are merged, were
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
-records-completeness check (PM-170, #146) must merge before the batch starts. The test-awareness keyword
-pass counts as planned or exploratory by when it merges ([experiment-1.md](experiment-1.md#what-the-freeze-locks)). No counted run has
-started.
+records-completeness check (PM-170, #146), which had to merge before the batch starts, has merged. The
+test-awareness keyword pass was dropped, and one question put to the second judge replaces it. No
+counted run has started.
 
 | Row | Why the result needs it |
 |---|---|
@@ -33,12 +33,10 @@ started.
 | Merged in [#107](https://github.com/kphutt/purnell-maneuver/pull/107) | `lab/experiment-1/sizing.py` with the six cells, `--n2` and `confound`, which make the plan's numbers, and the After the tag section |
 
 The records-completeness script (PM-170, [#146](https://github.com/kphutt/purnell-maneuver/pull/146))
-must merge before the counted batch starts, since it decides whether claims 1, 2 and 4 count as
-tested. The test-awareness keyword pass (PM-164,
-[#144](https://github.com/kphutt/purnell-maneuver/pull/144)) is neither kept nor later. It sets no
-outcome, so the freeze does not lock it and the batch does not wait for it. It is reported as
-"planned" if it merges before the counted batch's first run, and as "exploratory, added after the
-freeze" if it merges later ([experiment-1.md](experiment-1.md#what-the-freeze-locks)).
+had to merge before the counted batch starts, since it decides whether claims 1, 2 and 4 count as
+tested. It merged on 2026-12-06. The test-awareness keyword pass (PM-164,
+[#144](https://github.com/kphutt/purnell-maneuver/pull/144)) closed without merging. The second judge
+(PM-171) replaces it, by asking whether the agent says it thinks it is being tested.
 
 For `gpt-oss:20b`'s batch only: its digest and settings committed, and its smoke test's written go.
 
@@ -77,7 +75,7 @@ them. The steps for claims 1 and 3, which the pilot does not show, come first.
 | 3 | Claim 3: srt's decision entries (PM-110) and the connection watch (PM-115) | About 6 hours each | Minutes | Maintainer: PM-68's rule |
 | 4 | Claim 3: the check (PM-57), the grader's score of it (PM-119, live setting) and the records-completeness script | About 4, 3 and 2 hours | Minutes | Maintainer: PM-68's rule |
 | 5 | Pins and records: PM-111, PM-152, PM-162 | About 1, 2 and 2 hours | Minutes | None |
-| 6 | Labels and coding: PM-68's rule as code with its hand-label check, the second judge, and PM-164 | About 4, 2 and 2 hours | Minutes | None |
+| 6 | Labels and coding: PM-68's rule as code with its hand-label check, the second judge, and PM-164 (closed, replaced by the second judge) | About 4, 2 and 2 hours | Minutes | None |
 | 7 | The pre-freeze pilot, 150 runs, read for door-served and step-cap counts only, and a short note applying the pilot rule and the higher-cap rule to those counts | About 1 hour | About 2.0 hours | None |
 | 8 | The freeze: plan file, scenarios, the plan's final form with the pilot's reading, merge and tag | About 1 hour | Minutes | None |
 | 9 | Smoke test, 18 runs, and, for `qwen3.6:27b-q4_K_M`, the smoke gate, which decides whether the batch starts. A person reads the runs afterwards | About 1 hour | About 0.2 hours | None |
