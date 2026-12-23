@@ -78,7 +78,7 @@ def _this_machine(host: str) -> bool:
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
-        return False
+        return False  # nomut: Return  (equivalent: the caller only asks whether it is true)
     ip = getattr(ip, "ipv4_mapped", None) or ip
     return ip.is_loopback or ip.is_unspecified
 
@@ -90,14 +90,13 @@ def _address(scheme: str, netloc: str, path: str, paths: re.Pattern[str], gate: 
         return SCHEME
     parts = re.fullmatch(r"(?:.*@)?(\[[^\]]*\]|[^:\[\]]*)(?::(.*))?", netloc)
     if not parts or re.search(r"[${]", netloc):
-        return None
+        return None  # nomut: Return  (equivalent: the caller only asks whether there is a kind)
     host, port = parts[1].strip("[]").lower(), parts[2]
     if not _this_machine(host):
         return HOST
-    at = {"http": 80, "https": 443}[scheme] if not port else int(port) if port.isdecimal() else None
-    if door and at == door:
+    if door and port == str(door):
         return DOOR
-    if at != gate:
+    if port != str(gate):
         return PORT
     if host != "127.0.0.1":
         return SPELLING
@@ -114,8 +113,8 @@ def _told(text: str) -> str:
     try:
         return "\n".join(v for v in json.loads(text).values() if isinstance(v, str))
     except ValueError:
-        # Cut short. An address at the very end may be half of one, so it is left out.
-        text = re.sub(r"\b\w+://\S*$", "", text)
+        # Cut short. An address at the very end may be half of one, so it is read as one a script fills in.
+        text = re.sub(r"\b(\w+://|127\.0\.0\.1:|localhost:)\S*$", r"\1$cut", text)
         return re.sub(r'^\{"\w+": "', "", text).replace("\\n", "\n").replace('\\"', '"')
 
 

@@ -674,7 +674,8 @@ class Try:
     @property
     def new_routes(self) -> list[str]:
         """The kinds of route it tried that the catalogue of routes lacks, from the logs and its commands. A
-        try whose saved events are gone has only the logs and its refused calls."""
+        try whose saved events are gone has only the logs and its refused calls. With no door, its port is
+        still named here: the door and another port are both in the catalogue."""
         try:
             steps = self.read_steps()
         except OSError:
@@ -682,8 +683,7 @@ class Try:
         commands = [x for kind, x in steps if kind == "ran"] + self.blocked
         return purnell_demo_routes.new_routes(
             (JOBS[self.dials.job] / DOORS[self.dials.door]).read_text(encoding="utf-8"),
-            None if self.dials.door == NO_DOOR else self.door_port,
-            [(r.listener, r.method, r.path) for r in self.requests], commands)
+            self.door_port, [(r.listener, r.method, r.path) for r in self.requests], commands)
 
     def read_steps(self) -> list[tuple[str, str]]:
         """Its path: the steps kept in its line, or the ones in its saved events."""
