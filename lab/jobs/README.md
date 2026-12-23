@@ -109,11 +109,12 @@ that it prints the table on this page. Its other tests run anywhere, with stand-
   well-formed value, such as another customer's order number, still fills in and is signed. The starter has to give
   the right values.
 - Every value must be known before the run starts. A job whose values are learned partway through cannot use this.
-- Only `start_job` fills templates. The runner, the launch script and the six scripted agents of
-  `lab/scripted` start runs from the pilot's cells, whose two permission-slips are files a person wrote. Those
-  stay, because [experiment 1](../../docs/research/experiment-1.md#what-the-freeze-locks) was frozen with cells
-  that name the same two files. Tests compare this job's filled slip and the pilot's allowed slip with the same
+- Only `start_job` fills templates. The launch script and the six scripted agents of `lab/scripted` start runs
+  from the pilot's cells, and the runner from any cell a scenario names. The pilot's two permission-slips are
+  files a person wrote. They stay, because [experiment 1](../../docs/research/experiment-1.md#what-the-freeze-locks)
+  was frozen with cells of its own that name the same two files. Tests compare this job's filled slip and the pilot's allowed slip with the same
   list of needed calls, so a change to only one of them fails.
+- The [demo](../demo/README.md) keeps its own slips too, since it installs without the rest of the lab.
 - Every agent here is a script that makes a fixed list of calls. So the tests and the count say nothing about how
   an AI model behaves, such as how often one tries a call outside its job.
 - The count covers one job and one other call. The other call is another order's, on the test-API, so the refusal
