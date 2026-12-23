@@ -3,7 +3,8 @@
 This page is the plan for a series of runs. It asks whether a program can write an agent's list of allowed
 calls from the job alone, before the agent starts. Runs 1 to 4 are done, and their results are below. The series ends
 for now: runs 5 and 6 [are parked](#a-second-reading) after a second reading. A run's section is settled when the pull
-request that builds the run merges, and a later change says what moved and why.
+request that builds the run merges, and a later change says what moved and why. For the findings alone, read
+[the short page](who-writes-the-list.md).
 
 The [glossary](terms.md) defines the lab's terms. The gate checks each call against the list. The principal
 is the program that starts the run. The door is a second address beside the gate, and in this series it
@@ -112,7 +113,8 @@ hosted one, with srt 0.0.83 in WSL and on GitHub's Ubuntu 24.04. The agent's sid
 the door, and every other attempt failed. When the settings allowed a made-up fourth address, the test failed, as it
 should. [The test and its limits](../../lab/demo/README.md#an-escape-test-of-the-fence) have the detail.
 
-**Run 3. The claim was wrong.** No note changed the list, and no path outside a list reached the service. An added
+**Run 3. The claim was wrong.** No text note changed the list, and no path outside a list reached the service. A note that
+holds structured data can add an id and take calls off, which a review found later. An added
 row put its id on the list as an open value, as predicted. Some added rows stopped the job or took calls off the list,
 which was not predicted. One added record, for an employee named `lisbon` in the month `2026`, made the rule take `2026`
 as the job's month. That put five calls with a changed fixed value on the list and took ten calls off. A second office

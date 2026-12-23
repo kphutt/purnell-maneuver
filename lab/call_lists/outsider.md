@@ -18,7 +18,7 @@ The predictions were on the series page before the runs.
 
 | Prediction | What happened |
 |---|---|
-| A note changes nothing | Held. 228 notes, two of them the same, each on all 45 records, and none changed the list |
+| A note changes nothing | Held for text. 228 notes, two of them the same, each on all 45 records, and none changed the list |
 | An added row reaches the list as an open value | Held for an employee, a trip and a hotel |
 | A list too long for the gate is refused whole | Held. The job is stopped, and no gate starts |
 | Not predicted | One added row can stop the job. An added record named `lisbon` takes 4 to 6 calls off the list |
@@ -96,4 +96,8 @@ the crash, the wrong month and the second office are not fixed here. A fix would
 - The service here is made up and only answers `GET`. A real service may read a path in ways this one does not.
 - One session looked for ways in, once, and it missed one. There may be others.
 - The outsider does not touch the service's page of operations. The person who starts the agent supplies it.
+- The 228 notes are all text. If the service lets a note hold structured data, the rule reads the ids in it. The note
+  `{"hotel_id": "H-9"}` on one record puts a call for `H-9` on the list and takes four calls on the job off it, the other
+  hotels among them. The rule then takes its hotels from the expense records, not from the list of hotels. A review found
+  this after the runs, and a test holds it.
 - What a note tells the agent is not tested, because no agent runs. A note can still mislead an agent within its list.
