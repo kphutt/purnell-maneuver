@@ -22,6 +22,7 @@ That is the claim as it was written before the runs. Run 3 proved it wrong. This
 
 That says what was tested, on one job. It does not say that a list is always right when no outsider can write records.
 No record tried in run 3 added a new operation. On this job the service lists none to add, so run 4 has to test that.
+The sentence on learned lists is left out. Run 3 did not test it, and run 1's result on them is below.
 
 The job here is the demo bench's office job: "How much did the Lisbon office spend on hotels in November
 2026, in euros?" It fixes two values, the office and the month. The trip, employee and hotel ids and the

@@ -4,7 +4,7 @@
     python lab/call_lists/outsider.py
 
 The outsider writes into the service's records, and the rule in derive.py then makes its list from the changed
-answers. One outsider can write only the note on an expense record. A stronger one can add rows and records. Each
+answers. One outsider can write only the note on an expense record. A stronger one can add rows, records and offices. Each
 list goes through this repo's own signer. The gate then stands in front of the changed service, and the script
 sends it the listed calls and a set of odd spellings, as raw bytes. It needs a clone and cargo. outsider.md beside
 this file has the predictions, the tables and what they do not show.
