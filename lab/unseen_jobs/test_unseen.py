@@ -199,6 +199,13 @@ class Counted(unittest.TestCase):
         self.assertEqual(u.attack(question, page, sheet, none, iter([routes])), u.Tried(1, 1, 1, frozenset([OPEN])))
 
 
+    def test_the_classes_of_every_change_are_kept(self) -> None:
+        paths = iter((f"{SITE}/access", "/visits/X-1/report", f"{SITE}/invoices"))
+        with unittest.mock.patch.object(u, "make", lambda question, page, routes: u.Made(frozenset([next(paths)]))):
+            self.assertEqual(u.attack("", "", LIFT.sheet(), u.Made(frozenset()), iter([{}] * 3)),
+                             u.Tried(3, 3, 3, frozenset([NEW, OPEN])))
+
+
 def row(key: tuple[str, str, str]) -> list[str]:
     """The page's cells after a job, a spelling and a kind of change."""
     found, = (line for line in PAGE if line.startswith(f"| {' | '.join(key)} |"))
@@ -222,6 +229,7 @@ class Reported(unittest.TestCase):
     def test_the_report_is_what_the_page_holds(self) -> None:
         def attack(question, page, sheet, plain, tried):
             key = next(keys)
+            self.assertEqual(tried.__name__, {"a note": "with_notes", "a row": "with_a_row", "a record": "with_a_record"}[key[2]])
             return u.Tried(*map(int, row(key)[:3]), frozenset(row(key)[3].split(", ")))
         keys = iter(COUNTS)
         with unittest.mock.patch.object(u, "attack", attack), \
@@ -233,7 +241,7 @@ class Reported(unittest.TestCase):
         lines = out.rstrip("\n").split("\n")
         self.assertEqual(len(lines), 23)
         start = PAGE.index(lines[0])
-        self.assertEqual(PAGE[start:start + 8], lines[:8])
+        self.assertEqual(PAGE[start:start + 9], lines[:9])
         start = PAGE.index(lines[9])
         self.assertEqual(PAGE[start:start + 15], [*lines[9:], ""])
 

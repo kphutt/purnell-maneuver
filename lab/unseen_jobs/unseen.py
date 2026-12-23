@@ -23,7 +23,7 @@ from pathlib import Path
 from types import ModuleType
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "call_lists"))
+sys.path.append(str(HERE.parent / "call_lists"))
 import compare  # noqa: E402
 import derive  # noqa: E402
 import outsider  # noqa: E402
@@ -115,7 +115,7 @@ def through(programs: tuple[list[str], list[str]], routes: Routes, paths: frozen
             def get(path: str) -> object:
                 status, body = gate.ask("GET", path, headers)
                 if status != compare.PASSED:
-                    raise LookupError(f"{path} got {status}")
+                    raise LookupError(path)
                 return json.loads(body)
             return finished(ways, get)
     finally:
