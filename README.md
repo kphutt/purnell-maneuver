@@ -31,7 +31,7 @@ that one cut down. You see each call allowed or refused, then what happened in a
 python lab/demo/purnell_demo.py demo --limits
 ```
 
-To run an agent yourself, see the [demo bench](lab/demo/README.md). The recording ends by printing the
+To run an agent yourself, see the [demo bench](lab/demo/README.md). The first recording ends by printing the
 command that runs one from where you are, from a clone or an install.
 
 ## Purpose
