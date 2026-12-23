@@ -1161,7 +1161,10 @@ class Reachable(Scratch):
             runner.check_reachable(f"http://127.0.0.1:{port}")
 
     def test_an_address_with_no_host_or_port_is_refused(self) -> None:
-        for url in ("http://127.0.0.1", "127.0.0.1:11434", "http://127.0.0.1:x", "http://:11434"):
+        for url in (
+            "http://127.0.0.1", "127.0.0.1:11434", "http://127.0.0.1:x", "http://:11434",
+            "http://[::1:11434", "http://a..b:11434",
+        ):
             with self.subTest(url=url), self.assertRaises(runner.Refused) as caught:
                 runner.check_reachable(url)
             self.assertEqual(str(caught.exception), f"--ollama must be http://HOST:PORT, not {url!r}")

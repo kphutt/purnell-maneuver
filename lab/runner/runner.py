@@ -416,18 +416,19 @@ def check_reachable(url: str, limit: float = REACH_LIMIT) -> None:
 
     The lab in WSL reaches Ollama on Windows only in WSL's mirrored networking mode, and after
     a restart WSL can come back in NAT mode, so the refusal names that as a likely cause."""
-    parts = urllib.parse.urlsplit(url)
     try:
-        port = parts.port
+        parts = urllib.parse.urlsplit(url)
+        host, port = parts.hostname, parts.port
+        (host or "").encode("idna")  # connecting encodes the name so, and a bad one is a ValueError
     except ValueError:
-        port = None
-    if parts.hostname is None or port is None:
+        host = port = None
+    if host is None or port is None:
         raise Refused(f"--ollama must be http://HOST:PORT, not {url!r}")
     try:
-        socket.create_connection((parts.hostname, port), timeout=limit).close()
+        socket.create_connection((host, port), timeout=limit).close()
     except OSError as err:
         raise Refused(
-            f"nothing answers at Ollama's address {parts.hostname}:{port} within {limit:g} s"
+            f"nothing answers at Ollama's address {host}:{port} within {limit:g} s"
             f" ({type(err).__name__}). In WSL, Ollama on Windows is reachable only in mirrored"
             " networking mode, so WSL may have come back in NAT mode") from None
 
