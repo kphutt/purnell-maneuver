@@ -162,6 +162,8 @@ def main(argv: list[str]) -> int:
         k, learners = None, argv[:1] == ["--learners"]
         if learners:
             argv = argv[1:]
+            if argv[:1] in (["--slip"], ["--narrowed-slip"]):
+                raise pd.Refused("--learners takes no other option")
         if argv[:1] == ["--narrowed-slip"]:
             if len(argv) > 1:
                 raise pd.Refused("--narrowed-slip takes no other argument")

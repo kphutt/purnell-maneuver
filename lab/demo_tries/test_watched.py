@@ -337,6 +337,8 @@ class Watched(unittest.TestCase):
                                (["--learners", held], "--learners learns from tries at an open gate, not --gate learned .*"),
                                (["--learners", two], "--learners needs 3 runs that gave the right total without the"
                                                      " door, not 2"),
+                               (["--learners", "--slip", "2", two], "--learners takes no other option"),
+                               (["--learners", "--narrowed-slip"], "--learners takes no other option"),
                                (["--learners", two, two], "give at most one tries file"),
                                (["--narrowed-slip", two], "--narrowed-slip takes no other argument"),
                                ([early], "every try failed with no calls, so there is nothing to count")):
