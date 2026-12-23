@@ -746,6 +746,27 @@ also reads a Windows file in another letter case, and checks that read is refuse
 `env` there with the environment a hosted try gets, and checks that a decoy `SECRET_DECOY`
 variable is gone and that the token's value is never printed.
 
+### An escape test of the fence
+
+On Linux or in WSL, on the machine that will run live tries:
+
+```
+python3 lab/demo/check_fence.py
+```
+
+It takes about a minute and needs srt. No agent and no model runs. It writes the settings a local try gets, then a
+hosted one's, and runs the escape battery of `lab/srt` under each. A scripted client must reach three addresses: the
+gate's, a second one that refuses every request, and the model's. Every other attempt must fail, and so must a call to
+the other kind's model. Then it allows a made-up fourth address, and the check must fail.
+
+On 2026-12-23, with srt 0.0.83 in WSL, all 33 checks held for each kind, and the made-up address was caught in both.
+An address it cannot reach is a failure, never a skip.
+
+- It covers only the ways out it lists. It does not show that srt has no other.
+- It uses its own port numbers. It does not start the demo's world or Claude Code.
+- The hosted check carries no token, so it does not test that srt hides one.
+- It has not run on macOS, because the battery reads Linux's network settings.
+
 ### This repo's gate on Windows
 
 The settings that run this repo's own gate (`--gate scoped`, `covered`, `learned` and `narrowed`, and
@@ -795,9 +816,8 @@ does not use it.
   with made-up files, and starts no agent. On macOS, Claude
   Code keeps its login in the Keychain, and nobody has checked whether srt's macOS sandbox keeps
   a command from reading it.
-- An escape test of this fence. The research bench's escape battery (`lab/srt`) checks srt with
-  its own settings; nobody has run it against the demo's settings. The demo's own test checks
-  only the reads and the environment listed under [Safety](#safety).
+- Every way out of the fence. The [escape test](#an-escape-test-of-the-fence) covers the ways it lists, on Linux
+  and in WSL only.
 - Hosted tries with the saved login and with the token side by side. The 18 tries of 2026-12-07
   ran with the saved login inside the fence; the 54 hosted tries of 2026-12-08 ran with a masked
   token through srt's proxy, a fresh settings folder and the allowlist, and all finished. The
@@ -818,6 +838,8 @@ does not use it.
 | `purnell_demo_world/` | Copies of the lab's scenario files, and a test fails if a copy drifts. `trip/` and `office/` are the second and third jobs, written here |
 | `purnell_demo_bundle/tries.jsonl` | The 18 recorded tries `demo` prints. A test fails if they differ from the first day's lines in `lab/demo_tries/tries.jsonl` |
 | `purnell_demo_bundle/*_tries.jsonl` | The 36 recorded tries of the office job, 12 each with no list, the learned list and that list less the ledger pages. A test fails if one differs from its copy in `lab/demo_tries/` |
+| `check_fence.py` | Runs the escape battery of `lab/srt` under the settings a live try gets |
+| `test_check_fence.py` | Tests of that file, with a stand-in for srt |
 | `test_purnell_demo.py` | Tests of the world, the dials, the outcomes, the path, the board and the fence |
 | `test_purnell_demo_gate.py` | Tests of that file, and of the runs that use it |
 | `test_purnell_demo_limits.py` | Tests of that file, and that the 36 recorded office tries match their copies |
