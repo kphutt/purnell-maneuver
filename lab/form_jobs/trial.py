@@ -137,7 +137,7 @@ def put(answer: object, at: list[str]) -> None:
     if last == form.EVERY:
         answer[unseen.NEW_ID] = {}
     elif isinstance(answer, list):
-        answer.append({last: unseen.NEW_ID})
+        answer.append({**(answer[0] if answer else {}), last: unseen.NEW_ID})
     else:
         answer[last].append(unseen.NEW_ID)
 

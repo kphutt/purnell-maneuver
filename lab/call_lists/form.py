@@ -13,7 +13,7 @@ the service. The list is printed as a permission-slip. A person who knows the se
 
 values  the blanks the starter fills, each with one value
 ids     the blanks the service fills. `from` is the operation to look up. `at` is the one field to read in its answer: a
-        dot steps into an object, a list is read item by item, and `*` takes every key of an object. `most` is how
+        dot steps into an object, a list is read item by item, and `*`, as the last step, takes every key of an object. `most` is how
         many ids the blank may have
 pages   the blanks that count from 1. `at` is the field of page 1 that holds how many pages there are
 calls   the operations to list, all `GET`, with every blank filled each way it can be
@@ -36,6 +36,14 @@ from derive import MAX, SAFE, recorded
 from score import Refused, blank, cut_path, fields, listed, load, shown, text
 
 EVERY = "*"
+
+
+def way(at: object, what: str) -> list[str]:
+    """The steps of an `at`. A step that is empty, or a `*` before the last one, could never be read."""
+    steps = text(at, "at").split(".")
+    if "" in steps or EVERY in steps[:-1]:
+        raise Refused(f"{what} has an at with an empty step, or a {EVERY} before the last step: {at}")
+    return steps
 
 
 def names(operation: str) -> list[str]:
@@ -78,10 +86,10 @@ class Form:
         self.ids, self.pages = {}, {}
         for name, one in ids.items():
             source, at, most = fields(one, ("from", "at", "most"), f"the id {name}")
-            self.ids[name] = text(source, "from"), text(at, "at").split("."), limit(most, name)
+            self.ids[name] = text(source, "from"), way(at, f"the id {name}"), limit(most, name)
         for name, one in pages.items():
             at, most = fields(one, ("at", "most"), f"the page {name}")
-            self.pages[name] = text(at, "at").split("."), limit(most, name)
+            self.pages[name] = way(at, f"the page {name}"), limit(most, name)
         sources = [source for source, _, _ in self.ids.values()]
         operations = [*self.calls, *sources]
         for operation in operations:

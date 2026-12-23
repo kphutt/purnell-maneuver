@@ -142,13 +142,13 @@ It refuses, with one line and exit code 2, instead of guessing:
 - when a value is missing, is not one the form names, or gives a look-up the service has no answer for;
 - when a record does not have the field the form reads, or holds an id that is not fit for a path;
 - when a blank has no ids, or more than the form's `most`;
-- when the form itself cannot be right, such as a blank that nothing fills;
+- when the form itself cannot be right, such as a blank that nothing fills or a `*` before the last step of an `at`;
 - when no look-up uses a value the starter gives, because a mistyped one would go unseen;
 - when the job needs more than 500 look-ups, or the list would hold more than 500 calls.
 
 Giving the values by name while the rule still picked the operations was tried first, in a throwaway version that is not in
 this repo. The added record no longer changed the office list. But it still refused both of run 4's jobs, and 6 of 180 added
-rows still changed the lift job's list. So the operations and the fields are named too.
+rows turned the lift job's refusal into a list. So the operations and the fields are named too.
 
 On [three jobs it had not seen](../form_jobs/README.md), with forms written by a session that saw only one of each job's two
 questions, all six lists were on the job and every scripted way finished.

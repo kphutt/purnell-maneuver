@@ -128,6 +128,14 @@ class Outsider(unittest.TestCase):
                 for service, made in zip(t.with_an_id(one, record=True), got):
                     self.assertLessEqual({("api", call) for call in made.paths}, service.keys())  # each one has an answer
 
+    def test_a_new_row_is_a_copy_of_the_first_with_one_field_changed(self) -> None:
+        for rows, last in (([{"visit": "V-1", "invoice": "I-1"}, {"visit": "V-2"}], {"visit": "V-1", "invoice": "X-1"}),
+                           ([], {"invoice": "X-1"})):
+            with self.subTest(rows):
+                answer = {"rows": list(rows)}
+                t.put(answer, ["rows", "invoice"])
+                self.assertEqual(answer, {"rows": [*rows, last]})
+
     def test_the_records_of_an_added_id_are_the_first_real_ones(self) -> None:
         key = ("api", "/trips/X-1/expenses")
         [service] = [service for service in t.with_an_id(OFFICE, record=True) if key in service]

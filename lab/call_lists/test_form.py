@@ -163,6 +163,10 @@ class Refusals(unittest.TestCase):
                 (("ids", "loan", "at"), "", "at must be text that is not empty"),
                 (("pages", "page", "at"), "", "at must be text that is not empty"),
                 (("pages", "page", "from"), "/x", "the page page must have exactly these fields: at, most"),
+                *((("ids", "loan", "at"), at, "the id loan has an at with an empty step, or a * before the last step: " + at)
+                  for at in ("a..id", "a.", "*.id", "a.*.id")),
+                (("pages", "page", "at"), "*.n",
+                 "the page page has an at with an empty step, or a * before the last step: *.n"),
                 *((("ids", "loan", "most"), n, most.format("loan")) for n in (0, 501, True, "3", 1.0)),
                 (("pages", "page", "most"), 0, most.format("page")),
                 (("calls",), ["/a b/{branch}"], "/a b/{branch} has a part that is not fit for a path: a b"),

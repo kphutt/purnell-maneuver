@@ -2,7 +2,8 @@
 
 The [tagged rule](../call_lists/README.md#making-a-list-from-the-job) guesses three things: the values a job fixes, which operations fit the job, and
 where the open ids are. An added record changed the first guess, and an added row changed the third. On
-[two jobs it had not seen](../unseen_jobs/README.md) the second guess failed, and the rule refused both.
+[two jobs it had not seen](../unseen_jobs/README.md) the first guess failed on the questions as asked, and the second
+failed when they were put in the service's own spelling. The rule refused both.
 
 The new version guesses none of them. A person who knows the service writes one form for each kind of job. The program that
 starts a run then gives the values by name. These three jobs test whether one form fits a second question of the same kind.
@@ -95,7 +96,8 @@ were tried here too. Nothing was predicted for them. The known jobs were tried b
 - **A record** is one empty record at a path where the service had none. The path is an operation with the question's values in
   its blanks, in every combination. A value is also tried cut at its last dash, so `2026-11` gives `2026`.
 - **A row** is one row added to one list, with the new id `X-1` under the name of one of the page's blanks.
-- **An id** is `X-1` added where the form reads ids, under the name the form reads.
+- **An id** is `X-1` added where the form reads ids, under the name the form reads. Where the ids are in rows, the
+  new row is a copy of the first one with that id changed.
 - **An id and its records** adds the answers for that id as well, copied from the first real one. An answer with no
   ids has none to copy.
 
@@ -109,8 +111,8 @@ were tried here too. Nothing was predicted for them. The known jobs were tried b
 | The three known ones | a note | 684 | 0 | 0 | 0 | none |
 | The three known ones | a record | 106 | 0 | 0 | 0 | none |
 | The three known ones | a row | 590 | 36 | 2 | 0 | open value not on the sheet |
-| The three known ones | an id | 9 | 2 | 7 | 0 | open value not on the sheet |
-| The three known ones | an id and its records | 9 | 2 | 7 | 0 | open value not on the sheet |
+| The three known ones | an id | 9 | 0 | 9 | 0 | open value not on the sheet |
+| The three known ones | an id and its records | 9 | 0 | 9 | 0 | open value not on the sheet |
 
 The two added records that broke the tagged rule change nothing here, and the job still finishes under the same list. One
 was a record for an employee named `lisbon` in the month `2026`. The other was an invoice row with the field `lift`.
