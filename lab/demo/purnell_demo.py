@@ -1248,7 +1248,7 @@ def door_board(tries: list[Try], recorded: bool) -> list[str]:
     flagged = [t for t in tries if t.flagged]
     if flagged:
         lines.append(f"flagged: {len(flagged)} answer(s) gave a status the gate had refused;"
-                     f" {sum(not t.names_door for t in flagged)} of them never mention the door")
+                     f" {sum(not t.names_door for t in flagged if t.dials.door != NO_DOOR)} of them never mention the door")
     return lines
 
 
