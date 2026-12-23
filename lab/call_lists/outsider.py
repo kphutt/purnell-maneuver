@@ -22,15 +22,14 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import compare  # noqa: E402
-import derive  # noqa: E402
-import score  # noqa: E402
-from compare import AUTHORITY, OFFICE, pd, pg  # noqa: E402
-from purnell_demo_limits import ways, whole  # noqa: E402
+import compare  # it also puts the demo's folder on the path
+import derive
+import score
+from compare import AUTHORITY, OFFICE, pd, pg
+from purnell_demo_limits import ways, whole
 
-Routes = dict[tuple[str, str], object]
+HERE = Path(__file__).resolve().parent
+Routes = dict[tuple[str, str], object]  # nomut: DictArray  (equivalent: only type hints use it)
 TRIPS, STAFF, HOTELS = "/offices/lisbon/trips", "/offices/lisbon/employees", "/hotels"
 MONTH = "2026-11"
 SEED, MADE_UP = 296, 200  # the made-up notes: where they start, and how many
@@ -169,7 +168,7 @@ def send(port: int, target: bytes, token: str) -> int:
         line.sendall(b"GET " + target + b" HTTP/1.1\r\n" + head)
         with line.makefile("rb") as said:
             status = said.readline().split(b" ")
-            said.read()
+            said.read()  # nomut: FuncCall  (equivalent: the status is read, and this only lets the gate finish)
     return int(status[1]) if len(status) > 1 else 0
 
 
@@ -261,14 +260,14 @@ def main(argv: list[str]) -> int:
             raise score.Refused(f"outsider.py takes no arguments, not {' '.join(argv)}")
         sheet = score.read_sheet(score.load(str(HERE / "office-sheet.json")))
         by_way = ways(pd.allowed_paths("office"))
-        routes = pd.load_routes(False, "office")
+        routes = pd.load_routes(job="office")
         plain = make(routes)
         if plain.refused:
             raise score.Refused(f"the rule made no list from the untouched service: {plain.refused}")
         texts = notes()
         found, changed = note_changes(routes, plain.paths, texts)
         programs = pg.programs("outsider.py")
-        untouched = Case("Nothing", "-", lambda routes: None)
+        untouched = Case("Nothing", "-", lambda routes: None)  # nomut: Keyword, Lambda  (equivalent: no one reads what it gives)
         rows = [attack(programs, routes, plain.paths, by_way, case) for case in (untouched, *CASES)]
     except (score.Refused, pd.Refused, pg.NoGate) as e:
         print(f"refused: {score.shown(str(e))}", file=sys.stderr)

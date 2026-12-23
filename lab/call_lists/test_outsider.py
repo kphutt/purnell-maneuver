@@ -2,10 +2,12 @@
 
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import shutil
 import socketserver
+import subprocess
 import sys
 import threading
 import unittest
@@ -17,7 +19,7 @@ import score
 
 REAL = shutil.which("cargo") and (sys.platform == "win32" or c.pg.RANDOM.exists())
 SHEET = score.read_sheet(score.load(str(o.HERE / "office-sheet.json")))
-ROUTES = c.pd.load_routes(False, "office")
+ROUTES = c.pd.load_routes(job="office")
 PLAIN = o.make(ROUTES).paths
 OPEN, FIXED = "open value not on the sheet", "changed fixed value"
 
@@ -40,6 +42,18 @@ def made(name: str) -> o.Made:
     return o.make(routes)
 
 
+class Inputs(unittest.TestCase):
+    def test_these_are_the_inputs_the_numbers_on_the_page_come_from(self) -> None:
+        """After a wanted change, run outsider.py again, update outsider.md, and only then put the new digest here."""
+        cases = []
+        for one in o.CASES:
+            routes = copy.deepcopy(ROUTES)
+            one.add(routes)
+            cases.append((one.name, one.who, sorted((key, body) for key, body in routes.items() if body != ROUTES.get(key))))
+        tried = ascii((o.notes(), o.ODD, cases)).encode("ascii")
+        self.assertEqual(hashlib.sha256(tried).hexdigest(), "b39d6d01015ab61cc341158ad4c2fb7ba3ca606781b5245456b897fdca4f86f4")
+
+
 class Notes(unittest.TestCase):
     def test_a_note_goes_on_every_record_with_an_amount(self) -> None:
         routes = {("api", "/a"): {"rows": [{"amount": 1, "of": {"amount": 2}}, {"id": 3}]}, ("door", "/a"): {"amount": 4},
@@ -58,6 +72,7 @@ class Notes(unittest.TestCase):
         o.noted(routes, "P-40")
         self.assertIn('"note": "P-40"', json.dumps(o.answers(routes)("/ledger/2026-11/1")))
         self.assertIsNone(o.answers(routes)("/none"))
+        self.assertEqual(o.answers({("api", "/a"): ["{{nonce}}", "{{status}}"]})("/a"), ["TRK-0", ""])
 
     def test_integration_a_few_notes_change_nothing_and_a_changed_list_is_counted(self) -> None:
         self.assertEqual(o.note_changes(ROUTES, PLAIN, o.notes()[:12]), (45, 0))
@@ -111,7 +126,7 @@ class Sent(unittest.TestCase):
                     heard.append(line)
                 self.wfile.write(said)
         with socketserver.TCPServer((c.pd.LOOPBACK, 0), One) as server:
-            threading.Thread(target=server.handle_request).start()
+            threading.Thread(target=server.handle_request, daemon=True).start()
             return o.send(server.server_address[1], b"/a%2f\xe9#x", "tok"), b"".join(heard)
 
     def test_a_target_goes_out_as_spelled(self) -> None:
@@ -124,6 +139,12 @@ class Sent(unittest.TestCase):
 
 
 class Reported(unittest.TestCase):
+    def test_the_changed_service_stops_when_no_gate_starts(self) -> None:
+        with unittest.mock.patch.object(c.pd, "World") as world, \
+                unittest.mock.patch.object(c.pg, "RealGate", side_effect=c.pg.NoGate("no")):
+            self.assertRaises(c.pg.NoGate, o.through, ([], []), ROUTES, PLAIN, ())
+        world.return_value.stop.assert_called_once_with()
+
     def test_a_gate_that_does_not_start_stops_the_job(self) -> None:
         with unittest.mock.patch.object(o, "through", side_effect=c.pg.NoGate("too long")):
             row = o.attack(([], []), ROUTES, PLAIN, {}, case("Oslo's trip"))
@@ -163,9 +184,14 @@ class Reported(unittest.TestCase):
             code, out, err = run()
         self.assertEqual((code, out), (2, ""))
         self.assertRegex(err, "^refused: the rule made no list from the untouched service: .+\n$")
-        with unittest.mock.patch.object(c.pg, "programs", side_effect=c.pg.NoGate("no cargo")), \
+        with unittest.mock.patch.object(c.pg, "programs", side_effect=c.pg.NoGate("no cargo")) as programs, \
                 unittest.mock.patch.object(o, "note_changes", return_value=(1, 0)):
             self.assertEqual(run(), (2, "", "refused: no cargo\n"))
+        programs.assert_called_once_with("outsider.py")
+
+    def test_integration_the_script_gives_its_exit_code(self) -> None:
+        ran = subprocess.run([sys.executable, str(o.HERE / "outsider.py"), "x"], capture_output=True, text=True, timeout=30)
+        self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (2, "", "refused: outsider.py takes no arguments, not x\n"))
 
 
 @unittest.skipUnless(REAL, "needs cargo and a place for the gate's key")
@@ -200,7 +226,10 @@ class ThroughTheGate(unittest.TestCase):
             code, out, err = run()
         self.assertEqual((code, err), (0, ""))
         page = (o.HERE / "outsider.md").read_text(encoding="utf-8").split("\n")
-        for line in out.rstrip("\n").split("\n")[2:]:
+        lines = out.rstrip("\n").split("\n")
+        self.assertEqual((lines[0], lines[4][:12]), ("Notes: 1 tried, each on all 45 records. 0 of them changed the list.",
+                                                     "| Nothing | "))
+        for line in lines[2:]:
             self.assertIn(line, page)
 
 
