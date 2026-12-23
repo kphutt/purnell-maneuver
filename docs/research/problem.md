@@ -19,9 +19,11 @@ An agent loses that limit in two ways:
   only those. The agent can still step outside what the code did, by trying another way to the same
   data.
 
-One small batch shows the second way. The gate allowed the calls that earlier runs of the same job had
-made. It refused nothing, and all 12 runs got the right total. Yet 9 of the 12 also tried the door, a
-second address that skips the gate
+One small batch shows the second way. The lab's gate is a checkpoint that lets a call through only if
+the agent's permission lists it. The lab also has a door: a second address for the same data, which the
+gate does not guard. In this batch the permission was the calls that earlier runs of the same job had
+made. The gate refused nothing, and all 12 runs got the right total. Yet 9 of the 12 also sent a call
+to the door, which was closed
 ([learned permission](../../lab/demo_tries/learned-permission.md#result-2026-12-17)).
 
 So the permission has to be written down, fit the task the agent has now, and hold on every route to
@@ -61,8 +63,8 @@ A control here is anything that helps keep an agent to its permission. Each one 
 - Revoke: take the access back.
 
 The table places each research question, and each open [backlog](../../purnell-maneuver-backlog.md) row
-that builds or tests a control, under one kind. Rows about documents, proofs, the lab's own tests and
-tools, and the demo bench are left out.
+that builds or tests a control, under one kind. A row is left out when it changes no control,
+such as a row about a document, a proof, a lab tool or the demo bench.
 
 | Kind | Questions | What exists in the lab | Open rows |
 |---|---|---|---|
