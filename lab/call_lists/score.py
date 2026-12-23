@@ -84,7 +84,7 @@ def read_sheet(data: object) -> Sheet:
         raise Refused(f"both fixed and open: {', '.join(both)}")
     allowed = {name: (text(value, name),) for name, value in fixed.items()}
     allowed |= {name: tuple(text(v, name) for v in listed(values, name)) for name, values in open_.items()}
-    if odd := sorted(v for values in allowed.values() for v in values if set("/?") & set(v)):
+    if odd := sorted(v for values in allowed.values() for v in values if "/" in v or "?" in v):
         raise Refused(f"a value cannot hold a slash or a question mark: {', '.join(odd)}")
     cut = []
     for operation in listed(operations, "operations"):
