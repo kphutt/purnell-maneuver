@@ -1,7 +1,8 @@
 name: CI
 
 # Runs the same commands as the local hooks in .pre-commit-config.yaml, so a pull request
-# from a clone without those hooks still gets checked. Keep the two lists the same.
+# from a clone without those hooks still gets checked. Keep the two lists the same. The Windows
+# job repeats a few of them on the one system the first job cannot stand in for.
 on:
   pull_request:
   push:
@@ -61,3 +62,23 @@ jobs:
       - run: cargo build -p token -p seal -p gate --target wasm32v1-none --locked
       - run: cargo build -p token -p seal -p gate --target wasm32-unknown-unknown --locked
       - run: cargo build -p token -p seal -p gate --target wasm32-wasip1 --locked
+
+  windows:
+    name: This repo's gate on Windows
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      # The tests of the real gate and of memory skip only without cargo or off Windows, so not here.
+      - run: cargo test --locked -p principal
+      - run: cargo build --locked -p principal -p gate-service
+      - run: python -m unittest -v test_purnell_demo_gate test_windows_memory
+        working-directory: lab/demo

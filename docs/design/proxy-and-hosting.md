@@ -12,11 +12,10 @@ nothing forces traffic through a proxy are Decision lines dated 2026-12-08
 The gate runs as plain middleware on `hyper`, in front of the test-APIs, with no proxy. It
 reads the raw request itself, so it sees the method, host, path and token as they arrived. The
 gate needs no proxy, though CI checks it on Linux only ([notes](../../purnell-maneuver-notes.md),
-Decisions, 2026-12-08, the Caddy line). The lab around it runs only on Linux and WSL today: the
-principal, the program that makes each run's signed token, reads `/dev/urandom` and refuses to
-run on Windows ([lab/principal/src/main.rs](../../lab/principal/src/main.rs)), and the runner
+Decisions, 2026-12-08, the Caddy line). The research runs need Linux or WSL today: the runner
 (`lab/runner/runner.py`) and the shakedown launcher (`lab/shakedown/launch.py`) refuse to start
-outside WSL or Linux. srt is the sandbox on the
+outside them. The demo bench can run the gate on plain Windows, as a lab and not a fence
+([lab/demo/README.md](../../lab/demo/README.md#this-repos-gate-on-windows)). srt is the sandbox on the
 agent's side; the gate is on the server side
 ([lab/gate-service/README.md](../../lab/gate-service/README.md), [notes](../../purnell-maneuver-notes.md),
 "Where srt, the gate and Envoy sit").
@@ -75,7 +74,7 @@ entry in the terms table).
 |---|---|
 | Linux and WSL | The pinned official release binary, checked against its SHA-256 by a fetch script ([notes](../../purnell-maneuver-notes.md), "Envoy runs as a pinned release binary"). |
 | Mac | The Envoy release has only Linux binaries (same note), so the Mac path is Homebrew ([notes](../../purnell-maneuver-notes.md), Decisions, 2026-12-08, Envoy's platform split). It needs its own pin and check, decided before use. |
-| Windows | Envoy ended official Windows support on 2023-08-31 ([Envoy FAQ](https://envoyproxy.io/docs/envoy/latest/faq/windows/win_not_supported_features)). The 2026-12-08 platform split names the `hyper` gate directly on plain Windows, but the lab around it runs only in WSL on Windows today (see Today), so Envoy would run there too. |
+| Windows | Envoy ended official Windows support on 2023-08-31 ([Envoy FAQ](https://envoyproxy.io/docs/envoy/latest/faq/windows/win_not_supported_features)). The 2026-12-08 platform split names the `hyper` gate directly on plain Windows, but the research runs need WSL on Windows today (see Today), so Envoy would run there too. |
 
 ## Caddy, considered and rejected
 
@@ -87,5 +86,5 @@ Caddy was considered for plain Windows. Three reasons against:
 - It can normalize paths before the gate sees them. That is the escaped-slash bypass shape
   already in [docs/what-it-does.md](../what-it-does.md) (CVE-2021-29492 for Envoy).
 
-The gate needs no proxy, and the lab around it does not run on plain Windows today. Reopen only
+The gate needs no proxy, and the research runs do not run on plain Windows today. Reopen only
 with new evidence.
