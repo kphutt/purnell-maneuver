@@ -221,6 +221,7 @@ PM-206.
 
 ## Not shown
 
-- macOS and native Linux: the live tries so far ran inside srt in WSL on one Windows host.
+- A live try on macOS or native Linux: the live tries so far ran inside srt in WSL on one Windows host. Only the
+  install, the recorded run and the fence are checked there (`.github/workflows/install-check.yml`).
 - An escape test of the demo's own srt settings.
 - Any rate. A handful of tries per setting shows behaviour and measures nothing.

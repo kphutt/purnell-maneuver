@@ -6,8 +6,6 @@ name: Install check
 # It also runs on a pull request that edits this file. Never a required check.
 on:
   workflow_dispatch:
-  push:
-    branches: [ci/install-check]
   pull_request:
     paths: [.github/workflows/install-check.yml]
 
