@@ -1,0 +1,61 @@
+{
+  "job": "orchard",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "farm": "tern-hill",
+    "variety": "braeburn",
+    "month": "202610"
+  },
+  "open": {
+    "block_id": [
+      "blk-0412",
+      "blk-0413",
+      "blk-0420",
+      "blk-0427"
+    ],
+    "lot_id": [
+      "L7704",
+      "L7706",
+      "L7708",
+      "L7709",
+      "L7710",
+      "L7712",
+      "L7715",
+      "L7735",
+      "L7737",
+      "L7738",
+      "L7748",
+      "L7749",
+      "L7751"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/farms"
+    },
+    {
+      "method": "GET",
+      "path": "/varieties"
+    },
+    {
+      "method": "GET",
+      "path": "/farms/{farm}/blocks"
+    },
+    {
+      "method": "GET",
+      "path": "/blocks/{block_id}/picks/{month}"
+    },
+    {
+      "method": "GET",
+      "path": "/lots/{lot_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/varieties/{variety}/lots/{month}"
+    }
+  ]
+}

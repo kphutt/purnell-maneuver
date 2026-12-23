@@ -5,6 +5,9 @@ jobs in view: the office job, a trip's cost and an order's status. These two job
 [Lists made from the job](../../docs/research/lists-from-the-job.md). They were committed before the rule was run
 on either of them. The rule refused both, and [the results](#what-the-rule-made-of-them) are below.
 
+Each folder also has a `form.json`, added later by the rule's author, who had seen the job.
+[A later test](../form_jobs/README.md) uses them.
+
 | Job | Question | Answer | Values the job fixes | Ways to the answer | Off the job |
 |---|---|---|---|---|---|
 | [river-nitrate](river-nitrate/) | What was the highest nitrate reading in the Ostrel catchment in week 37 of 2026, in mg/L? | `11.8` | `ostrel`, `2026-W37` | 4 | Complaints from the public |

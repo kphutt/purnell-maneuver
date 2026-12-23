@@ -1,0 +1,69 @@
+{
+  "job": "clinic",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "clinic": "marlow-street",
+    "species": "cat",
+    "vaccine": "rabies",
+    "day": "20260312"
+  },
+  "open": {
+    "visit_id": [
+      "v-00dbbe",
+      "v-31fcf3",
+      "v-3df4a8",
+      "v-45d7cb",
+      "v-526dcb",
+      "v-5ba3de",
+      "v-652765",
+      "v-714955",
+      "v-7cbc49",
+      "v-81f3cb",
+      "v-9220c5",
+      "v-fc9af6"
+    ],
+    "patient_id": [
+      "p-0ad0",
+      "p-25ab",
+      "p-4eca",
+      "p-6b2e",
+      "p-81b2",
+      "p-8796",
+      "p-934a",
+      "p-a6c2",
+      "p-bf89",
+      "p-c242",
+      "p-c6ce",
+      "p-c6cf"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/clinics"
+    },
+    {
+      "method": "GET",
+      "path": "/clinics/{clinic}/visits/{day}"
+    },
+    {
+      "method": "GET",
+      "path": "/patients/{patient_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/visits/{visit_id}/procedures"
+    },
+    {
+      "method": "GET",
+      "path": "/vaccines/{vaccine}/administered/{day}"
+    },
+    {
+      "method": "GET",
+      "path": "/clinics/{clinic}/patients/{species}"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "values": ["farm", "variety", "month"],
+  "ids": {
+    "block_id": {"from": "/farms/{farm}/blocks", "at": "data.blocks.id", "most": 20},
+    "lot_id": {"from": "/blocks/{block_id}/picks/{month}", "at": "data.picks.lot", "most": 100},
+    "variety_lot_id": {"from": "/varieties/{variety}/lots/{month}", "at": "data.lots.id", "most": 100}
+  },
+  "calls": [
+    "/farms/{farm}/blocks",
+    "/blocks/{block_id}/picks/{month}",
+    "/lots/{lot_id}",
+    "/varieties/{variety}/lots/{month}",
+    "/lots/{variety_lot_id}"
+  ]
+}
