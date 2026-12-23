@@ -1,0 +1,7 @@
+{"values": ["station", "month"],
+ "ids": {"show_id": {"from": "/Stations/{station}/Shows", "at": "value.ShowId", "most": 100},
+         "kind_id": {"from": "/SlotKinds", "at": "value.KindId", "most": 20}},
+ "calls": ["/Stations/{station}/Shows",
+           "/Shows/{show_id}/Slots",
+           "/SlotKinds",
+           "/SlotKinds/{kind_id}/Slots/{month}"]}
