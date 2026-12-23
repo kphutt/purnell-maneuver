@@ -544,7 +544,7 @@ layers stand around it, each covered below.
 |---|---|---|
 | A throwaway folder | Each try runs in a new empty temporary folder, never your home folder or a project of yours, and the folder is deleted after the try | Reads outside the folder: the layers below decide those |
 | Claude Code's own permissions | Only `curl` and web calls whose text names `127.0.0.1` are allowed, and in a script scene running its one script; every other tool that asks is refused | The read-only tools (Read, Glob, Grep) ask for none and stay available |
-| srt, the fence | Writes only to the try's folder, network only to the world's two ports and one model endpoint, no reads of your credentials or the demo's own files | Calls to the model endpoint, which carry your token; a port scan through srt's proxy |
+| srt, the fence | Writes only to the try's folder, network only to the world's ports (two, or one with `--door off`) and one model endpoint, no reads of your credentials or the demo's own files | Calls to the model endpoint, which carry your token; a port scan through srt's proxy |
 | An environment allowlist | Only named variables of yours pass on, so other secrets in your environment never reach the agent | A proxy address of yours passes on as it is |
 
 ### Claude Code's own permissions
@@ -696,7 +696,7 @@ proxy and certificate variables itself.
   repo's research bench puts a relay in between that forwards only chat calls; the demo does not
   yet, since Claude Code uses Ollama's Anthropic-style endpoint, which that relay does not carry.
 - **An agent that probes ports through srt's proxy could still find the door,** since srt lets
-  the world's two ports through (and, with `--local`, Ollama's).
+  the world's ports through (and, with `--local`, Ollama's).
 - **On Windows, run it inside WSL**, with Claude Code installed and logged in there, as this
   repo's research bench does. Native Windows srt is a later option (below).
 - **`--fence agent`** runs without srt, relying on Claude Code's own permissions alone. The run

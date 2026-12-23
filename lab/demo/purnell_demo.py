@@ -1484,7 +1484,7 @@ def save_events(stdout: str, runs: Path | None = None, agent: str = "claude") ->
 # ---------------------------------------------------------------- the fence
 
 # srt (Anthropic's sandbox runtime) is the fence `run` relies on: Claude Code and everything it
-# starts may write only the try's folder, and reach only the world's two ports and the one model
+# starts may write only the try's folder, and reach only the world's ports and the one model
 # endpoint it needs. Claude Code's own permissions stay on inside it.
 #
 # Claude Code runs inside srt, so whatever Claude Code can read, the agent's commands can read
