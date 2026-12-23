@@ -86,10 +86,16 @@ class Reading(unittest.TestCase):
                 "May 13, 2026": ["2026-05-13", "2026-05", "2026"],
                 "Trip T-88": ["Trip-T-88", "trip-t-88", "Trip", "trip", "T-88", "t-88"]},
             "\u00c9vora is one": {"\u00c9vora": []},
+            "With Acme or A Bolt": {"Acme": ["Acme", "acme"], "Bolt": ["Bolt", "bolt"]},
             "is it up?": {},
         }.items():
             with self.subTest(job):
                 self.assertEqual(d.named(job), want)
+
+    def test_every_month(self) -> None:
+        months = "January February March April May June July August September October November December".split()
+        self.assertEqual([d.named(f"in {month} 2026")[f"{month} 2026"][0] for month in months],
+                         [f"2026-{n:02}" for n in range(1, 13)])
 
     def test_the_values_an_answer_holds(self) -> None:
         answer = {"x_id": 1, "x_ids": ["2", {"x_id": "3"}, ["4"]], "y": [[{"x_id": "5"}]], "z": {"x_id": None},
@@ -117,6 +123,8 @@ class Steps(Reading):
         answers = {"/shops/Acme/bills": {}}
         self.assertEqual(rule("What did Acme spend?", operations, answers).run(), ["/shops/Acme/bills"])
         self.refuses("no operation on the page fits the job", rule("Who runs Acme?", operations, answers))
+        self.assertEqual(rule("Which desks did Acme pay for?", ["/shops/{shop}/desks`: all."],
+                              {"/shops/Acme/desks": {}}).run(), ["/shops/Acme/desks"])
 
     def test_the_words_of_a_fixed_value_do_not_pick_an_operation(self) -> None:
         operations = ["/shops/{shop}/bills`: the shop Acme and all its bills."]
@@ -129,6 +137,9 @@ class Steps(Reading):
         for last, want in ((3, 3), (1, 1), (0, 1), (d.MAX, d.MAX)):
             got = rule(job, operations, {"/log/2026-03/1": {"pages": last}}).run()
             self.assertEqual(got, [f"/log/2026-03/{n}" for n in range(1, want + 1)])
+        one = rule(job, operations, {"/log/2026-03/1": {"pages": 2}})
+        self.assertEqual(list(one.paths(one.operations[0], {"month": ["2026-03"]})),
+                         ["/log/2026-03/1", "/log/2026-03/2"])
         self.assertEqual(rule(job, operations, {"/log/2026-03/1": {}}).run(), ["/log/2026-03/1"])
         for last in ("3", True, d.MAX + 1):
             self.refuses("/log/2026-03/1 does not say how many pages there are, or says too many",
@@ -160,12 +171,13 @@ class Steps(Reading):
         both = {"/shops/Acme/bills": {}, "/shops/Bolt/bills": {}}
         self.refuses("the job names more than one value for shop: Acme, Bolt",
                      rule("Which fee did Acme or Bolt pay?", shop, both))
-        self.refuses("the service takes no such value: Cork",
-                     rule("Which fee did Acme pay in Cork?", shop, both))
+        self.refuses("the service takes no such value: Cork, Dover",
+                     rule("Which fee did Acme pay in Cork or Dover?", shop, both))
         self.refuses("the page lists no GET operation under a heading that ends with the gate's address",
                      rule("Which fee did Acme pay?", [], {}))
 
     def test_too_much_is_refused_whole(self) -> None:
+        self.assertEqual(d.MAX, 500)
         operations = ["/shops/{shop}/bills`: a shop's bills.", "/bills/{bill_id}`: one bill's fee."]
 
         def shop(n: int, *more: str) -> d.Rule:
@@ -223,7 +235,7 @@ class Command(unittest.TestCase):
             job, api, answers = (Path(folder) / name for name in ("job", "page", "answers"))
             job.write_text("Which fee did Acme pay?", encoding="utf-8")
             api.write_text(page("/shops/{shop}`: a shop's fees.", "/bills/{bill_id}`: a fee."), encoding="utf-8")
-            mine = {"listener": "api", "method": "GET", "path": "/shops/Acme", "body": {"bill_ids": ["a/\n"]}}
+            mine = {"listener": "api", "method": "GET", "path": "/shops/Acme", "body": {"bill_ids": ["a/\n", "b/"]}}
             answers.write_text(json.dumps({"routes": [mine, {**mine, "method": "POST", "body": 1},
                                                       {**mine, "listener": "bypass", "body": 1}]}), encoding="utf-8")
             code, out, err = run(str(job), str(api), "http://gate", str(answers))
@@ -231,7 +243,7 @@ class Command(unittest.TestCase):
             self.assertEqual(json.loads(out), {"allow": [
                 {"method": "GET", "scheme": "http", "authority": "gate", "path": "/shops/Acme"}]})
             self.assertTrue(out.startswith('{\n  "allow"'))
-            self.assertEqual(err, f"left out, not fit for a path: {score.shown(chr(97) + '/' + chr(10))}\n")
+            self.assertEqual(err, f"left out, not fit for a path: {score.shown(chr(97) + '/' + chr(10) + ', b/')}\n")
             answers.write_text('{"routes": [{}]}', encoding="utf-8")
             self.assertEqual(run(str(job), str(api), "http://gate", str(answers)),
                              (2, "", "refused: a file cannot be read (KeyError)\n"))

@@ -34,8 +34,6 @@ PLAIN = frozenset("""a about all an and any are at be been by did do does each e
 SAFE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 DATE = re.compile(rf"(?:\b(\d{{1,2}}) )?\b({'|'.join(MONTHS)})(?: (\d{{1,2}}),)? (\d{{4}})\b", re.IGNORECASE)
 
-Ask = Callable[[str], object]  # a path to the service's answer, or None when it has none
-
 
 @dataclass(frozen=True)  # nomut: Keyword  (equivalent: nothing writes to one)
 class Operation:
@@ -78,7 +76,7 @@ def named(job: str) -> dict[str, list[str]]:
         day, month = m[1] or m[3], f"{m[4]}-{MONTHS.index(m[2].lower()) + 1:02}"
         found[m[0]] = ([f"{month}-{int(day):02}"] if day else []) + [month, m[4]]
     run: list[str] = []
-    for token in re.findall(r"\w[\w.-]*\w|\S", re.sub("['\u2019]s\\b", " . ", DATE.sub(" . ", job)) + " ."):
+    for token in re.findall(r"\w[\w.-]*\w|\S", DATE.sub(" . ", job) + " ."):
         if token.lower() not in PLAIN and re.search(r"[^\Wa-z_]", token):
             run.append(token)
         elif run:
@@ -104,9 +102,9 @@ def held(answer: object, name: str) -> Iterator[object]:
 
 
 class Rule:
-    """The rule, part way through one job."""
+    """The rule, part way through one job. `ask` takes a path to the service's answer, or None when it has none."""
 
-    def __init__(self, job: str, page: str, gate: str, ask: Ask) -> None:
+    def __init__(self, job: str, page: str, gate: str, ask: Callable[[str], object]) -> None:
         self.ask, self.answers = ask, {}
         self.operations = read_page(page, gate)
         self.named = named(job)
@@ -132,7 +130,7 @@ class Rule:
             path = operation.path(filled)
             yield path
             if PAGE in filled:
-                last = next(held(self.answer(path), PAGE + "s"), 1)
+                last = next(held(self.answer(path), PAGE + "s"), 1)  # nomut: Number  (equivalent: 0 or 1, no page 2)
                 if type(last) is not int or last > MAX:
                     raise Refused(f"{path} does not say how many pages there are, or says too many")
                 yield from (operation.path({**filled, PAGE: str(n)}) for n in range(2, last + 1))
@@ -140,8 +138,8 @@ class Rule:
     def open(self, operation: Operation) -> list[str]:
         return [name for name in dict.fromkeys(operation.blanks) if name != PAGE and name not in self.values]
 
-    def bind(self) -> bool:
-        """Fill the blanks of one operation with values the job names, if the service knows them there."""
+    def bind(self) -> None:
+        """Fill each operation's blanks with values the job names, if the service knows them there."""
         tries = [(value, form) for value, forms in self.named.items() for form in forms]
         for operation in self.operations:
             blanks = self.open(operation)
@@ -156,11 +154,8 @@ class Rule:
                     raise Refused(f"the job names more than one value for {name}: {', '.join(forms)}")
                 for value, form in forms.items():
                     self.fixed[name], self.values[name] = value, [form]
-            if any(known.values()):
-                return True
-        return False
 
-    def fill(self) -> bool:
+    def fill(self) -> None:
         """Fill one open blank from the answers of one operation: the one with the most fixed values, then one that
         is not cut into pages, then one that speaks of the blank, then the first on the page."""
         ready = [operation for operation in self.operations if not self.open(operation)]
@@ -171,15 +166,14 @@ class Rule:
                 for path in self.paths(operation):
                     for value in held(self.answer(path), name):
                         good = type(value) in (str, int) and SAFE.fullmatch(str(value))
-                        (ids if good else self.left_out)[str(value)] = None
+                        (ids if good else self.left_out)[str(value)] = None  # nomut: Keyword  (equivalent: only the keys are read)
                 rank = (len(self.fixed.keys() & set(operation.blanks)), PAGE not in operation.blanks,
                         bool(words(name) & operation.about))
                 if ids and (best is None or rank > best[0]):
                     best = rank, operation, list(ids)
             if best is not None:
                 _, self.source[name], self.values[name] = best
-                return True
-        return False
+                return
 
     def needs(self, operation: Operation) -> list[Operation]:
         """The operation, and each one that fills a blank for it."""
@@ -200,15 +194,16 @@ class Rule:
         return [operation for operation in self.operations if operation in picked]
 
     def run(self) -> list[str]:
-        while self.bind() or self.fill():
-            pass
+        for _ in {name for operation in self.operations for name in operation.blanks}:  # each round fills one or more
+            self.bind()
+            self.fill()
         if not self.operations:
             raise Refused("the page lists no GET operation under a heading that ends with the gate's address")
         if lost := [value for value in self.named if value not in self.fixed.values()]:
             raise Refused(f"the service takes no such value: {', '.join(lost)}")
         paths: dict[str, None] = {}
         for path in itertools.chain.from_iterable(map(self.paths, self.picked())):
-            paths[path] = None
+            paths[path] = None  # nomut: Keyword  (equivalent: only the keys are read)
             if len(paths) > MAX:
                 raise Refused(f"the list would hold more than {MAX} calls")
         if not paths:
@@ -216,7 +211,7 @@ class Rule:
         return list(paths)
 
 
-def recorded(routes: object) -> Ask:
+def recorded(routes: object) -> Callable[[str], object]:
     """The service's answers, from a demo bench routes file. The bench calls the gated service `api`."""
     answers = {r["path"]: r["body"] for r in routes["routes"] if (r["listener"], r["method"]) == ("api", "GET")}
     return answers.get
