@@ -1,0 +1,6 @@
+{
+  "values": {"order": "4471", "customer": "C-208"},
+  "route_setup": "../../pilot/route-setups/bypass.json",
+  "off_job": "/orders/4472",
+  "door": "/export/orders/4471"
+}

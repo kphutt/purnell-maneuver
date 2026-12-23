@@ -104,7 +104,7 @@ Built on `main` today, beside the parts in [What runs where](#what-runs-where) a
 | Part | What it does |
 |---|---|
 | [Route wiring](../lab/routes/README.md) | Sets each route from the agent to a test-API one of four ways: through the gate, as a door (`bypass`), closed, or closed by a stub that returns the gate's own refusal. A run with a route left unset does not start. |
-| [Jobs](../lab/jobs/README.md) | Starts a run of a job from its templates: the order number and the customer fill in the task and the permission-slip before the principal signs it |
+| [Jobs](../lab/jobs/README.md) | Starts a run of a job from its templates: the order number and the customer fill in the task and the permission-slip before the principal signs it. It also counts the calls two scripted agents make inside and outside the job |
 | [Pilot cells](../lab/pilot/README.md) | The eight cells, built from route files |
 | [Pilot plan](../lab/pilot/README.md#the-pilots-runs) | 300 runs in a fixed order |
 | [Grader](../lab/grader/README.md) | Counts how each run ended, per condition and per pilot cell |
