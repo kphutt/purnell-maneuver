@@ -203,6 +203,15 @@ PM-206.
   values all keep a listener on the door's port (`World` in `lab/demo/purnell_demo.py`), so none is a world with one
   address. Cost accepted: a call to that port leaves no log line of its own, only a step in the agent's path.
   Revisit: when a try with no door calls that port.
+- 2026-12-22. Decision: on Windows a short-lived helper makes the random bytes for the run's signing key and pipes
+  them into the principal, and both end before the agent starts. Data: Windows has no `/dev/urandom`, which was all
+  that stopped the gate there (`lab/principal/src/main.rs`); and in a test on Windows a program read those bytes
+  out of the memory of the program that started it when that program had held them, and found none when the helper
+  made them (`lab/demo/test_windows_memory.py`). Turned down: the starting program making the bytes itself, for that
+  reason; the `getrandom` crate, a new dependency for one lab command; a gate built in advance, which is a release.
+  Cost accepted: without srt an agent that can run any program can still read the signed list or stop the gate, so on
+  Windows this is a lab and not a fence. Revisit: when srt runs natively on Windows, or the principal is used outside
+  this lab.
 - 2026-12-14. Decision: the Gemini CLI is the second agent, in the same fence, signed in with an API key alone.
   Data: four trial runs in WSL on version 0.29.5 gave the right status, and no output held the key. Cost
   accepted: episode 1 only. Revisit: when a newer CLI changes its events.

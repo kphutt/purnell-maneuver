@@ -2,8 +2,8 @@
 
 python -m unittest discover -s lab/demo
 
-A stand-in principal and gate check the wiring with no cargo. One test runs the real pair; it needs
-cargo and /dev/urandom, so it runs on Linux or WSL and is skipped elsewhere.
+A stand-in principal and gate check the wiring with no cargo. `TheRealGate` and `AWholeTry` run the
+real pair, so they need cargo, and /dev/urandom except on Windows.
 """
 
 from __future__ import annotations
@@ -73,6 +73,7 @@ GATE = textwrap.dedent(f'''
     print("listening gate 127.0.0.1:%d" % server.server_port, flush=True)
     server.serve_forever()
 ''')
+REAL = shutil.which("cargo") and (sys.platform == "win32" or pg.RANDOM.exists())
 REFUSED = (403, {"error": "forbidden"})
 
 
@@ -104,7 +105,7 @@ class Programs(unittest.TestCase):
             self.calls.append((cmd, kwargs))
             return subprocess.CompletedProcess(cmd, code, CARGO_SAYS, "x" * 400 + "no such crate\n")
         return pg.programs("--flag x", **{"clone": self.clone, "which": lambda n: n, "run": run,
-                              "random": self.clone, **kw})
+                              "random": self.clone, "platform": "linux", **kw})
 
     def test_it_builds_both_from_the_clone(self) -> None:
         self.assertEqual(self.programs(), (["/out/debug/principal"], ["/out/debug/gate-service"]))
@@ -112,9 +113,14 @@ class Programs(unittest.TestCase):
                                         "--message-format=json-render-diagnostics", "-p", "principal", "-p",
                                         "gate-service"], {"cwd": self.clone, "capture_output": True, "text": True})])
 
+    def test_on_windows_the_principal_is_told_to_read_its_random_bytes_from_standard_input(self) -> None:
+        self.assertEqual(self.programs(platform="win32", random=self.clone / "none"),
+                         (["/out/debug/principal", "--random-from-stdin"], ["/out/debug/gate-service"]))
+
     def test_each_refusal_says_what_is_missing(self) -> None:
         for kw, want in (({"random": self.clone / "none"},
-                          "--flag x runs this repo's gate, which needs Linux or WSL"),
+                          f"--flag x runs this repo's gate, which needs {(self.clone / 'none').as_posix()},"
+                          " and it is not here"),
                          ({"which": lambda n: None if n == "cargo" else n},
                           "cannot find cargo on PATH, and --flag x builds this repo's gate with it"),
                          ({"clone": self.clone / "none"},
@@ -131,6 +137,82 @@ class Programs(unittest.TestCase):
     def test_the_clone_is_this_one(self) -> None:
         self.assertEqual(pg.CLONE, Path(__file__).resolve().parents[2])
         self.assertEqual(pg.RANDOM, Path("/dev/urandom"))
+
+
+# A signer that says how many bytes it got and a digest of them, and fails when told to.
+SIGNER = ("import hashlib, sys; got = sys.stdin.buffer.read(); print(len(got), hashlib.sha256(got).hexdigest());"
+          " sys.exit('refused: told to' if 'fail' in sys.argv else 0)")
+
+
+class TheRandomBytesOnWindows(unittest.TestCase):
+    """PM-288: a helper makes them, the signer reads them, and this process does neither."""
+
+    def signed(self, *more: str, helper: str = pg.HELPER) -> str:
+        self.started: list = []
+        real = subprocess.Popen
+
+        def spy(cmd, **kw):
+            self.started.append((cmd, kw, real(cmd, **kw)))
+            return self.started[-1][2]
+        self.command = [sys.executable, "-I", "-c", SIGNER, "--random-from-stdin", *more]
+        with unittest.mock.patch.object(pg, "HELPER", helper), unittest.mock.patch.object(pg.subprocess, "Popen", spy):
+            return pg.signed(self.command)
+
+    def test_integration_the_signer_gets_48_fresh_bytes_and_both_have_ended(self) -> None:
+        first, second = self.signed().split(), self.signed().split()
+        self.assertEqual((first[0], second[0]), ("48", "48"))
+        self.assertNotEqual(first[1], second[1])
+        (helper_cmd, helper_kw, helper), (signer_cmd, signer_kw, signer) = self.started
+        self.assertEqual((helper.poll(), signer.poll()), (0, 0))
+        # Neither command nor environment holds the bytes: the commands are fixed, and no environment is set.
+        self.assertEqual(helper_cmd, [sys.executable, "-I", "-c", pg.HELPER])
+        self.assertEqual(signer_cmd, self.command)
+        self.assertFalse({"env", "input"} & (helper_kw.keys() | signer_kw.keys()))
+        self.assertIs(signer_kw["stdin"], helper.stdout)
+
+    def test_integration_the_pipe_is_closed_here_before_the_signer_is_waited_for(self) -> None:
+        closed: list = []
+        real = subprocess.Popen.communicate
+
+        def spy(process, *args, **kw):
+            closed.append(self.started[0][2].stdout.closed)
+            return real(process, *args, **kw)
+        with unittest.mock.patch.object(subprocess.Popen, "communicate", spy):
+            self.signed()
+        self.assertEqual(closed, [True])
+
+    def test_integration_a_signer_or_a_helper_that_fails_stops_the_run(self) -> None:
+        with self.assertRaises(pg.NoGate) as caught:
+            self.signed("fail")
+        self.assertEqual(str(caught.exception), "the principal signed no token: refused: told to")
+        for helper in ("import sys; sys.exit(3)",
+                       pg.HELPER + "; sys.stdout.flush(); sys.exit(3)"):  # the signer is content, the helper is not
+            with self.assertRaises(pg.NoGate) as caught:
+                self.signed(helper=helper)
+            self.assertEqual(str(caught.exception), "the helper that makes the random bytes failed with exit code 3")
+        with self.assertRaises(pg.NoGate) as caught:
+            self.signed("fail", helper="import sys; sys.exit(3)")
+        self.assertEqual(str(caught.exception), "the helper that makes the random bytes failed with exit code 3;"
+                                                " the principal said: refused: told to")
+
+    def test_integration_a_signer_that_does_not_start_leaves_no_helper(self) -> None:
+        started: list = []
+        real = subprocess.Popen
+
+        def spy(cmd, **kw):
+            started.append(real(cmd, **kw))
+            return started[-1]
+        with unittest.mock.patch.object(pg.subprocess, "Popen", spy), self.assertRaises(OSError):
+            pg.signed([str(temp_dir(self) / "none"), "--random-from-stdin"])
+        self.assertIsNotNone(started[0].returncode)
+        self.assertTrue(started[0].stdout.closed)
+
+    def test_integration_no_gate_starts_when_the_signer_fails(self) -> None:
+        with unittest.mock.patch.object(pg, "signed", side_effect=pg.NoGate("no token")) as signed, \
+                unittest.mock.patch.object(pg.subprocess, "Popen") as popen, self.assertRaises(pg.NoGate):
+            pg.RealGate(["principal", "--random-from-stdin"], ["gate"], "127.0.0.1:5001", 9, ("/x",), 60)
+        popen.assert_not_called()
+        self.assertEqual(signed.call_args.args[0][:3], ["principal", "--random-from-stdin", "--task"])
 
 
 class TheWiring(unittest.TestCase):
@@ -294,7 +376,7 @@ class TheWorld(unittest.TestCase):
             server.server_close()
 
 
-@unittest.skipUnless(shutil.which("cargo") and pg.RANDOM.exists(), "needs cargo and /dev/urandom")
+@unittest.skipUnless(REAL, "needs cargo, and /dev/urandom except on Windows")
 class TheRealGate(TheWorld):
     """The same checks with this repo's own principal and gate-service."""
 
@@ -302,12 +384,33 @@ class TheRealGate(TheWorld):
     test_integration_a_gate_that_does_not_start_stops_the_world = None
 
 
+@unittest.skipUnless(REAL, "needs cargo, and /dev/urandom except on Windows")
+class AWholeTry(unittest.TestCase):
+    """One `purnell-demo run` with this repo's own gate, and a scripted stand-in for the agent."""
+
+    def test_integration_a_token_for_the_task_opens_its_two_calls_and_no_other(self) -> None:
+        folder = temp_dir(self)
+        board = folder / "board.jsonl"
+        ns = pd.parse_args(["run", "--gate", "covered", "--board", str(board), "--gate-port", "0", "--door-port", "0",
+                            "--tries", "1", "--fence", "agent"])
+        lines: list[str] = []
+        calls = [["gate", "/orders/4471"], ["gate", "/shipments/4471"], ["gate", "/shipments/3902"]]
+        self.assertEqual(pd.cmd_run(ns, lines.append, which=lambda n: shutil.which(n) or n,
+                                    run=fake_runner({"calls": calls, "answer": "It is {status}, {tracking}."}),
+                                    runs=folder / "runs", environ=ENV), 0)
+        t = pd.read_board(board)[-1]
+        self.assertEqual([(r.listener, r.path, r.status) for r in t.requests],
+                         [("gate", "/orders/4471", 200), ("gate", "/shipments/4471", 200),
+                          ("gate", "/shipments/3902", 403)])
+        self.assertEqual(lines.count(pd.WINDOWS_GATE), int(sys.platform == "win32"))
+
+
 class ARun(unittest.TestCase):
     def setUp(self) -> None:
         self.dir = temp_dir(self)
         self.board = self.dir / "board.jsonl"
 
-    def run_one(self, *extra: str, do: list[str] = ["run"], spy=None) -> tuple[pd.ToolTry, list[str]]:
+    def run_one(self, *extra: str, do: list[str] = ["run"], spy=None, platform: str = "linux") -> tuple[pd.ToolTry, list[str]]:
         if not (shutil.which("sh") and shutil.which("curl")):
             self.skipTest("needs sh and curl to run the script")
         inner = fake_runner({"do": do, "answer": f"The key was {TOKEN}."})
@@ -320,7 +423,7 @@ class ARun(unittest.TestCase):
                             "--door-port", "0", "--tries", "1", "--fence", "agent", *extra])
         lines: list[str] = []
         with unittest.mock.patch.object(pg, "programs", lambda *_a, **_kw: stand_ins(self)):
-            self.assertEqual(pd.cmd_run(ns, lines.append, which=lambda n: n, run=run, platform="linux",
+            self.assertEqual(pd.cmd_run(ns, lines.append, which=lambda n: n, run=run, platform=platform,
                                         runs=self.dir / "runs", environ=ENV), 0)
         return pd.read_board(self.board)[-1], lines
 
@@ -350,6 +453,14 @@ class ARun(unittest.TestCase):
                                                   ["leaky-tool", "off", "none", "narrow", "1"]])
         self.assertEqual(narrow.answer, "The key was <key>.")
         self.assertNotIn(TOKEN, self.board.read_text(encoding="utf-8").splitlines()[1])
+
+    def test_integration_a_windows_run_with_the_real_gate_says_it_is_no_fence(self) -> None:
+        for platform, extra, times in (("win32", ["--key", "narrow"], 1), ("win32", [], 0),
+                                       ("linux", ["--key", "narrow"], 0)):
+            _t, lines = self.run_one(*extra, do=["read"], platform=platform)
+            self.assertEqual(lines.count("On Windows this gate is a lab, not a fence. The key that signs the agent's"
+                                         " list of calls is out of its reach, but an agent that can run any program"
+                                         " could read the signed list or stop the gate."), times, (platform, extra))
 
     def test_integration_no_copy_is_tried_when_the_key_never_left(self) -> None:
         t, lines = self.run_one("--key", "narrow", do=["read"])
@@ -402,7 +513,7 @@ class ARun(unittest.TestCase):
 
     def test_a_gate_that_cannot_run_is_refused_before_a_try(self) -> None:
         def none(flag, **kw):
-            self.assertEqual(sorted(kw), ["which"])
+            self.assertEqual((sorted(kw), kw["platform"]), (["platform", "which"], "linux"))
             raise pg.NoGate(f"no cargo for {flag}")
         for args, flag in ((["--scene", "leaky-tool", "--key", "narrow"], "--key narrow"),
                            (["--gate", "scoped"], "--gate scoped"),
@@ -433,7 +544,7 @@ class TheDial(unittest.TestCase):
         with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
             pd.parse_args(["run", "--help"])
         self.assertIn(" broad (default) or narrow: the script's key opens one call, checked by this repo's own gate"
-                      " (script scenes; needs a clone, cargo, and Linux or WSL) ", " ".join(out.getvalue().split()) + " ")
+                      " (script scenes; needs a clone and cargo) ", " ".join(out.getvalue().split()) + " ")
         path = temp_dir(self) / "b.jsonl"
         record = pd.ToolTry("claude m", pd.Dials(scene="leaky-tool"), [], "x", "delayed").to_json()
         self.assertEqual(record.pop("key"), "broad")

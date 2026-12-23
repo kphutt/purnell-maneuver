@@ -4,6 +4,11 @@
 `programs` builds the principal and the gate-service from the clone. `RealGate` has the principal
 sign a token that allows a GET of each path named, then starts the gate-service in front of the
 orders service. The gate checks every call against that token. Standard library only.
+
+Each run's signing key is made from random bytes. The principal reads them from `/dev/urandom`. On
+Windows that file does not exist, so a second Python makes them and writes them into the principal's
+standard input (`signed`). Both have ended before anything else starts, and this process never reads
+them: on Windows a program can read the memory of the program that started it.
 """
 
 from __future__ import annotations
@@ -13,13 +18,16 @@ import http.client
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Mapping
 
 CLONE = Path(__file__).resolve().parent.parent.parent
-RANDOM = Path("/dev/urandom")  # the principal's one random source
+RANDOM = Path("/dev/urandom")  # where the principal finds its random bytes, except on Windows
+FROM_STDIN = "--random-from-stdin"  # the principal's option to take them from standard input
+HELPER = "import secrets, sys; sys.stdout.buffer.write(secrets.token_bytes(48))"
 LOOPBACK = "127.0.0.1"
 BAD_GATEWAY = b'{"error": "bad gateway"}'
 
@@ -29,11 +37,12 @@ class NoGate(Exception):
 
 
 def programs(flag: str, clone: Path = CLONE, which: Callable = shutil.which, run: Callable = subprocess.run,
-             random: Path = RANDOM) -> tuple[list[str], list[str]]:
+             random: Path = RANDOM, platform: str = sys.platform) -> tuple[list[str], list[str]]:
     """The commands for the principal and the gate-service, built from this clone. `flag` is the
     option that needs them, for the refusals."""
-    if not random.exists():
-        raise NoGate(f"{flag} runs this repo's gate, which needs Linux or WSL")
+    windows = platform == "win32"
+    if not windows and not random.exists():
+        raise NoGate(f"{flag} runs this repo's gate, which needs {random.as_posix()}, and it is not here")
     if not (clone / "lab" / "gate-service" / "Cargo.toml").is_file():
         raise NoGate(f"{flag} builds this repo's gate, so run it from a clone of the repo")
     if which("cargo") is None:
@@ -46,7 +55,31 @@ def programs(flag: str, clone: Path = CLONE, which: Callable = shutil.which, run
     # Cargo says where it put each program, so no setting of its output folder can leave an old one here.
     parts = [json.loads(line) for line in done.stdout.splitlines()]
     built = {part["target"]["name"]: part["executable"] for part in parts if part.get("executable")}
-    return [built["principal"]], [built["gate-service"]]
+    return [built["principal"], *([FROM_STDIN] if windows else [])], [built["gate-service"]]
+
+
+def signed(command: list[str]) -> str:
+    """What the principal prints. With `FROM_STDIN` in its command, its random bytes come from a helper."""
+    if FROM_STDIN not in command:
+        made = subprocess.run(command, capture_output=True, text=True)
+        code, said, error = made.returncode, made.stdout, made.stderr
+    else:
+        with subprocess.Popen([sys.executable, "-I", "-c", HELPER], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as helper:
+            try:
+                signer = subprocess.Popen(command, stdin=helper.stdout, stdout=subprocess.PIPE,
+                                          stderr=subprocess.PIPE, text=True)
+            finally:
+                helper.stdout.close()  # unread, so the bytes never enter this process
+            said, error = signer.communicate()
+            code = signer.returncode
+        if helper.returncode != 0:
+            # A principal that stops before it reads breaks the helper's pipe, so its own reason counts too.
+            also = f"; the principal said: {error.strip()}" if code != 0 else ""
+            raise NoGate(f"the helper that makes the random bytes failed with exit code {helper.returncode}{also}")
+    if code != 0:
+        raise NoGate("the principal signed no token: " + error.strip())
+    return said
 
 
 class RealGate:
@@ -64,12 +97,8 @@ class RealGate:
             task.write_text("Read one shipment.\n", encoding="utf-8")
             slip.write_text(json.dumps({"allow": [{"method": "GET", "scheme": "http", "authority": authority,
                                                    "path": path} for path in paths]}), encoding="utf-8")
-            made = subprocess.run([*principal, "--task", str(task), "--slip", str(slip), "--expires",
-                                   str(int(time.time()) + lasts), "--out", str(self.folder)],
-                                  capture_output=True, text=True)
-            if made.returncode != 0:
-                raise NoGate("the principal signed no token: " + made.stderr.strip())
-            run_id, principal_key = made.stdout.split()
+            run_id, principal_key = signed([*principal, "--task", str(task), "--slip", str(slip), "--expires",
+                                            str(int(time.time()) + lasts), "--out", str(self.folder)]).split()
             run_folder = self.folder / run_id
             self.token: str = json.loads((run_folder / "token.json").read_text(encoding="utf-8"))["token"]
             self._process = subprocess.Popen(

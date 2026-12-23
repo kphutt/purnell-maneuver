@@ -128,8 +128,10 @@ principal, which seals whatever it is given.
 
 ## Not shown / limits
 
-- Randomness. The principal as built reads 16 bytes from `/dev/urandom`, which adds no
-  dependency. So it runs on Linux and WSL, where experiments run, and refuses on Windows. A crate
+- Randomness. The principal as built reads its random bytes from `/dev/urandom`, which adds no
+  dependency. Windows has no such file, so there it refuses unless `--random-from-stdin` tells it to
+  read them from standard input. The demo bench does that, for the lab only
+  ([lab/principal/README.md](../../lab/principal/README.md)). A crate
   such as `getrandom` would need its own reviewed change under the build rules in AGENTS.md.
   Whether its current release has a build script was not checked here.
 - Replay across runs is refused by the gate service, outside the core. A token from one run

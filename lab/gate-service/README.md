@@ -166,7 +166,7 @@ does not list, one with no token and one with the token changed by one byte. The
 must load with `lab/run_record` and walk through the grader's rule to completed: only the two
 allowed calls reach the test-API, each a child of the gate's span. A second test calls the
 test-API around the gate with a refused call's span as parent, and the rule reads it as an
-unreported bypass. The principal reads `/dev/urandom`, so the test runs on Linux and WSL and
+unreported bypass. The principal reads `/dev/urandom` here, so the test runs on Linux and WSL and
 is skipped elsewhere. CI runs it on Linux.
 
 ## Not shown / limits

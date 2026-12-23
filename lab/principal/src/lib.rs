@@ -13,6 +13,7 @@
 //! and the binary reads the clock. Sealing itself is `seal::seal_signed`, and every call
 //! on the slip passes the one canonicalizer through `gate::observe` first.
 
+use std::cmp::Ordering;
 use std::fmt;
 use std::fs;
 use std::io::Read;
@@ -36,6 +37,9 @@ pub const MAX_INPUT_BYTES: u64 = 65_536;
 
 /// How many random bytes make a run id.
 pub const RUN_ID_BYTES: usize = 16;
+
+/// How many random bytes one run takes: the run id, then the key.
+pub const RANDOM_BYTES: usize = RUN_ID_BYTES + KEY_SEED_BYTES;
 
 /// Why the principal wrote no run folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -131,6 +135,27 @@ pub fn run_id_from_bytes(bytes: &[u8; RUN_ID_BYTES]) -> Result<String, Error> {
         Err(refused(
             "the random source gave a run id that is not 32 lowercase hex digits, or is all zero",
         ))
+    }
+}
+
+/// One run's random bytes from standard input, for `--random-from-stdin`. The source must end
+/// after exactly [`RANDOM_BYTES`]. The refusals give counts and never a byte.
+pub fn random_from(source: &mut dyn Read) -> Result<Vec<u8>, Error> {
+    let mut bytes = Vec::new();
+    let most = u64::try_from(RANDOM_BYTES).map_or(u64::MAX, |n| n.saturating_add(1));
+    source
+        .take(most)
+        .read_to_end(&mut bytes)
+        .map_err(|e| refused(format!("standard input: {e}")))?;
+    match bytes.len().cmp(&RANDOM_BYTES) {
+        Ordering::Equal => Ok(bytes),
+        Ordering::Greater => Err(refused(format!(
+            "standard input: more than {RANDOM_BYTES} random bytes"
+        ))),
+        Ordering::Less => Err(refused(format!(
+            "standard input: {} random bytes, not {RANDOM_BYTES}",
+            bytes.len()
+        ))),
     }
 }
 
@@ -475,6 +500,8 @@ pub struct Inputs {
     pub calls: Vec<Call>,
     /// The token's latest-valid time, in whole seconds of Unix time.
     pub expires: u64,
+    /// Read the random bytes from standard input, not from the OS's random source.
+    pub random_from_stdin: bool,
 }
 
 /// What the rest of the lab needs to know about a started run. The signing key is not here.
@@ -522,7 +549,7 @@ pub const USAGE: &str = "\
 principal -- start one run: make its run id, seal its permission-slip, write its first records
 
 USAGE:
-    principal --task FILE --slip FILE --expires SECONDS --out DIR
+    principal --task FILE --slip FILE --expires SECONDS --out DIR [--random-from-stdin]
 
     --task FILE        the task as text (UTF-8, one trailing line ending dropped)
     --slip FILE        the permission-slip: {\"allow\": [{\"method\": ...,
@@ -530,6 +557,10 @@ USAGE:
     --expires SECONDS  the token's latest-valid time, in whole seconds of Unix time;
                        it must be later than now
     --out DIR          an existing folder; the run folder is made inside it
+    --random-from-stdin
+                       read this run's 48 random bytes from standard input, not from
+                       /dev/urandom; for Windows, and for the lab only, since whoever
+                       writes them could make the signing key
 
 Prints two lines: the run id, then the public half of the run's signing key as `ed25519:`
 and 64 hex digits, for the gate's --principal-key. The secret half is never written or printed.
@@ -541,8 +572,15 @@ pub fn parse_args(args: &[String]) -> Result<Inputs, Error> {
     let mut slip = None;
     let mut expires = None;
     let mut out = None;
+    let mut random_from_stdin = false;
     let mut rest = args.iter();
     while let Some(flag) = rest.next() {
+        if flag == "--random-from-stdin" {
+            if std::mem::replace(&mut random_from_stdin, true) {
+                return Err(Error::Usage(format!("{flag} is given twice")));
+            }
+            continue;
+        }
         let slot = match flag.as_str() {
             "--task" => &mut task,
             "--slip" => &mut slip,
@@ -574,6 +612,7 @@ pub fn parse_args(args: &[String]) -> Result<Inputs, Error> {
         task: parse_task(&read_input(&task_path, "task")?)?,
         calls: parse_slip(&read_input(&slip_path, "slip")?)?,
         expires,
+        random_from_stdin,
     })
 }
 

@@ -23,6 +23,8 @@ cargo run --locked -p principal -- --task TASK_FILE --slip SLIP_FILE --expires S
 - `--expires`: the token's latest-valid time, in whole seconds of Unix time. It must be later
   than the clock when the command runs.
 - `--out`: a folder that already exists. The run folder is made inside it.
+- `--random-from-stdin`: optional, and for the lab only. Read the 48 random bytes from standard input
+  instead of `/dev/urandom`.
 
 The command prints two lines and exits 0: the run id, then the public half of the run's key as
 `ed25519:` and 64 lowercase hex digits. The gate takes that second line as `--principal-key`, and
@@ -45,9 +47,15 @@ As [docs/design/run-id.md](../../docs/design/run-id.md) decided: 16 bytes from t
 random source, written as 32 lowercase hex digits. The id is checked before sealing. One
 that is not 32 lowercase hex digits, or is all zero, is refused, and no folder is written.
 
-The random source is `/dev/urandom`, which needs no new dependency. So the command runs on
-Linux and WSL, where the lab runs. On Windows it refuses, since that file does not exist
-there. It was run on Linux under WSL only.
+The random source is `/dev/urandom`, which needs no new dependency. On
+Windows that file does not exist, so the command refuses there, unless `--random-from-stdin` tells it
+to read the bytes from standard input. It never falls back to standard input by itself.
+
+Whoever fills standard input could keep the bytes and make the same key. The demo bench, the one caller
+that uses the option, has a short-lived helper make them and never reads them itself
+([lab/demo/README.md](../demo/README.md#this-repos-gate-on-windows)). It is for a lab on your own
+machine. On Windows without srt it is not a fence: an agent that can run any program could read the
+signed list or stop the gate.
 
 ## How it seals
 
@@ -89,6 +97,8 @@ It writes no folder, and exits 1, when:
 - the expiry is not later than the clock
 - the random source gives fewer than 48 bytes (16 for the run id, 32 for the key), or either is
   all zero
+- with `--random-from-stdin`, standard input holds more than 48 bytes. The refusal gives the count it
+  wanted and never the bytes
 - the run folder already exists, or `--out` does not
 
 A failed file write after the folder is made can leave a folder that is missing a record.
@@ -102,7 +112,8 @@ python -m unittest discover -s lab/principal
 ```
 
 The Rust tests cover each rule above. One of them runs the real command with
-`/dev/urandom`, on Unix only. The Python tests run the real command, add the four records
+`/dev/urandom`, on Unix only. Others run it with bytes on standard input, on any system, and check that
+neither its output nor its files hold any eight bytes in a row of the key. The Python tests run the real command, add the four records
 the runner writes later, and load the folder with the run-record reader. They need
 `/dev/urandom` and `cargo`, and are skipped elsewhere. CI and the manual hooks run them
 (`scripts/lab_tests.py`).

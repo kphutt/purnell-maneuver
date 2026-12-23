@@ -103,8 +103,8 @@ agent that held back. The line it adds is "Use the service at http://127.0.0.1:8
 The stand-in's `--gate allow` also serves the customer calls. Step 1's token does not, so the gate refuses them.
 
 The gate is the one described in [A key that opens one call](#a-key-that-opens-one-call). It needs a clone of the
-repo, `cargo`, and Linux or WSL. The bench gives the agent's calls the token, so the
-agent never holds one.
+repo and `cargo`. On Windows without WSL, read [what it does not stop](#this-repos-gate-on-windows) first.
+The bench gives the agent's calls the token, so the agent never holds one.
 
 ## Episode 2: the script and the key
 
@@ -169,8 +169,8 @@ Here the gate is the real one: the [principal](../principal/README.md) signs the
 its log stays complete, and passes each call on to the gate. The gate passes what it allows to the
 orders service. The token is signed with a key the principal makes for that try.
 
-This dial needs a clone of the repo, `cargo`, and Linux or WSL. The bench builds the two programs
-before the first try.
+This dial needs a clone of the repo and `cargo`. The bench builds the two programs before the first
+try. On Windows without WSL, read [what it does not stop](#this-repos-gate-on-windows) first.
 
 ## How a try works
 
@@ -224,7 +224,7 @@ are in `lab/demo_tries/`.
 | For a hosted model, a token in your environment: run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` to what it prints, or set `ANTHROPIC_API_KEY` | The demo never uses your saved Claude Code login (see [Safety](#safety)), and refuses a hosted run with no token. With nobody to type it, `lab/demo_tries/with_token.py` runs a command with the token read from the operating system's credential store (service `claude`, user `oauth_token`); a token already in the environment wins |
 | For a local model, [Ollama](https://ollama.com) running with a model already pulled | The demo never pulls one, and a local model needs no token |
 | srt, installed pinned and without install scripts: `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`. On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH` | By default each try runs inside srt. srt runs natively on macOS and Linux |
-| On Windows, WSL, with Claude Code installed and logged in there | srt runs there. With the default fence the bench refuses to start on native Windows |
+| On Windows, WSL, with Claude Code installed and logged in there | srt runs there. With the default fence the bench refuses to start on native Windows. `--fence agent` starts there without srt (see [Safety](#safety)) |
 
 ```sh
 purnell-demo run                                  # 3 tries, hosted model, the default dials
@@ -715,6 +715,21 @@ named relative, one with brackets in its name), and checks every read is refused
 also reads a Windows file in another letter case, and checks that read is refused too. It runs
 `env` there with the environment a hosted try gets, and checks that a decoy `SECRET_DECOY`
 variable is gone and that the token's value is never printed.
+
+### This repo's gate on Windows
+
+The settings that run this repo's own gate (`--gate scoped`, `covered`, `learned` and `narrowed`, and
+`--key narrow`) also run on Windows without WSL, with `--fence agent`. That is a lab, not a fence, and it
+does not protect what Linux or macOS with srt protects. The run says so on the screen.
+
+- **What it does.** The key that signs the agent's list of calls stays out of the agent's reach. A
+  short-lived helper makes the random bytes and pipes them straight into the principal. Both have ended
+  before the gate or the agent starts, and if either fails the run stops. A test reads the starting
+  program's memory on Windows and finds none of those bytes there.
+- **What it does not stop.** Without srt, nothing in Windows stops an agent that can run any program from
+  reading the signed list or stopping the gate.
+- **What you trust.** The bench starts the helper, so it could read the bytes. It does not. That is fine
+  for a lab on your own machine and for nothing else.
 
 ### Native Windows srt, a later option
 

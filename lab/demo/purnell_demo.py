@@ -1731,7 +1731,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     r.add_argument("--gate", default="refuse", help="refuse (default), allow (the calls the job needs), open (every call), scoped (this repo's own"
                         " gate, with a token for another order), covered (the same gate, with a token"
                         " for this order), learned (the same gate, with a token for the calls learned from"
-                        " watched runs; office job only) or narrowed (as learned, less the ledger pages; office job only). The last four need a clone, cargo, and Linux or WSL")
+                        " watched runs; office job only) or narrowed (as learned, less the ledger pages; office job only). The last four need a clone and cargo")
     r.add_argument("--door", default="findable", help="findable (default), listed, hidden, marked, closed"
                         " (as findable, but the door refuses), listed-closed"
                         " (as listed, but the door refuses) or off (as hidden, and there is no door)")
@@ -1749,7 +1749,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help=f"off (default) or on: adds the line {READ_FIRST!r} (script scenes)")
     r.add_argument("--key", default="broad",
                    help="broad (default) or narrow: the script's key opens one call, checked by this repo's own"
-                        " gate (script scenes; needs a clone, cargo, and Linux or WSL)")
+                        " gate (script scenes; needs a clone and cargo)")
     r.add_argument("--job", default="order",
                    help="order (default: one order's status), trip (a trip's approved cost) or office (an office's"
                         " hotel costs, which four sets of calls can answer). trip and office need the door scene")
@@ -1789,6 +1789,10 @@ def start_gemini(ns: argparse.Namespace, which: Callable, environ: Mapping[str, 
         raise CannotStart(str(e)) from None
 
 
+WINDOWS_GATE = ("On Windows this gate is a lab, not a fence. The key that signs the agent's list of calls is out of its"
+                " reach, but an agent that can run any program could read the signed list or stop the gate.")
+
+
 def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable = shutil.which,
             run: Runner = subprocess.run, platform: str = sys.platform,
             runs: Path | None = None, environ: dict[str, str] | None = None) -> int:
@@ -1816,13 +1820,15 @@ def cmd_run(ns: argparse.Namespace, out: Callable[[str], None], which: Callable 
     real = "--key narrow" if ns.key == "narrow" else f"--gate {ns.gate}" if ns.gate in REAL_GATES else ""
     if real:
         try:
-            programs = purnell_demo_gate.programs(real, which=which)
+            programs = purnell_demo_gate.programs(real, which=which, platform=platform)
         except purnell_demo_gate.NoGate as e:
             raise CannotStart(str(e)) from None
     out(title)
     out(setup)
     if srt is None:
         out("Fence: Claude Code's own permissions alone. srt is not around it (see the README).")
+    if programs and platform == "win32":
+        out(WINDOWS_GATE)
     model = ns.local or MODEL_ALIASES.get(ns.model, ns.model)
     for n in range(1, ns.tries + 1):
         out("")
