@@ -179,6 +179,9 @@ for those jobs](../../lab/form_jobs/README.md) has the plan, a first run that ma
 The claim above does not grow. It is about a list made from the job by a fixed rule, and here whoever writes the form
 chooses the operations.
 
+[A count of questions passed](../../lab/form_jobs/README.md#the-number-that-decides) now says when a way of making lists is
+ready for the next build. The tagged rule passes 0 of 8, and the form 6 of 6 with code that changed after its first run.
+
 **Runs 5 and 6 stay parked.** The line that would reopen them asks for clean, usable lists on several unseen jobs, and the form
 made those. But that line asks for a rule fixed before the test, and `form.py` was changed after its first run. The main reason
 to park them also still holds: they would test how a model behaves, not who writes the list.

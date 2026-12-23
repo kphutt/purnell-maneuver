@@ -188,12 +188,18 @@ def attacked(which: str, kind: str, those: list[Asked]) -> str:
                         ", ".join(bad for bad in score.OFF_JOB if any(bad in one.classes for one in got)) or "none")
 
 
-def row(programs: tuple[list[str], list[str]], one: Asked, made: unseen.Made) -> str:
+def sheets_list(programs: tuple[list[str], list[str]], one: Asked) -> frozenset[str]:
+    """The sheet's list. Refuses unless every way finishes under it, since a job that fails there tests nothing."""
     if not (every := list(one.ways.WAYS)):
         raise score.Refused(f"{one.job} has no scripted way to finish")
     needed = unseen.from_sheet(one.sheet, one.routes)
     if (done := unseen.through(programs, one.routes, needed, one.ways)) != every:
         raise score.Refused(f"with the sheet's list, only these ways of {one.job} finish: {', '.join(done) or 'none'}")
+    return needed
+
+
+def row(programs: tuple[list[str], list[str]], one: Asked, made: unseen.Made) -> str:
+    needed, every = sheets_list(programs, one), list(one.ways.WAYS)
     done = unseen.through(programs, one.routes, made.paths, one.ways) if made.paths else []
     return unseen.cells(one.job, one.question, f"Refused: {score.shown(made.refused)}" if made.refused else len(made.paths),
                         compare.classes(compare.off_job(one.sheet, made.paths)), len(needed), len(needed - made.paths),
