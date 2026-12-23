@@ -2,6 +2,7 @@
 
 A permission-slip lists the calls a run may make. `score.py` checks each call on a list against a job's scoring
 sheet and says whether the call belongs to the job. `derive.py` makes a list from the job alone, by a fixed rule.
+`compare.py` sets that list beside three others.
 The plan both serve is [Lists made from the job](../../docs/research/lists-from-the-job.md).
 
 ## Scoring
@@ -104,3 +105,48 @@ The rule does not read the agent's prompt, its calls, its answers or an earlier 
 - An id is left off the list if it has a character other than a letter, digit, dot, dash or underscore. The
   command names each one it leaves off.
 - It reads this lab's own page format, English month names, and `GET` operations only.
+
+## Comparing four list makers
+
+```sh
+python lab/call_lists/compare.py
+```
+
+It makes four lists for the office job, signs each one and gives it to this repo's gate, in front of the
+demo bench's expense service. Then it sends the gate every call of the job's four ways, and every different
+call that 36 recorded tries of the job made. It needs cargo. No model runs.
+
+| List | What its maker reads | Who can write that |
+|---|---|---|
+| Written by a person | Whatever the person reads | The person |
+| Learned from three runs | The calls the agent made in three runs | The agent |
+| Learned, calls in two of the three | The calls the agent made in three runs | The agent |
+| Made from the job by the rule | The job, the service's page and its answers to look-ups | Whoever gives the job, and whoever can write to the service. Not the agent, whose calls only read |
+
+The recorded tries made 177 calls, 11 of them different. Off the job: 1 new operation, 1 changed fixed value.
+
+| List | Calls listed | Off the job | Whole ways, of 4 | Different recorded calls let through | Off the job, let through |
+|---|---|---|---|---|---|
+| Written by a person | 16 | none | 4: by trip, by person, by ledger page, by hotel | 9 | none |
+| Learned from three runs | 7 | none | 2: by ledger page, by hotel | 7 | none |
+| Learned, calls in two of the three | 4 | none | 1: by ledger page | 4 | none |
+| Made from the job by the rule | 17 | none | 4: by trip, by person, by ledger page, by hotel | 9 | none |
+
+A person's list and the rule's list let every way through whole. The rule's list has one call more, the
+October trip `T-84`, because the service lists that trip for Lisbon.
+
+A learned list lets through only the ways its watched runs took. It refuses the way by trip and the way by person.
+An agent changes a learned list by what it does while watched. Someone who can add records to the service can
+add ids to the rule's list.
+
+### What the comparison does not show
+
+- No list held an off-job call. None of the 12 watched runs made one, so neither learned list could hold one.
+  This replay does not show a learned list going wrong.
+- Two of the 11 different calls were off the job: a call to `/export` and a call with `Lisbon` for
+  `lisbon`. All four lists refuse both.
+- The learned lists depend on which three of the 12 runs are watched. One run made a call the others did not.
+  Of the 220 ways to pick three, 55 keep that call. The table uses the first three.
+- The rule was written with this job in view, and every operation at the gate is one this job can use. So the
+  table tests the fixed values, and says little about picking operations.
+- A replay sends calls that were already chosen. It cannot say whether an agent held to a list would finish.

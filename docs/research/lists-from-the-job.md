@@ -1,7 +1,7 @@
 # Lists made from the job
 
 This page is the plan for a series of runs. It asks whether a program can write an agent's list of allowed
-calls from the job alone, before the agent starts. No run in the series has started. A run's section is
+calls from the job alone, before the agent starts. Run 1 is done, and its result is below. A run's section is
 settled when the pull request that builds the run merges, and a later change says what moved and why.
 
 The [glossary](terms.md) defines the lab's terms. The gate checks each call against the list. The principal
@@ -50,6 +50,17 @@ Runs 1 to 4 use no model as the agent under test. They replay recorded calls or 
   because the rule trusts the service for those. A list too long for the gate should be refused whole.
 - **Run 4.** Each job has at least one operation that takes the job's fixed values and is not part of the
   job. That is what tests picking operations.
+
+## Results
+
+**Run 1. The rule passed on this job.** Its list holds 17 calls, all on the job, and all four ways to do the
+job pass whole. The list written by a person also passes all four. The list learned from three runs passes
+two, and the list of calls seen in two of the three passes one. Nothing the rule reads is something the agent
+can write in this lab. The rule's code names no route, office or id from the lab's jobs.
+
+Run 1 did not show a learned list holding a call that is off the job, because none of the 12 watched
+runs made one. That part of the claim rests on how learning works, and this run does not add to it.
+[The tables and their limits](../../lab/call_lists/README.md#comparing-four-list-makers) have the detail.
 
 ## When we stop
 
