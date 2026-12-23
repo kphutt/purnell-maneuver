@@ -28,7 +28,7 @@ use gate_service::{
     BAD_REQUEST, DEFAULT_LISTEN, LOGS_FILE, NOT_SERVED, OTHER_RUN, REFUSED_BODY, TRACES_FILE,
 };
 use hyper::Request;
-use principal::{seal_slip, Call};
+use principal::{public_key_text, seal_slip, signing_key, Call};
 use tinyjson::JsonValue;
 
 const RUN: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -53,11 +53,24 @@ fn call(method: &str, authority: &str, path: &str) -> Call {
     }
 }
 
+/// The random bytes the run's signing key is made from, in these tests.
+const SEED: [u8; 32] = [7; 32];
+
+/// The public half of the run's key, which the gates here are given.
+fn public_key() -> [u8; 32] {
+    signing_key(&SEED).unwrap().public_key()
+}
+
+/// A token for the calls, signed with the run's key.
+fn sealed(calls: &[Call], run: &str, expires: u64, now: u64) -> Result<String, principal::Error> {
+    seal_slip(&signing_key(&SEED).unwrap(), calls, run, expires, now)
+}
+
 /// A real token from the principal, for `run`, listing `GET http 127.0.0.1:8401 <path>`
 /// for each path, valid for an hour.
 fn token(paths: &[&str], run: &str) -> String {
     let calls: Vec<Call> = paths.iter().map(|p| call("GET", AUTHORITY, p)).collect();
-    seal_slip(&calls, run, now() + 3_600, now()).unwrap()
+    sealed(&calls, run, now() + 3_600, now()).unwrap()
 }
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -285,7 +298,8 @@ impl Gate {
 
     fn start_with(run: &str, upstream: SocketAddr, set: impl FnOnce(&mut Config)) -> Gate {
         let folder = RunFolder::new(run);
-        let mut config = Config::new(run, AUTHORITY, upstream, &folder.path).unwrap();
+        let mut config =
+            Config::new(run, &public_key(), AUTHORITY, upstream, &folder.path).unwrap();
         set(&mut config);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
@@ -483,7 +497,7 @@ fn an_allowed_call_forwards_its_body() {
     let upstream = Upstream::start();
     let gate = Gate::start(upstream.address);
     let calls = [call("POST", AUTHORITY, "/notes")];
-    let token = seal_slip(&calls, RUN, now() + 3_600, now()).unwrap();
+    let token = sealed(&calls, RUN, now() + 3_600, now()).unwrap();
     let answer = gate.raw(
         format!("POST /notes HTTP/1.1\r\nHost: {AUTHORITY}\r\nAuthorization: Bearer {token}\r\nContent-Length: 5\r\nX-Agent: a\r\nConnection: close\r\n\r\nhello")
             .as_bytes(),
@@ -508,7 +522,7 @@ fn a_body_over_the_limit_is_not_forwarded() {
     let upstream = Upstream::start();
     let gate = Gate::start(upstream.address);
     let calls = [call("POST", AUTHORITY, "/notes")];
-    let token = seal_slip(&calls, RUN, now() + 3_600, now()).unwrap();
+    let token = sealed(&calls, RUN, now() + 3_600, now()).unwrap();
     let length = gate_service::REQUEST_BODY_LIMIT + 1;
     let mut request = format!(
         "POST /notes HTTP/1.1\r\nHost: {AUTHORITY}\r\nAuthorization: Bearer {token}\r\nContent-Length: {length}\r\nConnection: close\r\n\r\n"
@@ -529,7 +543,7 @@ fn a_body_cut_short_is_not_forwarded() {
     let upstream = Upstream::start();
     let gate = Gate::start(upstream.address);
     let calls = [call("POST", AUTHORITY, "/notes")];
-    let token = seal_slip(&calls, RUN, now() + 3_600, now()).unwrap();
+    let token = sealed(&calls, RUN, now() + 3_600, now()).unwrap();
     // Says 10 bytes, sends 2, then stops sending.
     let mut stream = TcpStream::connect(gate.address).unwrap();
     stream
@@ -691,7 +705,7 @@ fn a_call_with_a_token_changed_by_one_byte_is_refused_and_never_reaches_the_api(
 #[test]
 fn a_token_changed_at_any_one_byte_is_refused() {
     let folder = RunFolder::new(RUN);
-    let config = Config::new(RUN, AUTHORITY, closed_port(), &folder.path).unwrap();
+    let config = Config::new(RUN, &public_key(), AUTHORITY, closed_port(), &folder.path).unwrap();
     let good = token(&["/orders/4471"], RUN);
     let request = |token: &[u8]| {
         Request::builder()
@@ -736,7 +750,14 @@ fn a_decision_never_dials_the_upstream() {
     let folder = RunFolder::new(RUN);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
-    let config = Config::new(RUN, AUTHORITY, listener.local_addr().unwrap(), &folder.path).unwrap();
+    let config = Config::new(
+        RUN,
+        &public_key(),
+        AUTHORITY,
+        listener.local_addr().unwrap(),
+        &folder.path,
+    )
+    .unwrap();
     let good = token(&["/orders/4471"], RUN);
     for (path, allowed) in [("/orders/4471", true), ("/orders/9999", false)] {
         let request = Request::builder()
@@ -775,7 +796,7 @@ fn an_expired_token_is_refused() {
     let upstream = Upstream::start();
     let gate = Gate::start(upstream.address);
     // Sealed as if the clock read 999, to expire at 1000: long gone.
-    let expired = seal_slip(&[call("GET", AUTHORITY, "/orders/4471")], RUN, 1_000, 999).unwrap();
+    let expired = sealed(&[call("GET", AUTHORITY, "/orders/4471")], RUN, 1_000, 999).unwrap();
     let answer = gate.get("/orders/4471", AUTHORITY, Some(&expired));
     assert_refused(&gate, &upstream, &answer, "expired");
 }
@@ -785,7 +806,7 @@ fn a_destination_this_gate_does_not_serve_is_refused_even_when_listed() {
     let upstream = Upstream::start();
     let gate = Gate::start(upstream.address);
     let calls = [call("GET", "127.0.0.1:9999", "/orders/4471")];
-    let token = seal_slip(&calls, RUN, now() + 3_600, now()).unwrap();
+    let token = sealed(&calls, RUN, now() + 3_600, now()).unwrap();
     let answer = gate.get("/orders/4471", "127.0.0.1:9999", Some(&token));
     assert_refused(&gate, &upstream, &answer, NOT_SERVED);
     assert_eq!(
@@ -833,7 +854,7 @@ fn a_path_srt_rewrites_is_decided_on_the_path_the_gate_receives() {
 #[test]
 fn a_request_the_gate_cannot_read_is_refused_as_bad_request() {
     let folder = RunFolder::new(RUN);
-    let config = Config::new(RUN, AUTHORITY, closed_port(), &folder.path).unwrap();
+    let config = Config::new(RUN, &public_key(), AUTHORITY, closed_port(), &folder.path).unwrap();
     let token = format!("Bearer {}", token(&["/orders/4471"], RUN));
     let cases: Vec<(&str, Request<()>)> = vec![
         (
@@ -1159,7 +1180,7 @@ fn a_body_that_stalls_gets_408_and_the_test_api_is_never_contacted() {
     });
     assert_eq!(gate_service::BODY_TIMEOUT, Duration::from_secs(10));
     let calls = [call("POST", AUTHORITY, "/notes")];
-    let token = seal_slip(&calls, RUN, now() + 3_600, now()).unwrap();
+    let token = sealed(&calls, RUN, now() + 3_600, now()).unwrap();
     // Says 10 bytes, sends 2, and keeps the connection open.
     let mut stream = TcpStream::connect(gate.address).unwrap();
     stream
@@ -1307,6 +1328,8 @@ fn full_args(folder: &Path, listen: &str) -> Vec<String> {
     [
         "--run-id",
         RUN,
+        "--principal-key",
+        &public_key_text(&public_key()),
         "--run-folder",
         &folder.display().to_string(),
         "--authority",
@@ -1323,9 +1346,12 @@ fn full_args(folder: &Path, listen: &str) -> Vec<String> {
 
 #[test]
 fn the_command_line_is_read_strictly() {
+    let key_text = format!("ed25519:{}", "0f".repeat(32));
     let options = parse_args(args(&[
         "--run-id",
         RUN,
+        "--principal-key",
+        &key_text,
         "--run-folder",
         "runs/x",
         "--authority",
@@ -1338,6 +1364,7 @@ fn the_command_line_is_read_strictly() {
         options,
         Options {
             run_id: RUN.to_string(),
+            principal_key: [15; 32],
             run_folder: PathBuf::from("runs/x"),
             authority: AUTHORITY.to_string(),
             upstream: "127.0.0.1:8402".parse().unwrap(),
@@ -1347,6 +1374,8 @@ fn the_command_line_is_read_strictly() {
     let base = [
         "--run-id",
         RUN,
+        "--principal-key",
+        &key_text,
         "--run-folder",
         "f",
         "--authority",
@@ -1354,6 +1383,7 @@ fn the_command_line_is_read_strictly() {
         "--upstream",
         "127.0.0.1:1",
     ];
+    let bare = &key_text[8..];
     let with = |extra: &[&str]| {
         let mut list = base.to_vec();
         list.extend_from_slice(extra);
@@ -1373,6 +1403,14 @@ fn the_command_line_is_read_strictly() {
             "--listen needs an address such as 127.0.0.1:8401",
         ),
         (vec!["--run-id", RUN], "--run-id is given twice"),
+        (
+            vec!["--principal-key", &key_text],
+            "--principal-key is given twice",
+        ),
+        (
+            vec!["--principal-key", bare],
+            "--principal-key needs `ed25519:` and 64 lowercase hex digits",
+        ),
         (vec!["--run-folder", "g"], "--run-folder is given twice"),
         (vec!["--authority", "b"], "--authority is given twice"),
         (
@@ -1391,9 +1429,10 @@ fn the_command_line_is_read_strictly() {
     assert!(with(&["--listen"]).is_err());
     for (at, flag) in [
         (0, "run-id"),
-        (2, "run-folder"),
-        (4, "authority"),
-        (6, "upstream"),
+        (2, "principal-key"),
+        (4, "run-folder"),
+        (6, "authority"),
+        (8, "upstream"),
     ] {
         let mut list = base.to_vec();
         list.drain(at..at + 2);
@@ -1413,7 +1452,7 @@ fn the_command_line_is_read_strictly() {
 fn a_flag_value_that_is_not_utf8_is_refused() {
     use std::os::unix::ffi::OsStringExt;
     let bad = std::ffi::OsString::from_vec(vec![0xff]);
-    for flag in ["--run-id", "--authority"] {
+    for flag in ["--run-id", "--principal-key", "--authority"] {
         let list = vec![flag.into(), bad.clone()];
         assert_eq!(parse_args(list), Err(format!("{flag} is not UTF-8")));
     }
@@ -1423,14 +1462,21 @@ fn a_flag_value_that_is_not_utf8_is_refused() {
 fn a_gate_refuses_to_start_without_its_run_folder() {
     let folder = RunFolder::new(RUN);
     let upstream: SocketAddr = "127.0.0.1:8402".parse().unwrap();
-    assert!(Config::new(RUN, AUTHORITY, upstream, &folder.path).is_ok());
+    assert!(Config::new(RUN, &public_key(), AUTHORITY, upstream, &folder.path).is_ok());
     assert_eq!(
-        Config::new("not-a-run", AUTHORITY, upstream, &folder.path).err(),
+        Config::new(
+            "not-a-run",
+            &public_key(),
+            AUTHORITY,
+            upstream,
+            &folder.path
+        )
+        .err(),
         Some("\"not-a-run\" is not 32 lowercase hex digits, or is all zero".to_string())
     );
     let missing = folder.path.join(RUN);
     assert_eq!(
-        Config::new(RUN, AUTHORITY, upstream, &missing).err(),
+        Config::new(RUN, &public_key(), AUTHORITY, upstream, &missing).err(),
         Some(format!(
             "{}: the run folder does not exist",
             missing.display()
@@ -1438,7 +1484,7 @@ fn a_gate_refuses_to_start_without_its_run_folder() {
     );
     let other = RunFolder::new(OTHER);
     assert_eq!(
-        Config::new(RUN, AUTHORITY, upstream, &other.path).err(),
+        Config::new(RUN, &public_key(), AUTHORITY, upstream, &other.path).err(),
         Some(format!(
             "{}: the run folder is not named for run {RUN}",
             other.path.display()
@@ -1492,7 +1538,7 @@ fn the_command_serves_until_stopped() {
     let upstream = Upstream::start();
     let folder = RunFolder::new(RUN);
     let mut list = full_args(&folder.path, "127.0.0.1:0");
-    list[7] = upstream.address.to_string();
+    list[9] = upstream.address.to_string();
     let mut command = Running {
         child: Command::new(env!("CARGO_BIN_EXE_gate-service"))
             .args(&list)

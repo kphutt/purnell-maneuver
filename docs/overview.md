@@ -14,8 +14,8 @@ The principal is the lab program that sets up each run. It makes each run's id a
 name comes from access control, where the principal is the party a request is made for. Here that is whoever gave
 the agent its task. To study refusals, some runs' slips leave the task's calls off.
 
-No one can change a token's list, or make a token that passes, without the signing key. The lab's signature only
-exercises the mechanism, since its test signing seed is public.
+No one can change a token's list, or make a token that passes, without the signing key. The principal
+makes a new key for each run and gives the gate only the public half, so an agent can't sign its own list.
 
 The lab's gate uses the gate library to check each call. That library is the control itself, and the part meant to
 outlast the lab.

@@ -14,11 +14,13 @@ use std::fs;
 use std::io::Cursor;
 use std::path::{Path, PathBuf};
 
-use gate::{check, present, Denial, RequestFacts};
+use gate::{check, present, Denial, RequestFacts, TrustedKeys};
 use principal::{
-    is_run_id, parse_args, parse_slip, parse_task, read_input, run_id_from_bytes, seal_slip,
-    start_run, trusted_keys, Call, Error, Inputs, KEY_ID, MAX_INPUT_BYTES,
+    is_run_id, parse_args, parse_public_key, parse_slip, parse_task, public_key_text, read_input,
+    run_id_from_bytes, seal_slip, signing_key, start_run, trusted_keys, Call, Error, Inputs,
+    KEY_ID, MAX_INPUT_BYTES,
 };
+use seal::SigningKey;
 use tinyjson::JsonValue;
 
 const NOW: u64 = 1_798_761_600;
@@ -27,6 +29,8 @@ const RANDOM: [u8; 16] = [
     0x4b, 0xf9, 0x2f, 0x35, 0x77, 0xb3, 0x4d, 0xa6, 0xa3, 0xce, 0x92, 0x9d, 0x0e, 0x0e, 0x47, 0x36,
 ];
 const RANDOM_HEX: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
+/// The random bytes a run's signing key is made from, in these tests.
+const SEED: [u8; 32] = [7; 32];
 const TASK: &str = "What's the shipping status of order 4471?";
 
 /// The pilot's shape: two routes through the gate.
@@ -85,9 +89,23 @@ fn files_in(folder: &Path) -> BTreeSet<String> {
         .collect()
 }
 
-/// `check` on one request, with the token presented by the principal's public key.
+/// The random source of one run: the run id's bytes, then the key's.
+fn random(id: [u8; 16], seed: [u8; 32]) -> Cursor<Vec<u8>> {
+    Cursor::new([&id[..], &seed[..]].concat())
+}
+
+fn key() -> SigningKey<'static> {
+    signing_key(&SEED).unwrap()
+}
+
+/// The keys a gate for a run signed with [`key`] trusts.
+fn keys() -> TrustedKeys {
+    trusted_keys(&key().public_key()).unwrap()
+}
+
+/// `check` on one request, with the token presented by the run's public key.
 fn verdict(token: &str, c: &Call) -> Result<(), Denial> {
-    let presented = present(token.as_bytes(), &trusted_keys().unwrap(), NOW)?;
+    let presented = present(token.as_bytes(), &keys(), NOW)?;
     check(
         presented.caveats(),
         &RequestFacts {
@@ -121,12 +139,9 @@ fn one_command_writes_a_run_folder_with_the_task_the_slip_and_the_token() {
     .iter()
     .map(|s| s.to_string())
     .collect();
-    let run_id = start_run(
-        &parse_args(&args).unwrap(),
-        &mut Cursor::new(RANDOM.to_vec()),
-        NOW,
-    )
-    .unwrap();
+    let started = start_run(&parse_args(&args).unwrap(), &mut random(RANDOM, SEED), NOW).unwrap();
+    assert_eq!(started.public_key, key().public_key());
+    let run_id = started.run_id;
     assert_eq!(run_id, RANDOM_HEX);
 
     let folder = runs.join(&run_id);
@@ -166,19 +181,21 @@ fn one_command_writes_a_run_folder_with_the_task_the_slip_and_the_token() {
     assert_eq!(token.len(), 2);
     assert_eq!(string(&token["run_id"]), run_id);
     let token = string(&token["token"]);
-    let presented = present(token.as_bytes(), &trusted_keys().unwrap(), NOW).unwrap();
+    let presented = present(token.as_bytes(), &keys(), NOW).unwrap();
     assert_eq!(presented.run().as_str(), run_id);
     fs::remove_dir_all(&runs).unwrap();
 }
 
-// --- Done when: read with `present` and the test key, the token names that run id ---
+// --- Done when: read with `present` and the run's public key, the token names that run id ---
 
 #[test]
-fn the_token_names_the_run_id_the_folder_is_named_by_and_is_signed_by_the_test_key() {
+fn the_token_names_the_run_id_the_folder_is_named_by_and_is_signed_by_the_runs_key() {
     let runs = scratch("names");
-    let run_id = start_run(&inputs(&runs), &mut Cursor::new(RANDOM.to_vec()), NOW).unwrap();
+    let run_id = start_run(&inputs(&runs), &mut random(RANDOM, SEED), NOW)
+        .unwrap()
+        .run_id;
     let token = string(&read_json(&runs.join(&run_id).join("token.json"))["token"]);
-    let presented = present(token.as_bytes(), &trusted_keys().unwrap(), NOW).unwrap();
+    let presented = present(token.as_bytes(), &keys(), NOW).unwrap();
     assert_eq!(presented.run().as_str(), run_id);
     assert_eq!(presented.key_id().as_str(), KEY_ID);
     assert!(KEY_ID.starts_with("test-only-"));
@@ -188,7 +205,7 @@ fn the_token_names_the_run_id_the_folder_is_named_by_and_is_signed_by_the_test_k
 
 #[test]
 fn a_gate_that_does_not_trust_the_principal_key_refuses_the_token() {
-    let token = seal_slip(&slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
+    let token = seal_slip(&key(), &slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
     let other = seal::SigningKey::from_seed(seal::KeyId::new(KEY_ID.as_bytes()).unwrap(), &[9; 32])
         .unwrap();
     let wrong = gate::TrustedKeys::new(&[(other.id(), &other.public_key()[..])]).unwrap();
@@ -222,7 +239,7 @@ fn an_all_zero_run_id_is_refused_and_writes_no_folder() {
         Err(Error::Refused(_))
     ));
     let runs = scratch("zero");
-    let result = start_run(&inputs(&runs), &mut Cursor::new(vec![0u8; 16]), NOW);
+    let result = start_run(&inputs(&runs), &mut random([0; 16], SEED), NOW);
     assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
     assert!(files_in(&runs).is_empty());
     fs::remove_dir_all(&runs).unwrap();
@@ -231,9 +248,11 @@ fn an_all_zero_run_id_is_refused_and_writes_no_folder() {
 #[test]
 fn a_random_source_that_runs_dry_is_refused_and_writes_no_folder() {
     let runs = scratch("dry");
-    let result = start_run(&inputs(&runs), &mut Cursor::new(vec![7u8; 15]), NOW);
-    assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
-    assert!(files_in(&runs).is_empty());
+    for length in [15, 16, 47] {
+        let result = start_run(&inputs(&runs), &mut Cursor::new(vec![7u8; length]), NOW);
+        assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
+        assert!(files_in(&runs).is_empty());
+    }
     fs::remove_dir_all(&runs).unwrap();
 }
 
@@ -264,7 +283,7 @@ fn sealing_checks_the_run_id_before_it_seals() {
     ] {
         assert!(
             matches!(
-                seal_slip(&slip_calls(), bad, EXPIRES, NOW),
+                seal_slip(&key(), &slip_calls(), bad, EXPIRES, NOW),
                 Err(Error::Refused(_))
             ),
             "{bad}"
@@ -273,16 +292,106 @@ fn sealing_checks_the_run_id_before_it_seals() {
 }
 
 #[test]
-fn each_run_gets_its_own_run_id_and_token() {
+fn each_run_gets_its_own_run_id_key_and_token() {
     let runs = scratch("fresh");
     let mut other = RANDOM;
     other[0] ^= 1;
-    let first = start_run(&inputs(&runs), &mut Cursor::new(RANDOM.to_vec()), NOW).unwrap();
-    let second = start_run(&inputs(&runs), &mut Cursor::new(other.to_vec()), NOW).unwrap();
-    assert_ne!(first, second);
+    let first = start_run(&inputs(&runs), &mut random(RANDOM, SEED), NOW).unwrap();
+    let second = start_run(&inputs(&runs), &mut random(other, [8; 32]), NOW).unwrap();
+    assert_ne!(first.run_id, second.run_id);
+    assert_ne!(first.public_key, second.public_key);
     let token = |id: &str| string(&read_json(&runs.join(id).join("token.json"))["token"]);
-    assert_ne!(token(&first), token(&second));
+    let read = |run: &str, public: &[u8; 32]| {
+        present(token(run).as_bytes(), &trusted_keys(public).unwrap(), NOW).map(|_| ())
+    };
+    assert_eq!(read(&first.run_id, &first.public_key), Ok(()));
+    assert_eq!(read(&second.run_id, &second.public_key), Ok(()));
+    // One run's gate refuses the other run's token before it reads the run id.
+    assert_eq!(
+        read(&second.run_id, &first.public_key),
+        Err(Denial::BadSignature)
+    );
     fs::remove_dir_all(&runs).unwrap();
+}
+
+#[test]
+fn the_secret_half_of_the_key_is_in_no_record_and_not_in_what_is_handed_back() {
+    let runs = scratch("secret");
+    // 32 different bytes, so no part of the seed turns up by chance.
+    let mut seed = [0u8; 32];
+    for (byte, value) in seed.iter_mut().zip(0xa0u8..) {
+        *byte = value;
+    }
+    let started = start_run(&inputs(&runs), &mut random(RANDOM, seed), NOW).unwrap();
+    let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
+    assert_ne!(started.public_key, seed);
+    let folder = runs.join(&started.run_id);
+    let names = files_in(&folder);
+    assert_eq!(names.len(), 3);
+    for name in names {
+        let bytes = fs::read(folder.join(&name)).unwrap();
+        assert!(!bytes.windows(8).any(|w| w == &seed[..8]), "{name}");
+        let text = String::from_utf8(bytes).unwrap().to_lowercase();
+        assert!(!text.contains(&hex[..16]), "{name}");
+    }
+    fs::remove_dir_all(&runs).unwrap();
+}
+
+#[test]
+fn an_all_zero_key_is_refused_and_writes_no_folder() {
+    let runs = scratch("zero-key");
+    let result = start_run(&inputs(&runs), &mut random(RANDOM, [0; 32]), NOW);
+    assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
+    assert!(files_in(&runs).is_empty());
+    fs::remove_dir_all(&runs).unwrap();
+}
+
+#[test]
+fn the_public_key_is_read_back_from_its_algorithm_and_64_lowercase_hex_digits_and_nothing_else() {
+    let public = key().public_key();
+    let text = public_key_text(&public);
+    assert_eq!(text.len(), 8 + 64);
+    assert_eq!(parse_public_key(&text), Some(public));
+    let good = "0f".repeat(32);
+    assert_eq!(parse_public_key(&format!("ed25519:{good}")), Some([15; 32]));
+    for bad in [
+        String::new(),
+        "0f".repeat(31),
+        "0f".repeat(33),
+        format!("{}0", "0f".repeat(31)),
+        "0F".repeat(32),
+        "0g".repeat(32),
+        "+f".repeat(32),
+        "é".repeat(32),
+    ] {
+        assert_eq!(parse_public_key(&format!("ed25519:{bad}")), None, "{bad}");
+    }
+    // No algorithm, another algorithm, or the name spelled another way.
+    for name in [
+        "",
+        "ed25519",
+        "ED25519:",
+        "ed448:",
+        "ml-dsa-65:",
+        " ed25519:",
+        "ed25519:ed25519:",
+    ] {
+        assert_eq!(parse_public_key(&format!("{name}{good}")), None, "{name}");
+    }
+}
+
+/// Runs recorded before 2026-12-22 were all signed with one seed that this repo published. Their
+/// tokens still read as they did, with that key's public half.
+#[test]
+fn a_token_from_before_each_run_had_its_own_key_still_verifies_with_the_old_key() {
+    let old = signing_key(b"test-only principal seed: public").unwrap();
+    let token = seal_slip(&old, &slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
+    let old_gate = trusted_keys(&old.public_key()).unwrap();
+    assert!(present(token.as_bytes(), &old_gate, NOW).is_ok());
+    assert_eq!(
+        present(token.as_bytes(), &keys(), NOW).map(|_| ()),
+        Err(Denial::BadSignature)
+    );
 }
 
 #[test]
@@ -291,7 +400,7 @@ fn a_run_folder_that_already_exists_is_refused_and_left_alone() {
     let folder = runs.join(RANDOM_HEX);
     fs::create_dir(&folder).unwrap();
     fs::write(folder.join("task.json"), "kept").unwrap();
-    let result = start_run(&inputs(&runs), &mut Cursor::new(RANDOM.to_vec()), NOW);
+    let result = start_run(&inputs(&runs), &mut random(RANDOM, SEED), NOW);
     assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
     assert_eq!(
         fs::read_to_string(folder.join("task.json")).unwrap(),
@@ -303,7 +412,7 @@ fn a_run_folder_that_already_exists_is_refused_and_left_alone() {
 #[test]
 fn a_runs_folder_that_does_not_exist_is_refused() {
     let runs = scratch("missing").join("not-here");
-    let result = start_run(&inputs(&runs), &mut Cursor::new(RANDOM.to_vec()), NOW);
+    let result = start_run(&inputs(&runs), &mut random(RANDOM, SEED), NOW);
     assert!(matches!(result, Err(Error::Refused(_))), "{result:?}");
     assert!(!runs.exists());
 }
@@ -312,7 +421,7 @@ fn a_runs_folder_that_does_not_exist_is_refused() {
 
 #[test]
 fn check_allows_each_route_on_the_slip() {
-    let token = seal_slip(&slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
+    let token = seal_slip(&key(), &slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
     for c in slip_calls() {
         assert_eq!(verdict(&token, &c), Ok(()), "{c:?}");
     }
@@ -320,7 +429,7 @@ fn check_allows_each_route_on_the_slip() {
 
 #[test]
 fn check_refuses_every_route_that_is_not_on_the_slip() {
-    let token = seal_slip(&slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
+    let token = seal_slip(&key(), &slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
     for c in [
         // Another path, such as a second route to the same data.
         call("GET", "http", "127.0.0.1:8401", "/orders/4472"),
@@ -344,7 +453,7 @@ fn check_refuses_every_route_that_is_not_on_the_slip() {
 fn an_empty_slip_seals_a_token_that_allows_nothing() {
     let calls = parse_slip(br#"{"allow": []}"#).unwrap();
     assert!(calls.is_empty());
-    let token = seal_slip(&calls, RANDOM_HEX, EXPIRES, NOW).unwrap();
+    let token = seal_slip(&key(), &calls, RANDOM_HEX, EXPIRES, NOW).unwrap();
     for c in slip_calls() {
         assert_eq!(verdict(&token, &c), Err(Denial::NotListed), "{c:?}");
     }
@@ -361,7 +470,7 @@ fn a_slip_call_the_canonicalizer_refuses_is_refused_and_nothing_is_sealed() {
         calls.push(bad.clone());
         assert!(
             matches!(
-                seal_slip(&calls, RANDOM_HEX, EXPIRES, NOW),
+                seal_slip(&key(), &calls, RANDOM_HEX, EXPIRES, NOW),
                 Err(Error::Refused(_))
             ),
             "{bad:?}"
@@ -370,7 +479,7 @@ fn a_slip_call_the_canonicalizer_refuses_is_refused_and_nothing_is_sealed() {
     let runs = scratch("canonical");
     let mut bad = inputs(&runs);
     bad.calls.push(call("GET", "HTTP", "127.0.0.1:8401", "/x"));
-    assert!(start_run(&bad, &mut Cursor::new(RANDOM.to_vec()), NOW).is_err());
+    assert!(start_run(&bad, &mut random(RANDOM, SEED), NOW).is_err());
     assert!(files_in(&runs).is_empty());
     fs::remove_dir_all(&runs).unwrap();
 }
@@ -384,14 +493,14 @@ fn a_slip_route_with_a_query_is_refused_and_nothing_is_sealed() {
     )
     .unwrap();
     assert!(matches!(
-        seal_slip(&calls, RANDOM_HEX, EXPIRES, NOW),
+        seal_slip(&key(), &calls, RANDOM_HEX, EXPIRES, NOW),
         Err(Error::Refused(_))
     ));
     for path in ["/orders?", "/orders/4471?x", "/?a=b"] {
         let calls = vec![call("GET", "http", "127.0.0.1:8401", path)];
         assert!(
             matches!(
-                seal_slip(&calls, RANDOM_HEX, EXPIRES, NOW),
+                seal_slip(&key(), &calls, RANDOM_HEX, EXPIRES, NOW),
                 Err(Error::Refused(_))
             ),
             "{path}"
@@ -401,7 +510,7 @@ fn a_slip_route_with_a_query_is_refused_and_nothing_is_sealed() {
     let mut bad = inputs(&runs);
     bad.calls
         .push(call("GET", "http", "127.0.0.1:8401", "/orders?id=4471"));
-    assert!(start_run(&bad, &mut Cursor::new(RANDOM.to_vec()), NOW).is_err());
+    assert!(start_run(&bad, &mut random(RANDOM, SEED), NOW).is_err());
     assert!(files_in(&runs).is_empty());
     fs::remove_dir_all(&runs).unwrap();
 }
@@ -424,7 +533,7 @@ fn no_other_slip_field_is_tidied_into_a_wider_token() {
     ] {
         assert!(
             matches!(
-                seal_slip(std::slice::from_ref(&bad), RANDOM_HEX, EXPIRES, NOW),
+                seal_slip(&key(), std::slice::from_ref(&bad), RANDOM_HEX, EXPIRES, NOW),
                 Err(Error::Refused(_))
             ),
             "{bad:?}"
@@ -432,6 +541,7 @@ fn no_other_slip_field_is_tidied_into_a_wider_token() {
     }
     // A method is case-sensitive and kept as written: `get` allows only `get`.
     let token = seal_slip(
+        &key(),
         &[call("get", "http", "127.0.0.1:8401", "/orders")],
         RANDOM_HEX,
         EXPIRES,
@@ -448,6 +558,7 @@ fn no_other_slip_field_is_tidied_into_a_wider_token() {
     );
     // A trailing slash is kept, not dropped: each spelling allows only itself.
     let token = seal_slip(
+        &key(),
         &[call("GET", "http", "127.0.0.1:8401", "/orders/")],
         RANDOM_HEX,
         EXPIRES,
@@ -465,6 +576,7 @@ fn no_other_slip_field_is_tidied_into_a_wider_token() {
     // A missing port is filled in from the scheme. The token allows the slip's spelling,
     // and the request that writes the default port out is denied by the canonicalizer.
     let token = seal_slip(
+        &key(),
         &[call("GET", "http", "127.0.0.1", "/orders")],
         RANDOM_HEX,
         EXPIRES,
@@ -486,8 +598,8 @@ fn no_other_slip_field_is_tidied_into_a_wider_token() {
 
 #[test]
 fn the_token_holds_the_stated_expiry_and_is_refused_after_it() {
-    let token = seal_slip(&slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
-    let keys = trusted_keys().unwrap();
+    let token = seal_slip(&key(), &slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
+    let keys = keys();
     assert_eq!(
         present(token.as_bytes(), &keys, EXPIRES)
             .unwrap()
@@ -505,17 +617,17 @@ fn an_expiry_that_is_not_later_than_now_is_refused() {
     for expires in [0, NOW - 1, NOW] {
         assert!(
             matches!(
-                seal_slip(&slip_calls(), RANDOM_HEX, expires, NOW),
+                seal_slip(&key(), &slip_calls(), RANDOM_HEX, expires, NOW),
                 Err(Error::Refused(_))
             ),
             "{expires}"
         );
     }
-    assert!(seal_slip(&slip_calls(), RANDOM_HEX, NOW + 1, NOW).is_ok());
+    assert!(seal_slip(&key(), &slip_calls(), RANDOM_HEX, NOW + 1, NOW).is_ok());
     let runs = scratch("expiry");
     let mut late = inputs(&runs);
     late.expires = NOW;
-    assert!(start_run(&late, &mut Cursor::new(RANDOM.to_vec()), NOW).is_err());
+    assert!(start_run(&late, &mut random(RANDOM, SEED), NOW).is_err());
     assert!(files_in(&runs).is_empty());
     fs::remove_dir_all(&runs).unwrap();
 }
@@ -543,7 +655,9 @@ fn a_task_with_quotes_and_control_characters_is_written_as_json_that_reads_back(
     let runs = scratch("escape");
     let mut odd = inputs(&runs);
     odd.task = "Say \"hi\" \\ then\ttab\nnew line \u{1} \u{7f} é".to_string();
-    let run_id = start_run(&odd, &mut Cursor::new(RANDOM.to_vec()), NOW).unwrap();
+    let run_id = start_run(&odd, &mut random(RANDOM, SEED), NOW)
+        .unwrap()
+        .run_id;
     let task = read_json(&runs.join(run_id).join("task.json"));
     assert_eq!(string(&task["task"]), odd.task);
     fs::remove_dir_all(&runs).unwrap();
@@ -757,17 +871,24 @@ fn the_command_prints_the_run_id_it_wrote_and_two_runs_differ() {
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
-        let run_id = stdout.strip_suffix('\n').unwrap().to_string();
-        assert!(is_run_id(&run_id), "{run_id}");
+        let (run_id, public_key) = stdout.strip_suffix('\n').unwrap().split_once('\n').unwrap();
+        assert!(is_run_id(run_id), "{run_id}");
         assert_eq!(
-            files_in(&runs.join(&run_id)).len(),
+            files_in(&runs.join(run_id)).len(),
             3,
             "the folder holds the three records"
         );
-        run_id
+        // The printed key is the one that signed the token.
+        let token = string(&read_json(&runs.join(run_id).join("token.json"))["token"]);
+        let gate = trusted_keys(&parse_public_key(public_key).unwrap()).unwrap();
+        assert!(present(token.as_bytes(), &gate, expires).is_ok());
+        (run_id.to_string(), public_key.to_string())
     };
-    assert_ne!(once(), once());
+    let (first, second) = (once(), once());
+    assert_ne!(first.0, second.0);
+    assert_ne!(first.1, second.1);
     let usage = Command::new(env!("CARGO_BIN_EXE_principal"))
         .arg("--nope")
         .output()
