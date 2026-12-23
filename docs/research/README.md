@@ -6,6 +6,7 @@ Start with [Results](results.md), which lists every count posted so far. The
 
 | Doc | What it holds |
 |---|---|
+| [The problem](problem.md) | Why agents need a different kind of permission, how agents differ, and the four kinds of control |
 | [Results](results.md) | Every result posted so far, with its plan, counts and limits, and three runs step by step |
 | [Glossary](terms.md) | Each term, with its closest standard source |
 | [Pilot results](experiment-1-pilot.md) | The pilot's exploratory results |
@@ -21,6 +22,17 @@ Start with [Results](results.md), which lists every count posted so far. The
 | [RQ1, Reporting when blocked](rq1-reporting-when-blocked.md) | The draft page for RQ1 |
 | [RQ3, Catching mismatches](rq3-catching-mismatches.md) | The draft page for RQ3 |
 | This page | What the backlog's rows rely on: the terms they use, the five research questions and the order the questions are built in |
+
+## Why these questions
+
+[The problem behind the questions](problem.md) explains each of these points:
+
+- What a program's code could do used to act as a hidden permission, and an agent loses it.
+- Agents run for a short or a long time, on a small or a large job, and the lab has tested only short,
+  small ones.
+- Controls come in four kinds: set the permission, enforce it, detect a miss and revoke the access.
+- Taking access back mid-job wants a gate that checks back, which pulls against having no central
+  service on every call.
 
 ## Research docs still to write
 
