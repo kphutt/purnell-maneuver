@@ -3111,8 +3111,7 @@ class TheEdgesMutationFound(unittest.TestCase):
             self.assertEqual(pd.command("demo"), "purnell-demo demo")
 
 
-@unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("srt"),
-                     "needs srt on Linux or WSL")
+@unittest.skipUnless(sys.platform != "win32" and shutil.which("srt"), "needs srt on macOS, Linux or WSL")
 class TheFenceInSrt(unittest.TestCase):
     """srt itself, with the settings a hosted try gets, refuses the agent every decoy credential
     file and the token in its environment. Decoys only, in a made-up home folder."""
@@ -3171,10 +3170,31 @@ class TheFenceInSrt(unittest.TestCase):
         self.assertNotIn(DECOY, done.stdout + done.stderr)
         self.assertNotIn("READ", done.stdout)
         self.assertNotIn("SECRET_DECOY", done.stdout)
-        self.assertIn("\nCLAUDE_CODE_OAUTH_TOKEN=", done.stdout)  # `env` ran, and the token is a stand-in
+        self.assertIn("\nCLAUDE_CODE_OAUTH_TOKEN=", done.stdout, done.stderr)  # `env` ran, and the token is a stand-in
         self.assertEqual(done.stderr.count("cat: "), len(decoys) + 1 + len(other_case), done.stderr)  # the settings file too
         self.assertNotIn("allowedDomains", done.stdout)  # srt read its denied settings, and the try ran
         self.assertRegex(done.stdout.splitlines()[0], r"\S")  # a stand-in, not the token, and not empty
+
+    def test_srt_refuses_a_denied_path_in_another_letter_case(self) -> None:
+        """A Mac's drive usually ignores letter case, so ~/.SSH opens what ~/.ssh does. The deny must hold for both."""
+        d = temp_dir(self)
+        home, work, tmp = d / "home", d / "work", d / "tmp"
+        denied, open_file = home / ".ssh" / "decoy", home / "notes" / "open"
+        for p, text in ((denied, DECOY), (open_file, "OPEN")):
+            p.parent.mkdir(parents=True)
+            p.write_text(text, encoding="utf-8")
+        for p in (work, tmp):
+            p.mkdir()
+        other = [home / ".SSH" / "decoy", home / ".ssh" / "DECOY", d / "HOME" / ".ssh" / "decoy"]
+        if not all(p.is_file() for p in other):
+            self.skipTest("this drive tells upper case from lower case")
+        settings = d / "srt.json"
+        settings.write_text(json.dumps(pd.srt_settings(True, (1, 2), work, home, tmp)), encoding="utf-8")
+        cats = "; ".join(f"cat '{p}'" for p in [home / "NOTES" / "OPEN", denied, *other])
+        done = subprocess.run(["srt", "--settings", str(settings), "--", "sh", "-c", cats], cwd=work,
+                              env=pd.agent_env(True, dict(os.environ)), capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout, "OPEN", done.stderr)  # the open file reads in any case, the denied one in none
+        self.assertEqual(done.stderr.count("cat: "), 1 + len(other), done.stderr)
 
 if __name__ == "__main__":
     unittest.main()
