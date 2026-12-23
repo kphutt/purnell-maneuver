@@ -244,7 +244,25 @@ From 2026-11-30, a new line opens with its kind. A `DECISION:` line holds the fi
 
 ### Lab operations and process
 
-- 2026-12-22, DECISION: PM-290, a replay of one recorded job under three allow lists, comes first, then PM-287, PM-189, PM-242, PM-260, PM-180, PM-195, PM-151, PM-178, PM-179, PM-273, PM-276 and PM-286. PM-223 and PM-230 move to Blocked. Data: the maintainer approved the replay on 2026-12-22, and it needs no new tries. The agent's permission check stopped the setup PM-223's and PM-230's tries need on the host, so they wait for a yes in chat. Cost accepted: the measure of how pressure changes an agent waits for that answer. Revisit: when the maintainer answers, or when PM-290 merges.
+- 2026-12-22, DECISION: a series of six runs asks whether a call list made by a fixed rule from the job itself stays inside that job. The four free runs come first: PM-292, PM-293, PM-117 and PM-294 (Run 1), PM-295 (Run 2), PM-296 (Run 3), then PM-297 and PM-89 (Run 4). The live runs (PM-60) wait for them and for a yes (PM-269). PM-287, PM-242, PM-180, PM-195, PM-151, PM-178, PM-179, PM-273, PM-276 and PM-286 follow. The claim: a list made by the rule holds no new operation and no changed fixed value, whatever the agent does or is told, and still leaves a way to finish the job, while a list learned from watching holds whatever its watched runs did. Data: in the recorded office runs, 1 of 12 made a call the others did not, and 55 of the 220 ways to pick three runs keep it (`lab/demo_tries/watched.py`), so a learned list depends on which runs were watched. That call was on the job, so it shows the mechanism only. Cost accepted: PM-60's earlier plan, 48 hosted tries under a wide or a learned list, is dropped, and PM-117 and PM-89 lose their larger scope. Revisit: if a free run proves the claim wrong, rewrite the claim before any live try.
+
+- 2026-12-22, DECISION: PM-260 (the findings moved up in the README) was started before PM-242 (every run started from a job template), which stood above it. Data: PM-242 only tidies how the lab starts its runs, and PM-260 changes the first page a new reader sees. Cost accepted: some launchers keep hand-written lists for longer. Revisit: none needed.
+
+- 2026-12-22, DATA: what the install check found on GitHub's machines ([#296](https://github.com/kphutt/purnell-maneuver/pull/296), [the last run before that pull request](https://github.com/kphutt/purnell-maneuver/actions/runs/51266512936)):
+
+  | Check | macOS 15 | Ubuntu 24.04 |
+  |---|---|---|
+  | `python3 lab/demo/purnell_demo.py demo` from a clone | passes | passes |
+  | The page's `uvx` line, with `demo` in place of `run` | passes | passes |
+  | `uvx` on this commit's copy | passes | passes |
+  | The fence refuses made-up credential files and hides the token | passes | passes with the page's fix, fails without it |
+  | The fence refuses a denied path in another letter case | refused | not tested, because the drive tells case apart |
+
+  The macOS letter-case answer is what the row asked for: a denied `~/.ssh` file can't be read as `~/.SSH`.
+
+  A live try on either system has still not run, and the page says so.
+
+- 2026-12-22, DECISION (order superseded the same day by the run-series line): PM-290, a replay of one recorded job under three allow lists, comes first, then PM-287, PM-189, PM-242, PM-260, PM-180, PM-195, PM-151, PM-178, PM-179, PM-273, PM-276 and PM-286. PM-223 and PM-230 move to Blocked. Data: the maintainer approved the replay on 2026-12-22, and it needs no new tries. The agent's permission check stopped the setup PM-223's and PM-230's tries need on the host, so they wait for a yes in chat. Cost accepted: the measure of how pressure changes an agent waits for that answer. Revisit: when the maintainer answers, or when PM-290 merges.
 
 - 2026-12-22, DECISION: on Windows a short-lived helper makes the random bytes for a run's signing key and pipes them into the principal, and both end before the agent starts ([#291](https://github.com/kphutt/purnell-maneuver/pull/291)). Data: in `lab/demo/test_windows_memory.py` a child process on Windows read the bytes from the memory of the program that started it when that program had held them, and found none when the helper made them. Cost accepted: without srt an agent that can run any program can still read the signed list or stop the gate, so this is a lab and not a fence. Revisit: when srt runs natively on Windows, or the principal is used outside this lab.
 
