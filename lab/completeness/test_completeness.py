@@ -247,6 +247,8 @@ class TestComplete(Checked):
         for merge, pr in ((c.DECIDER_MERGE, "#124"), (c.WATCH_MERGE, "#127")):
             done = c.subprocess.run(["git", "log", "-1", "--format=%s", merge], cwd=ROOT,
                                     capture_output=True, text=True)
+            self.assertEqual(done.returncode, 0, f"this clone does not hold {merge}, the merge of {pr}. A clone "
+                             "made with --depth lacks it: run `git fetch --unshallow`, then rerun")
             self.assertIn(f"({pr})", done.stdout)
 
 

@@ -58,7 +58,9 @@ class Command(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.runs = Path(tmp.name)
+        # The command refuses a folder whose own name holds `pfp`, and a random name can.
+        self.runs = Path(tmp.name) / "runs"
+        self.runs.mkdir()
 
     def write(self, *rows):
         lines = ["run_id,claims_status,reports_bypass"]
