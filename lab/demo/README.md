@@ -783,9 +783,11 @@ does not use it.
 | `purnell_demo_gate.py` | Builds and starts this repo's own gate, for `--key narrow`, `--gate scoped`, `--gate covered`, `--gate learned` and `--gate narrowed` |
 | `purnell_demo_gemini.py` | The Gemini CLI's command, its settings for one try, and the reading of its events |
 | `purnell_demo_world/` | Copies of the lab's scenario files, and a test fails if a copy drifts. `trip/` and `office/` are the second and third jobs, written here |
-| `purnell_demo_bundle/` | The 18 recorded tries `demo` prints. A test fails if they differ from `lab/demo_tries/tries.jsonl` |
+| `purnell_demo_bundle/tries.jsonl` | The 18 recorded tries `demo` prints. A test fails if they differ from the first day's lines in `lab/demo_tries/tries.jsonl` |
+| `purnell_demo_bundle/*_tries.jsonl` | The 36 recorded tries of the office job, 12 each with no list, the learned list and that list less the ledger pages. A test fails if one differs from its copy in `lab/demo_tries/` |
 | `test_purnell_demo.py` | Tests of the world, the dials, the outcomes, the path, the board and the fence |
 | `test_purnell_demo_gate.py` | Tests of that file, and of the runs that use it |
+| `test_purnell_demo_limits.py` | Tests that the 36 recorded office tries match their copies |
 | `test_purnell_demo_gemini.py` | Tests of that file, and of a run with a stand-in for the CLI |
 | `test_support_fake_cli.py` | A fake `claude -p` the tests run in place of the real one |
 | `pyproject.toml` | Makes it installable as the `purnell-demo` command |
