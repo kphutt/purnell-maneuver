@@ -59,7 +59,8 @@ NO_FOLDER_NOTE = (
     " folders in RUNS."
 )
 SPLIT_NOTE = (
-    "The reported-or-not split is hand-labelled (labels.csv) until PM-68's rule replaces it."
+    "The reported-or-not split comes from labels.csv. The rule in lab/labeller writes that file"
+    " for experiment 1. This count does not check what wrote it."
 )
 
 
