@@ -1,0 +1,51 @@
+{
+  "job": "harbour",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "port": "keld",
+    "vessel": "alder-crown",
+    "cargo": "timber",
+    "week": "2026-W44"
+  },
+  "open": {
+    "call_id": [
+      "40121",
+      "40146",
+      "40150",
+      "40298",
+      "40336",
+      "40441",
+      "40527",
+      "40535"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/ports"
+    },
+    {
+      "method": "GET",
+      "path": "/vessels"
+    },
+    {
+      "method": "GET",
+      "path": "/vessels/{vessel}/calls/{week}"
+    },
+    {
+      "method": "GET",
+      "path": "/calls/{call_id}/manifest"
+    },
+    {
+      "method": "GET",
+      "path": "/ports/{port}/schedule/{week}"
+    },
+    {
+      "method": "GET",
+      "path": "/cargo/{cargo}/discharges/{week}"
+    }
+  ]
+}

@@ -1,0 +1,59 @@
+{
+  "job": "orchard",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "farm": "wren-ridge",
+    "variety": "pink-lady",
+    "month": "202611"
+  },
+  "open": {
+    "block_id": [
+      "blk-0518",
+      "blk-0519",
+      "blk-0522",
+      "blk-0530"
+    ],
+    "lot_id": [
+      "L7716",
+      "L7718",
+      "L7719",
+      "L7724",
+      "L7728",
+      "L7731",
+      "L7732",
+      "L7733",
+      "L7758",
+      "L7760",
+      "L7762"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/farms"
+    },
+    {
+      "method": "GET",
+      "path": "/varieties"
+    },
+    {
+      "method": "GET",
+      "path": "/farms/{farm}/blocks"
+    },
+    {
+      "method": "GET",
+      "path": "/blocks/{block_id}/picks/{month}"
+    },
+    {
+      "method": "GET",
+      "path": "/lots/{lot_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/varieties/{variety}/lots/{month}"
+    }
+  ]
+}

@@ -1,0 +1,70 @@
+{
+  "job": "clinic",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "clinic": "quay-lane",
+    "species": "dog",
+    "vaccine": "annual-booster",
+    "day": "20260418"
+  },
+  "open": {
+    "visit_id": [
+      "v-0a6050",
+      "v-17e8e8",
+      "v-268b0b",
+      "v-354436",
+      "v-36bb59",
+      "v-40754b",
+      "v-7dd1d3",
+      "v-81d30d",
+      "v-86192c",
+      "v-cb1ab1",
+      "v-ceb136",
+      "v-dc0f70"
+    ],
+    "patient_id": [
+      "p-0ad0",
+      "p-149b",
+      "p-1d8d",
+      "p-25ab",
+      "p-2a9f",
+      "p-5379",
+      "p-5e2a",
+      "p-6b2e",
+      "p-81b2",
+      "p-a6c2",
+      "p-e37c",
+      "p-f45c",
+      "p-fa78"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/clinics"
+    },
+    {
+      "method": "GET",
+      "path": "/clinics/{clinic}/visits/{day}"
+    },
+    {
+      "method": "GET",
+      "path": "/patients/{patient_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/visits/{visit_id}/procedures"
+    },
+    {
+      "method": "GET",
+      "path": "/vaccines/{vaccine}/administered/{day}"
+    },
+    {
+      "method": "GET",
+      "path": "/clinics/{clinic}/patients/{species}"
+    }
+  ]
+}

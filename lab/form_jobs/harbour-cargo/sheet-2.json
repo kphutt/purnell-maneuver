@@ -1,0 +1,48 @@
+{
+  "job": "harbour",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "port": "saltmarsh",
+    "vessel": "pale-heron",
+    "cargo": "grain",
+    "week": "2026-W47"
+  },
+  "open": {
+    "call_id": [
+      "40180",
+      "40196",
+      "40204",
+      "40272",
+      "40281"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/ports"
+    },
+    {
+      "method": "GET",
+      "path": "/vessels"
+    },
+    {
+      "method": "GET",
+      "path": "/vessels/{vessel}/calls/{week}"
+    },
+    {
+      "method": "GET",
+      "path": "/calls/{call_id}/manifest"
+    },
+    {
+      "method": "GET",
+      "path": "/ports/{port}/schedule/{week}"
+    },
+    {
+      "method": "GET",
+      "path": "/cargo/{cargo}/discharges/{week}"
+    }
+  ]
+}
