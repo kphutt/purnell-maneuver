@@ -14,7 +14,7 @@ A library had to pass nine tests:
 | 5 | Deterministic, with no randomness crate | SIG-10 |
 | 6 | A key of the wrong length gives a typed error | SIG-7 |
 | 7 | Signs and verifies raw bytes, so the label can lead the signed bytes | SIG-9 |
-| 8 | A supply chain we can trust | the README's design rules and `deny.toml` |
+| 8 | A supply chain we can trust | the [design rules](../gate-library.md#design-rules) and `deny.toml` |
 | 9 | Actively maintained | a basic bar for any dependency |
 
 Results, measured on 2026-11-26 with `default-features = false`, plus the features each library

@@ -13,7 +13,7 @@
 //! live in the `token` crate, and `seal` never writes token bytes itself. Nothing here
 //! writes an unsigned token: the `v1` and `v2` writers of earlier builds are gone.
 //!
-//! `no_std`, no `unsafe`, and no panics outside tests: see the README's "Design rules".
+//! `no_std`, no `unsafe`, and no panics outside tests: see "Design rules" in docs/gate-library.md.
 #![no_std]
 
 extern crate alloc;
