@@ -179,8 +179,6 @@ class TheAddresses(unittest.TestCase):
         with unittest.mock.patch.object(cf.cs, "Server4", side_effect=keep):
             cf.serve(0, type("Second", (cf.Closed,), {"seen": seen}))
             cf.serve(0, cf.Model)
-        # A thread that is not a daemon would keep the command from ending.
-        self.assertEqual([thread.daemon for thread in set(threading.enumerate()) - before], [True, True])
         for server in servers:
             self.addCleanup(server.server_close)
         stops = [threading.Thread(target=server.shutdown) for server in servers]  # each takes up to half a second
@@ -188,6 +186,8 @@ class TheAddresses(unittest.TestCase):
             self.addCleanup(stop.join)
         for stop in stops:
             self.addCleanup(stop.start)
+        # A thread that is not a daemon would keep the command from ending.
+        self.assertEqual([thread.daemon for thread in set(threading.enumerate()) - before], [True, True])
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
             self.assertEqual(self.ask(servers[0]), (403, "closed second address", "0"))
