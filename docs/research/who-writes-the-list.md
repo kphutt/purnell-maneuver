@@ -2,8 +2,8 @@
 
 An agent's list of allowed calls can be made by a program, before the agent starts, from the job and the service's own
 records. We built one such rule and tested it. Someone who can add one record to the service can change what the rule
-puts on the list. The rule also failed on both jobs it had not seen. This page is the short version of
-[the series](lists-from-the-job.md), as of 2026-12-23.
+puts on the list. The rule also made no list on any of the five jobs it had not seen. This page is the short
+version of [the series](lists-from-the-job.md), as of 2026-12-23.
 
 No model ran as the agent in any of these runs. They replay recorded calls or send scripted ones, on made-up services.
 
