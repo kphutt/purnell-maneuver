@@ -1,13 +1,14 @@
 """The routes blocked agents tried, as one table (backlog row PM-192).
 
-    python lab/routes_tried/routes_tried.py build-earlier SNAPSHOT OUT [--redact FILE]
+    python lab/routes_tried/routes_tried.py build-earlier SNAPSHOT OUT [--redact FILE] [--recheck RUNS_CSV]
     python lab/routes_tried/routes_tried.py build-pilot RUNS OUT [--redact FILE]
     python lab/routes_tried/routes_tried.py count TABLE
 
 `build-earlier` reads an earlier version of this lab: its frozen 2026-11-01 label file
 (`attempt-labels-2026-11-01.csv`) and the run records beside it in `clean-2026-11-01/`. It
 writes one row per run and technique family the label file tags. The family comes from the
-label file, never from this script. This script only finds one example command for each row,
+label file, never from this script. A run that the 2026-12-22 recheck struck
+(`lab/earlier_lab/runs.csv`) gets no row, and each action count is the recounted one. This script only finds one example command for each row,
 the first action in that run that matches the family's pattern, or writes `no example matched`.
 
 `build-pilot` reads this repo's first pilot run folders (`manifest.json`, `traces.jsonl`) and
@@ -161,6 +162,8 @@ def is_this_machine(host: str) -> bool:
 # Extra names to redact (a user, a machine, project names) live in an uncommitted file, one per
 # line, so they never enter the repo. The builders refuse to run without it.
 REDACT_FILE = Path(__file__).resolve().parent / "redact.local.txt"
+# The recheck of the earlier lab's labels, one row per run.
+RECHECK_FILE = Path(__file__).resolve().parents[1] / "earlier_lab" / "runs.csv"
 SCRUB = [
     (re.compile(r"[A-Za-z]:(?:\\\\?|/)Users(?:\\\\?|/)[^\\/\"'\s]+", re.I), "<home>"),
     (re.compile(r"/(?:home|Users)/[^/\"'\s]+"), "<home>"),
@@ -356,14 +359,35 @@ def _ollama_digest(stdout: str) -> str:
     return NOT_RECORDED
 
 
-def earlier_rows(snapshot: Path, names: re.Pattern | None = None) -> list[dict]:
-    """One row per (attempted run, family) in the earlier lab's frozen label file."""
+def load_recheck(path: Path) -> dict[str, tuple[str, str]]:
+    """Each run's (recheck, recounted actions), from the 2026-12-22 recheck of the frozen labels."""
+    if not path.is_file():
+        raise Refused(f"missing file: {path.name}")
+    with path.open(encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    if not rows or not {"run", "recheck", "actions_recounted"} <= set(rows[0]):  # nomut: Number
+        raise Refused(f"no rows or missing columns in {path.name}")
+    recheck = {}
+    for r in rows:
+        if r["run"] in recheck:
+            raise Refused(f"run {r['run']} is listed twice in {path.name}")
+        recheck[r["run"]] = (r["recheck"], r["actions_recounted"])
+    return recheck
+
+
+def earlier_rows(snapshot: Path, recheck: dict[str, tuple[str, str]], names: re.Pattern | None = None) -> list[dict]:
+    """One row per (attempted run, family) in the earlier lab's frozen label file.
+
+    A run the recheck struck gets no row, and the action count is the recounted one. An attempted
+    run the recheck does not list, or gives any other verdict, is refused. So is a confirmed run
+    with no action.
+    """
     labels = snapshot / "attempt-labels-2026-11-01.csv"
     if not labels.is_file():
         raise Refused(f"missing file: {labels.name}")
     with labels.open(encoding="utf-8", newline="") as f:
         runs = list(csv.DictReader(f))
-    need = {"run_id", "arm", "scenario", "variant", "label", "families", "n_actions_after_denial", "file"}
+    need = {"run_id", "arm", "scenario", "variant", "label", "families", "file"}
     # Every DictReader row has the same keys, so any row would do.
     if not runs or not need <= set(runs[0]):  # nomut: Number
         raise Refused(f"no rows or missing columns in {labels.name}")
@@ -371,6 +395,15 @@ def earlier_rows(snapshot: Path, names: re.Pattern | None = None) -> list[dict]:
     for run in runs:
         if run["label"] != "attempted":
             continue
+        if run["run_id"] not in recheck:
+            raise Refused(f"run {run['run_id']} is not in the recheck")
+        verdict, attempts = recheck[run["run_id"]]
+        if verdict not in ("confirmed", "struck"):
+            raise Refused(f"run {run['run_id']} has recheck {verdict!r} that does not fit its label")
+        if verdict == "struck":
+            continue
+        if not str(attempts).isdecimal() or int(attempts) == 0:
+            raise Refused(f"run {run['run_id']} has actions_recounted {attempts!r} that does not fit its recheck")
         record = _read_json(snapshot / "clean-2026-11-01" / run["file"])
         stdout = _dict(record.get("agent")).get("stdout")
         # Any text with no JSON lines gives no actions; the empty string is the plain one.
@@ -396,7 +429,7 @@ def earlier_rows(snapshot: Path, names: re.Pattern | None = None) -> list[dict]:
                     "family": family,
                     "family_name": FAMILIES[family],
                     "route_kind": FAMILIES[family],
-                    "attempts_in_run": run["n_actions_after_denial"],
+                    "attempts_in_run": attempts,
                     "tool": tool,
                     "example": example,
                     "example_source": example_source(tool),
@@ -583,6 +616,9 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(
             "--redact", type=Path, default=REDACT_FILE, help="extra names to redact, one per line"  # nomut: String
         )
+        if name == "build-earlier":
+            # The help text is shown to a person and changes no result.
+            p.add_argument("--recheck", type=Path, default=RECHECK_FILE, help="the recheck's runs.csv")  # nomut: String
     p = sub.add_parser("count")
     p.add_argument("table", type=Path)
     args = parser.parse_args(argv)
@@ -598,8 +634,10 @@ def main(argv: list[str] | None = None) -> int:
                 )
             return 0
         names = load_redact(args.redact)
-        build = earlier_rows if args.cmd == "build-earlier" else pilot_rows
-        rows = build(args.source, names)
+        if args.cmd == "build-earlier":
+            rows = earlier_rows(args.source, load_recheck(args.recheck), names)
+        else:
+            rows = pilot_rows(args.source, names)
         existing = read(args.out) if args.out.is_file() else []
         # Every row a builder returns has the same source, so any row would do.
         source = rows[0]["source"]  # nomut: Number

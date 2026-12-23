@@ -2,7 +2,7 @@
 
 - `check_backlog.py` checks the three backlog files.
 - `check_backlog_bites.py` shows that `check_backlog.py` refuses a broken row, on a copy. `test_check_backlog_bites.py` tests it.
-- `lab_tests.py` runs every Python test under `lab/`, one process per folder and up to four at once, in the pre-push hook and in CI. `test_lab_tests.py` tests it. It times every test and holds each one to its budget, from `time_budget.py` (tested by `test_time_budget.py`): 100 ms for a unit test, 1 s for an integration test, which starts a process, binds a socket, or needs WSL, srt or a model. A unit test is judged on the CPU time its process spent on it, and also fails above 1 s of wall-clock time; an integration test is judged on wall-clock time. So a unit test that mostly waits, on a sleep, the disk, a lock or a child process, passes up to 1 s of wall-clock time. Timing is noisy, so a new test fails only above twice its budget. Mark one with `integration = True` on its class or a `test_integration_` name prefix. `time_budget_allowlist.json` names the tests over budget today; it may only shrink, so delete an entry when its test is fixed.
+- `lab_tests.py` runs every Python test under `lab/`, one process per folder and up to four at once, in CI and in the manual hooks. `test_lab_tests.py` tests it. It times every test and holds each one to its budget, from `time_budget.py` (tested by `test_time_budget.py`): 100 ms for a unit test, 1 s for an integration test, which starts a process, binds a socket, or needs WSL, srt or a model. A unit test is judged on the CPU time its process spent on it, and also fails above 1 s of wall-clock time; an integration test is judged on wall-clock time. So a unit test that mostly waits, on a sleep, the disk, a lock or a child process, passes up to 1 s of wall-clock time. Timing is noisy, so a new test fails only above twice its budget. Mark one with `integration = True` on its class or a `test_integration_` name prefix. `time_budget_allowlist.json` names the tests over budget today; it may only shrink, so delete an entry when its test is fixed.
 - `mutants.py` runs mutation tests on the code a diff changes. `test_mutants.py` tests its rules.
 
 ## Mutation tests
@@ -47,6 +47,23 @@ exit 2. A file whose earlier result was a tool failure runs in full.
 Each summary records the lines it mutated in each Python file (`diff_lines`). A rerun with a wider
 diff, such as another base, mutates every diff line the earlier run did not cover, and a summary
 without that record is refused.
+
+### On GitHub
+
+`.github/workflows/mutation.yml` runs the same command on a Linux runner with 4 jobs. Start it by
+hand on a pushed branch, with or without paths:
+
+```sh
+gh workflow run mutation.yml --ref BRANCH -f paths="lab/jobs lab/principal"
+```
+
+The run fails on every exit code but 0, and its summary page names the code. The full output is
+kept as the `mutants` artifact for 14 days. The branch must hold the workflow file.
+
+Three paths have tests that only Windows runs, so mutate them on Windows: `lab/guard`,
+`lab/runner/setup_facts.py` and `scripts/lab_tests.py`. The runner has no srt, no GPU and no model
+either, so tests that need one are skipped there. A mutant that survives on one system and not the
+other is a finding: a test on one of them is missing or skipped.
 
 ### Install
 

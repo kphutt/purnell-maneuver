@@ -16,8 +16,21 @@ pre-commit install --hook-type pre-commit --hook-type pre-push
 ```
 
 Without that step this clone runs no checks before a push, and nothing will warn you.
-GitHub runs the same commands on every pull request (`.github/workflows/ci.yml`), so
-keep that file and the hooks in step.
+A push runs only checks that take seconds. GitHub runs every hook's command on every pull
+request (`.github/workflows/ci.yml`), so keep that file and the hooks in step. The full tests
+and the wasm builds run there and not on a push. To run them here:
+
+```sh
+pre-commit run --hook-stage manual --all-files
+```
+
+A few tests need Windows, WSL, srt or the pinned Collector
+(`python lab/run_record/otel_collector.py fetch`), and GitHub skips them. They are in
+`lab/guard`, `lab/runner`, `lab/srt`, `lab/conn_watch`, `lab/shakedown`, `lab/routes`, `lab/demo`
+and `lab/run_record`. The end-to-end ones also run `lab/agent`, `lab/scripted`, `lab/relay`,
+`lab/test_api`, `lab/gate-service`, `lab/principal` and `lab/pilot`. After a change to any of these
+folders, run `python scripts/lab_tests.py` on a machine that has what the tests need, and say so in
+the pull request.
 
 ## How this project builds infrastructure
 
@@ -57,7 +70,7 @@ runs neither. `cargo deny --locked check` (part of the pre-push hook) fails the
 moment an unlisted build-script dependency, or one that pulls one in transitively, is added.
 Proc-macros are not covered by that check, so `crates/gate/tests/no_proc_macros.rs` reads
 `cargo metadata --locked --all-features` and fails on any proc-macro in the graph, for
-every platform, target and feature. It runs under `cargo test --locked`, in the hooks and
+every platform, target and feature. It runs under `cargo test --locked`, in the manual hooks and
 in CI.
 
 This is why the shared test vectors are read with `tinyjson` (a JSON parser chosen
@@ -163,8 +176,8 @@ cargo install --locked cargo-deny --version 0.20.2
 ```
 
 Config is `deny.toml` at the repo root. Run it directly with `cargo deny --locked
-check` (the pre-push hook runs this first, before the slower checks, since it doesn't
-compile anything and is the check most likely to reject a change outright). `--locked`
+check` (the pre-push hook runs it, since it doesn't compile anything and is the check most
+likely to reject a change outright). `--locked`
 must come *before* `check` (`cargo deny --locked check`, not `cargo deny check
 --locked`) -- `cargo-deny`'s top-level flags aren't accepted after the subcommand.
 
@@ -180,9 +193,18 @@ It runs cargo-mutants on each changed crate and poodle on each changed Python fi
 `lab/` or `scripts/`, then prints at most 10 lines: the score as "at least X%", each survivor as
 file:line and its mutation, the timeouts and the errors. An error means no score and exit 3.
 Exit 4 means nothing was mutated (check the base and the paths), never a pass. Read only that
-summary, and fix each survivor or skip it as an equivalent mutant with a one-line reason. It is
-CPU-heavy, so run it alone, and it runs in no hook or CI job. Install the pinned tools and read
-the scoring rules in [scripts/README.md](scripts/README.md#mutation-tests).
+summary, and fix each survivor or skip it as an equivalent mutant with a one-line reason.
+
+It is CPU-heavy, so push the branch and run it on GitHub by default:
+
+```sh
+gh workflow run mutation.yml --ref BRANCH -f paths="lab/jobs"
+```
+
+That runs the same command (`.github/workflows/mutation.yml`), started by hand only. It is not a
+required check, and no hook runs it. A few paths need Windows and stay local: see
+[scripts/README.md](scripts/README.md#on-github), which also has the pinned tools and the scoring
+rules.
 
 ## Defect shapes
 

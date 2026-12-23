@@ -1,0 +1,90 @@
+name: Mutation
+
+# Runs `scripts/mutants.py` on the lines the chosen branch changes, on a GitHub runner instead of
+# a developer's machine. Started by hand only, and never a required check:
+#   gh workflow run mutation.yml --ref BRANCH -f paths="lab/jobs lab/principal"
+# Tests that need Windows are skipped here, so a few paths stay local (scripts/README.md).
+on:
+  workflow_dispatch:
+    inputs:
+      paths:
+        description: Limit the diff to these paths, separated by spaces. Empty means every changed file.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  mutants:
+    name: Mutants on the changed lines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the diff starts at the merge base with origin/main
+          persist-credentials: false
+
+      - name: Install the pinned Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      # The versions scripts/README.md pins. The checksums are the ones GitHub lists for each release file.
+      - name: Install cargo-mutants, nextest and uv
+        run: |
+          curl -sSfLO https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz
+          echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  cargo-mutants-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c -
+          curl -sSfLO https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-0.9.152/cargo-nextest-0.9.152-x86_64-unknown-linux-gnu.tar.gz
+          echo "d039b43c3e0958441b6ad0a39c8884d018b3d2e8fb9928f209074b1100b5e17a  cargo-nextest-0.9.152-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c -
+          curl -sSfLO https://github.com/astral-sh/uv/releases/download/0.11.30/uv-x86_64-unknown-linux-gnu.tar.gz
+          echo "04bc7d180d6138bf6dc08387acf507a823f397a98fea55da36b0ccc7fbce3b68  uv-x86_64-unknown-linux-gnu.tar.gz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/dl" "$RUNNER_TEMP/bin"
+          for f in cargo-mutants-*.tar.gz cargo-nextest-*.tar.gz uv-*.tar.gz; do tar -xzf "$f" -C "$RUNNER_TEMP/dl"; rm "$f"; done
+          find "$RUNNER_TEMP/dl" -type f \( -name cargo-mutants -o -name cargo-nextest -o -name uv \) -exec mv {} "$RUNNER_TEMP/bin/" \;
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Show the tool versions
+        run: |
+          cargo mutants --version
+          cargo nextest --version
+          uv --version
+          python --version
+
+      # Any exit code but 0 fails this step, so a run with no score (3) or nothing mutated (4) is never green.
+      - name: Run the mutants
+        env:
+          # Typed by whoever starts the run, so it reaches the shell as data. `set -f` stops it matching file names.
+          MUTATION_PATHS: ${{ inputs.paths }}
+        run: |
+          set -f
+          paths=($MUTATION_PATHS)
+          status=0
+          python scripts/mutants.py --diff origin/main --jobs 4 -- "${paths[@]}" > mutants.txt 2>&1 || status=$?
+          cat mutants.txt
+          { echo "Exit code $status"; echo '```'; cat mutants.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          case "$status" in
+            0) ;;
+            1)
+              # Python also exits 1 when the script crashes, and then no score line is printed.
+              if grep -q '^score: at least' mutants.txt; then
+                echo "::error::Exit 1: a mutant survived, timed out or has no result."
+              else
+                echo "::error::Exit 1 with no score: the script itself failed. See the output."
+              fi
+              ;;
+            3) echo "::error::Exit 3: an error or a red baseline, so there is no score." ;;
+            4) echo "::error::Exit 4: nothing was mutated and scored. Check the paths." ;;
+            *) echo "::error::Exit $status: the run did not finish." ;;
+          esac
+          exit "$status"
+
+      - name: Keep the full output
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants
+          path: target/mutants/
+          if-no-files-found: warn
+          retention-days: 14
