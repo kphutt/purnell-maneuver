@@ -74,7 +74,9 @@ def signed(command: list[str]) -> str:
             said, error = signer.communicate()
             code = signer.returncode
         if helper.returncode != 0:
-            raise NoGate(f"the helper that makes the random bytes failed with exit code {helper.returncode}")
+            # A principal that stops before it reads breaks the helper's pipe, so its own reason counts too.
+            also = f"; the principal said: {error.strip()}" if code != 0 else ""
+            raise NoGate(f"the helper that makes the random bytes failed with exit code {helper.returncode}{also}")
     if code != 0:
         raise NoGate("the principal signed no token: " + error.strip())
     return said

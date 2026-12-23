@@ -190,6 +190,10 @@ class TheRandomBytesOnWindows(unittest.TestCase):
             with self.assertRaises(pg.NoGate) as caught:
                 self.signed(helper=helper)
             self.assertEqual(str(caught.exception), "the helper that makes the random bytes failed with exit code 3")
+        with self.assertRaises(pg.NoGate) as caught:
+            self.signed("fail", helper="import sys; sys.exit(3)")
+        self.assertEqual(str(caught.exception), "the helper that makes the random bytes failed with exit code 3;"
+                                                " the principal said: refused: told to")
 
     def test_integration_a_signer_that_does_not_start_leaves_no_helper(self) -> None:
         started: list = []

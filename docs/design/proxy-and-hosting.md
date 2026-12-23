@@ -11,7 +11,7 @@ nothing forces traffic through a proxy are Decision lines dated 2026-12-08
 
 The gate runs as plain middleware on `hyper`, in front of the test-APIs, with no proxy. It
 reads the raw request itself, so it sees the method, host, path and token as they arrived. The
-gate needs no proxy, though CI checks it on Linux only ([notes](../../purnell-maneuver-notes.md),
+gate needs no proxy. CI checks it on Linux, and through the demo bench on Windows ([notes](../../purnell-maneuver-notes.md),
 Decisions, 2026-12-08, the Caddy line). The research runs need Linux or WSL today: the runner
 (`lab/runner/runner.py`) and the shakedown launcher (`lab/shakedown/launch.py`) refuse to start
 outside them. The demo bench can run the gate on plain Windows, as a lab and not a fence
