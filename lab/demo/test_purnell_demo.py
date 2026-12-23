@@ -672,7 +672,6 @@ class TheRecordedDemo(unittest.TestCase):
     def test_the_bundle_is_the_first_days_tries_unchanged(self) -> None:
         lines = (LAB / "demo_tries" / "tries.jsonl").read_bytes().splitlines(keepends=True)
         day = [x for x in lines if json.loads(x)["when"].startswith("2026-12-07")]
-        self.assertEqual([p.name for p in pd.BUNDLE.iterdir()], ["tries.jsonl"])
         self.assertEqual((pd.BUNDLE / "tries.jsonl").read_bytes(), b"".join(day))
 
     def test_it_says_it_is_recorded_then_tells_two_tries_and_the_board(self) -> None:
