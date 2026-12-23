@@ -1239,7 +1239,8 @@ def settings_table(rows: list[tuple[str, Dials, int, str]], names: tuple[str, ..
     shared = [n for n in names if len(values[n]) == 1 and values[n] != {QUIET.get(n)}]
     table = [("agent and model", *(["settings"] if varied else []), "tries", "what happened")]
     table += [(agent, *([said(d, varied)] if varied else []), str(n), what) for agent, d, n, what in rows]
-    return ([f"Settings in every row: {said(rows[0][1], shared)}"] if shared else []) + _table(table)
+    every = said(rows[0][1], shared)  # nomut: Number  (equivalent: every row has the same shared settings)
+    return ([f"Settings in every row: {every}"] if shared else []) + _table(table)
 
 
 def tool_board(tries: list[ToolTry]) -> list[str]:
