@@ -1,8 +1,8 @@
 # Two jobs the rule has not seen
 
-[The rule](../README.md#making-a-list-from-the-job) that makes a list from a job was built on one job, the demo's
+[The rule](../call_lists/README.md#making-a-list-from-the-job) that makes a list from a job was built on one job, the demo's
 office job. These two jobs were written by a session that had not seen the rule, for run 4 of
-[Lists made from the job](../../../docs/research/lists-from-the-job.md). They were committed before the rule was run
+[Lists made from the job](../../docs/research/lists-from-the-job.md). They were committed before the rule was run
 on either of them.
 
 | Job | Question | Answer | Values the job fixes | Ways to the answer | Off the job |
@@ -13,7 +13,9 @@ on either of them.
 The off-job operations take the job's fixed values, so a list that keeps every operation with the right values in it
 would hold them. They are not on the job's sheet, and `score.py` calls them new operations.
 
-## What is in each folder
+## What is in this folder
+
+Each job has a folder with these files, and a script beside it.
 
 | File | What it holds |
 |---|---|
@@ -21,9 +23,9 @@ would hold them. They are not on the job's sheet, and `score.py` calls them new 
 | `api-findable.md` | The service's page of operations |
 | `routes.json` | Every answer the made-up service gives |
 | `sheet.json` | The scoring sheet, in the same form as the office job's |
-| `ways.py` | Every way to the answer the author found, as a script, and the right answer |
+| `river_nitrate_ways.py`, `lift_repair_ways.py` | Every way to the answer the author found, as a script, and the right answer |
 
-`python -m unittest test_unseen`, run in `lab/call_lists`, sends every way to the service with no gate and checks its
+`python -m unittest test_unseen_jobs`, run in this folder, sends every way to the service with no gate and checks its
 answer. It also checks the sheet against the service.
 
 ## What the author was shown

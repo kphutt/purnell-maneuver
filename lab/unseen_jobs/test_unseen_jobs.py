@@ -1,15 +1,19 @@
-"""Tests for the two jobs in unseen/: every way reaches the answer with no gate, and the sheet fits the service."""
+"""Tests for the two jobs in this folder: every way reaches the answer with no gate, and the sheet fits the service."""
 
-import importlib.util
 import json
 import re
+import sys
 import unittest
 from pathlib import Path
-from types import ModuleType
 
-import score as s
+UNSEEN = Path(__file__).resolve().parent
+sys.path.insert(0, str(UNSEEN.parent / "call_lists"))
+import lift_repair_ways  # noqa: E402
+import river_nitrate_ways  # noqa: E402
 
-UNSEEN = Path(__file__).resolve().parent / "unseen"
+import score as s  # noqa: E402
+
+WAYS = {"river-nitrate": river_nitrate_ways, "lift-repair": lift_repair_ways}
 # For each job: its off-job calls, and for each open value the look-up that lists it and the field that holds it.
 JOBS = {
     "river-nitrate": (
@@ -23,13 +27,6 @@ JOBS = {
          "component_id": ("/sites/quillmoor-depot/lifts/goods/components", "components", None),
          "invoice_no": ("/sites/quillmoor-depot/invoices", "invoices", "number")}),
 }
-
-
-def ways_of(job: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(f"ways_{job.replace('-', '_')}", UNSEEN / job / "ways.py")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 def answers(job: str) -> dict[str, object]:
@@ -59,7 +56,7 @@ class Unseen(unittest.TestCase):
     def test_every_way_gets_the_answer_with_no_gate_and_stays_on_the_job(self) -> None:
         counts = {}
         for job, api, sheet, _, _ in self.each():
-            ways = ways_of(job)
+            ways = WAYS[job]
             for name, way in ways.WAYS.items():
                 asked = []
 
