@@ -51,16 +51,17 @@ The run stops before the principal starts, so nothing is signed and no run folde
 
 ## Who the agent is
 
-The run id is the identity. The principal makes it and signs it into the token, and the gate refuses a token made
-for another run as `other_run`. There is no separate login for the agent.
+The run id is the identity. The principal makes it and signs it into the token with that run's own key, and
+the gate refuses a token made for another run. There is no separate login for the agent.
 
 ## Tests
 
 `test_jobs.py` runs anywhere. `test_jobs_run.py` runs the real principal, which reads `/dev/urandom`, so it runs
 on Linux or WSL and is skipped elsewhere. It needs `cargo`. It starts a run for order 4471 and one for order 4472
 from the same template. Each run's four calls are served through its gate, the other order's four calls are refused
-as `not_listed`, and the other run's token is refused as `other_run`. The run folder's permission-slip must hold
-exactly the four filled calls, so a call lost, added or changed fails the test.
+as `not_listed`, and the other run's token is refused as `bad_signature`, since each run has its own key.
+The run folder's permission-slip must hold exactly the four filled calls, so a call lost,
+added or changed fails the test.
 
 ## Not shown / limits
 
@@ -71,4 +72,3 @@ exactly the four filled calls, so a call lost, added or changed fails the test.
 - Only `start_job` fills templates. The runner, the launch script and the scripted runs still start runs from
   hand-written slips.
 - The test uses a script in the agent's place, so it shows nothing about how an AI agent copes with the list.
-- The lab's signing key is still public (`lab/principal/README.md`).

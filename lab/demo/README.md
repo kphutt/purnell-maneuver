@@ -166,7 +166,7 @@ a minute after the agent's time limit (`--timeout`).
 Here the gate is the real one: the [principal](../principal/README.md) signs the token and the
 [gate-service](../gate-service/README.md) checks each call. The bench listens on port 8401 itself, so
 its log stays complete, and passes each call on to the gate. The gate passes what it allows to the
-orders service. The token is signed with the lab's test-only key.
+orders service. The token is signed with a key the principal makes for that try.
 
 This dial needs a clone of the repo, `cargo`, and Linux or WSL. The bench builds the two programs
 before the first try.

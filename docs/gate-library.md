@@ -14,8 +14,8 @@ every call as plain HTTP. A caveat matches the method, scheme, host, port and pa
 an MCP call.
 
 The library can also learn destinations from requests the caller passes in from a run it trusts, and seal them into a
-token. A gate can then hold later runs' calls through it to those destinations. The lab signs with a test key whose
-seed (the secret the key is made from) is public. So the signature only exercises the mechanism.
+token. A gate can then hold later runs' calls through it to those destinations. The lab makes a new
+signing key for each run, from a random seed (the secret the key is made from) that it never writes down.
 
 ## What works today
 
@@ -61,9 +61,8 @@ for and the destinations, and ends in a signature. The time is in Unix seconds (
 The third command checks `/admin`, which the token does not list. The fourth edits the token to list `/admin`,
 which breaks the signature.
 
-The example's signing seed is in its source, so its tokens prove nothing outside the example. The lab's test key has
-a public seed too, so its signature only exercises the mechanism. A real deployment keeps its seed secret on the
-sealing side and gives each gate only the public half.
+The example's signing seed is in its source, so its tokens prove nothing outside the example. A real
+deployment keeps its seed secret on the sealing side and gives each gate only the public half, as the lab does.
 
 The example takes no MCP header values, so it only shows HTTP checks. Its `--help` lists the other commands and options.
 The signed tokens demo walks through sealing, checking, a changed byte and an expired token, with a diagram.

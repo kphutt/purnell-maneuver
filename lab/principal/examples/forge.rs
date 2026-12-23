@@ -1,0 +1,49 @@
+//! A test helper that plays an agent forging a list. It signs a token for one `GET` with
+//! whatever 32 bytes it is given as the seed, under the principal's key id. The end-to-end
+//! test (`lab/gate-service/test_end_to_end.py`) sends these tokens to the real gate, which
+//! must refuse them.
+//!
+//!     cargo run -p principal --example forge -- SEED_HEX RUN_ID EXPIRES AUTHORITY PATH
+
+use gate::{observe, RequestFacts};
+use seal::{learn, seal_signed, KeyId, RunId, SigningKey};
+
+fn forge(args: &[String]) -> Result<String, String> {
+    let [seed, run_id, expires, authority, path] = args else {
+        return Err("needs SEED_HEX RUN_ID EXPIRES AUTHORITY PATH".to_string());
+    };
+    let seed: Vec<u8> = seed
+        .as_bytes()
+        .chunks(2)
+        .map(|pair| {
+            std::str::from_utf8(pair)
+                .ok()
+                .and_then(|p| u8::from_str_radix(p, 16).ok())
+        })
+        .collect::<Option<_>>()
+        .ok_or("the seed is not hex")?;
+    let id = KeyId::new(principal::KEY_ID.as_bytes()).map_err(|e| format!("{e:?}"))?;
+    let key = SigningKey::from_seed(id, &seed).map_err(|e| format!("{e:?}"))?;
+    let target = observe(&RequestFacts {
+        method: b"GET",
+        scheme: b"http",
+        authority: authority.as_bytes(),
+        path: path.as_bytes(),
+        mcp: None,
+    })
+    .map_err(|e| format!("{e:?}"))?;
+    let run = RunId::new(run_id.as_bytes()).map_err(|e| format!("{e:?}"))?;
+    let expires = expires.parse().map_err(|e| format!("{e}"))?;
+    seal_signed(&key, expires, run, &learn(&[target])).map_err(|e| format!("{e:?}"))
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match forge(&args) {
+        Ok(token) => println!("{token}"),
+        Err(error) => {
+            eprintln!("forge: {error}");
+            std::process::exit(1);
+        }
+    }
+}

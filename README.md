@@ -72,8 +72,7 @@ Each linked page states what its staged setup can and cannot tell us.
 - The sandbox's proxy checks each host with a lab program, the decider, which now logs its answer. A
   [connection watch](lab/conn_watch/README.md) flags the agent's connections that skip that proxy. Neither records
   every sandbox refusal.
-- The lab publishes its test signing seed, so anyone can sign a lab token. A copied token still works until it
-  expires.
+- Each run's token is signed with a new secret key, but a copied token still works until it expires.
 - The gate library is for research only. Its other limits are on the
   [gate library page](docs/gate-library.md#known-limits).
 

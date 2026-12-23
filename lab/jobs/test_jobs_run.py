@@ -6,8 +6,8 @@
 principal, which signs the filled slip, the real gate and the real test-API. A scripted client
 then sends, through each run's gate with its own token, every call on that run's slip, which
 must be served, and every call on the other run's slip, which the gate must refuse as
-`not_listed`. A run's token at the other run's gate is refused as `other_run`. The run
-folder's permission-slip must hold exactly the four filled calls.
+`not_listed`. A run's token at the other run's gate is refused as `bad_signature`,
+since each run has its own signing key. The run folder's permission-slip must hold exactly the four filled calls.
 
 It runs the real principal, which reads /dev/urandom, so it runs on Linux or WSL and is
 skipped elsewhere. It needs `cargo` on the PATH.
@@ -129,7 +129,7 @@ class TwoOrdersFromOneTemplate(unittest.TestCase):
                 self.assertEqual(call(lab.wiring.gate, path, tokens[order]), 200, (order, path))
             for path in paths(other):
                 self.assertEqual(call(lab.wiring.gate, path, tokens[order]), 403, (order, path))
-            # The other run's token names the other run, so this run's gate refuses it.
+            # The other run's token is signed with the other run's key, so this run's gate refuses it.
             self.assertEqual(call(lab.wiring.gate, paths(order)[1], tokens[other]), 403)
 
         # Each close waits about a second for the test-API to stop, so both close at once.
@@ -142,7 +142,7 @@ class TwoOrdersFromOneTemplate(unittest.TestCase):
             self.assertEqual(rules(labs[order].folder),
                              [(p, None) for p in paths(order)]
                              + [(p, "not_listed") for p in paths(other)]
-                             + [(paths(order)[1], "other_run")])
+                             + [(paths(order)[1], "bad_signature")])
 
 
 if __name__ == "__main__":
