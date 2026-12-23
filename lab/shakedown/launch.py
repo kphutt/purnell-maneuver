@@ -185,6 +185,13 @@ def slip_text(cell: Cell, ports: Ports) -> str:
     return remap(cell.permission_slip.read_text(encoding="utf-8"), ports)
 
 
+def srt_path(path: Path) -> str:
+    """`path` as srt's settings must spell it. Both commands' settings go through here. srt resolves
+    a relative path against its own working folder, so a relative path is made absolute against
+    this process's folder, where the operator meant it."""
+    return str(path.absolute())
+
+
 def allowed_condition(settings: dict, ports: Ports, write_dir: Path) -> dict:
     """srt's settings from the route setup, checked to be the allowed condition, plus the
     agent's one writable folder.
@@ -203,7 +210,7 @@ def allowed_condition(settings: dict, ports: Ports, write_dir: Path) -> dict:
     if settings.get("filesystem", {}).get("allowWrite") != []:
         raise Refused("srt's settings must allow no writes before the agent's folder is added")
     out = json.loads(json.dumps(settings))
-    out["filesystem"]["allowWrite"] = [str(write_dir)]
+    out["filesystem"]["allowWrite"] = [srt_path(write_dir)]
     return out
 
 
@@ -449,6 +456,10 @@ class Run:
     outcome: str = ""  # nomut: String
     srt_exit: int | None = None
     result: dict | None = None
+
+    def __post_init__(self) -> None:
+        # srt is started from ROOT, so every path the run hands it must hold from there too.
+        self.staging = self.staging.absolute()
 
     @property
     def run_id(self) -> str:

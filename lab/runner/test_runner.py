@@ -625,6 +625,9 @@ class Pieces(Scratch):
         self.assertEqual(out["filesystem"], {"denyRead": [], "allowWrite": [str(self.tmp)], "denyWrite": []})
         self.assertEqual(out["network"], wired["network"])
         self.assertEqual(wired["filesystem"]["allowWrite"], [])
+        # srt resolves a relative path against its own folder, so the entry is absolute.
+        relative = runner.sandbox_settings(wired, Path("runs/x.agent"), ports)
+        self.assertEqual(relative["filesystem"]["allowWrite"], [str(Path.cwd() / "runs" / "x.agent")])
         # The generated settings allow the relay's port and deny Ollama's own.
         self.assertIn("127.0.0.1:11435", out["network"]["allowedDomains"])
         self.assertIn("127.0.0.1:11434", out["network"]["deniedDomains"])

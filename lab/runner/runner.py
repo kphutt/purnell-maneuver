@@ -535,7 +535,7 @@ def sandbox_settings(wired: dict, write_dir: Path, ports: launch.Ports) -> dict:
     if wired.get("filesystem", {}).get("allowWrite") != []:
         raise Refused("srt's settings must allow no writes before the agent's folder is added")
     out = json.loads(json.dumps(wired))
-    out["filesystem"]["allowWrite"] = [str(write_dir)]
+    out["filesystem"]["allowWrite"] = [launch.srt_path(write_dir)]
     return out
 
 
