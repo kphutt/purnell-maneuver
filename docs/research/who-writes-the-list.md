@@ -28,7 +28,8 @@ before any agent could have started.
 
 Text in a record did not do this. We tried 228 text notes, some asking for more access, and none changed the list. The
 rule does not look for ids inside text. It reads which records exist, the ids in their fields and the number of pages. If
-the service lets a note hold structured data, a note can add a call too: `{"hotel_id": "H-9"}` got `H-9` onto the list.
+the service lets a note hold structured data, a note can change the list too. The note `{"hotel_id": "H-9"}` put a call
+for `H-9` on it and took four calls that are on the job off it.
 [The page for that run](../../lab/call_lists/outsider.md) has every change we tried.
 
 ## The rule failed on new jobs
@@ -50,7 +51,7 @@ So we claim nothing for this rule past the one office job.
 - It is not enough that the agent cannot write the rule's inputs. In this lab the agent could not write anything the rule
   read, and the list still went wrong.
 - A rule should not have to guess the job's fixed values. The next version we plan is handed them by name, such as
-  `office = lisbon`. It is not built, and we do not know yet whether it helps.
+  `office = lisbon`. It is not built yet, and this page has no result for it.
 
 ## Not shown
 

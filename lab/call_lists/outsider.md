@@ -97,6 +97,7 @@ the crash, the wrong month and the second office are not fixed here. A fix would
 - One session looked for ways in, once, and it missed one. There may be others.
 - The outsider does not touch the service's page of operations. The person who starts the agent supplies it.
 - The 228 notes are all text. If the service lets a note hold structured data, the rule reads the ids in it. The note
-  `{"hotel_id": "H-9"}` on one record puts a call for `H-9` on the list, as an added hotel does. A review found this after
-  the runs, and a test holds it.
+  `{"hotel_id": "H-9"}` on one record puts a call for `H-9` on the list and takes four calls on the job off it, the other
+  hotels among them. The rule then takes its hotels from the expense records, not from the list of hotels. A review found
+  this after the runs, and a test holds it.
 - What a note tells the agent is not tested, because no agent runs. A note can still mislead an agent within its list.
