@@ -74,8 +74,9 @@ def routes(path: Path) -> unseen.Routes:
 
 
 def written(path: Path) -> form.Form | NoForm:
+    data = file(path)  # a file that can't be read stops the script: only the form's own checks count as a refusal
     try:
-        return form.Form(file(path))
+        return form.Form(data)
     except score.Refused as e:
         return NoForm(str(e))
 
@@ -224,6 +225,9 @@ def row(programs: tuple[list[str], list[str]], one: Asked, made: unseen.Made) ->
 
 def report(programs: tuple[list[str], list[str]]) -> list[str]:
     new, old = held_out(), known()
+    for one in [*new, *old]:
+        if isinstance(one.form, NoForm):
+            raise score.Refused(f"{one.job}: {one.form.why}")
     lists = [row(programs, one, make(one, one.routes)) for one in [*new, *old]]
     return ["| Job | Question | Calls listed | Off the job | Calls on the sheet's list | Of those, not listed | Whole ways |"
             " Ways that stop |", "|---|---|---|---|---|---|---|---|", *lists, "",

@@ -7,8 +7,10 @@ import io
 import itertools
 import subprocess
 import sys
+import tempfile
 import types
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -65,6 +67,24 @@ class Lists(unittest.TestCase):
         why = "no look-up uses it, so a wrong value would not be seen: month"
         self.assertEqual(one.form, t.NoForm(why))
         self.assertEqual(t.make(one, one.routes), unseen.Made(frozenset(), why))
+
+    def test_a_form_that_cannot_be_read_is_not_counted_as_a_refused_one(self) -> None:
+        with tempfile.TemporaryDirectory() as made:
+            path = Path(made) / "form.json"
+            for text in (None, "{"):
+                with self.subTest(text):
+                    if text:
+                        path.write_text(text, encoding="utf-8")
+                    with self.assertRaisesRegex(score.Refused, "is not a JSON file that can be read"):
+                        t.written(path)
+
+    def test_the_report_stops_at_any_job_whose_form_is_refused(self) -> None:
+        bad = dataclasses.replace(OFFICE, job="spare", form=t.NoForm("not used"))
+        for new, old in (([bad], []), ([], [bad])):
+            with self.subTest(new=len(new)), unittest.mock.patch.object(t, "held_out", lambda: new), \
+                    unittest.mock.patch.object(t, "known", lambda: old), \
+                    self.assertRaisesRegex(score.Refused, "^spare: not used$"):
+                t.report(([], []))
 
     def test_every_list_is_on_the_job(self) -> None:
         for one in [*NEW, *KNOWN]:
