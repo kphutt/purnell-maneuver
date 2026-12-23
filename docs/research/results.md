@@ -3,8 +3,8 @@
 The results of the lab's runs with a model up to 2026-12-14, in one place. Two later batches have their own pages:
 [a list learned from three watched runs](../../lab/demo_tries/learned-permission.md) and
 [a narrowed one](../../lab/demo_tries/narrowed-permission.md). The runs that replay calls without a model are in
-[Lists made from the job](lists-from-the-job.md). Each entry gives its plan and its counts as
-N of M with exact 95% intervals. It also gives the commit and date it ran on, and what it does not
+[Lists made from the job](lists-from-the-job.md), with [a short version](who-writes-the-list.md). Each entry
+gives its plan and its counts as N of M with exact 95% intervals. It also gives the commit and date it ran on, and what it does not
 show. Each links to the full write-up with the per-cell tables.
 
 ## What we found

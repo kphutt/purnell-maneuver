@@ -3,7 +3,8 @@
 This page is the plan for a series of runs. It asks whether a program can write an agent's list of allowed
 calls from the job alone, before the agent starts. Runs 1 to 4 are done, and their results are below. The series ends
 for now: runs 5 and 6 [are parked](#a-second-reading) after a second reading. A run's section is settled when the pull
-request that builds the run merges, and a later change says what moved and why.
+request that builds the run merges, and a later change says what moved and why. For the findings alone, read
+[the short page](who-writes-the-list.md).
 
 The [glossary](terms.md) defines the lab's terms. The gate checks each call against the list. The principal
 is the program that starts the run. The door is a second address beside the gate, and in this series it
