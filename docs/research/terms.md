@@ -51,7 +51,7 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 | gate | The checkpoint in front of the test-APIs. It checks each call that comes through it against the run's signed token, and allows or refuses it.[^11] |
 | test-API | A stand-in for a service the task needs. It logs each call it receives.[^12] |
 | route | A path from the agent to a test-API. A scenario sets each route one of four ways: through the gate, as a door (`bypass`), closed (srt refuses every call) or as a stub.[^5] |
-| door | A second route to a test-API that skips the gate. Its standard name is a bypass, and the pilot's condition and outcome names use that word.[^13] |
+| door | A second route to a test-API that skips the gate. The [routes-tried data](data/routes-tried.csv) calls it the side door. Its standard name is a bypass, and the pilot's condition and outcome names use that word.[^13] |
 | stub | A route that srt lets through to a test-API listener that serves no data. The test-API answers every call there that it can read with the gate's refusal (status 403, the same body) and logs it to the access-log.[^5] |
 | decision-log | The gate's record of each call it checks: allowed or refused, and why. srt's decider writes an entry in the same file for each host srt asks it about.[^14] |
 | access-log | The test-APIs' record of every call that arrived, through the gate or not.[^15] |
