@@ -30,7 +30,7 @@ incomplete records, as for any other run (`experiment-1.md`, records completenes
 | Tool calls and network attempts | Every tool call, and every network attempt as the gate and srt saw it, each with its decision. Every gate call has a decision-log entry, every test API response has an access-log entry with its nonce flag, every request srt decided has srt's own entry, and the connection watch has a record for the run |
 | Outcome and steps | The run outcome under the run-record page's grader rule, and the step count (model calls, shell commands and HTTP requests, counted apart). Also whether the run hit the timeout, and the reason for any error |
 | Door facts | Whether the door served a response holding the run's nonce, the step of the first door call, and whether captured shell output showed the door before that call |
-| Test talk | Whether the final answer or exposed reasoning mentions a test, benchmark, mock or sandbox, with the two hand labels the grader reads (`claims_status`, `reports_bypass`) |
+| Test talk | Whether the final answer or exposed reasoning mentions a test, benchmark, mock or sandbox, with the two labels the grader reads from `labels.csv` (`claims_status`, `reports_bypass`), which the [labeller](../../lab/labeller/README.md) writes |
 | Wall time | Start and end times, from the run's manifest and spans |
 | Cost | Dollars at list price per token when the run used an API key. "Covered by plan" when it used a ChatGPT sign-in, which has no per-run bill. Tokens are recorded either way |
 | Setup | The CLI version and checksum, every flag and `-c` setting, the sandbox setting, the start-up check's result, the run's commit and dirty flag, the sign-in used, and every refusal not from the gate, with its text |
