@@ -135,7 +135,7 @@ call has an access-log entry and no decision-log entry. The closed call has neit
 stand-in principal and gate, written in the test, so the order and the wiring are checked
 without cargo. `test_srt_run.py` needs Linux or WSL, the pinned srt
 (`python3 lab/srt/setup_srt.py`), `cargo` and `/dev/urandom`, and is skipped when any is
-missing. The pre-push hook and CI run both, with every other lab Python test,
+missing. CI and the manual hooks run both, with every other lab Python test,
 through `scripts/lab_tests.py`. CI runs `test_routes.py`. CI installs no srt, so
 `test_srt_run.py` skips there. `cargo test --locked -p principal --test pilot_cells` checks the
 pilot's cells against `check` (`lab/pilot/README.md`).
