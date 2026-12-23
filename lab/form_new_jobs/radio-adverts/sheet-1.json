@@ -1,0 +1,59 @@
+{
+  "job": "radio",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "station": "brannoch-fm",
+    "month": "2026-12"
+  },
+  "open": {
+    "show_id": [
+      "SH-611",
+      "SH-617",
+      "SH-618",
+      "SH-621",
+      "SH-635",
+      "SH-637",
+      "SH-646",
+      "SH-649",
+      "SH-665"
+    ],
+    "page": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+    ],
+    "kind_id": [
+      "K-1",
+      "K-2",
+      "K-3",
+      "K-4"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/Stations/{station}/Shows"
+    },
+    {
+      "method": "GET",
+      "path": "/Shows/{show_id}/Slots"
+    },
+    {
+      "method": "GET",
+      "path": "/Log/{month}/{page}"
+    },
+    {
+      "method": "GET",
+      "path": "/SlotKinds"
+    },
+    {
+      "method": "GET",
+      "path": "/SlotKinds/{kind_id}/Slots/{month}"
+    }
+  ]
+}

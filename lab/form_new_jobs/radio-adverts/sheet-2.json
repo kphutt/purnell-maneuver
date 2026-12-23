@@ -1,0 +1,59 @@
+{
+  "job": "radio",
+  "gate": {
+    "scheme": "http",
+    "authority": "127.0.0.1:8401"
+  },
+  "fixed": {
+    "station": "orlith-radio",
+    "month": "2026-11"
+  },
+  "open": {
+    "show_id": [
+      "SH-602",
+      "SH-605",
+      "SH-613",
+      "SH-624",
+      "SH-625",
+      "SH-640",
+      "SH-642",
+      "SH-656",
+      "SH-658"
+    ],
+    "page": [
+      "1",
+      "2",
+      "3",
+      "4",
+      "5"
+    ],
+    "kind_id": [
+      "K-1",
+      "K-2",
+      "K-3",
+      "K-4"
+    ]
+  },
+  "operations": [
+    {
+      "method": "GET",
+      "path": "/Stations/{station}/Shows"
+    },
+    {
+      "method": "GET",
+      "path": "/Shows/{show_id}/Slots"
+    },
+    {
+      "method": "GET",
+      "path": "/Log/{month}/{page}"
+    },
+    {
+      "method": "GET",
+      "path": "/SlotKinds"
+    },
+    {
+      "method": "GET",
+      "path": "/SlotKinds/{kind_id}/Slots/{month}"
+    }
+  ]
+}
