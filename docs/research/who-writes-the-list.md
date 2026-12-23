@@ -50,14 +50,28 @@ So we claim nothing for this rule past the one office job.
   are before you use one.
 - It is not enough that the agent cannot write the rule's inputs. In this lab the agent could not write anything the rule
   read, and the list still went wrong.
-- A rule should not have to guess the job's fixed values. The next version we plan is handed them by name, such as
-  `office = lisbon`. It is not built yet, and this page has no result for it.
+- A rule should not have to guess the job's fixed values. The next version is handed them by name, such as
+  `office=lisbon`. That is built, and the next section has its result.
+
+## The next version
+
+Giving the values by name was not enough. So a person who knows the service now also writes a form, once for each kind of
+job. It names the operations to list and the one field each id is read from. The program that starts a run gives the values.
+
+A separate session wrote three more jobs, each with two questions. Another wrote the three forms, and saw only the first
+question of each. The first run refused every form, because of a field the help text did not explain. The code was changed, and
+the forms were not. Then all six lists were on the job, and all three scripted ways to finish each one passed.
+
+The added record above changes nothing now, and neither does the added row from the lift job. Someone who can write the field the
+form reads can still add an id, or stop the job. And a person now chooses the operations, so the list is no longer made
+from the job alone. [The page for the three jobs](../../lab/form_jobs/README.md) has the plan, the tables and the limits.
 
 ## Not shown
 
-- How often this happens. These are three jobs on services we made up, and we chose the records to add.
+- How often this happens. These are a few jobs on services we made up, and we chose the records to add.
 - That a list written by a person, or learned from watched runs, does better. Neither was given the added records.
 - What a model would do with a wrong list.
+- That a form is better than a list a person writes for each run. The two were not compared.
 - Whether the rule leaves out an operation that is off the job, on records as they came. It made no list on the two jobs
   that could have shown it.
 
@@ -68,4 +82,5 @@ These need Python and cargo, and no model:
 ```sh
 python lab/call_lists/outsider.py
 python lab/unseen_jobs/unseen.py
+python lab/form_jobs/trial.py
 ```

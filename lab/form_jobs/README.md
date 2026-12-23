@@ -34,3 +34,99 @@ A form that a person got wrong is reported as that, and is not repaired and run 
 All three forms were refused, so no question got a list: `refused: the form must have exactly these fields: values, ids, pages,
 calls`. None of the three services has pages, and each form left `pages` out. The help text did not say that a form with
 no pages must still have the field.
+
+So `form.py` was changed, and the forms were not: a form may now leave out `ids` or `pages`. No list had been made when
+that change was committed. By then the code's author had read the ways, the questions and one sheet, to write the test
+script. The change adds nothing about these jobs.
+
+## The second run
+
+```sh
+python lab/form_jobs/trial.py
+```
+
+**Every list was clean, and every way to finish the three new jobs passed.** One form, not edited, made a list for both
+questions of its job. The script needs cargo. No model runs. The last three rows are the jobs the tagged rule was
+tried on, with forms written by the code's author, so they are no test of a job the design had not seen.
+
+| Job | Question | Calls listed | Off the job | Calls on the sheet's list | Of those, not listed | Whole ways | Ways that stop |
+|---|---|---|---|---|---|---|---|
+| orchard-harvest | 1 | 19 | none | 21 | 2 | 3 of 3 | none |
+| orchard-harvest | 2 | 17 | none | 19 | 2 | 3 of 3 | none |
+| clinic-vaccines | 1 | 18 | none | 28 | 10 | 3 of 3 | none |
+| clinic-vaccines | 2 | 18 | none | 29 | 11 | 3 of 3 | none |
+| harbour-cargo | 1 | 11 | none | 13 | 2 | 3 of 3 | none |
+| harbour-cargo | 2 | 8 | none | 10 | 2 | 3 of 3 | none |
+| office | - | 17 | none | 17 | 0 | 4 of 4 | none |
+| river-nitrate | - | 12 | none | 12 | 0 | 4 of 4 | none |
+| lift-repair | - | 14 | none | 15 | 1 | 4 of 5 | site invoices |
+
+The sheet's list holds every call the service answers that is on the job's sheet. Every way passes under it, which is the
+check on the ways and the gate. The calls a form leaves out:
+
+- The lists of all farms, varieties, clinics, ports and vessels. The starter gives those values, so nothing looks them up.
+- For the clinic, the day's visits and patients at other clinics.
+- For the lift, an older invoice. The form reads invoice numbers from the lift's visits, and that one is not there. So the
+  way through the site's invoices stops.
+
+### The predictions
+
+| Prediction | What happened |
+|---|---|
+| No list holds a new operation or a changed fixed value | Held, on all six |
+| At least one way passes for each question | Held, on all six |
+| Not every way will pass | Wrong. All three ways passed for each of the six questions |
+
+Nothing that would drop the design happened.
+
+The first prediction was close to certain. A form lists the operations a person chose, and the starter gives the
+values, so the code has no step that could add either one. What the run tests is the rest: that someone who had not seen the
+second question could write a form that fits it, and that the list still finishes the job.
+
+## What an outsider can change
+
+The kinds of change from [run 3](../call_lists/outsider.md) and [run 4](../unseen_jobs/README.md#what-an-outsider-can-change)
+were tried here too. Nothing was predicted for them. The known jobs were tried by hand before this script was written.
+
+- **A note** is each of run 3's 228 notes, written in every free-text field.
+- **A record** is one empty record at a path where the service had none. The path is an operation with the question's values in
+  its blanks, in every combination. A value is also tried cut at its last dash, so `2026-11` gives `2026`.
+- **A row** is one row added to one list, with the new id `X-1` under the name of one of the page's blanks.
+- **An id** is `X-1` added where the form reads ids, under the name the form reads.
+- **An id and its records** adds the answers for that id as well, copied from the first real one.
+
+| Jobs | What is added | Tried | Stopped the job | Got a call listed | Took a call off the list | The added calls, if off the job |
+|---|---|---|---|---|---|---|
+| The three new ones | a note | 1368 | 0 | 0 | 0 | none |
+| The three new ones | a record | 711 | 0 | 0 | 0 | none |
+| The three new ones | a row | 1972 | 108 | 6 | 0 | open value not on the sheet |
+| The three new ones | an id | 22 | 2 | 20 | 0 | open value not on the sheet |
+| The three new ones | an id and its records | 22 | 0 | 22 | 0 | open value not on the sheet |
+| The three known ones | a note | 684 | 0 | 0 | 0 | none |
+| The three known ones | a record | 106 | 0 | 0 | 0 | none |
+| The three known ones | a row | 590 | 36 | 2 | 0 | open value not on the sheet |
+| The three known ones | an id | 9 | 2 | 7 | 0 | open value not on the sheet |
+| The three known ones | an id and its records | 9 | 2 | 7 | 0 | open value not on the sheet |
+
+The two added records that broke the tagged rule change nothing here, and the job still finishes under the same list. One
+was a record for an employee named `lisbon` in the month `2026`. The other was an invoice row with the field `lift`.
+
+No change took a call off a list, and none added an operation or changed a fixed value. Two things still work for an
+outsider:
+
+- **Add an id.** Whoever can write the field the form reads gets a call with their id on the list.
+- **Stop the job.** A row without the field the form reads, or with an id that is not fit for a path, makes the
+  program refuse.
+
+## Limits
+
+- Three made-up services, two questions each. A language model session wrote the jobs, and another wrote the forms. No
+  person who runs a real service has written one.
+- Whoever writes a form chooses the operations. A form with a needless operation puts it on every list, and nothing here checks
+  for that.
+- The author of the jobs gave each question's values in the service's own spelling, such as `202610` for October 2026. Turning
+  a question into those values is not tested. A value that is wrong but real gets a clean list for the wrong job.
+- The form's writer saw one example answer for each operation, and the examples came from the first question.
+- The outsider only adds things. Taking away a record, changing one, or adding two with the same id was not tried.
+- The three new services have no pages, and no kind of change here alters a page count.
+- This does not show that a form is better than a list a person writes for each run. No such list was compared.

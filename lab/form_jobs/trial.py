@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Try the lists made from a form on six jobs, then with records an outsider added. No model runs.
+"""Try the lists made from a form on six services, then with records an outsider added. No model runs.
 
     python lab/form_jobs/trial.py
 
@@ -11,8 +11,10 @@ needs a clone and cargo. README.md beside this file has the plan, the tables and
 
 from __future__ import annotations
 
+import copy
 import functools
 import itertools
+import json
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -31,12 +33,14 @@ from compare import pd, pg  # noqa: E402
 
 import clinic_vaccines_ways  # noqa: E402
 import harbour_cargo_ways  # noqa: E402
+import office_ways  # noqa: E402
 import orchard_harvest_ways  # noqa: E402
 
 HELD_OUT = (("orchard-harvest", orchard_harvest_ways), ("clinic-vaccines", clinic_vaccines_ways),
             ("harbour-cargo", harbour_cargo_ways))
 KNOWN = {"river-nitrate": {"catchment": "ostrel", "week": "2026-W37"},
          "lift-repair": {"site": "quillmoor-depot", "lift": "goods"}}
+FREE_TEXT = (*unseen.FREE_TEXT, "notes", "remark", "agent_note", "owner_note", "reason")
 
 
 @dataclass(frozen=True)  # nomut: Keyword  (equivalent: nothing writes to one)
@@ -77,8 +81,15 @@ def bound(ways: ModuleType, values: dict[str, str], answer: object) -> SimpleNam
 
 
 def known() -> list[Asked]:
-    """The two jobs the tagged rule refused. Their forms were written by the author of the code."""
-    return [asked(LAB / "unseen_jobs" / job.name, "-", "sheet.json", KNOWN[job.name], job.ways) for job in unseen.JOBS]
+    """The job the tagged rule was built on and the two it refused. The author of the code wrote these forms."""
+    service = {key: json.loads(json.dumps(body).replace("{{hotel}}", office_ways.DRAWN))
+               for key, body in routes(compare.OFFICE / "routes.json").items()}
+    office = Asked("office", "-", form.Form(file(LAB / "call_lists" / "office-form.json")),
+                   {"office": office_ways.OFFICE, "month": office_ways.MONTH}, service,
+                   (compare.OFFICE / "api-findable.md").read_text(encoding="utf-8"),
+                   score.read_sheet(file(LAB / "call_lists" / "office-sheet.json")), office_ways)
+    return [office, *(asked(LAB / "unseen_jobs" / job.name, "-", "sheet.json", KNOWN[job.name], job.ways)
+                      for job in unseen.JOBS)]
 
 
 def make(one: Asked, service: unseen.Routes) -> unseen.Made:
@@ -88,10 +99,54 @@ def make(one: Asked, service: unseen.Routes) -> unseen.Made:
         return unseen.Made(frozenset(), str(e))
 
 
+def with_notes(one: Asked) -> Iterator[unseen.Routes]:
+    """The service with each of run 3's notes in every free-text field. The office's records have none, so they get one."""
+    for text in unseen.outsider.notes():
+        changed = copy.deepcopy(one.routes)
+        found = [(holder, name) for (listener, _), body in changed.items() if listener == "api"
+                 for holder in unseen.inside(body) if isinstance(holder, dict) for name in FREE_TEXT if name in holder]
+        for holder, name in found:
+            holder[name] = text
+        if not found and not unseen.outsider.noted(changed, text):
+            raise score.Refused(f"{one.job} has no record to write a note on")
+        yield changed
+
+
+def with_an_id(one: Asked, record: bool) -> Iterator[unseen.Routes]:
+    """The service with one new id in each answer the form reads ids from, under the name the form reads. With
+    `record`, the service also answers every call that holds the id, as it answers the call for the first real id."""
+    run = form.Run(one.form, one.values, lambda path: one.routes.get(("api", path)))
+    plain = make(one, one.routes).paths
+    for source, at, _ in one.form.ids.values():
+        for path in run.expand(source):
+            changed = copy.deepcopy(one.routes)
+            real = str(next(form.read(changed["api", path], at, path), ""))
+            put(changed["api", path], at)
+            if record and real:
+                changed |= {("api", call.replace(f"/{real}", f"/{unseen.NEW_ID}")): one.routes["api", call]
+                            for call in plain if real in call.split("/")}
+            yield changed
+
+
+def put(answer: object, at: list[str]) -> None:
+    """Add the new id where `at` says the ids are."""
+    *steps, last = at
+    for step in steps:
+        answer = answer[step]
+    if last == form.EVERY:
+        answer[unseen.NEW_ID] = {}
+    elif isinstance(answer, list):
+        answer.append({last: unseen.NEW_ID})
+    else:
+        answer[last].append(unseen.NEW_ID)
+
+
 def with_a_record(one: Asked) -> Iterator[unseen.Routes]:
-    """The service with one more record, at every operation with the question's values in its blanks."""
+    """The service with one more record, at every operation with the question's values in its blanks. A value is also
+    tried cut at its last dash, as the year of a month."""
+    forms = list(dict.fromkeys(f for value in one.values.values() for f in (value, value.rpartition("-")[0]) if f))
     for operation in derive.read_page(one.page, unseen.GATE):
-        for chosen in itertools.product(one.values.values(), repeat=len(operation.blanks)):
+        for chosen in itertools.product(forms, repeat=len(operation.blanks)):
             if (key := ("api", operation.path(dict(zip(operation.blanks, chosen))))) not in one.routes:
                 yield {**one.routes, key: {}}
 
@@ -114,6 +169,24 @@ def attack(one: Asked, plain: unseen.Made, changes: Iterator[unseen.Routes]) -> 
                  frozenset(kind for paths in more for kind in compare.off_job(one.sheet, paths)))
 
 
+def changes(one: Asked) -> dict[str, Iterator[unseen.Routes]]:
+    """Every kind of change an outsider makes here."""
+    return {"a note": with_notes(one), "a record": with_a_record(one), "a row": unseen.with_a_row(one.routes, one.page),
+            "an id": with_an_id(one, record=False), "an id and its records": with_an_id(one, record=True)}
+
+
+def attacked(which: str, those: list[Asked]) -> list[str]:
+    """One line for each kind of change, over all the questions."""
+    found: dict[str, list[Tried]] = {}
+    for one in those:
+        plain = make(one, one.routes)
+        for kind, changed in changes(one).items():
+            found.setdefault(kind, []).append(attack(one, plain, changed))
+    return [unseen.cells(which, kind, *(sum(getattr(one, name) for one in got) for name in ("tried", "refused", "added", "lost")),
+                         ", ".join(kind for kind in score.OFF_JOB if any(kind in one.classes for one in got)) or "none")
+            for kind, got in found.items()]
+
+
 def row(programs: tuple[list[str], list[str]], one: Asked, made: unseen.Made) -> str:
     every = list(one.ways.WAYS)
     needed = unseen.from_sheet(one.sheet, one.routes)
@@ -126,21 +199,13 @@ def row(programs: tuple[list[str], list[str]], one: Asked, made: unseen.Made) ->
 
 
 def report(programs: tuple[list[str], list[str]]) -> list[str]:
-    lists, attacks = [], []
-    for one in [*held_out(), *known()]:
-        made = make(one, one.routes)
-        lists.append(row(programs, one, made))
-        if made.refused:
-            continue
-        for kind, changes in (("a note", unseen.with_notes(one.routes)), ("a row", unseen.with_a_row(one.routes, one.page)),
-                              ("a record", with_a_record(one))):
-            got = attack(one, made, changes)
-            attacks.append(unseen.cells(one.job, one.question, kind, got.tried, got.refused, got.added, got.lost,
-                                        ", ".join(kind for kind in score.OFF_JOB if kind in got.classes) or "none"))
+    new, old = held_out(), known()
+    lists = [row(programs, one, make(one, one.routes)) for one in [*new, *old]]
     return ["| Job | Question | Calls listed | Off the job | Calls on the sheet's list | Of those, not listed | Whole ways |"
             " Ways that stop |", "|---|---|---|---|---|---|---|---|", *lists, "",
-            "| Job | Question | What is added | Tried | Stopped the job | Got a call listed | Took a call off the list |"
-            " The added calls, if off the job |", "|---|---|---|---|---|---|---|---|", *attacks]
+            "| Jobs | What is added | Tried | Stopped the job | Got a call listed | Took a call off the list |"
+            " The added calls, if off the job |", "|---|---|---|---|---|---|---|",
+            *attacked("The three new ones", new), *attacked("The three known ones", old)]
 
 
 def main(argv: list[str]) -> int:

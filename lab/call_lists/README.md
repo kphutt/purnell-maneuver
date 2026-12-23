@@ -3,7 +3,8 @@
 A permission-slip lists the calls a run may make. `score.py` checks each call on a list against a job's scoring
 sheet and says whether the call belongs to the job. `derive.py` makes a list by a fixed rule, before the
 agent starts, from the job's text, the service's page of operations and its answers to look-ups.
-`compare.py` sets that list beside three others. `outsider.py` tries to change it by writing into the service's
+`form.py` makes one from a form a person writes once for each kind of job, and values given by name.
+`compare.py` sets the rule's list beside three others. `outsider.py` tries to change it by writing into the service's
 records, and [its page](outsider.md) says what that did.
 The plan both serve is [Lists made from the job](../../docs/research/lists-from-the-job.md).
 
@@ -118,6 +119,47 @@ The rule does not read the agent's prompt, its calls, its answers or an earlier 
 - The program that signs a list may refuse one that this command prints. Its token has room for 8,192 bytes, which
   is about 125 calls with paths like `/employees/P-1000/expenses/2026-11`.
 - It reads this lab's own page format, English month names, and `GET` operations only.
+
+## Making a list from a form
+
+```sh
+python lab/call_lists/form.py lab/call_lists/office-form.json http://127.0.0.1:8401 \
+  lab/demo/purnell_demo_world/office/routes.json office=lisbon month=2026-11
+```
+
+The rule above guesses the values a job fixes, where the open ids are, and which operations fit. An added record could change
+its guesses, and it refused both jobs it had not seen. This version guesses none of the three.
+
+- A person who knows the service writes a form once for each kind of job. [office-form.json](office-form.json) is the office
+  job's. It names the values the starter gives, the one field each open id is read from, and the operations to list.
+- The program that starts a run gives the values by name, such as `office=lisbon`.
+- The code fills in the ids from the service's answers. For the office job it makes the same 17 calls as the rule.
+
+The parts of a form are explained at the top of [form.py](form.py).
+
+It refuses, with one line and exit code 2, instead of guessing:
+
+- when a value is missing, is not one the form names, or gives a call the service has no answer for;
+- when a record does not have the field the form reads, or holds an id that is not fit for a path;
+- when a blank has no ids, or more than the form's `most`;
+- when the form itself cannot be right, such as a blank that nothing fills;
+- when the job needs more than 500 look-ups, or the list would hold more than 500 calls.
+
+Giving the values by name while the rule still picked the operations was tried first, in a throwaway version. The added
+record no longer changed the office list. But it still refused both of run 4's jobs, and 6 of 180 added rows still changed the lift
+job's list. So the operations and the fields are named too.
+
+On [three jobs it had not seen](../form_jobs/README.md), with forms written by a session that saw only one of each job's two
+questions, all six lists were on the job and every scripted way finished.
+
+### What a form does not protect
+
+- **The form's writer chooses the operations.** The list is no longer made from the job alone. A form with a needless
+  operation puts it on every list.
+- **Someone who can write the field the form reads can add an id.** One id can bring more, when another blank is looked
+  up with it. `most` is the only limit on how many, and it does not say which ids are right.
+- **Someone who can add a record can stop the job**, with a missing field, an odd id or too many ids.
+- A list of fewer than 500 calls can still be too long to sign, as for the rule.
 
 ## Comparing four list makers
 
