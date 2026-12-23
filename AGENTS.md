@@ -24,9 +24,11 @@ and the wasm builds run there and not on a push. To run them here:
 pre-commit run --hook-stage manual --all-files
 ```
 
-A few tests need Windows, WSL or srt, and GitHub skips them. After a change to `lab/guard`,
-`lab/runner`, `lab/srt`, `lab/conn_watch`, `lab/shakedown` or `lab/routes`, run
-`python scripts/lab_tests.py` on a machine that has what they need, and say so in the pull request.
+A few tests need Windows, WSL, srt or the pinned Collector
+(`python lab/run_record/otel_collector.py fetch`), and GitHub skips them. After a change to
+`lab/guard`, `lab/runner`, `lab/srt`, `lab/conn_watch`, `lab/shakedown`, `lab/routes`, `lab/demo`
+or `lab/run_record`, run `python scripts/lab_tests.py` on a machine that has what they need, and
+say so in the pull request.
 
 ## How this project builds infrastructure
 
