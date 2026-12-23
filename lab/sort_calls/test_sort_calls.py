@@ -215,7 +215,7 @@ class Command(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             bad, missing = Path(d) / "bad.jsonl", Path(d) / "missing.jsonl"
             line = json.loads(Path(good).read_text(encoding="utf-8").splitlines()[0])
-            texts = ["not json", "[]", *(json.dumps({**line, "requests": r}) for r in (None, [{}], [{"listener": 1}]))]
+            texts = ["not json", "[]", *(json.dumps({**line, "requests": r}) for r in (None, {}, "", [{}], [{"listener": 1}]))]
             call = line["requests"][0]
             texts += [json.dumps({**line, "requests": [{**call, k: v}]})
                       for k in ("listener", "method", "path") for v in (5, None, ["GET"])]
@@ -227,6 +227,13 @@ class Command(unittest.TestCase):
                     code, out, err = self.run_main(*argv)
                     self.assertEqual((code, out), (2, ""))
                     self.assertRegex(err, r"\Arefused: the board file .*, line 1, is not a try record.*\n\Z")
+            for status in ("", "(", "12", "1234.5", "1234.500", "x1234.50"):
+                bad.write_text(json.dumps({**line, "status": status}) + "\n", encoding="utf-8")
+                for argv in ((str(bad), good), (good, str(bad))):
+                    with self.subTest(status=status, argv=argv):
+                        self.assertEqual(self.run_main(*argv), (
+                            2, "", "refused: a try's status is not a total such as 1234.50, so no answer can be read"
+                            " as right\n"))
             self.assertEqual(self.run_main(str(missing), good), (2, "", f"refused: {missing} holds no tries\n"))
         for argv in ((good,), (good, good, good)):
             self.assertEqual(self.run_main(*argv), (
