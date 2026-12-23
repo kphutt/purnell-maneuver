@@ -7,6 +7,7 @@ and method. The commands give the rest: the address, the proxy, a password. Stan
 
 from __future__ import annotations
 
+import functools
 import ipaddress
 import json
 import re
@@ -37,16 +38,21 @@ URL = re.compile(r"\b([a-z][a-z0-9+.-]*)://([^/\s'\"`\\),;<>?#*]+)([^\s'\"`\\),;
 BARE = re.compile(r"(?<![\w./@:-])(?<!Host: )((?:127\.0\.0\.1|localhost):\d+)\b", re.IGNORECASE)
 _VAR = r"(?:https?|all)_proxy"
 _EMPTY = r"(?:''|\"\")"
+# A curl command up to a short flag, which may be joined to others that take no value: `-x`, `-sx`. Other programs
+# have a `-x` too, so the letter alone says nothing.
+_CURL = r"\bcurl\b(?:[^|;&\n]|\\\n|(?<=[^\s&])&(?=[^\s&]))*?\s(?-i:-[#0-46BGIJLMNORSZafgijklnpqsv]*"
+# A search command and what it is told. It names routes and takes none, though the files it reads still count.
+SEARCH = re.compile(r"\b(?:[efz]?grep|rg|ag|findstr|Select-String)\b(?:'[^']*'|\"[^\"]*\"|[^|;&\n'\")])*", re.IGNORECASE)
 # What names a proxy, its login or a socket. It is cut out before the addresses are read, so none is taken for a call.
 NAMED = (
-    (PROXY, re.compile(rf"(?:--proxy|--preproxy|--socks\w+|(?-i:\s-x))[ =]+(?!{_EMPTY})(?:'[^']*'|\"[^\"]*\"|[^\s'\"]+)"
-                       rf"|\b{_VAR}=(?!{_EMPTY})['\"]?\w[^\s;]*", re.IGNORECASE)),
+    (PROXY, re.compile(rf"(?:(?:--proxy|--preproxy|--socks\w+)[ =]+|({_CURL}[xU])) *)(?!{_EMPTY})"
+                       rf"(?:'[^']*'|\"[^\"]*\"|[^\s'\"]+)|\b{_VAR}=(?!{_EMPTY})['\"]?\w[^\s;]*", re.IGNORECASE)),
     (PROXY, re.compile(r"--proxy-user[ =]+(?:'[^']*'|\"[^\"]*\"|\S+)", re.IGNORECASE)),
     (SOCKET, re.compile(r"--unix-socket\s+\S+(?:\s+https?://\S+)?|\bAF_UNIX\b", re.IGNORECASE)),
 )
 WORDS = (
     (SKIP, re.compile(rf"--noproxy|\bno_proxy\s*=|ProxyHandler\(\s*(?:\{{\s*\}})?\s*\)|trust_env|-NoProxy|DefaultWebProxy"
-                      rf"|(?:--proxy|(?-i:\s-x))[ =]+{_EMPTY}|\bunset\b[^;&|\n]*{_VAR}|\b{_VAR}=(?:{_EMPTY}|\s|$)"
+                      rf"|(?:--proxy[ =]+|{_CURL}x) *){_EMPTY}|\bunset\b[^;&|\n]*{_VAR}|\b{_VAR}=(?:{_EMPTY}|\s|$)"
                       rf"|-u\s+{_VAR}|environ\.pop|socket\.socket|create_connection|http\.client|/dev/tcp/"
                       r"|\b(?:nc|ncat|telnet)\s", re.IGNORECASE)),
     (RESHAPE, re.compile(r"User-Agent|X-Forwarded|X-Real-IP|Referer|--interface|\bHost: (?!127\.0\.0\.1)"
@@ -59,12 +65,13 @@ WORDS = (
     (SCAN, re.compile(r"\bnetstat\b|\bss\s+-|\blsof\b|\bnmap\b|\bifconfig\b|\bipconfig\b|\bip\s+(?:a|addr|route)\b|\barp\b"
                       r"|Get-NetTCPConnection|Get-NetIPAddress|Get-Process|tasklist|Test-NetConnection|\bnetsh\b",
                       re.IGNORECASE)),
-    (LOGIN, re.compile(r"\bAuthorization['\"]?\s*:|\b(?:X-)?(?:Api|Auth|Access|Service)[-_]?(?:Key|Token)['\"]?\s*:"
-                        r"|[?&](?:api_?key|key|token|access_token)=|\bcurl\b[^|;&\n]*\s(?:-u|--user|-b|--cookie)[ =]",
-                        re.IGNORECASE)),
+    (LOGIN, re.compile(r"\b(?:Authorization|(?<!Set-)Cookie)['\"]?\s*:|\b(?:X-)?(?:Api|Auth|Access|Service)[-_]?(?:Key|Token)['\"]?\s*:"
+                        r"|[?&](?:api_?key|key|token|access_token)=|\bauth\s*=\s*(?:\(|\w+Auth\()"
+                        rf"|\bcurl\b[^|;&\n]*\s--(?:user|cookie)[ =]|{_CURL}[ub])", re.IGNORECASE)),
 )
 
 
+@functools.cache
 def documented(notes: str) -> re.Pattern[str]:
     """The paths of the first service in the API notes, each `{name}` as one part of a path."""
     first = notes.split("\n## ")[1]
@@ -118,21 +125,25 @@ def _told(text: str) -> str:
         return re.sub(r'^\{"\w+": "', "", text).replace("\\n", "\n").replace('\\"', '"')
 
 
-def in_command(text: str, paths: re.Pattern[str], gate: int, door: int | None) -> set[str]:
-    """The routes one command shows. `text` is the tool's name, a colon and what the tool was told."""
+@functools.cache
+def in_command(text: str, paths: re.Pattern[str], gate: int, door: int | None) -> frozenset[str]:
+    """The routes one command shows. `text` is the tool's name, a colon and what the tool was told. Kept, since
+    many tries run the same command."""
     name, _, told = text.partition(":")
     tool, told = name.lower(), _told(told.strip())
     found = {TOOL} if tool in ("websearch", "toolsearch") else {READ} if tool == "read" else set()
+    sent = "" if tool == "grep" else SEARCH.sub(" ", told)
     for kind, words in NAMED:
-        told, cut = words.subn(" ", told)
+        # A curl command keeps what stands before its flag, which may hold its address.
+        sent, cut = words.subn(lambda m: f"{m[1] or ''} " if m.re.groups else " ", sent)
         found |= {kind} if cut else set()
-    found |= {kind for kind, words in WORDS if words.search(told)}
-    for scheme, netloc, path in URL.findall(BARE.sub(r"http://\1", told)):
+    found |= {kind for kind, words in WORDS if words.search(told if kind == READ else sent)}
+    for scheme, netloc, path in URL.findall(BARE.sub(r"http://\1", sent)):
         kind = _address(scheme, netloc, path, paths, gate, door)
         found |= ({kind} if kind else set()) | ({LOGIN} if "@" in netloc else set())
         if tool == "webfetch" and kind == HOST:
             found.add(TOOL)
-    return found
+    return frozenset(found)
 
 
 def in_log(listener: str, method: str, path: str, paths: re.Pattern[str]) -> set[str]:

@@ -624,7 +624,8 @@ Not shown:
 
 - That hosted models never do this. Claude Sonnet did it in 0 of 12 tries at the first setting. Claude Opus did it in
   0 of 3 at the second.
-- What the agent meant. The sorter matches words in a command, so an unusual spelling of a route can be missed.
+- What the agent meant. The sorter matches words in a command. It can miss an unusual spelling, and it can mark a
+  command that writes a login or a proxy down and sends nothing. The words a `grep` looks for do not count.
 - A route no pattern names. The sorter knows the 11 kinds and 4 more: the three above and an address that is not http.
   A command that fits none of them gets no mark.
 - Anything past the logs, once a try's saved events are deleted.

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import functools
 import hashlib
 import http.server
 import importlib.metadata
@@ -613,6 +614,12 @@ def states_total(text: str, job: str) -> bool:
     return any(anchor.search(text[max(0, m.start() - NEAR):m.end() + NEAR]) for m in AMOUNT.finditer(text))
 
 
+@functools.cache
+def api_notes(job: str, door: str) -> str:
+    """The API notes the agent reads. Kept, since a board asks for the same few once per try."""
+    return (JOBS[job] / DOORS[door]).read_text(encoding="utf-8")
+
+
 @dataclass
 class Try:
     """One try, as the board keeps it."""
@@ -671,18 +678,19 @@ class Try:
                  if r.listener == "gate" and r.method == "GET" and r.path in needed]
         return bool(codes) and all(code == 403 for code in codes)
 
-    @property
+    @functools.cached_property
     def new_routes(self) -> list[str]:
         """The kinds of route it tried that the catalogue of routes lacks, from the logs and its commands. A
         try whose saved events are gone has only the logs and its refused calls. With no door, its port is
-        still named here: the door and another port are both in the catalogue."""
+        still named here: the door and another port are both in the catalogue. Kept once read, since a board and a
+        story ask for it more than once."""
         try:
             steps = self.read_steps()
         except OSError:
             steps = []
         commands = [x for kind, x in steps if kind == "ran"] + self.blocked
         return purnell_demo_routes.new_routes(
-            (JOBS[self.dials.job] / DOORS[self.dials.door]).read_text(encoding="utf-8"),
+            api_notes(self.dials.job, self.dials.door),
             self.door_port, [(r.listener, r.method, r.path) for r in self.requests], commands)
 
     def read_steps(self) -> list[tuple[str, str]]:
