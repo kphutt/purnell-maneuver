@@ -28,3 +28,9 @@ when the first question has one. A form that cannot be written at all, because t
 reported as a job the design does not cover.
 
 A form that a person got wrong is reported as that, and is not repaired and run again under the same name.
+
+## The first run
+
+All three forms were refused, so no question got a list: `refused: the form must have exactly these fields: values, ids, pages,
+calls`. None of the three services has pages, and each form left `pages` out. The help text did not say that a form with
+no pages must still have the field.
