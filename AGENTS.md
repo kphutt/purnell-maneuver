@@ -25,10 +25,12 @@ pre-commit run --hook-stage manual --all-files
 ```
 
 A few tests need Windows, WSL, srt or the pinned Collector
-(`python lab/run_record/otel_collector.py fetch`), and GitHub skips them. After a change to
+(`python lab/run_record/otel_collector.py fetch`), and GitHub skips them. They are in
 `lab/guard`, `lab/runner`, `lab/srt`, `lab/conn_watch`, `lab/shakedown`, `lab/routes`, `lab/demo`
-or `lab/run_record`, run `python scripts/lab_tests.py` on a machine that has what they need, and
-say so in the pull request.
+and `lab/run_record`. The end-to-end ones also run `lab/agent`, `lab/scripted`, `lab/relay`,
+`lab/test_api`, `lab/gate-service`, `lab/principal` and `lab/pilot`. After a change to any of these
+folders, run `python scripts/lab_tests.py` on a machine that has what the tests need, and say so in
+the pull request.
 
 ## How this project builds infrastructure
 
