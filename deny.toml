@@ -5,7 +5,7 @@
 
 [graph]
 # `targets = []` checks every platform, with no per-platform allowances. The core must
-# also build for wasm32v1-none (see README.md, "Design rules").
+# also build for wasm32v1-none (see docs/gate-library.md, "Design rules").
 targets = []
 
 [advisories]

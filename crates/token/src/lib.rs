@@ -31,7 +31,7 @@
 //! crate directly.
 //!
 //! `no_std` + `alloc`, no `unsafe`, no panics, and one dependency (the Ed25519
-//! signature library, `ed25519-compact`): see the README's "Design rules".
+//! signature library, `ed25519-compact`): see "Design rules" in docs/gate-library.md.
 #![no_std]
 
 extern crate alloc;
