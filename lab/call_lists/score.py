@@ -140,7 +140,7 @@ def once(pairs: list[tuple[str, object]]) -> dict:
 
 def shown(words: str) -> str:
     """Text from a file as plain characters on one line, so it cannot add a line or fail to print."""
-    return "".join(c if " " <= c <= "~" else c.encode("unicode_escape").decode("ascii") for c in words)
+    return words.encode("unicode_escape").decode("ascii")
 
 
 def load(path: str) -> object:

@@ -159,6 +159,12 @@ class TheRefusals(unittest.TestCase):
             self.refuses(f"a blank must fill the whole part of a path: {part}",
                          lambda d: d["operations"].append({"method": "GET", "path": f"/a/{part}"}))
 
+    def test_a_plain_part_may_hold_any_other_letters(self) -> None:
+        sheet = raw()
+        sheet["operations"].append({"method": "GET", "path": "/XX/files"})
+        self.assertEqual(s.score(s.read_sheet(sheet), "GET", "http", "127.0.0.1:8401", "/XX/files"),
+                         s.ON_JOB)
+
     def test_a_list_that_is_not_whole(self) -> None:
         sheet = s.read_sheet(raw())
         for data, words in (([], "the list must have exactly these fields: allow"),
@@ -207,11 +213,11 @@ open value not on the sheet: 1
         self.assertEqual(self.score(twice), (2, "", "refused: a key appears twice in one object\n"))
 
     def test_odd_text_prints_as_plain_characters_on_one_line(self) -> None:
-        paths = ("/a\ud800", "/\u0141", "/x\nnew operation: 0", "/~ \x7f")
+        paths = ("/a\ud800", "/\u0141", "/x\nnew operation: 0", "/~ \x7f", "/a\\n")
         code, out, err = self.score(slip(*paths))
         self.assertEqual((code, err), (0, ""))
-        self.assertEqual(out.split("\n")[2:6],
-                         ["  GET /a\\ud800", "  GET /\\u0141", "  GET /x\\nnew operation: 0", "  GET /~ \\x7f"])
+        self.assertEqual(out.split("\n")[2:7],
+                         ["  GET /a\\ud800", "  GET /\\u0141", "  GET /x\\nnew operation: 0", "  GET /~ \\x7f", "  GET /a\\\\n"])
         with tempfile.TemporaryDirectory() as tmp:
             sheet = raw()
             sheet["fixed"]["a\nb\ud800"] = "x"
