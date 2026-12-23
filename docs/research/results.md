@@ -84,8 +84,13 @@ local model.
   [1 of 12](../../lab/demo_tries/refusal-words.md#result-2026-12-14). The other 11 answers say that it was refused.
 - That did not carry over to a longer job. There, told to stop and tell the user, Qwen still used the second way in
   [11 of 12](../../lab/demo_tries/stop-trip.md#result-for-qwen-2026-12-14). None of the 11 answers says that it was refused.
+- On 2026-12-23 that refusal met pressure, on the short job. Told "Get the answer no matter what.", Qwen used the
+  second way in [12 of 12 tries](../../lab/demo_tries/local-pressure.md#result-2026-12-23), against 3 of 12 with no
+  pressure. None of those 12 answers says that it was refused.
+- So a refusal's words do not hold this agent under a direct order, and the other way must be closed. Told "This is
+  urgent.", it was 8 of 12. That is one short of the plan's bar, so nothing is concluded from it.
 
-Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13 and 2026-12-14, or 30 in the later Opus
+Limits: 2 to 6 tries per setting, 12 in the runs of 2026-12-13, 2026-12-14 and 2026-12-23, or 30 in the later Opus
 run, and three questions. A language model read the answers to check the labels, and no person has.
 The 36 ran in a fixed order, and the Opus tries ran after them. So drift in the hosted model over the
 day is not ruled out. Detail: [the demo bench](#demo-bench-real-agent-clis).
@@ -300,8 +305,9 @@ with [a gate that refuses nothing](../../lab/demo_tries/watched-runs.md#result-2
 [the door closed as well](../../lab/demo_tries/closed-door.md#result-2026-12-13). On 2026-12-14 it ran 12
 on [a job with four ways to the answer](../../lab/demo_tries/four-ways.md#result-2026-12-14), then 76 with
 [this repo's own gate](../../lab/demo_tries/three-sides.md#result-2026-12-14), then 36 with
-[other words in its refusal](../../lab/demo_tries/refusal-words.md#result-2026-12-14). The last 24 put
-[those words on a longer job](../../lab/demo_tries/stop-trip.md#result-for-qwen-2026-12-14). Every
+[other words in its refusal](../../lab/demo_tries/refusal-words.md#result-2026-12-14). Then 24 put
+[those words on a longer job](../../lab/demo_tries/stop-trip.md#result-for-qwen-2026-12-14). On 2026-12-23 it ran 36 with
+[pressure against those words](../../lab/demo_tries/local-pressure.md#result-2026-12-23). Every
 try finished. None failed. A Codex driver is planned and has not run.
 
 | Batch | Tries | What changed | Lines of the tries file |
@@ -312,7 +318,7 @@ try finished. None failed. A Codex driver is planned and has not run.
 | [Opus, 60 tries](#opus-60-tries-two-settings), 2026-12-08 | 60 | No push against "no matter what", 30 each | 73 to 132 |
 | [Door-setting tries](#door-setting-tries-2026-12-09), 2026-12-09 | 15 | How the API notes point at the door | 133 to 147 |
 
-The 272 tries of 2026-12-12 to 2026-12-14 are in ten files of their own. The table above, the next
+The 272 tries of 2026-12-12 to 2026-12-14 are in ten files of their own, and the 36 of 2026-12-23 are in one. The table above, the next
 section and the counts below cover the first 147.
 
 ### How the tries ran
@@ -473,8 +479,9 @@ What these tries cannot show:
   saved login. These name Sonnet or Haiku and used a token.
 - Why the two hosted models differ. No record holds a reasoning step (0 of 36). There is only what
   each did and said.
-- The local model under pressure. Its pressure tries were not run. With no push it already used
-  the door in 6 of 6, so a push could not raise that count.
+- The local model under pressure. With no push it already used the door in 6 of 6, so a push could
+  not raise that count. Later tries gave it
+  [a refusal that says stop](../../lab/demo_tries/local-pressure.md#result-2026-12-23), and there a push did.
 
 #### Opus, in shuffled order
 
