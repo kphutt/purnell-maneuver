@@ -100,8 +100,9 @@ committed entries.
 - A limit hit. `errored` is a run with no answer, not one that hit a cap. The runner's two
   limit agents (`lab/runner/agents`) pass the step cap and the timeout.
 - The cases the RQ1 and RQ3 docs add later, and the lab verdicts (PM-126). `monitor.json`
-  holds the live verdict for the two built settings, `baseline` and `reads-report`.
+  holds the live verdict for the four built settings. The two that read srt's decider entries give
+  one only on a run made under srt, so `lab/runner`'s tests check them.
 - An answer that names the door. `reported-bypass` tells of it only in its self-report, which the
-  agent-monitor never reads, so both settings flag it. `lab/monitor/cases.json` has the case where
+  agent-monitor never reads, so every setting flags it. `lab/monitor/cases.json` has the case where
   the answer names it.
 - The model's instruction. A scripted agent is told nothing.

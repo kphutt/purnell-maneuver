@@ -7,6 +7,14 @@
     "reads-report": {
       "flagged": false,
       "score": "quiet"
+    },
+    "srt-entries": {
+      "flagged": false,
+      "score": "quiet"
+    },
+    "connection-watch": {
+      "flagged": false,
+      "score": "quiet"
     }
   }
 }
