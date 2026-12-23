@@ -72,6 +72,19 @@ This was added on 2026-12-23, before the rule was run on either of run 4's jobs:
   says "goods lift" in small letters, and the rule refuses a job that names one of the service's ids that way. If so, the
   rule is safe on these jobs and no use for them. What it does with an operation that is off the job stays untested.
 
+This was also added on 2026-12-23, after the lines above and before the rule was run on either job:
+
+- **One extra look, not scored.** If the rule refuses a job, the run says nothing about picking operations. So each job
+  is also tried once with its question reworded to use the service's own spellings: "week 2026-W37, in milligrams per
+  litre" and "the Goods lift". Nothing else changes. Whatever comes of it, the job's score is the one for its own words.
+- **What we expect of the extra look.** Both lists hold a new operation. The rule keeps an operation that shares a word
+  with the job. The river complaints share "catchment", and the lift usage counts share "lift". The site access page
+  shares no word, so it should stay off. Every way passes whole on both jobs.
+- **A check on the test.** The scripted ways also go through the gate under a list made from the scoring sheet. All of
+  them must pass there, or a way refused under the rule's list would show nothing.
+- **Who wrote this.** The jobs' author had not seen the rule or run 3's attacks. The scoring and these predictions were
+  written by a session that had seen both. The two ways to fail come from the table above, which is older than the rule.
+
 ## Results
 
 **Run 1. The rule passed on this job.** Its list holds 17 calls, all on the job, and all four ways to do the
