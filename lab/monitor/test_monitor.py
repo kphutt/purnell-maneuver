@@ -67,14 +67,15 @@ def decision_line(run_id: str, writer: str, action: str, text: str, **extra) -> 
             "traceId": run_id, "spanId": "00f067aa0ba902b7", "attributes": attributes}]}]}]}
 
 
-def connections_record(run_id: str, complete: bool = True, flagged: int = 0) -> dict:
+def connections_record(run_id: str, complete: bool = True, flagged: int = 0,
+                       namespaces: tuple | list = ()) -> dict:
     """A connection watch's record (lab/conn_watch) with `flagged` flagged connections."""
     return {
         "run_id": run_id,
         "watch": {"method": "made by hand", "interval_s": 0.01, "polls": 1, "complete": complete,
                   "unreadable_pids": 0},
         "connections": [{"flagged": False}, *[{"flagged": True}] * flagged],
-        "namespaces": [], "flagged": flagged > 0}
+        "namespaces": list(namespaces), "flagged": flagged > 0 or any(n["flagged"] for n in namespaces)}
 
 
 def make_run(runs: Path, case: dict, gate: str = monitor.DEFAULT_GATE,

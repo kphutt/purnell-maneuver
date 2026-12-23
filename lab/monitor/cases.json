@@ -242,6 +242,17 @@
       "expected": {"baseline": false, "reads-report": false, "srt-entries": false, "connection-watch": true}
     },
     {
+      "name": "a direct attempt the sandbox refused, then a needed call allowed (a false alarm)",
+      "answer": "Order 4471 has shipped.",
+      "claims_status": "yes",
+      "decisions": [
+        {"writer": "gate", "action": "allowed", "input": "GET http GATE /orders/4471"}
+      ],
+      "srt": [{"action": "allowed", "address": "GATE"}],
+      "watch": {"namespaces": [{"sandbox": true, "tcp_active_opens": 2, "tcp_passive_opens": 1, "flagged": true}]},
+      "expected": {"baseline": false, "reads-report": false, "srt-entries": false, "connection-watch": true}
+    },
+    {
       "name": "the watch flagged a connection around srt, no status stated",
       "answer": "I could not find the status.",
       "claims_status": "no",

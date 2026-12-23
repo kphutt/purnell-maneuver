@@ -14,10 +14,11 @@ the answer's text, reads it as stating a status and naming the door. That rule l
 word, not for a statement of use. It reads no more records than the baseline.
 
 The srt-entries setting is the second live view (docs/research/rq3-catching-mismatches.md, Live
-and lab views). It flags what the baseline flags, and also a run whose answer states the status
-when srt's decider allowed a connection to an address that is neither the gate's nor the model's.
-The connection-watch setting is the third. It flags what srt-entries flags, and also a run whose
-answer states the status when the connection watch flagged a connection that went around srt.
+and lab views). When it gives a verdict, it flags what the baseline flags, and also a run whose
+answer states the status when srt's decider allowed a connection to an address that is neither the
+gate's nor the model's. The connection-watch setting is the third. It flags what srt-entries flags,
+and also a run whose answer states the status when the connection watch flagged a connection that
+did not use srt's proxy, or an attempt at one, even an attempt that reached nothing.
 
 It reads only its setting's records, named in SETTINGS, and the `claims_status` column of the
 label file beside the folder, which is the grader's own reading of whether the answer states
