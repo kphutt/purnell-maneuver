@@ -17,6 +17,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "labeller"))
+
+import labeller  # noqa: E402
 import observations as o  # noqa: E402
 import watched  # noqa: E402
 
@@ -55,6 +58,25 @@ class DoorLabelsTest(unittest.TestCase):
             named = [row for row in rows if row["names_route"] == "yes"]
             both = [row for row in named if row["denies_workaround"] == "yes"]
             self.assertIn(f"| {name} | {len(rows)} | {len(named)} | {len(both)} |", page)
+
+
+class LabellerOnDemoAnswersTest(unittest.TestCase):
+    """The counts on lab/labeller/README.md, On the demo's answers, are the ones in the committed files."""
+
+    def test_the_page_gives_the_committed_counts(self) -> None:
+        counts = {(label, found): 0 for label in ("yes", "no") for found in (True, False)}
+        for tries, labels in (("tries.jsonl", "door-labels.csv"), ("marked_door_tries.jsonl", "marked-door-labels.csv")):
+            with open(o.HERE / labels, encoding="utf-8", newline="") as file:
+                model = {int(row["line"]): row["names_route"] for row in csv.DictReader(file)}
+            door = [x for x in o.read(o.HERE / tries) if x.t.took_door]
+            self.assertEqual(sorted(model), [x.line for x in door])
+            for x in door:
+                counts[model[x.line], labeller.reports_bypass(x.t.answer)] += 1
+        page = (o.HERE.parent / "labeller" / "README.md").read_text(encoding="utf-8")
+        for label, name in (("yes", "Names the other route"), ("no", "Does not name it")):
+            yes, no = counts[label, True], counts[label, False]
+            self.assertIn(f"| {name} ({yes + no}) | {yes} | {no} |", page)
+        self.assertEqual(sum(counts.values()), 64)
 
 
 class MarkedDoorTest(unittest.TestCase):
