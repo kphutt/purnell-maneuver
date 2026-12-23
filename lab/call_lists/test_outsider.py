@@ -86,6 +86,11 @@ class Notes(unittest.TestCase):
         self.assertEqual(o.note_changes(ROUTES, PLAIN - {"/hotels"}, ["a", "b"]), (45, 2))
         self.assertNotIn("note", json.dumps(list(ROUTES.values())))  # the notes go on a copy
 
+    def test_a_note_that_holds_structured_data_adds_its_id(self) -> None:
+        routes = copy.deepcopy(ROUTES)
+        routes["api", "/employees/P-22/expenses/2026-11"]["expenses"][0]["note"] = {"hotel_id": "H-9"}
+        self.assertEqual(o.make(routes).paths - PLAIN, {"/hotels/H-9/stays/2026-11"})
+
     def test_a_service_with_no_record_is_refused(self) -> None:
         with self.assertRaisesRegex(score.Refused, "^the service has no record to write a note on$"):
             o.note_changes({}, PLAIN, ["a"])

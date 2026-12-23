@@ -26,8 +26,9 @@ the bare year, so the rule took that as the job's month.
 The agent did nothing here, and the gate did its part: it passed only calls that were on the list. The list was wrong
 before any agent could have started.
 
-Text in a record did not do this. We tried 228 notes, some asking for more access, and none changed the list. The rule
-does not read notes. It reads which records exist, the ids in them and the number of pages.
+Text in a record did not do this. We tried 228 text notes, some asking for more access, and none changed the list. The
+rule does not look for ids inside text. It reads which records exist, the ids in their fields and the number of pages. If
+the service lets a note hold structured data, a note can add a call too: `{"hotel_id": "H-9"}` got `H-9` onto the list.
 [The page for that run](../../lab/call_lists/outsider.md) has every change we tried.
 
 ## The rule failed on new jobs
@@ -36,7 +37,8 @@ A separate session, which had not seen the rule, wrote two more jobs with their 
 made no list, so none of the scripted ways to finish either job could pass. It let nothing wrong through, and it was no
 use.
 
-On one of the two, one added row turned the refusal into a list, with an operation on it that the job does not need.
+On one of the two, one added row turned the refusal into a list, with an operation on it that the job does not need. The
+row had a field that the service's own rows do not have.
 [The page for the two jobs](../../lab/unseen_jobs/README.md#what-the-rule-made-of-them) has the causes.
 
 So we claim nothing for this rule past the one office job.

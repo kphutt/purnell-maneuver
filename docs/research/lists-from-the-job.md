@@ -113,7 +113,8 @@ hosted one, with srt 0.0.83 in WSL and on GitHub's Ubuntu 24.04. The agent's sid
 the door, and every other attempt failed. When the settings allowed a made-up fourth address, the test failed, as it
 should. [The test and its limits](../../lab/demo/README.md#an-escape-test-of-the-fence) have the detail.
 
-**Run 3. The claim was wrong.** No note changed the list, and no path outside a list reached the service. An added
+**Run 3. The claim was wrong.** No text note changed the list, and no path outside a list reached the service. A note that
+holds structured data can add an id, which a review found later. An added
 row put its id on the list as an open value, as predicted. Some added rows stopped the job or took calls off the list,
 which was not predicted. One added record, for an employee named `lisbon` in the month `2026`, made the rule take `2026`
 as the job's month. That put five calls with a changed fixed value on the list and took ten calls off. A second office
