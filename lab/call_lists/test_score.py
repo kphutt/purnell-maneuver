@@ -159,6 +159,14 @@ class TheRefusals(unittest.TestCase):
             self.refuses(f"a blank must fill the whole part of a path: {part}",
                          lambda d: d["operations"].append({"method": "GET", "path": f"/a/{part}"}))
 
+    def test_a_value_or_a_path_that_no_call_could_match(self) -> None:
+        self.refuses("a value cannot hold a slash or a question mark: 2026/11", lambda d: d["fixed"].update(month="2026/11"))
+        self.refuses("a value cannot hold a slash or a question mark: T/9, T?9",
+                     lambda d: d["open"]["trip_id"].extend(["T?9", "T/9"]))
+        for path in ("/rates?to=eur", "hotels", "?"):
+            self.refuses(f"an operation's path must start with a slash and hold no query: {path}",
+                         lambda d: d["operations"].append({"method": "GET", "path": path}))
+
     def test_a_plain_part_may_hold_any_other_letters(self) -> None:
         sheet = raw()
         sheet["operations"].append({"method": "GET", "path": "/XX/files"})

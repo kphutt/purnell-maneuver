@@ -62,7 +62,10 @@ def listed(value: object, what: str) -> list:
 
 
 def cut_path(path: str) -> tuple[str, ...]:
-    """A path cut at each slash. A blank must fill its whole part, or its values would never be matched."""
+    """A path cut at each slash. A blank must fill its whole part, or its values would never be matched. So
+    would a path that holds a query or starts with no slash."""
+    if not path.startswith("/") or "?" in path:
+        raise Refused(f"an operation's path must start with a slash and hold no query: {path}")
     parts = tuple(path.split("/"))
     for part in parts:
         name = blank(part)
@@ -81,6 +84,8 @@ def read_sheet(data: object) -> Sheet:
         raise Refused(f"both fixed and open: {', '.join(both)}")
     allowed = {name: (text(value, name),) for name, value in fixed.items()}
     allowed |= {name: tuple(text(v, name) for v in listed(values, name)) for name, values in open_.items()}
+    if odd := sorted(v for values in allowed.values() for v in values if set("/?") & set(v)):
+        raise Refused(f"a value cannot hold a slash or a question mark: {', '.join(odd)}")
     cut = []
     for operation in listed(operations, "operations"):
         method, path = fields(operation, ("method", "path"), "an operation")
