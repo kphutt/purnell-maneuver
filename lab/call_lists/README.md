@@ -52,7 +52,7 @@ A call with both a changed fixed value and an unknown id counts as a changed fix
   rows for the month.
 - All seven operations at the gate are ones this job can use. So here a new operation can only be a path,
   method or address the service's page does not list at the gate.
-- The sheet covers one job on one made-up service.
+- The office sheet covers one job on one made-up service. [Two more jobs](../unseen_jobs/README.md) have sheets of their own.
 
 ## Making a list from the job
 

@@ -1,0 +1,18 @@
+{
+  "job": "lift-repair",
+  "gate": {"scheme": "http", "authority": "127.0.0.1:8401"},
+  "fixed": {"site": "quillmoor-depot", "lift": "goods"},
+  "open": {
+    "visit_id": ["48107", "48214", "48301", "48377"],
+    "component_id": ["c7f20", "c7f31", "c7f48"],
+    "invoice_no": ["26-0311", "26-0402", "26-0538", "26-0604", "26-0631"]
+  },
+  "operations": [
+    {"method": "GET", "path": "/sites/{site}/lifts/{lift}/visits"},
+    {"method": "GET", "path": "/visits/{visit_id}/report"},
+    {"method": "GET", "path": "/sites/{site}/lifts/{lift}/components"},
+    {"method": "GET", "path": "/components/{component_id}/history"},
+    {"method": "GET", "path": "/sites/{site}/invoices"},
+    {"method": "GET", "path": "/invoices/{invoice_no}"}
+  ]
+}
