@@ -3,11 +3,13 @@ name: Install check
 # Runs the demo's documented install and its recorded run on macOS and on Linux, then tests the
 # sandbox around the demo's agent on each. No agent and no model runs. Started by hand:
 #   gh workflow run install-check.yml --ref BRANCH
-# It also runs on a pull request that edits this file or the page it reads. Never a required check.
+# It also runs on a pull request that edits this file, the page it reads, the escape test, the demo whose settings
+# it tests, or the srt version. Never a required check.
 on:
   workflow_dispatch:
   pull_request:
-    paths: [.github/workflows/install-check.yml, lab/demo/README.md]
+    paths: [.github/workflows/install-check.yml, lab/demo/README.md, lab/demo/check_fence.py, lab/demo/purnell_demo.py,
+            lab/srt/check_srt.py, lab/srt/package.json, lab/srt/package-lock.json]
 
 permissions:
   contents: read
@@ -90,3 +92,12 @@ jobs:
           if [ "$RUNNER_OS" = macOS ] && grep -q skipped "$RUNNER_TEMP/fence.txt"; then exit 1; fi
         shell: bash
         working-directory: lab/demo
+
+      # It never skips. The local model's address gets a stand-in here, and the hosted one a request with no login.
+      # A live try's settings close the clone, so an srt installed inside it cannot start. This installs one outside.
+      - name: Run the escape battery under a live try's settings
+        if: runner.os == 'Linux'
+        run: |
+          cp lab/srt/package.json lab/srt/package-lock.json "$RUNNER_TEMP/bin"
+          npm ci --ignore-scripts --prefix "$RUNNER_TEMP/bin"
+          PATH="$RUNNER_TEMP/bin/node_modules/.bin:$PATH" python3 lab/demo/check_fence.py
