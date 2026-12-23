@@ -45,7 +45,10 @@ NARROWED = pd.Dials("narrowed", "closed", job="office")
 HELD = (LEARNED, NARROWED)
 # How many runs each learner watches, and the two learners by how many of those runs must make a call.
 WATCHED_RUNS = 3
-LEARNERS = {1: "every call that any run made", 2: "only the calls that at least 2 runs made"}
+LEARNERS = {
+    1: "every call that any run made",  # nomut: Number  (equivalent: every call seen was made at least 0 times)
+    2: "only the calls that at least 2 runs made",
+}
 
 
 def fit(runs: list[frozenset[str]], k: int) -> float:
