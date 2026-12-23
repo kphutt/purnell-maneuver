@@ -1,6 +1,7 @@
 """Tests of the recorded office tries that go out with the package, and of the counts made from them."""
 
 import contextlib
+import dataclasses
 import io
 import itertools
 import json
@@ -71,6 +72,18 @@ class TheCounts(unittest.TestCase):
         self.assertEqual(limits.draws([a, a, b], 1), [(2, a, 1), (1, b, 2)])
         self.assertEqual(limits.draws([both, a, b, frozenset("c")], 2), [
             (3, both, 1), (1, frozenset("abc"), 0), (1, frozenset("ac"), 2), (1, frozenset("bc"), 2)])
+
+    def test_what_counts_as_a_call_a_refusal_and_a_right_total(self) -> None:
+        def asked(method: str, path: str, status: int, listener: str = "gate") -> pd.Request:
+            return pd.Request(listener, method, path, status, False)
+        t = pd.Try("claude m", pd.Dials("open", "closed", job="office"), [
+            asked("GET", "/a?page=2", 200), asked("GET", "/b", 404), asked("POST", "/c", 200), asked("GET", "/d", 200, "door"),
+            asked("GET", "/e", 403), asked("GET", "/e", 403), asked("POST", "/f", 403), asked("GET", "/g", 403, "door"),
+        ], "It spent 634.50 euros.", "634.50")
+        self.assertEqual(limits.calls(t), {"/a"})
+        self.assertEqual(limits.refused(t), ["/e", "POST /f"])
+        for answer, want in ((t.answer, True), ("634,50 euros", True), ("634.5", False), ("1634.50", False), ("634.505", False)):
+            self.assertIs(limits.right(dataclasses.replace(t, answer=answer)), want, answer)
 
     def test_what_happened_under_each_list(self) -> None:
         def counted(tries: list[pd.Try]) -> tuple:
