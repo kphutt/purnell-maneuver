@@ -416,16 +416,29 @@ SILENT_GATE = textwrap.dedent('''
     os.chdir(tempfile.gettempdir())
     args = dict(zip(sys.argv[1::2], sys.argv[2::2]))
     host, port = args["--listen"].rsplit(":", 1)
-    listener = socket.create_server((host, int(port)))
+    listener = socket.socket()
+    listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    listener.bind((host, int(port)))
+    listener.listen()
     (pathlib.Path(args["--run-folder"]) / "gate-listening").write_text("")
     time.sleep(15)
 ''')
 
 
-def free_address() -> str:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return f"127.0.0.1:{sock.getsockname()[1]}"
+class HeldAddress(unittest.TestCase):
+    def test_integration_only_the_runs_own_part_can_take_a_held_port(self) -> None:
+        with routes.held_address() as address, routes.held_address() as other:
+            self.assertRegex(address, r"^127\.0\.0\.1:[1-9][0-9]{3,4}$")
+            self.assertNotEqual(address, other)
+            host, port = address.rsplit(":", 1)
+            with socket.socket() as stranger, self.assertRaises(OSError):
+                stranger.bind((host, int(port)))
+            with socket.socket() as part:
+                part.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                part.bind((host, int(port)))
+                part.listen()
+                with socket.create_connection((host, int(port)), timeout=10) as conn:
+                    self.assertEqual(conn.getpeername(), (host, int(port)))
 
 
 class StartLab(Scratch):
@@ -439,10 +452,14 @@ class StartLab(Scratch):
         self.slip = self.dir / "slip.json"
         self.slip.write_text('{"allow": []}')
 
+    def address(self) -> str:
+        """A loopback address no other program is given while the test runs."""
+        return self.enterContext(routes.held_address())
+
     def start(self, setup: Path, gate: str | None = None, **kwargs) -> routes.Lab:
         addresses = kwargs.pop("addresses", None) or {
-            "test-api": {"api": free_address(), "bypass": free_address()}}
-        gate = gate or free_address()
+            "test-api": {"api": self.address(), "bypass": self.address()}}
+        gate = gate or self.address()
         lab = routes.start_lab(
             setup, self.slip, PILOT / "task.txt", self.runs,
             [sys.executable, str(self.dir / "principal.py")],
@@ -477,7 +494,7 @@ class StartLab(Scratch):
         self.assertEqual([p.name for p in self.runs.iterdir()], ["principal-ran"])
 
     def test_it_starts_the_test_apis_and_the_gate_as_wired(self) -> None:
-        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
+        addresses = {"test-api": {"api": self.address(), "bypass": self.address()}}
         lab = self.start(PILOT / "route-setups" / "bypass.json", addresses=addresses,
                          model=("127.0.0.1:11435",), expires_in=99)
         principal_args = json.loads((self.runs / "principal-ran").read_text())
@@ -517,7 +534,7 @@ class StartLab(Scratch):
     def test_a_stub_route_answers_in_the_gates_words_and_logs_each_call(self) -> None:
         (self.dir / "stub.json").write_text(
             setup_text({"test-api": order_api(api="gate", bypass="stub")}))
-        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
+        addresses = {"test-api": {"api": self.address(), "bypass": self.address()}}
         lab = self.start(self.dir / "stub.json", addresses=addresses)
         self.assertEqual(lab.wiring.allowed, [lab.wiring.gate, addresses["test-api"]["bypass"]])
         (api,) = lab.apis
@@ -541,7 +558,7 @@ class StartLab(Scratch):
         self.assertEqual(lab.apis[0].stubs, frozenset())
 
     def test_a_gate_that_does_not_start_stops_the_run(self) -> None:
-        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
+        addresses = {"test-api": {"api": self.address(), "bypass": self.address()}}
         with self.assertRaisesRegex(routes.Refused, "the gate did not start: 'refused: port taken'"):
             routes.start_lab(
                 PILOT / "route-setups" / "bypass.json", self.slip, PILOT / "task.txt", self.runs,
@@ -558,8 +575,8 @@ class StartLab(Scratch):
 
     def test_a_gate_that_prints_nothing_is_stopped_within_the_limit(self) -> None:
         (self.dir / "silent.py").write_text(SILENT_GATE)
-        addresses = {"test-api": {"api": free_address(), "bypass": free_address()}}
-        gate = free_address()
+        addresses = {"test-api": {"api": self.address(), "bypass": self.address()}}
+        gate = self.address()
         limit = 0.5
         began = time.monotonic()
         with self.assertRaisesRegex(routes.Refused, "^the gate printed no line within 0.5 seconds$"):
@@ -574,13 +591,14 @@ class StartLab(Scratch):
         # The principal, the test-APIs and the kill take well under the slack allowed here.
         self.assertLess(took, limit + 5)
         folder = self.runs / "4bf92f3577b34da6a3ce929d0e0e4736"
-        # The stand-in was listening, so its port being free again means the gate process is
-        # gone. Binding checks that at once, where a refused connect takes seconds on Windows.
+        # The stand-in was listening, so nothing answering on its port means the gate process is
+        # gone. A listener here answers at once, and a refused connect takes seconds on Windows.
         self.assertTrue((folder / "gate-listening").exists())
         for address in [gate, *addresses["test-api"].values()]:
             host, port = address.rsplit(":", 1)
             with socket.socket() as sock:
-                sock.bind((host, int(port)))
+                sock.settimeout(0.1)
+                self.assertNotEqual(sock.connect_ex((host, int(port))), 0, address)
         self.assertFalse((folder / "nonce.json").exists())
 
 

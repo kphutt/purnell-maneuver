@@ -146,8 +146,6 @@ pilot's cells against `check` (`lab/pilot/README.md`).
   listener cannot be set apart.
 - The second test-API in the test writes spans named `test-api`, like the first. Its own
   name is PM-101. The test tells them apart by `server.port`.
-- `test_srt_run.py` picks free ports by binding port 0 and closing it, since srt's settings
-  must name each port before the run starts. Another program could take a port in between.
 - The battery in `lab/srt` covers only the exits it lists. These tests add the spellings
   above for a closed route, not every way out.
 - srt's own record of its refusals is free-text debug lines (PM-110), so a closed route's

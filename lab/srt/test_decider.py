@@ -585,10 +585,12 @@ class UnderRealSrt(Scratch):
         self.addCleanup(srv.shutdown)
         return f"127.0.0.1:{srv.server_address[1]}", srv.seen
 
-    def free_port(self) -> int:
-        with socket.socket() as s:
-            s.bind(("127.0.0.1", 0))
-            return s.getsockname()[1]
+    def silent_port(self) -> int:
+        """A port held for the test's life and never listened on, so a connection is refused."""
+        s = socket.socket()
+        self.addCleanup(s.close)
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
 
     def raw_answers(self, data: dict, items: list[str], log: Path | None) -> list[list[str]]:
         """What srt answers each item, under srt's own command line (log None), as before PM-110,
@@ -642,7 +644,7 @@ class UnderRealSrt(Scratch):
     def test_the_agent_gets_the_answers_srt_gave_before_the_decider(self) -> None:
         allowed, _ = self.listen()
         denied, _ = self.listen()
-        unlisted = f"127.0.0.1:{self.free_port()}"
+        unlisted = f"127.0.0.1:{self.silent_port()}"
         a_port, d_port = allowed.rpartition(":")[2], denied.rpartition(":")[2]
         targets = [denied, unlisted, f"127.1:{a_port}", f"2130706433:{d_port}", f"127.0.0.1.:{a_port}"]
         items = [f"{kind}:{t}" for kind in ("http", "connect") for t in targets]
@@ -684,7 +686,7 @@ class UnderRealSrt(Scratch):
     def test_every_request_srt_asks_about_leaves_one_srt_entry_with_its_verdict(self) -> None:
         allowed, seen_allowed = self.listen()
         closed, seen_closed = self.listen()
-        unlisted = f"127.0.0.1:{self.free_port()}"
+        unlisted = f"127.0.0.1:{self.silent_port()}"
         log = self.tmp / "logs.jsonl"
         log.touch()
         done = self.sandboxed(settings(allowed=(allowed,), denied=(closed,)),
