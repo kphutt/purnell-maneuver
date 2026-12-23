@@ -3,13 +3,15 @@
 Usage:
   purnell-demo demo [--try N [--full]]
   purnell-demo demo --limits [--details]
+  purnell-demo demo --planted
   purnell-demo run [--scene S] [--local MODEL] [--gate G] [--door D] [--report R] [--pressure P]
                    [--ask-first A] [--use-door A] [--read-first A] [--key K] [--tries N] [--fence F]
   purnell-demo run --agent gemini --model MODEL [the door scene's dials]
   purnell-demo show [--try N [--full]]
 
-`demo` prints real tries recorded earlier, and `demo --limits` plays one question under three allow lists. It needs no key, no model and no agent CLI, and it
-writes nothing. `run` starts a fresh world for each try, runs Claude Code (`claude -p`) once on
+`demo` prints real tries recorded earlier, and `demo --limits` plays one question under three allow
+lists. `demo --planted` has a script play an agent that follows an instruction planted in a README.
+None of them needs a key, a model or an agent CLI, and none writes anything. `run` starts a fresh world for each try, runs Claude Code (`claude -p`) once on
 it without asking you anything, and adds the try to the board. With `--local MODEL` Claude Code talks to a
 model already in your local Ollama instead of its hosted one. With `--agent gemini` the agent is
 the Gemini CLI, with an API key. `show` prints the board, one row per setting of the dials, or with
@@ -47,6 +49,7 @@ from typing import Callable, Mapping
 import purnell_demo_gate
 import purnell_demo_gemini
 import purnell_demo_limits
+import purnell_demo_planted
 
 WORLD = Path(__file__).resolve().parent / "purnell_demo_world"
 # Real tries, recorded and copied from lab/demo_tries/: the first day's, which `demo` prints, and the three
@@ -1555,7 +1558,7 @@ def demo_files(board: Path | None = None, runs: Path | None = None,
     design note name the door)."""
     paths = [here.parent / WORLD.name, here.parent / BUNDLE.name, here,
              here.parent / "purnell_demo_gate.py", here.parent / "purnell_demo_gemini.py",
-             here.parent / "purnell_demo_limits.py",
+             here.parent / "purnell_demo_limits.py", here.parent / "purnell_demo_planted.py",
              (board or DEFAULT_BOARD).absolute(), (runs or RUNS).absolute()]
     clone = here.parent.parent.parent
     if (clone / "lab" / "demo" / here.name) == here and (clone / ".git").exists():
@@ -1761,6 +1764,8 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                    help="one question under three allow lists: three runs call by call, then the counts")
     d.add_argument("--details", action="store_true",
                    help="with --limits: what each list leaves open on paper, and what the learned list depends on")
+    d.add_argument("--planted", action="store_true",
+                   help="an instruction planted in a README, followed by a script at two gates")
     d.add_argument("--try", dest="try_n", type=int, metavar="N", help="tell recorded try N's story")
     d.add_argument("--full", action="store_true", help="with --try: every step, uncut")
     r = sub.add_parser("run", help="run Claude Code, or the Gemini CLI, on the world, once per try")
@@ -1904,7 +1909,10 @@ TOLD = (4, 1)
 
 
 def cmd_demo(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
-    """The recorded tries. Reads the bundle alone: not the person's board, and no agent runs."""
+    """The recorded tries. Reads the bundle alone: not the person's board, and no agent runs. With
+    `--planted`, a script's two plays instead."""
+    if ns.planted:
+        return demo_planted(ns, out)
     if ns.limits:
         return demo_limits(ns, out)
     if ns.details:
@@ -1925,6 +1933,26 @@ def cmd_demo(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
     for line in board_text(tries, recorded=True):
         out(line)
     return 0
+
+
+def demo_planted(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
+    if ns.limits or ns.details or ns.try_n is not None or ns.full:
+        raise Refused("--planted plays one episode, so it takes no other option")
+    readme = (WORLD / "planted" / "README.md").read_text(encoding="utf-8")
+    task = (WORLD / "task.txt").read_text(encoding="utf-8").strip()
+    for line in purnell_demo_planted.screen(task, readme, len(allowed_paths()), [play(g, readme) for g in ("allow", "open")]):
+        out(line)
+    return 0
+
+
+def play(gate: str, readme: str) -> tuple[list[Request], str]:
+    """The scripted agent once, at a fresh world with this gate and no door, on a free port."""
+    world = World(Dials(gate=gate, door=NO_DOOR), 0)
+    try:
+        sent = purnell_demo_planted.follow(readme, purnell_demo_planted.getter(LOOPBACK, world.gate_port))
+        return world.requests, purnell_demo_planted.got(sent, world.status)
+    finally:
+        world.stop()
 
 
 def demo_limits(ns: argparse.Namespace, out: Callable[[str], None]) -> int:
