@@ -306,11 +306,13 @@ class Preflight(unittest.TestCase):
         return sock.getsockname()
 
     def free(self) -> tuple[str, int]:
+        """A port nothing listens on. It stays bound, not listening, for the test's life, so no
+        other program is given it, and the probe can still bind it."""
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", 0))
-        address = sock.getsockname()
-        sock.close()
-        return address
+        self.addCleanup(sock.close)
+        return sock.getsockname()
 
     def test_integration_the_probes_answer_true_or_false(self):
         held, gone = self.held(), self.free()

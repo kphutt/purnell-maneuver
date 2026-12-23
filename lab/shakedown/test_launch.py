@@ -630,7 +630,7 @@ class Pieces(unittest.TestCase):
         self.addCleanup(ollama.server.close)
         pipe = self.tmp / "pipe.py"
         pipe.write_text(PIPE.format(port=ollama.server.httpd.server_address[1]), encoding="utf-8")
-        model = free_ports(1)[0]
+        model = held_ports(self, 1)[0]
         self.model_port = model
         self.ollama = ollama
         patch = mock.patch.object(launch, "pinned_srt", return_value=(Path("node"), Path("cli")))
@@ -817,16 +817,10 @@ class Pieces(unittest.TestCase):
 # ------------------------------------------------------------------------ the whole chain
 
 
-def free_ports(n: int) -> list[int]:
-    socks = []
-    for _ in range(n):
-        s = socket.socket()
-        s.bind(("127.0.0.1", 0))
-        socks.append(s)
-    ports = [s.getsockname()[1] for s in socks]
-    for s in socks:
-        s.close()
-    return ports
+def held_ports(test: unittest.TestCase, n: int) -> list[int]:
+    """n loopback ports, held for the test's life so no other program is given one."""
+    held = [test.enterContext(launch.routes.held_address()) for _ in range(n)]
+    return [int(address.rsplit(":", 1)[1]) for address in held]
 
 
 PIPE = '''import os, socket, sys, threading
@@ -940,7 +934,7 @@ class WholeChain(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         self.runs = self.tmp / "runs"
-        self.ports = free_ports(4)
+        self.ports = held_ports(self, 4)
         self.addCleanup(self.assert_no_leftovers)
 
     def assert_no_leftovers(self) -> None:
@@ -1150,6 +1144,7 @@ class WholeChain(unittest.TestCase):
     def test_a_test_api_port_in_use_is_refused_and_leaves_no_folder(self) -> None:
         self.stand_in([tal.chat_reply("x")])
         held = socket.socket()
+        held.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         held.bind(("127.0.0.1", self.ports[2]))
         held.listen()
         self.addCleanup(held.close)

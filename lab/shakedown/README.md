@@ -137,5 +137,5 @@ and in the access-log as children of the gate's spans.
 - srt's decider writes one entry per host srt asks about into `logs.jsonl` (PM-110,
   `lab/srt/README.md`). The requests srt refuses before asking leave none.
 - The relay span records the request as the relay read it, not the model's answer.
-- The test ports are picked by binding port 0 and closing it, since srt's settings must name
-  each port before the run. Another program could take a port in between.
+- The test ports are picked and held before the run, since srt's settings must name each one.
+  Another program that sets the address-reuse option could still take a held port.

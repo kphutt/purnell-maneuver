@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import shutil
-import socket
 import sys
 import tempfile
 import textwrap
@@ -184,12 +183,6 @@ GATE_STUB = textwrap.dedent('''
 ''')
 
 
-def free_address() -> str:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return f"127.0.0.1:{sock.getsockname()[1]}"
-
-
 class StartJob(unittest.TestCase):
     integration = True
 
@@ -201,18 +194,22 @@ class StartJob(unittest.TestCase):
         (self.dir / "principal.py").write_text(PRINCIPAL)
         (self.dir / "gate.py").write_text(GATE_STUB)
 
+    def address(self) -> str:
+        """A loopback address no other program is given while the test runs."""
+        return self.enterContext(jobs.routes.held_address())
+
     def start(self, values: dict, gate: str) -> jobs.routes.Lab:
         lab = jobs.start_job(
             jobs.ORDER_STATUS, values, SETUP, self.runs,
             [sys.executable, str(self.dir / "principal.py")],
             [sys.executable, str(self.dir / "gate.py")],
-            gate=gate, addresses={"test-api": {"api": free_address(), "bypass": free_address()}},
+            gate=gate, addresses={"test-api": {"api": self.address(), "bypass": self.address()}},
         )
         self.addCleanup(lab.close)
         return lab
 
     def test_the_principal_signs_the_filled_task_and_slip(self) -> None:
-        gate = free_address()
+        gate = self.address()
         lab = self.start(B, gate)
         given = json.loads((self.runs / "principal-ran").read_text())
         self.assertEqual((given["task"], given["slip"]), jobs.fill_job(jobs.ORDER_STATUS, B, gate))
@@ -223,10 +220,10 @@ class StartJob(unittest.TestCase):
 
     def test_a_refused_value_stops_the_run_before_the_principal(self) -> None:
         for values in ({"order": "4472"}, {**B, "region": "east"}, {**B, "order": "4472/../4471"},
-                       {**B, "gate": free_address()}):
+                       {**B, "gate": self.address()}):
             with self.subTest(values=values):
                 with self.assertRaises(jobs.Refused):
-                    self.start(values, free_address())
+                    self.start(values, self.address())
                 self.assertEqual(list(self.runs.iterdir()), [])
 
 
