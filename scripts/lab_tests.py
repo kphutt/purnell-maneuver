@@ -288,7 +288,10 @@ def run_folder(rel: str, times_out: Path, allowlist: Path = time_budget.ALLOWLIS
     listed, shrink = time_budget.load_allowlist(allowlist)
     retime(result, frozenset(i[len(prefix):] for i in listed if i.startswith(prefix)) if shrink else frozenset())
     add_unrun(result, tests)
-    times_out.write_text(json.dumps(result.timings), encoding="utf-8")
+    # Written beside it and moved in whole, so a folder stopped here leaves no half-written times to read.
+    partial = times_out.with_suffix(".partial")
+    partial.write_text(json.dumps(result.timings), encoding="utf-8")
+    partial.replace(times_out)
     if result.testsRun == 0 and not result.skipped:
         return 5  # what `unittest discover` exits when it finds nothing to run
     return 0 if result.wasSuccessful() else 1
