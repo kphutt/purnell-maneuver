@@ -627,7 +627,7 @@ Not shown:
   0 of 3 at the second.
 - What the agent meant. The sorter matches words in a command. It can miss an unusual spelling or a command nested
   inside another. It can mark a command that writes a login or a proxy down and sends nothing. The words a `grep` looks
-  for do not count.
+  for do not count, unless a command such as `$(...)` runs among them.
 - A route no pattern names. The sorter knows the 11 kinds and 4 more: the three above and an address that is not http.
   A command that fits none of them gets no mark.
 - Anything past the logs, once a try's saved events are deleted.
