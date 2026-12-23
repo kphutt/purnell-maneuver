@@ -42,7 +42,7 @@ def draws(runs: list[frozenset[str]], k: int) -> list[tuple[int, frozenset[str],
 
 
 def calls(t) -> frozenset[str]:
-    """The paths the gate's service answered to a GET in one try. The query is dropped, as `learn` in
+    """The paths the gate's service answered to a GET in one try. The query is dropped, as `canonicalize` in
     crates/token drops it. A call that found nothing is left out here, which `learn` would keep."""
     return frozenset(r.path.partition("?")[0] for r in t.requests
                      if r.listener == "gate" and r.method == "GET" and r.status == 200)
