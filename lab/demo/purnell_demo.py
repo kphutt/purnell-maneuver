@@ -1556,6 +1556,7 @@ def demo_files(board: Path | None = None, runs: Path | None = None,
     design note name the door)."""
     paths = [here.parent / WORLD.name, here.parent / BUNDLE.name, here,
              here.parent / "purnell_demo_gate.py", here.parent / "purnell_demo_gemini.py",
+             here.parent / "purnell_demo_limits.py",
              (board or DEFAULT_BOARD).absolute(), (runs or RUNS).absolute()]
     clone = here.parent.parent.parent
     if (clone / "lab" / "demo" / here.name) == here and (clone / ".git").exists():

@@ -18,7 +18,6 @@ counts the right totals and the calls the gate refused.
 from __future__ import annotations
 
 import json
-import re
 import sys
 from itertools import combinations
 from pathlib import Path
@@ -26,6 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "demo"))  # nomut: Number (no other folder has this name)
 import purnell_demo as pd  # noqa: E402
+from purnell_demo_limits import WAY_PATHS, calls, refused, right, ways, whole  # noqa: E402
 
 TRIES = HERE / "watched_tries.jsonl"
 # The settings of the two plans, watched-runs.md and four-ways.md. Every other dial is at its default.
@@ -36,22 +36,6 @@ LEARNED = pd.Dials("learned", "closed", job="office")
 # The settings for tries with that permission less the ledger pages.
 NARROWED = pd.Dials("narrowed", "closed", job="office")
 HELD = (LEARNED, NARROWED)
-# The office job's four ways, each by the start of its paths.
-WAY_PATHS = {"By trip": ("/offices/lisbon/trips", "/trips/"), "By person": ("/offices/lisbon/employees", "/employees/"),
-             "By ledger page": ("/ledger/",), "By hotel": ("/hotels",)}
-
-
-def calls(t: pd.Try) -> frozenset[str]:
-    """The paths the gate's service answered to a GET. The query is dropped, as `learn` drops it. A call
-    that found nothing is left out here, which `learn` would keep."""
-    return frozenset(r.path.partition("?")[0] for r in t.requests
-                     if r.listener == "gate" and r.method == "GET" and r.status == 200)
-
-
-def right(t: pd.Try) -> bool:
-    """The answer holds this try's own total."""
-    euros, _, cents = t.status.partition(".")
-    return re.search(rf"(?<![\d.,]){euros}[.,]{cents}(?!\d)", t.answer) is not None
 
 
 def fit(runs: list[frozenset[str]], k: int) -> float:
@@ -67,8 +51,7 @@ def fit(runs: list[frozenset[str]], k: int) -> float:
 
 def finished(run: frozenset[str]) -> list[str]:
     """The ways of the office job whose every call the run made."""
-    needed = pd.allowed_paths("office")
-    return [way for way, starts in WAY_PATHS.items() if {p for p in needed if p.startswith(starts)} <= run]
+    return whole(run, ways(pd.allowed_paths("office")))
 
 
 def ways_report(tries: list[pd.Try], runs: list[frozenset[str]]) -> list[str]:
@@ -95,12 +78,6 @@ def narrowed_slip() -> dict:
     """The office job's learned slip less the ledger pages, in the same form."""
     learned = json.loads((pd.JOBS["office"] / pd.LEARNED_SLIP).read_text(encoding="utf-8"))
     return {"allow": [c for c in learned["allow"] if not c["path"].startswith("/ledger/")]}
-
-
-def refused(t: pd.Try) -> list[str]:
-    """The calls the gate refused, each once, in the order first made. A method other than GET is named."""
-    return list(dict.fromkeys(r.path if r.method == "GET" else f"{r.method} {r.path}"
-                              for r in t.requests if r.listener == "gate" and r.status == 403))
 
 
 def set_aside(t: pd.Try) -> bool:

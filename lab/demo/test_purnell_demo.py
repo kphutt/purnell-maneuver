@@ -1477,6 +1477,7 @@ class TheCommandAndFence(unittest.TestCase):
         for t in (home / ".purnell-demo/runs/x.jsonl", home / ".purnell-demo/board.jsonl",
                   win / ".purnell-demo/board.jsonl", d / "b.jsonl", d / "runs/x.jsonl", script,
                   script.parent / "purnell_demo_gate.py", script.parent / "purnell_demo_gemini.py",
+                  script.parent / "purnell_demo_limits.py",
                   script.parent / "purnell_demo_world/routes.json",
                   script.parent / "purnell_demo_world/api-findable.md",
                   script.parent / "purnell_demo_bundle/tries.jsonl"):
@@ -1485,8 +1486,8 @@ class TheCommandAndFence(unittest.TestCase):
         self.assertFalse(any(under(p) for p in (work / "x", tmp / "x")))
         (d / "clone" / ".git").write_text("gitdir: x", encoding="utf-8")
         self.assertEqual(pd.demo_files(d / "b.jsonl", d / "runs", script)[-1], d / "clone")
-        self.assertEqual(pd.demo_files(here=script)[5:], [pd.DEFAULT_BOARD, pd.RUNS, d / "clone"])
-        self.assertEqual(len(pd.demo_files(here=Path("/x.py"))), 7)
+        self.assertEqual(pd.demo_files(here=script)[6:], [pd.DEFAULT_BOARD, pd.RUNS, d / "clone"])
+        self.assertEqual(len(pd.demo_files(here=Path("/x.py"))), 8)
         self.assertEqual(pd.demo_files()[:2], [pd.WORLD, pd.BUNDLE])
 
     def test_the_fence_keeps_the_login_and_the_secrets_out_of_reach(self) -> None:
@@ -2958,7 +2959,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertIn(str(Path("b.jsonl").absolute()), deny)
         self.assertIn(str(Path("r").absolute()), deny)
         self.assertNotIn("b.jsonl", deny)
-        self.assertEqual(pd.demo_files(Path("b.jsonl"), Path("r"))[5:7],
+        self.assertEqual(pd.demo_files(Path("b.jsonl"), Path("r"))[6:8],
                          [Path("b.jsonl").absolute(), Path("r").absolute()])
 
     def test_integration_the_try_folder_is_absolute_and_every_windows_drive_is_denied(self) -> None:
