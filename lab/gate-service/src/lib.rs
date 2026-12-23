@@ -657,8 +657,8 @@ USAGE:
                  --authority HOST:PORT --upstream 127.0.0.1:PORT [--listen 127.0.0.1:PORT]
 
     --run-id         the run this gate serves: 32 lowercase hex digits, not all zero
-    --principal-key  the public half of the run's signing key: 64 lowercase hex digits, the
-                     second line the principal prints
+    --principal-key  the public half of the run's signing key: `ed25519:` and 64
+                     lowercase hex digits, the second line the principal prints
     --run-folder     the run folder, named by the run id; the decision-log goes there
     --authority      the authority the permission-slip names for this gate, such as
                      127.0.0.1:8401
@@ -683,7 +683,7 @@ fn text(flag: &str, value: OsString) -> Result<String, String> {
 
 fn public_key(flag: &str, value: OsString) -> Result<[u8; principal::PUBLIC_KEY_BYTES], String> {
     principal::parse_public_key(&text(flag, value)?)
-        .ok_or_else(|| format!("{flag} needs 64 lowercase hex digits"))
+        .ok_or_else(|| format!("{flag} needs `ed25519:` and 64 lowercase hex digits"))
 }
 
 /// Reads the command line. Every flag but `--listen` is required, none may repeat, and

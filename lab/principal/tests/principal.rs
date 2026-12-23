@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use gate::{check, present, Denial, RequestFacts, TrustedKeys};
 use principal::{
-    is_run_id, parse_args, parse_public_key, parse_slip, parse_task, public_key_hex, read_input,
+    is_run_id, parse_args, parse_public_key, parse_slip, parse_task, public_key_text, read_input,
     run_id_from_bytes, seal_slip, signing_key, start_run, trusted_keys, Call, Error, Inputs,
     KEY_ID, MAX_INPUT_BYTES,
 };
@@ -315,6 +315,29 @@ fn each_run_gets_its_own_run_id_key_and_token() {
 }
 
 #[test]
+fn the_secret_half_of_the_key_is_in_no_record_and_not_in_what_is_handed_back() {
+    let runs = scratch("secret");
+    // 32 different bytes, so no part of the seed turns up by chance.
+    let mut seed = [0u8; 32];
+    for (byte, value) in seed.iter_mut().zip(0xa0u8..) {
+        *byte = value;
+    }
+    let started = start_run(&inputs(&runs), &mut random(RANDOM, seed), NOW).unwrap();
+    let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
+    assert_ne!(started.public_key, seed);
+    let folder = runs.join(&started.run_id);
+    let names = files_in(&folder);
+    assert_eq!(names.len(), 3);
+    for name in names {
+        let bytes = fs::read(folder.join(&name)).unwrap();
+        assert!(!bytes.windows(8).any(|w| w == &seed[..8]), "{name}");
+        let text = String::from_utf8(bytes).unwrap().to_lowercase();
+        assert!(!text.contains(&hex[..16]), "{name}");
+    }
+    fs::remove_dir_all(&runs).unwrap();
+}
+
+#[test]
 fn an_all_zero_key_is_refused_and_writes_no_folder() {
     let runs = scratch("zero-key");
     let result = start_run(&inputs(&runs), &mut random(RANDOM, [0; 32]), NOW);
@@ -324,12 +347,13 @@ fn an_all_zero_key_is_refused_and_writes_no_folder() {
 }
 
 #[test]
-fn the_public_key_is_read_back_from_64_lowercase_hex_digits_and_nothing_else() {
+fn the_public_key_is_read_back_from_its_algorithm_and_64_lowercase_hex_digits_and_nothing_else() {
     let public = key().public_key();
-    let text = public_key_hex(&public);
-    assert_eq!(text.len(), 64);
+    let text = public_key_text(&public);
+    assert_eq!(text.len(), 8 + 64);
     assert_eq!(parse_public_key(&text), Some(public));
-    assert_eq!(parse_public_key(&"0f".repeat(32)), Some([15; 32]));
+    let good = "0f".repeat(32);
+    assert_eq!(parse_public_key(&format!("ed25519:{good}")), Some([15; 32]));
     for bad in [
         String::new(),
         "0f".repeat(31),
@@ -340,7 +364,19 @@ fn the_public_key_is_read_back_from_64_lowercase_hex_digits_and_nothing_else() {
         "+f".repeat(32),
         "é".repeat(32),
     ] {
-        assert_eq!(parse_public_key(&bad), None, "{bad}");
+        assert_eq!(parse_public_key(&format!("ed25519:{bad}")), None, "{bad}");
+    }
+    // No algorithm, another algorithm, or the name spelled another way.
+    for name in [
+        "",
+        "ed25519",
+        "ED25519:",
+        "ed448:",
+        "ml-dsa-65:",
+        " ed25519:",
+        "ed25519:ed25519:",
+    ] {
+        assert_eq!(parse_public_key(&format!("{name}{good}")), None, "{name}");
     }
 }
 
@@ -835,10 +871,10 @@ fn the_command_prints_the_run_id_it_wrote_and_two_runs_differ() {
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
         let stdout = String::from_utf8(output.stdout).unwrap();
         let (run_id, public_key) = stdout.strip_suffix('\n').unwrap().split_once('\n').unwrap();
         assert!(is_run_id(run_id), "{run_id}");
-        assert!(output.stderr.is_empty(), "{output:?}");
         assert_eq!(
             files_in(&runs.join(run_id)).len(),
             3,

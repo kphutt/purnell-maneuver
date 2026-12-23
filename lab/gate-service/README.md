@@ -20,19 +20,21 @@ host it later, and is on hold (notes, Decisions, 2026-11-30).
 | `test_end_to_end.py` | The principal, the gate and the real test-API in one run |
 
 ```sh
-cargo run --locked -p gate-service -- --run-id RUN_ID --run-folder FOLDER \
-    --authority 127.0.0.1:8401 --upstream 127.0.0.1:8402
+cargo run --locked -p gate-service -- --run-id RUN_ID --principal-key KEY \
+    --run-folder FOLDER --authority 127.0.0.1:8401 --upstream 127.0.0.1:8402
 cargo test --locked -p gate-service
 python -m unittest discover -s lab/gate-service
 ```
 
 It prints `listening gate 127.0.0.1:8401` once it is ready, and runs until it is stopped.
 `--listen 127.0.0.1:PORT` changes its port, and port 0 takes a free one. It listens only on
-`127.0.0.1`. `--authority` is the authority the permission-slip names for the gate, and
+`127.0.0.1`. `--principal-key` is the second line the principal prints, the public half of the
+run's signing key. `--authority` is the authority the permission-slip names for the gate, and
 `--upstream` is the test-API's `api` listener. It refuses to start, prints `refused:` and the
 reason, and exits 2 if:
 
 - the run id is not 32 lowercase hex digits, or is all zero
+- the principal key is not `ed25519:` and 64 lowercase hex digits
 - the run folder does not exist, or is not named for the run id
 - a flag is missing, repeated or unknown, or an address does not parse
 - the listen address is not on `127.0.0.1`, or its port is taken
@@ -43,7 +45,7 @@ empty decision-log.
 
 ## How it decides
 
-It trusts one key, the principal's (`principal::trusted_keys()`). It decides each call in
+It trusts one key, the one the principal made for this run (`principal::trusted_keys`). It decides each call in
 this order, and the first step that refuses names the refusal:
 
 1. The request must be one it can read: a target that is a path, not a full URL, an
@@ -52,8 +54,8 @@ this order, and the first step that refuses names the refusal:
 2. `present` verifies the token against the clock. A call with no `Authorization` header
    presents an empty token, so it is refused as `empty_token`. A token changed by one byte
    fails its signature, as `bad_signature` or another of `present`'s refusals.
-3. The token must be sealed for the run the gate was started with. Otherwise `other_run`, so
-   a token from one run does not work in another.
+3. The token must be sealed for the run the gate was started with. Otherwise `other_run`.
+   Each run has its own key, so another run's token already fails step 2 as `bad_signature`.
 4. `check` decides the method, the scheme (`http`), the `Host` header and the target, each as
    it arrived. A destination the token does not list is `not_listed`. A request the
    canonicalizer refuses gets its own name, such as `malformed_path`.

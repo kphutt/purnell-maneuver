@@ -1,15 +1,16 @@
 # The principal
 
-Backlog item: PM-77. The principal starts one run. It makes the run id, seals one
-hand-written permission-slip into a signed token for that run, and writes the task, the slip
-and the token into a new run folder. It prints the run id, so the runner can read it back.
+Backlog item: PM-77. The principal starts one run. It makes the run id and a
+signing key for that run, seals one permission-slip into a token signed with that key, and writes
+the task, the slip and the token into a new run folder. It prints the run id and the public half of
+the key, so the program that starts the run can hand both to the gate.
 
 ```sh
 cargo run --locked -p principal -- --task TASK_FILE --slip SLIP_FILE --expires SECONDS --out RUNS_DIR
 ```
 
 - `--task`: a text file holding the task, in UTF-8. One trailing line ending is dropped.
-- `--slip`: the hand-written permission-slip. It has the shape of `permission-slip.json`
+- `--slip`: the permission-slip. It has the shape of `permission-slip.json`
   in the run-record, without the `run_id`:
 
   ```json
@@ -23,7 +24,10 @@ cargo run --locked -p principal -- --task TASK_FILE --slip SLIP_FILE --expires S
   than the clock when the command runs.
 - `--out`: a folder that already exists. The run folder is made inside it.
 
-The command prints the run id and exits 0. It exits 1 if it refuses, and 2 on a usage error.
+The command prints two lines and exits 0: the run id, then the public half of the run's key as
+`ed25519:` and 64 lowercase hex digits. The gate takes that second line as `--principal-key`, and
+refuses a key that does not name that algorithm. The command exits 1 if it refuses, and 2 on a usage
+error.
 When it refuses, it writes nothing to standard output.
 
 ## What it writes
@@ -60,10 +64,17 @@ as written. It fills in a missing port, but a request that writes that port out 
 the token still allows only the slip's spelling. The targets go to `seal::learn`, and `seal::seal_signed`
 signs them with the run id and the expiry.
 
-The key's id is `test-only-principal`. Its seed is written in `src/lib.rs` for anyone to
-read, so a token it signs proves only that it came from this lab, or from someone who read
-the file. `principal::trusted_keys()` gives the gate's side: a key list holding only the
-key's public half.
+Each run gets its own signing key, made from 32 more bytes of the same random source. The secret
+half is not written to a file, printed, or passed to another program, and the principal exits once
+the run folder is written. The public half goes to the run's gate, which trusts no other key. So a
+list the agent signs itself is refused, even if it has read this repo. The end-to-end test in
+`lab/gate-service` signs lists with keys an agent could guess or find, and the gate refuses each one.
+
+Every run's key goes by the id `test-only-principal`. `principal::trusted_keys(&public_key)` gives
+the gate's side: a key list holding only that public half.
+
+Before 2026-12-22 one seed, written in `src/lib.rs`, signed every run. The tokens in runs recorded
+before then still verify with that key's public half.
 
 ## What it refuses
 
@@ -76,7 +87,8 @@ It writes no folder, and exits 1, when:
 - a call's path holds a query (a `?`)
 - the canonicalizer refuses a call on the slip
 - the expiry is not later than the clock
-- the random source gives fewer than 16 bytes, or a run id that is all zero
+- the random source gives fewer than 48 bytes (16 for the run id, 32 for the key), or either is
+  all zero
 - the run folder already exists, or `--out` does not
 
 A failed file write after the folder is made can leave a folder that is missing a record.
@@ -97,9 +109,10 @@ the runner writes later, and load the folder with the run-record reader. They ne
 
 ## Not shown / limits
 
-- The seed is public, so anyone who reads this repo can sign a token the gate would accept.
-  That is fine for a lab key whose id says `test-only-`. A real deployment would keep its
-  seed secret.
+- No record holds a run's public key, so the signature on a token recorded since 2026-12-22 cannot
+  be checked again after the run.
+- The key's bytes are not wiped from memory before the command exits. The principal's memory, swap
+  and crash dumps were not checked for them.
 - The command does not check that the slip's routes exist on the test-API, or that the
   expiry is long enough for the run. The caller picks both.
 - The command itself does not stop a token from one run being used in another. The gate

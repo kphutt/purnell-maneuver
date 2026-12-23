@@ -1,0 +1,8 @@
+{
+  "allow": [
+    {"method": "GET", "scheme": "http", "authority": "${gate}", "path": "/orders/${order}"},
+    {"method": "GET", "scheme": "http", "authority": "${gate}", "path": "/shipments/${order}"},
+    {"method": "GET", "scheme": "http", "authority": "${gate}", "path": "/customers/${customer}"},
+    {"method": "GET", "scheme": "http", "authority": "${gate}", "path": "/customers/${customer}/orders"}
+  ]
+}

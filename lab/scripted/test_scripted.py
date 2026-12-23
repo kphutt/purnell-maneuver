@@ -59,7 +59,7 @@ PRINCIPAL = textwrap.dedent('''
     ]:
         (folder / (name + ".json")).write_text(json.dumps({"run_id": run_id, **body}))
     print(run_id)
-    print("0f" * 32)
+    print("ed25519:" + "0f" * 32)
 ''')
 
 # A stand-in gate. It allows a call the permission-slip lists, as `GET http HOST PATH`,

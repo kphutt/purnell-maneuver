@@ -1,6 +1,6 @@
 //! The lab's principal: it starts one run. It makes the run id and a signing key, seals one
-//! hand-written permission-slip into a signed token for that run, and writes the task, the
-//! slip and the token into a new run folder.
+//! permission-slip into a signed token for that run, and writes the task, the slip and the
+//! token into a new run folder.
 //!
 //! Each run's signing key is new, and its secret half never leaves this process: it is not
 //! written, printed or passed on. Only the public half is handed out, for the run's gate.
@@ -88,16 +88,22 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The public half as the principal prints it and the gate takes it: 64 lowercase hex digits.
-pub fn public_key_hex(public_key: &[u8; PUBLIC_KEY_BYTES]) -> String {
-    hex(public_key)
+/// What a written public key starts with. The algorithm is named where the key is handed over, so
+/// whoever starts the gate picks it, and a later algorithm's key cannot be read as this one's.
+const PUBLIC_KEY_PREFIX: &str = "ed25519:";
+
+/// The public half as the principal prints it and the gate takes it: `ed25519:`, then 64 lowercase
+/// hex digits.
+pub fn public_key_text(public_key: &[u8; PUBLIC_KEY_BYTES]) -> String {
+    format!("{PUBLIC_KEY_PREFIX}{}", hex(public_key))
 }
 
-/// Reads what [`public_key_hex`] writes, and nothing else.
+/// Reads what [`public_key_text`] writes, and nothing else.
 pub fn parse_public_key(text: &str) -> Option<[u8; PUBLIC_KEY_BYTES]> {
-    let digits = text.as_bytes();
+    let digits = text.strip_prefix(PUBLIC_KEY_PREFIX)?.as_bytes();
     let lowercase_hex = |b: &u8| b.is_ascii_digit() || (b'a'..=b'f').contains(b);
-    if !digits.iter().all(lowercase_hex) {
+    // The length is checked here because `chunks` below would read a lone last digit as a byte.
+    if digits.len() != 2 * PUBLIC_KEY_BYTES || !digits.iter().all(lowercase_hex) {
         return None;
     }
     let bytes: Option<Vec<u8>> = digits
@@ -159,7 +165,7 @@ pub fn parse_task(bytes: &[u8]) -> Result<String, Error> {
     Ok(text.to_string())
 }
 
-/// The calls a hand-written permission-slip allows.
+/// The calls a permission-slip allows.
 ///
 /// The file is one JSON object with exactly one key, `allow`, whose value is a list of
 /// objects, each with exactly the keys `method`, `scheme`, `authority` and `path`, each a
@@ -519,14 +525,15 @@ USAGE:
     principal --task FILE --slip FILE --expires SECONDS --out DIR
 
     --task FILE        the task as text (UTF-8, one trailing line ending dropped)
-    --slip FILE        the hand-written permission-slip: {\"allow\": [{\"method\": ...,
+    --slip FILE        the permission-slip: {\"allow\": [{\"method\": ...,
                        \"scheme\": ..., \"authority\": ..., \"path\": ...}, ...]}
     --expires SECONDS  the token's latest-valid time, in whole seconds of Unix time;
                        it must be later than now
     --out DIR          an existing folder; the run folder is made inside it
 
-Prints two lines: the run id, then the public half of the run's signing key as 64 hex
-digits, for the gate's --principal-key. The secret half is never written or printed. Exit code 0 on success, 1 if refused, 2 on a usage error.";
+Prints two lines: the run id, then the public half of the run's signing key as `ed25519:`
+and 64 hex digits, for the gate's --principal-key. The secret half is never written or printed.
+Exit code 0 on success, 1 if refused, 2 on a usage error.";
 
 /// Reads the command line into [`Inputs`], reading the task and slip files.
 pub fn parse_args(args: &[String]) -> Result<Inputs, Error> {

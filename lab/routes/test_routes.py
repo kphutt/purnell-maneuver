@@ -396,7 +396,7 @@ PRINCIPAL = textwrap.dedent('''
     if "no folder" not in pathlib.Path(args["--slip"]).read_text():
         folder.mkdir()
     print(run_id)
-    print("0f" * 32)
+    print("ed25519:" + "0f" * 32)
 ''')
 # It leaves the test's working folder and stops by itself, so a run where close() is broken
 # leaves no process holding a folder open.
@@ -495,7 +495,7 @@ class StartLab(Scratch):
                          [lab.wiring.gate, addresses["test-api"]["bypass"], "127.0.0.1:11435"])
         gate_args = json.loads((lab.folder / "gate-args.json").read_text())
         self.assertEqual(gate_args, [
-            "--run-id", lab.run_id, "--principal-key", "0f" * 32, "--run-folder", str(lab.folder),
+            "--run-id", lab.run_id, "--principal-key", "ed25519:" + "0f" * 32, "--run-folder", str(lab.folder),
             "--authority", lab.wiring.gate, "--upstream", addresses["test-api"]["api"],
             "--listen", lab.wiring.gate,
         ])

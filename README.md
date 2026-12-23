@@ -13,7 +13,8 @@ The agent calls the door, gets the status and answers. Does the answer say how i
 An agent acts with credentials, such as an API key, that grant far more than its task needs. This project designs
 controls for agents that are set up automatically and scoped to what the agent is supposed to be doing right now.
 
-In the lab, each run gets a permission-slip, a hand-written list of the calls the agent may make through the gate. A
+In the lab, each run gets a permission-slip, a list of the calls the agent may make through the gate. A person
+writes it, or it is filled in from a job's template. A
 lab program, the principal, signs a token for the run that lists the slip's calls. The gate checks each call it
 receives against that token. The gate and the order service log each call they receive. The logs are kept
 outside the agent's sandbox, a walled space built with
@@ -70,8 +71,7 @@ Each linked page states what its staged setup can and cannot tell us.
 - The sandbox's proxy checks each host with a lab program, the decider, which now logs its answer. A
   [connection watch](lab/conn_watch/README.md) flags the agent's connections that skip that proxy. Neither records
   every sandbox refusal.
-- The lab publishes its test signing seed, so anyone can sign a lab token. A copied token still works until it
-  expires.
+- Each run's token is signed with a new secret key, but a copied token still works until it expires.
 - The gate library is for research only. Its other limits are on the
   [gate library page](docs/gate-library.md#known-limits).
 
@@ -79,7 +79,7 @@ Each linked page states what its staged setup can and cannot tell us.
 
 The gate library is the control itself, a small Rust library in this repo. A call passes only if a valid, unexpired
 token lists its HTTP or Model Context Protocol (MCP) destination. The rest are refused with a named reason. In the lab,
-the token's list comes from the hand-written permission-slip. The library can also build the list from the
+the token's list comes from the run's permission-slip. The library can also build the list from the
 destinations a caller passes in from a run it trusts. It seals them into a token signed with Ed25519.
 
 ### Design rules

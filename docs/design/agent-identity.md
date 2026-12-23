@@ -180,9 +180,10 @@ Two layers matter here. The **library** is this repo's core code (the Rust crate
 (`lab/gate-service`) is the lab program around the library: it takes the network calls, asks the
 library, and writes the records. On the rest of this page, "the gate" means the gate service.
 
-The [gate service](../../lab/gate-service/README.md) trusts one key, the principal's. The
+The [gate service](../../lab/gate-service/README.md) trusts one key, which the
+principal makes for that run. The
 [principal](../../lab/principal/README.md) is the program that starts each run (a program here, not a
-person). It makes the **run id**, a random label for the run, writes one permission-slip by hand, and
+person). It makes the **run id**, a random label for the run, and a new signing key, takes one permission-slip, and
 signs the run id and slip into the run's token (the repo calls this signing "sealing"). On each call
 the gate verifies that token, refuses it if it names another run, checks the call against the slip, and writes a **decision-log** entry:
 allowed or refused, and why, with the run id. Nothing proves the caller is the run's agent: a copied

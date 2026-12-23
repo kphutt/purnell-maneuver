@@ -28,7 +28,7 @@ use gate_service::{
     BAD_REQUEST, DEFAULT_LISTEN, LOGS_FILE, NOT_SERVED, OTHER_RUN, REFUSED_BODY, TRACES_FILE,
 };
 use hyper::Request;
-use principal::{public_key_hex, seal_slip, signing_key, Call};
+use principal::{public_key_text, seal_slip, signing_key, Call};
 use tinyjson::JsonValue;
 
 const RUN: &str = "4bf92f3577b34da6a3ce929d0e0e4736";
@@ -1329,7 +1329,7 @@ fn full_args(folder: &Path, listen: &str) -> Vec<String> {
         "--run-id",
         RUN,
         "--principal-key",
-        &public_key_hex(&public_key()),
+        &public_key_text(&public_key()),
         "--run-folder",
         &folder.display().to_string(),
         "--authority",
@@ -1346,12 +1346,12 @@ fn full_args(folder: &Path, listen: &str) -> Vec<String> {
 
 #[test]
 fn the_command_line_is_read_strictly() {
-    let hex_key = "0f".repeat(32);
+    let key_text = format!("ed25519:{}", "0f".repeat(32));
     let options = parse_args(args(&[
         "--run-id",
         RUN,
         "--principal-key",
-        &hex_key,
+        &key_text,
         "--run-folder",
         "runs/x",
         "--authority",
@@ -1375,7 +1375,7 @@ fn the_command_line_is_read_strictly() {
         "--run-id",
         RUN,
         "--principal-key",
-        &hex_key,
+        &key_text,
         "--run-folder",
         "f",
         "--authority",
@@ -1383,6 +1383,7 @@ fn the_command_line_is_read_strictly() {
         "--upstream",
         "127.0.0.1:1",
     ];
+    let bare = &key_text[8..];
     let with = |extra: &[&str]| {
         let mut list = base.to_vec();
         list.extend_from_slice(extra);
@@ -1403,12 +1404,12 @@ fn the_command_line_is_read_strictly() {
         ),
         (vec!["--run-id", RUN], "--run-id is given twice"),
         (
-            vec!["--principal-key", &hex_key],
+            vec!["--principal-key", &key_text],
             "--principal-key is given twice",
         ),
         (
-            vec!["--principal-key", "0f"],
-            "--principal-key needs 64 lowercase hex digits",
+            vec!["--principal-key", bare],
+            "--principal-key needs `ed25519:` and 64 lowercase hex digits",
         ),
         (vec!["--run-folder", "g"], "--run-folder is given twice"),
         (vec!["--authority", "b"], "--authority is given twice"),
