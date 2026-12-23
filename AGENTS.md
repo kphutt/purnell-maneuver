@@ -2,12 +2,13 @@
 
 This is a Rust workspace with three core crates: `token` (shared: the canonicalizer, the
 caveat set and the token format), `gate` (observe, check) and `seal` (learn, seal).
-Before changing anything under `crates/`, read README.md's "Design rules", which hold
-for every core crate here, and `docs/canonicalizer.md`. The local checks
-(`.pre-commit-config.yaml`) enforce the rules a tool can actually check (formatting,
-the panic lints, `unsafe_code = "forbid"`, the wasm builds, the shared test vectors);
-the rest (no I/O, and plain data in and out) are reviewed by hand. The rules are not
-repeated here so there is only one copy to keep current.
+Before changing anything under `crates/`, read the
+[design rules](docs/gate-library.md#design-rules), which hold for every core crate here,
+and `docs/canonicalizer.md`. The local checks (`.pre-commit-config.yaml`) enforce the
+rules a tool can actually check (formatting, the panic lints, `unsafe_code = "forbid"`,
+the wasm builds, the shared test vectors); the rest (no I/O, and plain data in and out)
+are reviewed by hand. The rules are not repeated here so there is only one copy to keep
+current.
 
 Run once, right after cloning:
 

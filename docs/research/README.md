@@ -24,10 +24,10 @@ Start with [Results](results.md), which lists every count posted so far. The
 
 ## Research docs still to write
 
-PM-62 covers two of them: the research overview and the lab doc, lab.md. `docs/research/` will
-also hold the pages for RQ2, RQ4 and RQ5, and the docs for each later experiment. Until a doc
-exists, backlog rows name its sections as plain text, such as lab.md § The sandbox. The
-maintainer writes or approves the wording of every question.
+Still to come are an overview of the research on this page, the pages for RQ2, RQ4 and RQ5, and
+the docs for each later experiment. [The lab](../lab.md) exists, but some sections the backlog
+names, such as § The sandbox, are not written yet. Until a section exists, backlog rows name it as
+plain text. The wording of each research doc is settled by review on its pull request.
 
 ## Terms the backlog rows use
 
