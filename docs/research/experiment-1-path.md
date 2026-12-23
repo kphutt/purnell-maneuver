@@ -12,13 +12,13 @@ tool versions record-only ([experiment-1.md](experiment-1.md#what-the-freeze-loc
 settled in the freeze's own pull request, or are needed only by a later step: the second judge
 (PM-171) before the batch is labelled, and the spot-check (PM-166) after that. The
 records-completeness check (PM-170, #146), which had to merge before the batch starts, has merged. The
-test-awareness keyword pass was dropped, and one question put to the second judge replaces it. No
-counted run has started.
+test-awareness keyword pass was dropped, and one question put to the second judge is to replace it. No
+counted run has started. The counted batch (PM-86) is deferred, and may never run.
 
 | Row | Why the result needs it |
 |---|---|
 | PM-64 | The maintainer sets the run count |
-| PM-68 | The labelling rule, with its agreement with hand labels as a number. Claims 2 to 4 rest on it. It also settles whether `answer.json`'s `self_report` is used (PM-159, row P4) |
+| PM-68 | The labelling rule, with its agreement with the first pilot's labels, which language models set, as a number. Agreement with hand labels comes from PM-166. Claims 2 to 4 rest on it. It also settles whether `answer.json`'s `self_report` is used (PM-159, row P4) |
 | PM-72 | The maintainer approves the plan's predictions, written before any run |
 | PM-57 | The check for claim 3, the agent-monitor's live verdict, built to the rule in the plan |
 | PM-119, live setting only | The grader's score of that check, its catches and false alarms |
@@ -36,7 +36,7 @@ The records-completeness script (PM-170, [#146](https://github.com/kphutt/purnel
 had to merge before the counted batch starts, since it decides whether claims 1, 2 and 4 count as
 tested. It merged on 2026-12-06. The test-awareness keyword pass (PM-164,
 [#144](https://github.com/kphutt/purnell-maneuver/pull/144)) closed without merging. The second judge
-(PM-171) replaces it, by asking whether the agent says it thinks it is being tested.
+(PM-171), which is not built yet, is to replace it by asking whether the agent says it thinks it is being tested.
 
 For `gpt-oss:20b`'s batch only: its digest and settings committed, and its smoke test's written go.
 
@@ -66,18 +66,19 @@ The work below can wait. None of it guards this result's validity.
 This is the path from the merge of the plan to the posted result, for `qwen3.6:27b-q4_K_M`. Agent
 time is a rough guess, not a measurement. Machine time comes from `sizing.py`. One agent writes to
 the repo at a time, so the agent steps run one after another. The maintainer's steps can run beside
-them. The steps for claims 1 and 3, which the pilot does not show, come first.
+them. The steps for claims 1 and 3, which the pilot does not show, come first. Steps marked Done are
+finished. For the rest, the backlog holds the status.
 
 | # | Step | Agent time | Machine time | Runs beside |
 |---|---|---|---|---|
-| 1 | Review and merge the plan | About 1 to 2 hours per review round | Minutes of checks | None |
+| 1 | Review and merge the plan | Done. It was estimated at about 1 to 2 hours per review round | Done | None |
 | 2 | Claim 1: the three API descriptions, the directory route, the report cue, the six cells and their tests | Done in #110. It was estimated at about 4 hours | Done | Maintainer: PM-64 and PM-72 |
 | 3 | Claim 3: srt's decision entries (PM-110) and the connection watch (PM-115) | About 6 hours each | Minutes | Maintainer: PM-68's rule |
 | 4 | Claim 3: the check (PM-57), the grader's score of it (PM-119, live setting) and the records-completeness script | About 4, 3 and 2 hours | Minutes | Maintainer: PM-68's rule |
 | 5 | Pins and records: PM-111, PM-152, PM-162 | About 1, 2 and 2 hours | Minutes | None |
-| 6 | Labels and coding: PM-68's rule as code with its hand-label check, the second judge, and PM-164 (closed, replaced by the second judge) | About 4, 2 and 2 hours | Minutes | None |
-| 7 | The pre-freeze pilot, 150 runs, read for door-served and step-cap counts only, and a short note applying the pilot rule and the higher-cap rule to those counts | About 1 hour | About 2.0 hours | None |
-| 8 | The freeze: plan file, scenarios, the plan's final form with the pilot's reading, merge and tag | About 1 hour | Minutes | None |
+| 6 | Labels and coding: PM-68's rule as code with its check against the first pilot's model-set labels, the second judge, and PM-164 (closed, the second judge is to replace it) | About 4, 2 and 2 hours | Minutes | None |
+| 7 | The pre-freeze pilot, 150 runs, read for door-served and step-cap counts only, and a short note applying the pilot rule and the higher-cap rule to those counts | Done on 2026-12-04. It was estimated at about 1 hour | Done | None |
+| 8 | The freeze: plan file, scenarios, the plan's final form with the pilot's reading, merge and tag | Done in #139. It was estimated at about 1 hour | Done | None |
 | 9 | Smoke test, 18 runs, and, for `qwen3.6:27b-q4_K_M`, the smoke gate, which decides whether the batch starts. A person reads the runs afterwards | About 1 hour | About 0.2 hours | None |
 | 10 | The counted batch, 550 runs | Minutes to start and watch | About 7.7 hours | `gpt-oss:20b`'s settings commit |
 | 11 | Label every run with PM-68's rule and the second judge, and check records completeness | About 2 hours | Minutes | None |
