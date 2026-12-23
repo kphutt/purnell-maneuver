@@ -58,9 +58,10 @@ So we claim nothing for this rule past the one office job.
 Giving the values by name was not enough. So a person who knows the service now also writes a form, once for each kind of
 job. It names the operations to list and the one field each id is read from. The program that starts a run gives the values.
 
-A separate session wrote three more jobs, each with two questions. Another wrote the three forms, and saw only the first
-question of each. The first run made no list, because every form left out a field that the help text did not explain. The code was changed, and
-the forms were not. Then all six lists were on the job, and all three scripted ways to finish each one passed.
+A separate language model session wrote three more jobs, each with two questions. Another wrote one form for each job,
+so no person wrote these forms. It saw only the first question of each. The first run made no list, because every form
+left out a field that the help text did not explain. The code was changed, and the forms were not. Then 6 of 6 lists
+were on the job, and 18 of 18 scripted ways to finish passed.
 
 The added record above changes nothing now, and neither does the added row from the lift job. Someone who can write the field the
 form reads can still add an id, or stop the job. And a person now chooses the operations, so the list is no longer made

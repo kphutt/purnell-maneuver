@@ -46,9 +46,10 @@ script. The change adds nothing about these jobs.
 python lab/form_jobs/trial.py
 ```
 
-**Every list was clean, and every way to finish the three new jobs passed.** One form, not edited, made a list for both
-questions of its job. The script needs cargo. No model runs. The last three rows are the jobs the tagged rule was
-tried on, with forms written by the code's author, so they are no test of a job the design had not seen.
+**6 of 6 lists were clean, and 18 of 18 scripted ways to finish the three new jobs passed.** One form, not edited, made
+a list for both questions of its job. A language model session wrote the forms, not a person. The script needs cargo. No
+model runs as the agent. The last three rows are the jobs the tagged rule was tried on, with forms written by the code's
+author, so they are no test of a job the design had not seen.
 
 | Job | Question | Calls listed | Off the job | Calls on the sheet's list | Of those, not listed | Whole ways | Ways that stop |
 |---|---|---|---|---|---|---|---|
