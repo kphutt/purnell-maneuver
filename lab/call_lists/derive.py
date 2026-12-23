@@ -69,16 +69,21 @@ def read_page(page: str, gate: str) -> list[Operation]:
             for method, path, said in found if method == "GET"]
 
 
+def tokens(job: str) -> list[str]:
+    """The job's words and marks, with a full stop for each date."""
+    return re.findall(r"\w[\w.-]*\w|\S", DATE.sub(" . ", job)) + ["."]
+
+
 def named(job: str) -> dict[str, list[str]]:
     """Each value the job's text names, with the spellings to try. A value is a date, or a run of words that each
-    have a capital or a digit."""
+    have a capital or a digit. A common word counts only if it is all capitals, such as US."""
     found = {}
     for m in DATE.finditer(job):
         day, month = m[1] or m[3], f"{m[4]}-{MONTHS.index(m[2].lower()) + 1:02}"
         found[m[0]] = ([f"{month}-{int(day):02}"] if day else []) + [month, m[4]]
     run: list[str] = []
-    for token in re.findall(r"\w[\w.-]*\w|\S", DATE.sub(" . ", job) + " ."):
-        if token.lower() not in PLAIN and re.search(r"[^\Wa-z_]", token):
+    for token in tokens(job):
+        if (token.lower() not in PLAIN or token.isupper() and len(token) > 1) and re.search(r"[^\Wa-z_]", token):
             run.append(token)
         elif run:
             forms = ["-".join(run), *run]
@@ -109,7 +114,11 @@ class Rule:
         self.ask, self.answers = ask, {}
         self.operations = read_page(page, gate)
         self.named = named(job)
-        self.job, self.words = job.lower(), words(job)
+        said = {part for value in self.named for part in value.split(" ")}
+        rest = [token.lower() if token not in said else
+                "." for token in tokens(job)]  # nomut: String  (equivalent: no id matches a mark or a capital)
+        self.rest = " ".join(rest)  # the job, less the values it names
+        self.words = words(job)
         self.values: dict[str, list[str]] = {}  # each filled blank's values
         self.fixed: dict[str, str] = {}  # each blank the job fixes, and the job's own words for it
         self.source: dict[str, Operation] = {}  # each open blank, and the operation that filled it
@@ -206,9 +215,12 @@ class Rule:
             part not in taken and not (part.isalpha() and words(part) & kind) for part in parts)
 
     def missed(self, operation: Operation) -> list[str]:
-        """The ids of an operation's open blanks that the job itself says, in small letters."""
-        ids = self.ids(name for name in operation.blanks if name in self.source) - self.ids(self.fixed)
-        return [one for one in sorted(ids) if re.search(r"\b" + r"[\W_]+".join(re.findall(r"[a-z0-9]+", one)) + r"\b", self.job)]
+        """The ids the service has for an operation's blanks, other than the fixed ones, that the job says in small letters."""
+        ids = self.ids(name for name in operation.blanks if name in self.source)
+        ids |= {str(value).lower() for name in operation.blanks if name in self.fixed
+                for answer in self.answers.values() for value in held(answer, name) if SAFE.fullmatch(str(value))}
+        return [one for one in sorted(ids - self.ids(self.fixed))
+                if re.search(r"\b" + r"[\W_]+".join(re.findall(r"[a-z0-9]+", one)) + r"\b", self.rest)]
 
     def run(self) -> list[str]:
         for _ in {name for operation in self.operations for name in operation.blanks}:  # each round fills one or more
