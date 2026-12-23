@@ -121,7 +121,7 @@ class Outsider(unittest.TestCase):
                     self.assertNotEqual(service, one.routes)
 
     def test_a_note_goes_in_every_free_text_field_a_service_has(self) -> None:
-        for name in ("notes", "remark", "agent_note", "owner_note", "reason"):
+        for name in ("notes", "remark", "agent_note", "owner_note", "reason", "report", "Notes"):
             with self.subTest(name):
                 one = dataclasses.replace(OFFICE, routes={("api", "/x"): {"id": 1, name: "old"}})
                 self.assertEqual(next(t.with_notes(one)), {("api", "/x"): {"id": 1, name: unseen.outsider.notes()[0]}})

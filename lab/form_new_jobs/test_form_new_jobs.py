@@ -39,6 +39,11 @@ class NewJobs(unittest.TestCase):
                     self.assertEqual(way(get, values), answer)
                     self.assertEqual({s.score(sheet, "GET", *sheet.gate, path) for path in asked}, {s.ON_JOB})
 
+    def test_every_way_its_author_wrote_is_there(self) -> None:
+        self.assertEqual({job: list(ways.WAYS) for job, ways in JOBS.items()},
+                         {"bakery-flour": ["batches", "bakers", "ledger", "ingredient"],
+                          "pharmacy-boxes": ["prescriptions", "pharmacists", "log", "class"], "radio-adverts": ["shows", "log", "kind"]})
+
     def test_there_are_two_questions_a_job_with_their_own_answers(self) -> None:
         self.assertEqual([(job, n, answer) for job, n, *_, answer in each()],
                          [("bakery-flour", 1, "74.0"), ("bakery-flour", 2, "64.0"), ("pharmacy-boxes", 1, 10),

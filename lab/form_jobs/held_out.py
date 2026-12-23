@@ -21,7 +21,7 @@ from trial import compare, pd, pg, score, unseen
 
 HERE = Path(__file__).resolve().parent
 NEW = HERE.parent / "form_new_jobs"
-sys.path.insert(0, str(NEW))
+sys.path.append(str(NEW))
 import bakery_flour_ways  # noqa: E402
 import pharmacy_boxes_ways  # noqa: E402
 import radio_adverts_ways  # noqa: E402
