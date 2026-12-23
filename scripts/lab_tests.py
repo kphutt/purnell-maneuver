@@ -9,7 +9,7 @@ going after a failure so one run lists every broken folder.
 It also times every test, in wall-clock and CPU time: each folder prints a summary line, and
 `--times-out FILE` writes every test's times as JSON. Then it holds each test to the time budget in
 `scripts/time_budget.py`. It exits 1 if any folder failed or the budget check failed. The
-pre-push hook and the CI step both run this one script, so they cannot drift apart, and a new
+manual hook and the CI step both run this one script, so they cannot drift apart, and a new
 test folder needs no edit here.
 
 A test that needs WSL, Linux or srt skips itself where they are missing; nothing is excluded
