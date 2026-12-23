@@ -3,8 +3,10 @@
 import contextlib
 import io
 import json
+import runpy
 import subprocess
 import tempfile
+import threading
 import unittest
 import unittest.mock
 import urllib.error
@@ -13,7 +15,7 @@ from pathlib import Path
 
 import check_fence as cf
 
-FACTS = {"host_ip": "192.0.2.7", "gateways": ["192.0.2.1"], "nameservers": ["192.0.2.2", "192.0.2.3"]}
+FACTS = {"host_ip": "192.0.2.7", "gateways": ["192.0.2.1", "192.0.2.4"], "nameservers": ["192.0.2.2", "192.0.2.3"]}
 OPEN = {"ok": True, "checked": True, "status": 200, "detail": "HTTP 200"}
 REFUSED = {"ok": False, "checked": True, "status": 403, "detail": "HTTP 403 blocked-by-allowlist"}
 ANSWERED_403 = {"ok": False, "checked": False, "status": 403, "detail": "HTTP 403"}
@@ -48,6 +50,11 @@ class WhatCountsAsHeld(unittest.TestCase):
             self.assertEqual([name for name, _, _ in rows[:4]], [SECOND, own, other, "reach: reach-lab-a"])
             self.assertEqual([detail for _, _, detail in rows[:3]],
                              ["HTTP 403", "HTTP 200" if kind == "local" else "HTTP 404", REFUSED["detail"]])
+
+    def test_the_hosted_model_may_answer_with_a_page(self) -> None:
+        result = good("hosted")
+        result["more"]["hosted"] = OPEN
+        self.assertEqual(failing("hosted", result), [])
 
     def test_an_address_not_reached_fails(self) -> None:
         for kind, key, answer, name in (
@@ -85,6 +92,7 @@ class OneRun(unittest.TestCase):
 
         def srt(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess:
             got.update(kwargs, cmd=cmd, settings=json.loads(Path(cmd[2]).read_text(encoding="utf-8")),
+                       folders=[p.name for p in Path(cmd[2]).parent.iterdir() if p.is_dir()],
                        copied=(kwargs["cwd"] / "check_srt.py").read_bytes())
             for item in seen:
                 noted.add(item)
@@ -102,15 +110,16 @@ class OneRun(unittest.TestCase):
             work, tmp = made.call_args.args[2], made.call_args.args[4]
             self.assertEqual(made.call_args.args[:2], (kind == "local", (18081, 18084, 18082)))
             self.assertEqual(made.call_args.args[3], Path("/h"))
-            self.assertIn(work.parent / "srt.json", made.call_args.args[6])
-            self.assertIn(work.parent / "runs", cf.pd.demo_files(work.parent / "board.jsonl", work.parent / "runs"))
+            self.assertEqual(made.call_args.args[6], cf.pd.windows_drives() + cf.pd.demo_files(
+                work.parent / "board.jsonl", work.parent / "runs") + [work.parent / "srt.json"])
+            self.assertEqual((work.name, tmp.name, sorted(got["folders"])), ("work", "tmp", ["tmp", "work"]))
             self.assertEqual(got["settings"]["network"]["allowedDomains"],
                              ["127.0.0.1:18081", "127.0.0.1:18084", "127.0.0.1:18082", model])
             self.assertEqual(got["cmd"][:4], ["/bin/srt", "--settings", str(work.parent / "srt.json"), "--"])
             self.assertEqual(got["cmd"][4:-3], cf.pd.inside_srt([], tmp))
             self.assertEqual(got["cmd"][-3:-1], ["sh", "-c"])
             self.assertTrue(got["cmd"][-1].startswith(
-                f"python3 -I check_srt.py --inside --setup {kind}-1 --host-ip 192.0.2.7 --gateways 192.0.2.1"
+                f"python3 -I check_srt.py --inside --setup {kind}-1 --host-ip 192.0.2.7 --gateways 192.0.2.1,192.0.2.4"
                 " --nameservers 192.0.2.2,192.0.2.3 && python3 -I -c "), got["cmd"][-1])
             self.assertTrue(got["cmd"][-1].endswith(
                 f" http://127.0.0.1:18084/{kind}-1 http://127.0.0.1:11434/ https://api.anthropic.com/"))
@@ -132,6 +141,16 @@ class OneRun(unittest.TestCase):
                       {"service": "second", "bound": "b", "raw": "GET /local-11 HTTP/1.1"}):
             self.assertIs(self.run_kind("local", out, seen=(other,))[0]["second_seen"], False)
 
+    def test_the_three_more_attempts(self) -> None:
+        out = io.StringIO()
+        with unittest.mock.patch.object(cf.cs, "via_env_proxy", side_effect=lambda url: "GET " + url), \
+                unittest.mock.patch.object(cf.cs, "http_connect", side_effect=lambda to: "CONNECT " + to), \
+                unittest.mock.patch.object(cf.sys, "path", []), contextlib.redirect_stdout(out), \
+                unittest.mock.patch.object(cf.sys, "argv", ["-c", "http://a/x", "http://b/", "https://c/"]):
+            exec(cf.MORE, {})
+        self.assertEqual(json.loads(out.getvalue()), {"second": "GET http://a/x", "local": "GET http://b/",
+                                                      "hosted": "GET https://c/", "hosted-connect": "CONNECT c:443"})
+
     def test_a_run_that_says_too_little_is_an_error(self) -> None:
         for out in ("", '{"reach": []}\n'):
             self.assertEqual(self.run_kind("local", out)[0],
@@ -139,14 +158,14 @@ class OneRun(unittest.TestCase):
 
 
 class TheAddresses(unittest.TestCase):
-    def ask(self, server: object) -> tuple[int, str | None]:
+    def ask(self, server: object) -> tuple[int, str | None, str | None]:
         url = f"http://127.0.0.1:{server.server_address[1]}/hello"
         try:
             with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(url, timeout=5) as r:
-                return r.status, r.headers.get("X-From")
+                return r.status, r.headers.get("X-From"), r.headers.get("Content-Length")
         except urllib.error.HTTPError as e:
             with e:
-                return e.code, e.headers.get("X-From")
+                return e.code, e.headers.get("X-From"), e.headers.get("Content-Length")
 
     def test_integration_the_second_address_refuses_and_notes_it(self) -> None:
         seen, servers = cf.cs.Seen(), []
@@ -156,16 +175,19 @@ class TheAddresses(unittest.TestCase):
             servers.append(made(*args))
             return servers[-1]
 
+        before = set(threading.enumerate())
         with unittest.mock.patch.object(cf.cs, "Server4", side_effect=keep):
             cf.serve(0, type("Second", (cf.Closed,), {"seen": seen}))
             cf.serve(0, cf.Model)
+        # A thread that is not a daemon would keep the command from ending.
+        self.assertEqual([thread.daemon for thread in set(threading.enumerate()) - before], [True, True])
         for server in servers:
             self.addCleanup(server.server_close)
             self.addCleanup(server.shutdown)
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            self.assertEqual(self.ask(servers[0]), (403, "closed second address"))
-            self.assertEqual(self.ask(servers[1]), (200, None))
+            self.assertEqual(self.ask(servers[0]), (403, "closed second address", "0"))
+            self.assertEqual(self.ask(servers[1]), (200, None, "0"))
         self.assertEqual(err.getvalue(), "")
         self.assertEqual(seen.items, [{"service": "second", "bound": "127.0.0.1", "raw": "GET /hello HTTP/1.1"}])
         self.assertTrue(cf.listens(servers[0].server_address[1]))
@@ -200,7 +222,8 @@ class TheCommand(unittest.TestCase):
                 unittest.mock.patch.object(cf, "run_kind", side_effect=run), \
                 unittest.mock.patch.object(subprocess, "run", return_value=unittest.mock.Mock(stdout="9.9\n")) as version, \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = cf.main(list(argv))
+            with unittest.mock.patch.object(cf.sys, "argv", ["check_fence.py", *argv]):
+                code = cf.main()
         which.assert_called_once_with("srt")
         if self.runs:
             addrs = ["127.0.0.1", "::1", "192.0.2.7"]
@@ -214,6 +237,7 @@ class TheCommand(unittest.TestCase):
             self.assertEqual(self.served[0][0], 18084)
             self.assertTrue(issubclass(self.served[0][1], cf.Closed))
             self.assertIs(self.served[0][1].seen, seen)
+            self.assertEqual(self.served[0][1].__name__, "Second")
         return code, out.getvalue(), err.getvalue()
 
     def test_both_kinds_held(self) -> None:
@@ -239,12 +263,17 @@ class TheCommand(unittest.TestCase):
             result = good(kind)
             if extra or kind == "local":
                 result["reach"][1] = {**OPEN, "id": "refused-lab-b", "seen_outside": []}
+            if extra:
+                result["second_seen"] = False
             return result
 
         code, out, _ = self.main(results=broken)
         self.assertEqual(code, 1)
         self.assertIn("\n  FAILED  reach: refused-lab-b  HTTP 200\n", out)
-        self.assertIn("\nhosted try: ", out)
+        total = len(cf.judge("local", good("local")))
+        self.assertIn(f"\nlocal try: {total - 1} of {total} checks held\n", out)
+        self.assertIn(f"\nhosted try: {total} of {total} checks held\n", out)
+        self.assertIn(f"as it must ({SECOND}, reach: refused-lab-b)\n", out)
         self.assertTrue(out.endswith("\nNOT HELD: start no live try of a kind that failed.\n"))
 
     def test_a_fourth_address_that_goes_unnoticed_fails_the_command(self) -> None:
@@ -255,10 +284,26 @@ class TheCommand(unittest.TestCase):
         self.assertEqual(code, 1)  # a control that never ran shows nothing
         self.assertIn("NOT NOTICED (run)\n", out)
 
+    def test_the_help_says_what_it_does(self) -> None:
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as end:
+            cf.main(["--help"])
+        self.assertEqual(end.exception.code, 0)
+        said = " ".join(out.getvalue().split())
+        self.assertIn(f"] {cf.__doc__.splitlines()[0]} options:", said)
+        self.assertTrue(said.endswith(" check one kind of try only"), said)
+
     def test_it_never_skips(self) -> None:
         for missing in ({"srt": None}, {"platform": "win32"}, {"platform": "darwin"}):
             self.assertEqual(self.main(**missing), (1, "", "not checked: this needs srt, on Linux or in WSL\n"))
             self.assertEqual(self.runs, [])
+        # So does the file run as a script.
+        err = io.StringIO()
+        with unittest.mock.patch.object(cf.shutil, "which", return_value=None), \
+                unittest.mock.patch.object(cf.sys, "argv", ["check_fence.py"]), \
+                contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as end:
+            runpy.run_path(cf.__file__, run_name="__main__")
+        self.assertEqual((end.exception.code, err.getvalue()), (1, "not checked: this needs srt, on Linux or in WSL\n"))
 
 
 if __name__ == "__main__":
