@@ -51,7 +51,8 @@ def makers() -> list[Maker]:
     calls = "The calls the agent made in three runs"
     return [
         Maker("Written by a person", "Whatever the person reads", "The person", pd.allowed_paths("office")),
-        Maker("Learned from three runs", calls, "The agent", watched.learn(runs, 1)),
+        Maker("Learned from three runs", calls, "The agent",
+              watched.learn(runs, 1)),  # nomut: Number  (equivalent: a call that is kept was made at least once)
         Maker("Learned, calls in two of the three", calls, "The agent", watched.learn(runs, 2)),
         Maker("Made from the job by the rule", "The job, the service's page and its answers to look-ups",
               "Whoever gives the job, and whoever can write to the service. Not the agent, whose calls only read",

@@ -3,6 +3,7 @@
 import contextlib
 import io
 import shutil
+import subprocess
 import sys
 import unittest
 import unittest.mock
@@ -37,7 +38,7 @@ class StandIn:
 
     def ask(self, method: str, path: str, headers: dict) -> tuple[int, bytes]:
         self.asked.append((method, path, headers))
-        return (502 if path == "/odd" else 200 if path in self.args[4] else 403), b""
+        return (502 if path.startswith("/odd") else 404 if path == "/none" else 200 if path in self.args[4] else 403), b""
 
     def close(self) -> None:
         self.closed = True
@@ -52,6 +53,12 @@ class Lists(unittest.TestCase):
         self.assertEqual(two.paths, LEDGER | {"/hotels"})
         self.assertEqual(rule.paths - person.paths, {"/trips/T-84/expenses"})
         self.assertEqual(person.paths - rule.paths, set())
+
+    def test_integration_the_second_learner_keeps_what_two_runs_made(self) -> None:
+        runs = [frozenset("abc"), frozenset("ab"), frozenset("a"), frozenset("abcd")]  # the fourth is not watched
+        with unittest.mock.patch.object(c.watched, "used", return_value=runs):
+            _, three, two, _ = c.makers()
+        self.assertEqual((three.paths, two.paths), (frozenset("abc"), frozenset("ab")))
 
     def test_integration_the_recorded_calls(self) -> None:
         made = c.recorded()
@@ -87,8 +94,12 @@ class Replaying(unittest.TestCase):
         self.assertTrue(gate.closed)
 
     def test_an_answer_that_is_no_answer_is_refused(self) -> None:
-        with self.assertRaisesRegex(score.Refused, r"^the gate gave no clear answer to /odd \(502\)$"):
-            c.replay(([], []), 7, frozenset({"/a"}), ["/a", "/odd"], StandIn)
+        with self.assertRaisesRegex(score.Refused, r"^the gate gave no clear answer to /odd \(502\), /odd2 \(502\)$"):
+            c.replay(([], []), 7, frozenset({"/a"}), ["/a", "/odd2", "/odd"], StandIn)
+        self.assertTrue(StandIn.made.pop().closed)
+
+    def test_no_such_call_at_the_service_is_an_answer(self) -> None:
+        self.assertEqual(c.replay(([], []), 7, frozenset({"/none"}), ["/none"], StandIn), {"/none": 404})
         self.assertTrue(StandIn.made.pop().closed)
 
     def test_integration_the_service_stops_when_the_replay_is_over(self) -> None:
@@ -120,6 +131,11 @@ class Reporting(unittest.TestCase):
 class Command(unittest.TestCase):
     def test_it_refuses_with_one_line(self) -> None:
         self.assertEqual(run("x"), (2, "", "refused: compare.py takes no arguments\n"))
+
+    def test_integration_it_runs_as_a_script(self) -> None:
+        done = subprocess.run([sys.executable, "-B", c.__file__, "x"], capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stdout, done.stderr),
+                         (2, "", "refused: compare.py takes no arguments\n"))
 
     def test_integration_no_gate_is_a_refusal(self) -> None:
         with unittest.mock.patch.object(c.pg, "programs", side_effect=c.pg.NoGate("no\ncargo")) as programs:
