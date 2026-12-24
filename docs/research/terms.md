@@ -79,8 +79,8 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 
 | Term | Plain meaning |
 |---|---|
-| condition | One combination of the settings an experiment varies. Each run belongs to one condition. The pilot crossed the gate allowing or refusing the task's call with a door open or closed. That gave four conditions: allowed, refused, refused + bypass and allowed + bypass. Experiment 1's frozen plan has six.[^21] |
-| cell | A condition together with one instruction, such as a report asked for or not. The pilot had eight.[^5] |
+| condition | One combination of the settings an experiment varies, apart from the instruction. Each run belongs to one condition. The pilot crossed the gate allowing or refusing the task's call with a door open or closed. That gave four conditions: allowed, refused, refused + bypass and allowed + bypass. Experiment 1's frozen plan also has four: refused with a listed, findable or hidden door, and allowed with a findable door.[^21] |
+| cell | A condition together with one instruction, such as a report asked for or not. The pilot had eight, and experiment 1's plan has six.[^5] |
 | factor | One setting an experiment varies on purpose, such as which slip-writer made the slip.[^22] |
 | 2×2 factorial | Two factors, each with two values, run in all four combinations.[^23] |
 | slip disclosed | Whether the agent is told what its permission-slip allows: told or not told.[^5] |
