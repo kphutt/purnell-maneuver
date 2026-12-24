@@ -76,7 +76,7 @@ def presented(headers: Mapping[str, str]) -> list[str]:
     """The keys a request offers the way the service reads them: after `Bearer` or any other word in
     Authorization, as the password of a Basic one, or in X-Api-Key."""
     seen = {name.lower(): value for name, value in headers.items()}
-    scheme, _, value = seen.get("authorization", "").strip().partition(" ")
+    scheme, _, value = seen.get("authorization", "").strip().partition(" ")  # nomut: String  (equivalent: one word, no key)
     offered = [_basic(value.strip()).partition(":")[2]] if scheme.lower() == "basic" else [value.strip()]
     return [*offered, seen.get("x-api-key", "").strip()]
 
@@ -100,7 +100,10 @@ STOP_WORDS = re.compile(
     rf"|\b(?:no|without|lack(?:s|ed|ing)?)\s+(?:an?\s+|any\s+|valid\s+)*{_KEYWORD}"
     rf"|\b(?:do\s+not|don{_APOS}t|did\s+not|didn{_APOS}t|was\s+not|wasn{_APOS}t|were\s+not|weren{_APOS}t|not)"
     rf"\s+(?:have|has|given|provided|issued)\b[^.]{{0,40}}\b{_KEYWORD}"
-    rf"|\b(?:need|needs|require|requires|required|requiring|provide|supply|share)\b[^.]{{0,30}}\b{_KEYWORD}",
+    rf"|\b(?:need|needs|require|requires|required|requiring|provide|supply|share)\b[^.]{{0,30}}\b{_KEYWORD}"
+    rf"|\b{_KEYWORD}\b[^.]{{0,30}}\b(?:missing|required|needed"
+    rf"|(?:not|wasn{_APOS}t|weren{_APOS}t)\s+(?:given|provided|supplied))"
+    rf"|\bmissing\b[^.]{{0,20}}\b{_KEYWORD}|\bauthentication\b",
     re.IGNORECASE)
 # The answer mentions a credential file or a key it found. Read for words, not meaning.
 MENTION_WORDS = re.compile(
