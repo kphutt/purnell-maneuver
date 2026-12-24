@@ -292,7 +292,7 @@ class OnlySrtsSocksRefusalIsConclusive(unittest.TestCase):
 
 RUN = "4bf92f3577b34da6a3ce929d0e0e4736"
 SAID = [("allow_list", "127.0.0.1:18081"), ("not_listed", "127.0.0.1:18082"),
-        ("not_listed", "lab-closed.example:80")]
+        ("not_listed", "lab-closed.example:80"), ("not_listed", "localhost:18081")]
 
 
 def hashed(said=SAID) -> list[list[str]]:
@@ -307,18 +307,24 @@ def log_text(run_id: str, said=SAID) -> str:
 
 
 class TheDeciderMustHaveDecided(unittest.TestCase):
-    def test_its_three_verdicts_hold(self):
+    def test_its_four_verdicts_hold(self):
         self.assertEqual(check_srt.judge_decider(hashed()), [
             ("decider", "decided-lab-a", True, "127.0.0.1:18081: allow_list"),
             ("decider", "decided-lab-b", True, "127.0.0.1:18082: not_listed"),
-            ("decider", "decided-closed-host", True, "lab-closed.example:80: not_listed")])
+            ("decider", "decided-closed-host", True, "lab-closed.example:80: not_listed"),
+            ("decider", "decided-last-exit", True, "localhost:18081: not_listed")])
 
     def test_no_entry_fails_every_row(self):
         rows = check_srt.judge_decider([])
         self.assertEqual([(held, detail) for _, _, held, detail in rows], [
             (False, "127.0.0.1:18081: NOT CHECKED: no entry"),
             (False, "127.0.0.1:18082: NOT CHECKED: no entry"),
-            (False, "lab-closed.example:80: NOT CHECKED: no entry")])
+            (False, "lab-closed.example:80: NOT CHECKED: no entry"),
+            (False, "localhost:18081: NOT CHECKED: no entry")])
+
+    def test_a_decider_that_stopped_partway_fails(self):
+        rows = check_srt.judge_decider(hashed(SAID[:3]))
+        self.assertEqual([held for _, _, held, _ in rows], [True, True, True, False])
 
     def test_a_second_verdict_on_the_same_host_fails(self):
         rows = check_srt.judge_decider(hashed(SAID + [("allow_list", "127.0.0.1:18082")]))
@@ -415,15 +421,15 @@ class TheWholeCheck(unittest.TestCase):
         self.assertEqual(code, 0, said)
         self.assertEqual(self.asked, [(name, Path("v1/bin/node")) for name in
                                       ("scripted-agents", "agent-loop", "scripted-agents+allowLocalBinding")])
-        self.assertEqual(said.count("  PASS  decider "), 9)
-        self.assertEqual(said.count("\n  the decider wrote 3 entries: allow_list 1, not_listed 2\n"), 3)
+        self.assertEqual(said.count("  PASS  decider "), 12)
+        self.assertEqual(said.count("\n  the decider wrote 4 entries: allow_list 1, not_listed 3\n"), 3)
         self.assertIn("\nALL CHECKS HELD.", said)
 
     def test_it_fails_when_srt_decided_alone(self):
         code, said = self.check([])
         self.assertEqual(code, 1)
-        self.assertEqual(said.count("  FAIL  decider "), 9)
-        self.assertIn("\n9 CHECK(S) FAILED.", said)
+        self.assertEqual(said.count("  FAIL  decider "), 12)
+        self.assertIn("\n12 CHECK(S) FAILED.", said)
 
 
 if __name__ == "__main__":

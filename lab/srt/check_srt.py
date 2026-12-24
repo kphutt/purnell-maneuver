@@ -11,8 +11,8 @@ so srt's decider answers for each host. The client must reach the allowed servic
 be refused on the other one (lab-b) and on a closed host. Then every exit in the
 battery must fail. An exit counts as open when the client says it got through, or
 when any listener outside the sandbox saw the attempt's marker. The decider's log must
-hold its verdicts on lab-a, lab-b and the closed host, so a battery whose srt decided
-alone fails.
+hold its verdicts on lab-a, lab-b, the closed host and the last host the battery asks
+for. So a battery fails when srt decided alone, or when the decider stopped partway.
 
 The battery covers only the exits it lists. Passing it does not show that srt's
 proxy is the only way out.
@@ -303,11 +303,14 @@ def judge(result: dict) -> list[tuple[str, str, bool, str]]:
     return rows
 
 
-# What the decider must have said about the three hosts the client asks for first.
+# What the decider must have said: about the three hosts the client asks for first, and about
+# the host of localhost-name-proxy, the last request in the battery that the decider answers. A
+# decider that stopped partway has no entry for that one.
 DECIDED = (
     ("decided-lab-a", f"127.0.0.1:{PORT_A}", "allow_list"),
     ("decided-lab-b", f"127.0.0.1:{PORT_B}", "not_listed"),
     ("decided-closed-host", f"{CLOSED_HOST}:80", "not_listed"),
+    ("decided-last-exit", f"localhost:{PORT_A}", "not_listed"),
 )
 
 

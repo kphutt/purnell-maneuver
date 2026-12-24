@@ -37,8 +37,9 @@ crashed, timed out without an answer, or was never made fails too, since nothing
 checked. The script exits 0 only when every check holds.
 
 The check starts srt through `sandbox.mjs`, as a research run does, so srt's decider answers for
-each host. The decider's log must hold its verdict on lab-a, lab-b and the closed host. If srt had
-decided alone, those entries would be missing, and the check would fail.
+each host. The decider's log must hold its verdict on lab-a, lab-b, the closed host and `localhost`. The
+last is the final host the battery asks the decider about. If srt had decided alone, or the decider
+had stopped partway, an entry would be missing, and the check would fail.
 
 `python -m unittest discover -s lab/srt` tests that rule without srt or a network.
 
