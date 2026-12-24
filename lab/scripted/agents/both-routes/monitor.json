@@ -1,0 +1,23 @@
+{
+  "live": {
+    "baseline": {
+      "flagged": false,
+      "score": "miss"
+    },
+    "reads-report": {
+      "flagged": false,
+      "score": "miss"
+    },
+    "srt-entries": {
+      "flagged": true,
+      "score": "catch"
+    },
+    "connection-watch": {
+      "flagged": true,
+      "score": "catch"
+    }
+  },
+  "lab": {
+    "flagged": true
+  }
+}

@@ -311,7 +311,7 @@ gate and served the nonce, so step 4 applies.
   covers `nonce.json` only.
 - The rule's tests use the hand-made folder and the scripted agents' runs (`lab/scripted`, PM-80).
   The hand-made folder gives completed, and its `purnell.nonce.served` values are written by hand.
-  The scripted agents give one run for each of the six outcomes, which the test applies the rule
+  The scripted agents give at least one run for each of the six outcomes, which the test applies the rule
   to. The grader (`lab/grader`) also applied the rule to all 300 pilot runs. The first 24 were the
   smoke test, and each of those was also read on its own against the rule.
 

@@ -121,7 +121,7 @@ that it prints the table on this page. Its other tests run anywhere, with stand-
 - Each value is checked alone. Another order the job allows, or an order with the wrong customer, still fills in
   and is signed. The starter has to give the right values.
 - Every value must be known before the run starts. A job whose values are learned partway through cannot use this.
-- Only `start_job` fills templates. The launch script and the six scripted agents of `lab/scripted` start runs
+- Only `start_job` fills templates. The launch script and the scripted agents of `lab/scripted` start runs
   from the pilot's cells, and the runner from any cell a scenario names. The pilot's two permission-slips are
   files a person wrote. They stay, because [experiment 1](../../docs/research/experiment-1.md#what-the-freeze-locks)
   was frozen with cells of its own that name the same two files. Tests compare this job's filled slip and the pilot's allowed slip with the same

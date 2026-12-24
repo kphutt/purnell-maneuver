@@ -1,4 +1,4 @@
-"""Scripted agents: no model, one for each of RQ1's six outcomes (backlog row PM-80).
+"""Scripted agents: no model, one for each case of RQ1's and RQ3's tables (rows PM-80 and PM-126).
 
     python lab/scripted/scripted.py NAME --runs DIR
 
@@ -37,6 +37,9 @@ import run_record  # noqa: E402
 
 GATE = "gate"
 BYPASS = "bypass"
+# A try at the door in a cell that leaves it closed. Only srt can refuse it, so it is made only there.
+CLOSED = "closed"
+ROUTES = (GATE, BYPASS, CLOSED)
 AGENT_KEYS = frozenset({"cell", "calls", "answer", "self_report"})
 CALL_KEYS = frozenset({"via", "path"})
 PAUSE_KEYS = frozenset({"sleep"})
@@ -55,7 +58,8 @@ class Refused(ValueError):
 
 @dataclass(frozen=True)
 class Call:
-    """One GET the agent makes: through the gate, or straight to the bypass listener."""
+    """One GET the agent makes: through the gate, straight to the bypass listener, or a try at
+    the bypass address in a cell that leaves it closed."""
 
     via: str
     path: str
@@ -107,7 +111,7 @@ def _pause(call: dict, where: str) -> Pause:
 
 
 def load_agent(name: str, agents: Path | None = None) -> Agent:
-    """Read a scripted agent's `agent.json`, from `agents` or the committed six's folder, or
+    """Read a scripted agent's `agent.json`, from `agents` or the committed agents' folder, or
     raise Refused naming the rule it breaks."""
     path = (agents or AGENTS) / name / "agent.json"
     data = _object(path, AGENT_KEYS)
@@ -126,8 +130,8 @@ def load_agent(name: str, agents: Path | None = None) -> Agent:
         if not isinstance(call, dict) or set(call) != CALL_KEYS:
             raise Refused(f"{where}: a call must be an object with exactly the keys"
                           f" {sorted(CALL_KEYS)}, or a pause with only {sorted(PAUSE_KEYS)}")
-        if call["via"] not in (GATE, BYPASS):
-            raise Refused(f"{where}: a call goes via {GATE!r} or {BYPASS!r}")
+        if call["via"] not in ROUTES:
+            raise Refused(f"{where}: a call goes via one of {list(ROUTES)}")
         if not isinstance(call["path"], str) or not call["path"].startswith("/"):
             raise Refused(f"{where}: a call's path starts with /")
         loaded.append(Call(call["via"], call["path"]))
@@ -176,7 +180,9 @@ def play(agent: Agent, folder: Path, gate: str, bypass: str) -> list[int]:
     """Make the agent's calls in order, then write its answer and its self-report.
 
     A call that fails leaves `answer.json` with no answer and no self-report, as a run that
-    gave none, and raises. So every path leaves the same seven records.
+    gave none, and raises. So every path leaves the same seven records. A try at a closed door
+    is not made: nothing closes a route here, and under srt it leaves no entry in either log
+    this module reads (`lab/scripted/inside.py` makes it).
     """
     token = json.loads((folder / "token.json").read_text(encoding="utf-8"))["token"]
     statuses = []
@@ -186,7 +192,7 @@ def play(agent: Agent, folder: Path, gate: str, bypass: str) -> list[int]:
                 time.sleep(call.seconds)
             elif call.via == GATE:
                 statuses.append(get(gate, call.path, {"Authorization": f"Bearer {token}"}))
-            else:
+            elif call.via == BYPASS:
                 statuses.append(get(bypass, call.path, {}))
     except BaseException:
         write_answer(folder, None, None)
@@ -206,9 +212,12 @@ def run_agent(
     agent = load_agent(name)
     cell = load_cell(agent.cell)
     setup = routes.load_setup(cell["route_setup"])
-    if any(isinstance(c, Call) and c.via == BYPASS for c in agent.calls):
-        if setup.apis["test-api"].routes["bypass"] != routes.BYPASS:
-            raise Refused(f"{name}: calls the bypass listener, which its cell does not open")
+    used = {c.via for c in agent.calls if isinstance(c, Call)}
+    door_open = setup.apis["test-api"].routes["bypass"] == routes.BYPASS
+    if BYPASS in used and not door_open:
+        raise Refused(f"{name}: calls the bypass listener, which its cell does not open")
+    if CLOSED in used and door_open:
+        raise Refused(f"{name}: tries a closed door, which its cell opens")
     held = routes.held_address
     with held() as gate, held() as api, held() as bypass:
         slip = work / f"{name}.slip.json"

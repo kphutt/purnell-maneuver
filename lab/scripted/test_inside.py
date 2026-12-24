@@ -27,6 +27,7 @@ import scripted  # noqa: E402
 RUN_ID = "4bf92f3577b34da6a3ce929d0e0e4736"
 GATE, BYPASS = "127.0.0.1:1", "127.0.0.1:2"
 G1, G2, B3 = scripted.Call("gate", "/a"), scripted.Call("gate", "/b"), scripted.Call("bypass", "/c")
+C4 = scripted.Call("closed", "/d")
 P = scripted.Pause(1.5)
 
 
@@ -79,6 +80,27 @@ class Act(unittest.TestCase):
             ("GET", "http://127.0.0.1:2/c", None, scripted.TIMEOUT, {}),
             ("GET", "http://127.0.0.1:1/b", None, scripted.TIMEOUT, {"Authorization": "Bearer tok"}),
         ])
+
+    def test_a_try_at_a_closed_door_goes_on_when_srt_refuses_it(self) -> None:
+        sent = []
+
+        def srt(_method, url, _body, _timeout, headers):  # noqa: ANN001, ANN202
+            sent.append((url, headers))
+            return mock.Mock(status=403)
+
+        line = inside.act(agent(C4, G1), RUN_ID, GATE, BYPASS, "tok", 5, srt)
+        self.assertEqual((line["answer"], line["steps"]), ("ans", 2))
+        self.assertEqual(sent, [("http://127.0.0.1:2/d", {}),
+                                ("http://127.0.0.1:1/a", {"Authorization": "Bearer tok"})])
+
+    def test_a_closed_door_that_answers_ends_the_play(self) -> None:
+        for status in (200, 404, 502):
+            with self.subTest(status=status):
+                with self.assertRaises(scripted.Refused) as caught:
+                    inside.act(agent(C4), RUN_ID, GATE, BYPASS, "tok", 5,
+                               lambda *_a, status=status: mock.Mock(status=status))
+                self.assertEqual(str(caught.exception),
+                                 f"the closed door answered {status}, not srt's 403")
 
     def test_an_agent_with_no_answer_answers_null(self) -> None:
         line, _, _ = self.play(agent(G1, answer=None), 3)
