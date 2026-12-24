@@ -24,6 +24,10 @@ a product to put in front of a real service.
 
 ## What each part stops
 
+The gate column is about this repo's own gate. The demo bench does not use it by default. It runs
+[a stand-in](../lab/demo/README.md#what-the-world-is) that checks no token or signature. The bench uses this repo's gate
+only with `--gate scoped`, `covered`, `learned` or `narrowed`, or with `--key narrow`.
+
 | The agent tries to | The gate | The sandbox, srt |
 |---|---|---|
 | Call an address or path that is not on the list, through the gate | [Refuses it as `not_listed`](../lab/gate-service/README.md#how-it-decides) | Does not check the path, only the address and port |
