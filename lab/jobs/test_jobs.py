@@ -198,6 +198,7 @@ class Templates(unittest.TestCase):
             ('{"order": {"one_of": ["7"]}, "order": {"shape": ".*"}}', "the job's values.json: key 'order' appears twice"),
             ("{}", each + "order"),
             ('{"order": {"one_of": ["7"]}, "size": {"shape": ".*"}}', each + "size"),
+            ('{"size": {"shape": ".*"}}', each + "order, size"),
             ('{"order": ["7"]}', needs),
             ('{"order": {}}', needs),
             ('{"order": {"one_of": []}}', needs),

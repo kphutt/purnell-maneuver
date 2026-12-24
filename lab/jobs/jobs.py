@@ -55,6 +55,11 @@ def read(job: Path, name: str) -> str:
         raise Refused(f"the job's {name} cannot be read: {err}") from None
 
 
+def _is_texts(value: object) -> bool:
+    """Whether the value is a list of one or more strings."""
+    return isinstance(value, list) and bool(value) and all(isinstance(v, str) for v in value)
+
+
 def allowed_values(job: Path) -> dict[str, set[str] | re.Pattern[str]]:
     """What the job's `values.json` allows for each blank, or Refused.
 
@@ -66,12 +71,12 @@ def allowed_values(job: Path) -> dict[str, set[str] | re.Pattern[str]]:
         raise Refused(f"the job's {VALUES} must be an object with one rule for each blank")
     allowed: dict[str, set[str] | re.Pattern[str]] = {}
     for name, rule in rules.items():
-        kind, what = next(iter(rule.items())) if isinstance(rule, dict) and len(rule) == 1 else ("", None)
-        if kind == "one_of" and isinstance(what, list) and what and all(isinstance(v, str) for v in what):
-            allowed[name] = set(what)
-        elif kind == "shape" and isinstance(what, str):
+        keys = list(rule) if isinstance(rule, dict) else []
+        if keys == ["one_of"] and _is_texts(rule["one_of"]):
+            allowed[name] = set(rule["one_of"])
+        elif keys == ["shape"] and isinstance(rule["shape"], str):
             try:
-                allowed[name] = re.compile(what)
+                allowed[name] = re.compile(rule["shape"])
             except re.error as err:
                 raise Refused(f"the job's {VALUES}: the shape of {name} is not a pattern: {err}") from None
         else:
