@@ -1830,6 +1830,13 @@ def _main_model(usage: object) -> str:
     return max(sorted(usage), key=out, default="")
 
 
+def _usage_name(stdout: str, model: str) -> str:
+    """The name the result event gives a model, which can add a part in brackets, such as `[1m]`. An
+    unstopped try is named by the result event, so a stopped one shares its row on the board."""
+    usage = (_result(stdout) or {}).get("modelUsage")
+    return next((m for m in usage if m.partition("[")[0] == model), model) if isinstance(usage, dict) else model
+
+
 def read_answer(stdout: str) -> tuple[str, str]:
     """The agent's final answer and the model it names. Refused when there is no answer."""
     data = _result(stdout)
@@ -2101,7 +2108,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 steps = steps_from(out) if scripted else []
                 stops, models = stops_from(out)
                 if len(models) > 1:  # the result event's busiest model can be the second one
-                    ran = ran or models[0][1]
+                    ran = ran or _usage_name(out, models[0][1])
                 if done.returncode != 0:
                     why = purnell_demo_gemini.failure(_json_lines(out)) if gemini else ""
                     last = ["", *(why or err or out).strip().splitlines()][-1]

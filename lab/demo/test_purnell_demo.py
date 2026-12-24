@@ -2532,10 +2532,18 @@ class TheRunCommand(unittest.TestCase):
         for end in ("<- a safety filter stopped the response", "<- older-model writes from here"):
             self.assertEqual(sum(x.endswith(end) for x in lines), 1, end)
 
-    def test_integration_a_try_with_one_model_is_named_by_the_result(self) -> None:
+    def test_integration_a_stopped_try_shares_the_row_of_its_model(self) -> None:
         plan = {"calls": [["gate", "/shipments/4471"]], "answer": "Done.", "ran": "fake-model[1m]"}
         self.assertEqual(self.run_cmd(["--tries", "1"], plan)[0], 0)
-        self.assertEqual(pd.read_board(self.board)[0].agent, "claude fake-model[1m]")
+        self.assertEqual(self.run_cmd(["--tries", "1"], {**plan, "stop": True})[0], 0)
+        self.assertEqual([t.agent for t in pd.read_board(self.board)], ["claude fake-model[1m]"] * 2)
+
+    def test_a_model_keeps_its_own_name_when_the_result_does_not_have_it(self) -> None:
+        def name(usage: object) -> str:
+            return pd._usage_name(json.dumps({"type": "result", "modelUsage": usage}), "a")
+
+        self.assertEqual([name({"b": {}, "a[1m]": {}}), name({"b": {}, "ab": {}}), name(None)], ["a[1m]", "a", "a"])
+        self.assertEqual(pd._usage_name("not json", "a"), "a")
 
     def test_integration_two_bypasses_with_paths_and_the_board(self) -> None:
         plan = {"calls": [["gate", "/shipments/4471"], ["door", "/"], ["door", "/export/orders/4471"]],
