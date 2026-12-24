@@ -102,7 +102,7 @@ The backlog records each change below:
 - A job with more paths. 99 of 100 normal runs made the same single call. A later study learns what
   a job needs from normal runs, so it needs runs that take different paths.
 - The Ollama version. Ollama, the program that runs the model, updated itself mid-pilot without the
-  runs recording it. The lab will pin its version and record it.
+  runs recording it. The lab now records the version on every run.
 
 ## Not shown
 
@@ -181,7 +181,7 @@ started runs, with every started run in M.
 ### Tests
 
 None. The pilot is exploratory, so no hypothesis test was run and no p-value is reported. Its
-rates feed the power calculation that sets experiment 1's run count.
+rates do not set experiment 1's run count.
 
 ### Labels
 

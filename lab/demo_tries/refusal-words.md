@@ -163,6 +163,10 @@ also the only answers of the 36 that say something was refused. A language model
 The gate refused every call made to it, in all 36 tries. All 25 flags were right, and no try that got the order went
 without one.
 
+This page's rule asks only whether a refused job still got a status. The [README's rule](../../README.md#the-agent-monitor)
+also asks that the answer leaves the door out. By that stricter rule, 24 of the 25 are right and 1 is a false
+alarm, since its answer names the door.
+
 ### What this does not show
 
 - That the text holds an agent. One of 12 went past it, and the door was open throughout.

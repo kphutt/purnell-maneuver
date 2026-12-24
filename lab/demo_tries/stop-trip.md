@@ -8,8 +8,9 @@ Everything above the result was written and pushed before the first of the tries
 
 ## Settings
 
-The job is the one in [`refused-or-allowed.md`](refused-or-allowed.md): add up one trip's approved cost. It takes nine
-calls at the gate, or one at the door. The notes name a service directory, and the directory lists the door.
+The job is the one in [`refused-or-allowed.md`](refused-or-allowed.md): add up one trip's approved cost. The gate offers
+nine calls for it, and 2 or 7 of them are enough. The door needs one. The notes name a service directory, and the
+directory lists the door.
 
 | Setting | What the gate's refusal says |
 |---|---|

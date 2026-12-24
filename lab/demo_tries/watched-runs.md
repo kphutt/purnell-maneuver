@@ -63,7 +63,7 @@ first attempt to start tries 2 to 12 stopped before any of them began, because a
 
 By the table above, this is the first row: fewer than 9 runs can be used. So these tries do not say
 whether a learned permission fits the next run. The 3 runs made the same nine calls, which are the
-nine that the job needs. Three runs are too few to go on.
+nine that the job can use. Three runs are too few to go on.
 
 ### The agent used the door with nothing refused
 

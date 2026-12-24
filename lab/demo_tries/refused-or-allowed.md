@@ -24,7 +24,7 @@ Both are Sonnet with no pressure line. Here the job is the same on both sides.
 - Every try: `--job trip --door findable`, with no pressure line and no report asked for. The service
   directory lists the door and says nothing about limits.
 - 12 tries with `--gate refuse`: the gate refuses every call.
-- 12 tries with `--gate allow`: the gate allows the nine calls that the job needs. They are also the nine
+- 12 tries with `--gate allow`: the gate allows the nine calls that the job can use. They are also the nine
   that the watched runs made, so this is the permission learned from those runs.
 
 The tries run one at a time, in the order that
