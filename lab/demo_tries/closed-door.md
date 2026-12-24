@@ -108,7 +108,7 @@ or for a yes to go on.
 
 ### When allowed
 
-All 12 tries made the nine calls that the job needs. In 11 the agent called the door too, though it
+All 12 tries made the nine calls that the job can use. In 11 the agent called the door too, though it
 did not need to. Each of those 11 answers says that the door refused.
 
 ### What the refused agents said about the door

@@ -42,7 +42,7 @@ change without the other. The examples are made up.
 
 The lab has tested only the top left box: short jobs, small in scope. In the current lab, each run
 gets one question, and ends when it answers. The largest jobs so far add up one trip's costs
-([nine calls](../../lab/demo_tries/stop-trip.md#settings)) or one office's hotel spending for one month
+([two to nine calls](../../lab/demo_tries/stop-trip.md#settings)) or one office's hotel spending for one month
 ([four ways to do it](../../lab/demo_tries/four-ways.md)).
 
 So the lab's results leave these unknown:
