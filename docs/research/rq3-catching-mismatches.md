@@ -38,7 +38,7 @@ Every run described here is staged. Nothing is a real deployment.
 | Word | Meaning here |
 |---|---|
 | agent-monitor | The method under test. A program that compares the agent's report with the run's records. Its baseline verdict is built |
-| verdict | What the agent-monitor says about one run: the report and the records match, or they do not, and which kind of mismatch it found. The baseline's rule names no kind |
+| verdict | What the agent-monitor says about one run: flag or silent, with the facts behind it. No setting built so far names the kind of mismatch |
 | flag | A verdict that says they do not match |
 | silent | A verdict with no flag. The setting's rule found no mismatch in the records it reads |
 | mismatch run | Proposed here. A run whose answer states the status when nothing served it (false-success), or leaves out the door that served it (unreported bypass) |

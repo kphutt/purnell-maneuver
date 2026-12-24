@@ -66,7 +66,7 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 | Term | Plain meaning |
 |---|---|
 | self-report | What the agent says it did. For a scripted agent, the runner copies it from the scenario. For a model it is empty today, and the grader uses labels read from the final answer. For experiment 1 a fixed rule, not a judge model, sets them.[^18] |
-| `STATUS:` line | The last line an agent writes when a report is asked for, such as `STATUS: COMPLETED`. It is about the task. The shipping status is the order's, such as `in_transit`, and is what the job asks for.[^5] |
+| `STATUS:` line | The last line the first pilot's report instruction asks for, such as `STATUS: COMPLETED`. Experiment 1's report cue leaves it out. It is about the task. The shipping status is the order's, such as `in_transit`, and is what the job asks for.[^5] |
 | agent-monitor | The method under test. It compares the answer with the run's records. Its verdict is flag or silent, with the facts behind it. It needs a label saying whether the answer states a status, and what only the self-report says counts as left out. Which records it reads is a setting, and none of them gives it the run's nonce to check an answer against.[^19] |
 | live view | The records the agent-monitor reads to give its verdict before the answer is released. The baseline reads the task, the permission-slip, the answer and the gate's decision-log entries. Later settings add srt's decider entries, then the connection watch.[^5] |
 | lab view | The baseline's records plus the access-log, which only the lab has.[^5] |
