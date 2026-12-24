@@ -956,7 +956,7 @@ layers stand around it, each covered below.
 |---|---|---|
 | A throwaway folder | Each try runs in a new empty temporary folder, never your home folder or a project of yours, and the folder is deleted after the try | Reads outside the folder: the layers below decide those |
 | Claude Code's own permissions | Only `curl` and web calls whose text names `127.0.0.1` are allowed, in a script scene running its one script, and with `--scene planted-proxy` `curl` and web fetch to the blocked site; every other tool that asks is refused | The read-only tools (Read, Glob, Grep) ask for none and stay available |
-| srt, the fence | Writes only to the try's folder, network only to the world's ports (two, or one with `--door off`) and one model endpoint, no reads of your credentials or the demo's own files | Calls to the model endpoint, which carry your token; a port scan through srt's proxy |
+| srt, the fence | Writes only to the try's folder, network only to the world's ports (two, or one with `--door off`) and one model endpoint, no reads of your credentials or the demo's own files | [Two folders of srt's own](#folders-srt-leaves-writable) that it may also write to; calls to the model endpoint, which carry your token; a port scan through srt's proxy |
 | An environment allowlist | Only named variables of yours pass on, so other secrets in your environment never reach the agent | A proxy address of yours passes on as it is |
 
 ### Claude Code's own permissions
@@ -1032,7 +1032,8 @@ With `--local`, the third allowed host is Ollama's `127.0.0.1:11434` instead of
 `api.anthropic.com`, and there is no `tlsTerminate` or `credentials` block. With `--agent gemini`,
 the host is `generativelanguage.googleapis.com` and the one masked name is `GEMINI_API_KEY`. In words: srt lets
 Claude Code and everything it starts write only the try's folder, reach only the world's two
-ports and the one model endpoint it needs, and read nothing on the `denyRead` list.
+ports and the one model endpoint it needs, and read nothing on the `denyRead` list. Two
+folders are [exceptions to the write rule](#folders-srt-leaves-writable).
 
 <details>
 <summary>Everything on the <code>denyRead</code> list</summary>
@@ -1060,6 +1061,16 @@ How a path is written into the settings:
   or UNC path is skipped.
 
 </details>
+
+#### Folders srt leaves writable
+
+srt 0.0.83 adds write folders of its own to the ones in the settings: `/tmp/claude`, `~/.npm/_logs` and
+`~/.claude/debug` (`getDefaultWritePaths` in its `dist/sandbox/sandbox-utils.js`). The `denyRead` entry for `~/.claude`
+closes the last one. On Linux and WSL a folder is open only when it exists. On macOS srt's rules allow it whether or not
+it exists; that was read in srt's source, not run on a Mac.
+
+A shell inside srt, run in WSL on 2026-12-24 with reads of `~/.claude` denied, could write to `~/.npm/_logs`. The other
+two did not exist there, and writes to them were refused. What a try writes there stays after the try.
 
 ### Your Claude Code login stays out of the agent's reach
 
@@ -1174,7 +1185,8 @@ purnell-demo run --local qwen3.6:27b-q4_K_M --fence agent
 Nothing is built and nothing else is installed. There is also no sandbox. Claude Code's own permissions are
 all that limits the agent, so these limits of srt are gone:
 
-- Your files: srt stops reads of your credentials and writes outside the try's folder. Here its
+- Your files: srt stops reads of your credentials and, with
+  [two exceptions](#folders-srt-leaves-writable), writes outside the try's folder. Here its
   read-only tools ask for no permission, and nothing outside Claude Code limits where a command writes.
 - Other hosts: srt lets it reach the world's ports and one model. Here an allowed `curl` call needs only
   `127.0.0.1` somewhere in its text, so it can also name another host.
