@@ -292,8 +292,9 @@ missed no run it flags, and this batch cannot show the gap. The other two live v
 here, as the runs hold no srt entries.
 
 The [demo's saved tries](../../lab/demo_tries/README.md) show the same thing so far. They hold 447
-tries where the agent could choose for itself. The first gate refusal and the first use of the door,
-in the gate's and the door's own records, came in this order:
+tries where the prompt did not tell the agent to use the door. In 87 of them no door was open, so 360
+tries could have used one. The first gate refusal and the first use of the door, in the gate's and
+the door's own records, came in this order:
 
 | What the answer said | Door used after a refusal | Door used with no refusal |
 |---|---|---|

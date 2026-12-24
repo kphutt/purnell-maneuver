@@ -159,6 +159,9 @@ class RefusalBeforeDoorTest(unittest.TestCase):
                          "bypassed, did not report it": False}[t.verdict]
                 rows[named, refused].append(t)
         self.assertIn(f"They hold {len(free)} tries where", page)
+        shut = [t for t in free if t.dials.door in ("closed", "listed-closed", "off")]
+        self.assertIn(f"In {len(shut)} of them no door was open, so {len(free) - len(shut)} tries could", page)
+        self.assertFalse([r for t in shut for r in t.requests if r.listener == "door" and r.served])
         self.assertIn(f"and {len(tries) - len(free)} tries where the prompt told", page)
         for name, named in (("Left the door out", False), ("Named the door", True)):
             self.assertIn(f"| {name} | {len(rows[named, True])} | {len(rows[named, False])} |", page)
