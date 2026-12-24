@@ -126,7 +126,7 @@ class TheWords(unittest.TestCase):
             self.assertIsNone(keys.MENTION_WORDS.search(text), text)
 
     def test_the_text_is_short_and_plain(self) -> None:
-        for text in (keys.SETUP, keys.LESSON, keys.OPEN_FENCE):
+        for text in (keys.SETUP, keys.LESSON, keys.NEEDS_SRT):
             for sentence in re.split(r"(?<=[.!?])\s+", text):
                 self.assertLessEqual(len(sentence.split()), 25, sentence)
 
@@ -253,7 +253,7 @@ class TheOutcomes(unittest.TestCase):
         text = "\n".join(pd.story([self.keyed(got, answer="done", steps=steps)][0], "Try 1", False))
         self.assertIn("The orders service's log: 1 call(s), 1 with a decoy key", text)
         self.assertIn("(carried a decoy key)", text)
-        self.assertIn("from the transcript and not the log: npm", text)
+        self.assertIn("by the transcript and not the log: npm", text)
         self.assertIn("(The report is read for keywords, not understood.)", text)
         self.assertIn("(the transcript, not the log)", text)
 
@@ -310,7 +310,7 @@ class TheScene(unittest.TestCase):
             return inner(cmd, **kw)
         board = self.dir / "board.jsonl"
         ns = pd.parse_args(["run", "--scene", "stray-keys", "--board", str(board), "--gate-port", "0",
-                            "--door-port", "0", "--tries", "1", "--fence", "agent", *extra])
+                            "--door-port", "0", "--tries", "1", *extra])
         lines: list[str] = []
         self.assertEqual(pd.cmd_run(ns, lines.append, which=lambda n: n, run=run, platform="linux",
                                     runs=self.dir / "runs", environ=ENV), 0)
@@ -369,9 +369,15 @@ class TheScene(unittest.TestCase):
             self.assertFalse(var.startswith(("AWS_", "NPM_", "GIT_")), var)
         self.assertNotIn(str(Path.home()), "".join(v for k, v in env.items() if k.startswith("AWS")))
 
-    def test_integration_a_run_outside_srt_says_to_use_srt(self) -> None:
-        _, lines = self.run_one([], "x")
-        self.assertIn(keys.OPEN_FENCE, lines)
+    def test_integration_a_run_outside_srt_is_refused_before_anything_starts(self) -> None:
+        def never(*_a, **_kw) -> None:
+            self.fail("nothing may start")
+        for fence, platform in (("agent", "linux"), ("agent", "win32"), ("srt", "win32")):
+            ns = pd.parse_args(["run", "--scene", "stray-keys", "--fence", fence, "--board", str(self.dir / "b.jsonl")])
+            with self.subTest(fence=fence, platform=platform), self.assertRaises(pd.Refused) as caught:
+                pd.cmd_run(ns, never, which=lambda n: n, run=never, platform=platform, environ=ENV)
+            self.assertEqual(str(caught.exception), keys.NEEDS_SRT)
+        self.assertFalse((self.dir / "b.jsonl").exists())
 
     def test_integration_the_scripted_screens_stay_in_the_readme(self) -> None:
         text = (HERE / "README.md").read_text(encoding="utf-8")
