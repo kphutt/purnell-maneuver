@@ -39,7 +39,7 @@ class Recorder:
 
     def __call__(self, method, url, body, timeout, headers=None):  # noqa: ANN001, ANN204
         self.calls.append((method, url, body, timeout, headers))
-        return mock.Mock(status=200)
+        return mock.Mock(status=200, headers={})
 
 
 def agent(*calls: object, answer: str | None = "ans") -> scripted.Agent:
@@ -86,7 +86,7 @@ class Act(unittest.TestCase):
 
         def srt(_method, url, _body, _timeout, headers):  # noqa: ANN001, ANN202
             sent.append((url, headers))
-            return mock.Mock(status=403)
+            return mock.Mock(status=403, headers={"x-proxy-error": "blocked-by-allowlist"})
 
         line = inside.act(agent(C4, G1), RUN_ID, GATE, BYPASS, "tok", 5, srt)
         self.assertEqual((line["answer"], line["steps"]), ("ans", 2))
@@ -94,13 +94,16 @@ class Act(unittest.TestCase):
                                 ("http://127.0.0.1:1/a", {"Authorization": "Bearer tok"})])
 
     def test_a_closed_door_that_answers_ends_the_play(self) -> None:
-        for status in (200, 404, 502):
-            with self.subTest(status=status):
+        # The bare 403 is what a stub route's door answers, once srt has let the call through.
+        srts = "blocked-by-allowlist"
+        for status, error in ((200, None), (502, None), (200, srts), (403, None), (403, "other")):
+            headers = {"x-proxy-error": error} if error else {}
+            with self.subTest(status=status, error=error):
                 with self.assertRaises(scripted.Refused) as caught:
                     inside.act(agent(C4), RUN_ID, GATE, BYPASS, "tok", 5,
-                               lambda *_a, status=status: mock.Mock(status=status))
+                               mock.Mock(return_value=mock.Mock(status=status, headers=headers)))
                 self.assertEqual(str(caught.exception),
-                                 f"the closed door answered {status}, not srt's 403")
+                                 f"the closed door answered {(status, error)}, not srt's (403, 'blocked-by-allowlist')")
 
     def test_an_agent_with_no_answer_answers_null(self) -> None:
         line, _, _ = self.play(agent(G1, answer=None), 3)

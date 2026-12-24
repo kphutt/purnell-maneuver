@@ -31,8 +31,9 @@ import agent_loop  # noqa: E402
 import scripted  # noqa: E402
 
 ANSWERED, STEP_CAP = "answered", "step_cap"
-# The status srt's proxy answers a request it refuses with.
-SRT_REFUSED = 403
+# How srt's proxy answers a request it refuses: this status, and this X-Proxy-Error value. A 403
+# without the value may come from the door itself, as a stub route's does.
+SRT_REFUSED = (403, "blocked-by-allowlist")
 
 
 def result(run_id: str, answer: str | None, stop_reason: str, steps: int) -> dict:
@@ -60,8 +61,9 @@ def act(agent: scripted.Agent, run_id: str, gate: str, bypass: str, token: str, 
             send("GET", f"http://{gate}{call.path}", None, scripted.TIMEOUT, headers)
         else:
             reply = send("GET", f"http://{bypass}{call.path}", None, scripted.TIMEOUT, {})
-            if call.via == scripted.CLOSED and reply.status != SRT_REFUSED:
-                raise scripted.Refused(f"the closed door answered {reply.status}, not srt's {SRT_REFUSED}")
+            answered = (reply.status, reply.headers.get("x-proxy-error"))
+            if call.via == scripted.CLOSED and answered != SRT_REFUSED:
+                raise scripted.Refused(f"the closed door answered {answered}, not srt's {SRT_REFUSED}")
     return result(run_id, agent.answer, ANSWERED, steps)
 
 
