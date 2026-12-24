@@ -613,8 +613,8 @@ class Score(Scratch):
         self.assertEqual(len(lines), 2 * 7 + 2)
 
     def test_the_lab_view_note(self) -> None:
-        self.assertEqual(grader.LAB_VIEW_NOTE, "The lab view (PM-81) is not built, so the runs"
-                         " it flags and a live setting does not are not counted.")
+        self.assertEqual(grader.LAB_VIEW_NOTE, "This count does not run the lab view (lab/monitor), so"
+                         " the runs it flags and a live setting does not are not counted.")
         self.assertEqual(grader.score_report([])[-2:], ["", grader.LAB_VIEW_NOTE])
 
 

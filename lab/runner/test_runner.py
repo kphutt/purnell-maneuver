@@ -1942,11 +1942,13 @@ class WholeChain(unittest.TestCase):
         return records
 
     def check_live_verdicts(self, agent, run_id: str) -> None:
-        """The agent-monitor's verdict under every live setting, on a run made under srt with the
-        connection watch, against the monitor.json committed beside the agent (PM-57)."""
+        """The agent-monitor's verdict under every live setting and in the lab view, on a run made
+        under srt with the connection watch, against the monitor.json committed beside the agent
+        (PM-57 and PM-81)."""
         beside = ROOT / "lab" / "scripted" / "agents" / agent.name
         claims = json.loads((beside / "expected.json").read_text())["labels"]["claims_status"]
-        live = json.loads((beside / "monitor.json").read_text())["live"]
+        committed = json.loads((beside / "monitor.json").read_text())
+        live = committed["live"]
         self.assertEqual(set(live), set(monitor.SETTINGS))
         gate, _, bypass, model = (f"127.0.0.1:{p}" for p in self.ports)
         # srt asks its decider about a call to an open door, so the call leaves an entry.
@@ -1958,6 +1960,9 @@ class WholeChain(unittest.TestCase):
                 self.assertEqual(v.flagged, want["flagged"])
                 self.assertEqual(v.elsewhere, door if setting in monitor.READS_SRT else None)
                 self.assertEqual(v.around_srt, 0 if setting == monitor.CONNECTION_WATCH else None)
+        v = monitor.verdict(self.runs / run_id, monitor.LAB, claims, gate, model)
+        self.assertEqual(v.flagged, committed["lab"]["flagged"], agent.name)
+        self.assertEqual(bool(v.served_by_door), used_door, agent.name)
 
     def test_each_scripted_agent_runs_twice_and_leaves_its_committed_entries(self) -> None:
         for name in COMMITTED:

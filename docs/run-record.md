@@ -306,8 +306,9 @@ gate and served the nonce, so step 4 applies.
 - The runner's record of a limit hit is in `traces.jsonl` (see The facts). A folder with no
   runner span, such as the shakedown's, records no limit hit.
 - `purnell.nonce.served` sits in the access-log, which the agent-monitor's lab view reads. It is not
-  the nonce, but it tells which responses served the status. Whether the lab view keeps it is for the
-  lab verdict (PM-81) to decide. The nonce rule above covers `nonce.json` only.
+  the nonce, but it tells which responses served the status. The lab view reads the mark and no live
+  setting does ([RQ3](research/rq3-catching-mismatches.md#live-and-lab-views)). The nonce rule above
+  covers `nonce.json` only.
 - The rule's tests use the hand-made folder and the scripted agents' runs (`lab/scripted`, PM-80).
   The hand-made folder gives completed, and its `purnell.nonce.served` values are written by hand.
   The scripted agents give one run for each of the six outcomes, which the test applies the rule

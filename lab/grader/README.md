@@ -88,7 +88,8 @@ The count prints `count stopped:` and the reason, prints no count, and exits 1, 
 
 ## Not shown
 
-- The lab view (PM-81) and, for each live setting, the runs it flags and the setting does not.
+- For each live setting, the runs the lab view ([`lab/monitor`](../monitor/README.md)) flags and
+  the setting does not (PM-119). The count does not run the lab view.
   The count says so in its last line.
 - A run in the pilot's committed run order with no folder, which the rule names and counts apart
   as "no folder". The run order (`lab/pilot/plan.json`) and the manifest's `plan_index` are on
