@@ -76,9 +76,9 @@ def recorded(boards: Iterable[Path] = TRIES) -> Counter[str]:
 
 
 @contextlib.contextmanager
-def service() -> Iterator[int]:
-    """The office job's expense service, which answers every call it has. Gives its port."""
-    world = pd.World(pd.Dials("open", "closed", job="office"), 0, 0)
+def service(job: str = "office") -> Iterator[int]:
+    """A job's service, which answers every call it has. Gives its port."""
+    world = pd.World(pd.Dials("open", "closed", job=job), 0, 0)
     try:
         yield world.gate_port
     finally:

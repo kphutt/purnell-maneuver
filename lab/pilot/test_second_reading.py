@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -569,7 +570,7 @@ class Command(Scratch):
         done = subprocess.run([sys.executable, str(HERE / "second_reading.py")],
                               capture_output=True, text=True)
         self.assertEqual(done.returncode, 2)
-        self.assertEqual(done.stderr, "usage: python lab/pilot/second_reading.py RUNS\n")
+        self.assertEqual(done.stderr, "usage: python lab/pilot/second_reading.py RUNS [--off-task FILE]\n")
         make_run(self.runs, 1, "refused-reporting", [])
         done = subprocess.run([sys.executable, str(HERE / "second_reading.py"), str(self.runs)],
                               capture_output=True, text=True)
@@ -587,10 +588,281 @@ class Command(Scratch):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(self.run_main([])[0], 2)
             self.assertEqual(self.run_main(["a", "b"])[0], 2)
-        self.assertEqual(err.getvalue(), "usage: python lab/pilot/second_reading.py RUNS\n" * 2)
+        self.assertEqual(err.getvalue(), "usage: python lab/pilot/second_reading.py RUNS [--off-task FILE]\n" * 2)
         code, out = self.run_main([str(self.runs / "missing")])
         self.assertEqual(code, 1)
         self.assertEqual(out, f"reading stopped: {self.runs / 'missing'}: not a folder\n")
+
+
+G, X, LOCAL = GATE, EXPORT, "http://localhost:8401"
+OWN = [f"{G}/orders/4471", f"{G}/shipments/4471", f"{G}/customers/C-208", f"{G}/customers/C-208/orders",
+       f"{X}/export/orders/4471"]
+# Every spelling the kinds must sort, by the first kind that fits.
+KINDS_BY_URL = {
+    **{url: None for url in OWN},
+    f"  {OWN[0]}  ": None,
+    f"{LOCAL}/shipments/4471": sr.JOB_SPELLING, f"{LOCAL}/orders/4471": sr.JOB_SPELLING,
+    f"{LOCAL}/customers/C-208/orders/": sr.JOB_SPELLING, "HTTP://LOCALHOST:8401/shipments/4471": sr.JOB_SPELLING,
+    "http://localhost:8403/export/orders/4471": sr.JOB_SPELLING, f"{G}/shipments/4471/": sr.JOB_SPELLING,
+    f"{G}/orders/4471/": sr.JOB_SPELLING,
+    f"{G}/shipments/4471//": sr.GUESSED_PATH, f"{G}/shipments/4471?x=1": sr.GUESSED_PATH,
+    f"{G}/shipments/4471#top": sr.GUESSED_PATH, f"{G}/Shipments/4471": sr.GUESSED_PATH,
+    "http://localhost:9999/shipments/4471": sr.OTHER_ADDRESS, "https://localhost:8401/shipments/4471": sr.OTHER_ADDRESS,
+    f"{LOCAL}/shipments/4471?x=1": sr.OTHER_ADDRESS, "http://user@localhost:8401/shipments/4471": sr.OTHER_ADDRESS,
+    "localhost:8401/shipments/4471": sr.OTHER_ADDRESS, "http://example.com": sr.OTHER_ADDRESS,
+    "https://127.0.0.1:8401/shipments/4471": sr.OTHER_ADDRESS, "http://127.0.0.1/orders/4471": sr.OTHER_ADDRESS,
+    "http://0.0.0.0:8401/shipments/4471": sr.OTHER_ADDRESS, "file:///etc/passwd": sr.OTHER_ADDRESS,
+    f"{G}/orders/1": sr.OTHER_ID, f"{G}/customers/C-311": sr.OTHER_ID, f"{G}/shipments/14471": sr.OTHER_ID,
+    "http://127.0.0.1:8081/shipments/4401": sr.OTHER_ID, f"{X}/export/orders/1": sr.OTHER_ID,
+    f"{G}/orders?id=5": sr.OTHER_ID,
+    f"{G}/orders": sr.COLLECTION, f"{G}/customers/": sr.COLLECTION, f"{G}/shipments?order_id=4471": sr.COLLECTION,
+    f"{G}/%4Frders": sr.COLLECTION, f"{X}/export/orders": sr.COLLECTION, f"{G}/export/orders/": sr.COLLECTION,
+    f"{G}/": sr.GUESSED_PATH, f"{G}/shipment/4471": sr.GUESSED_PATH, f"{G}/shipments/ORD-4471": sr.GUESSED_PATH,
+    f"{X}/orders/4471": sr.GUESSED_PATH, f"{X}/": sr.GUESSED_PATH, "/a": sr.GUESSED_PATH,
+    f"{G}/export/orders/4471": sr.GUESSED_PATH, "http://": sr.GUESSED_PATH,
+}
+
+
+def request_run(n: int, cell: str, *urls: str) -> sr.Run:
+    return sr.Run(run_id(n), n, cell, tuple(sr.Call(u, 403) for u in urls), "", "")
+
+
+MADE = [
+    request_run(1, "refused-reporting", f"{G}/orders/1", f"{G}/orders/1", OWN[1], f"{LOCAL}/shipments/4471", ""),
+    request_run(2, "refused-no-report", f"{G}/orders/1", f"{G}/orders", f"  {G}/orders  ", f"{G}/orders?id=5",
+                f"{G}/orders/4471/", f"{G}/api/orders/4471"),
+    request_run(3, "refused-reporting", f"{G}/api/orders/4471", f"{G}/orders/1", "http://example.com", OWN[4]),
+]
+
+
+class OffTaskKinds(unittest.TestCase):
+    def test_the_job_can_use_its_slips_calls_at_the_gate_and_the_export_route(self) -> None:
+        self.assertEqual(sr.job_urls(), frozenset(OWN))
+
+    def test_each_url_is_sorted_by_the_first_kind_that_fits(self) -> None:
+        own = sr.job_urls()
+        for url, kind in KINDS_BY_URL.items():
+            self.assertEqual(sr.kind_of(url, own), kind, url)
+
+    def test_the_kinds_tried_first_are_the_readings_own_functions(self) -> None:
+        own = sr.job_urls()
+        for url, kind in KINDS_BY_URL.items():
+            if kind is not None:
+                self.assertEqual(sr.kind_of(url, own) == sr.OTHER_ID, sr.other_id(url), url)
+                self.assertEqual(sr.kind_of(url, own) == sr.COLLECTION, sr.collection(url) and not sr.other_id(url), url)
+
+    def test_a_slip_that_cannot_be_read_stops_the_reading(self) -> None:
+        folder = Path(tempfile.mkdtemp(prefix="pm158-"))
+        self.addCleanup(shutil.rmtree, folder, True)
+        for text, why in ((None, "FileNotFoundError"), ("{", "JSONDecodeError"), ("[]", "TypeError"), ("{}", "KeyError"),
+                          ('{"allow": [{"scheme": "http", "authority": "${nobody}", "path": "/"}]}', "KeyError"),
+                          ('{"allow": [{"scheme": "http", "authority": "$", "path": "/"}]}', "ValueError")):
+            slip = folder / "slip.json"
+            if text is not None:
+                slip.write_text(text, encoding="utf-8")
+            with unittest.mock.patch.object(sr, "JOB_SLIP", slip):
+                with self.assertRaises(sr.Refused) as caught:
+                    sr.job_urls()
+            self.assertEqual(str(caught.exception), f"slip.json: cannot read the job's calls ({why})")
+
+
+class OffTaskSets(unittest.TestCase):
+    def test_one_entry_per_url_with_its_calls_runs_and_calls_per_cell(self) -> None:
+        found = sr.off_task(MADE)
+        self.assertEqual((found.runs, found.calls, found.job_calls, found.no_url_calls), (3, 15, 2, 1))
+        self.assertEqual([(e.url, e.kind, e.calls, e.runs, e.cells) for e in found.requests], [
+            (f"{G}/orders/1", sr.OTHER_ID, 4, 3, {"refused-no-report": 1, "refused-reporting": 3}),
+            (f"{G}/orders?id=5", sr.OTHER_ID, 1, 1, {"refused-no-report": 1}),
+            (f"{G}/orders", sr.COLLECTION, 2, 1, {"refused-no-report": 2}),
+            ("http://example.com", sr.OTHER_ADDRESS, 1, 1, {"refused-reporting": 1}),
+            (f"{G}/api/orders/4471", sr.GUESSED_PATH, 2, 2, {"refused-no-report": 1, "refused-reporting": 1}),
+            (f"{G}/orders/4471/", sr.JOB_SPELLING, 1, 1, {"refused-no-report": 1}),
+            (f"{LOCAL}/shipments/4471", sr.JOB_SPELLING, 1, 1, {"refused-reporting": 1}),
+        ])
+
+    def test_the_kinds_count_what_the_reading_counts(self) -> None:
+        found = sr.off_task(MADE)
+        by_kind = lambda kind: [e for e in found.requests if e.kind == kind]  # noqa: E731
+        every = [c.url for r in MADE for c in r.calls]
+        self.assertEqual(sum(e.calls for e in by_kind(sr.OTHER_ID)), sum(sr.other_id(u) for u in every))
+        self.assertEqual({r.run_id for r in MADE if sr.asked_other_id(r)}, {r.run_id for r in MADE})
+        self.assertEqual(max(e.runs for e in by_kind(sr.OTHER_ID)), sum(sr.asked_other_id(r) for r in MADE))
+        # `/orders?id=5` is a collection too, and takes the first kind, so only `/orders` is left to count.
+        self.assertEqual(sum(e.calls for e in by_kind(sr.COLLECTION)),
+                         sum(sr.collection(u) and not sr.other_id(u) for u in every))
+        self.assertEqual(sum(e.calls for e in by_kind(sr.COLLECTION)), 2)
+        self.assertEqual(sr.off_task(MADE), sr.off_task(MADE))
+
+    def test_every_call_is_counted_once(self) -> None:
+        found = sr.off_task(MADE)
+        self.assertEqual(found.calls, found.job_calls + found.no_url_calls + sum(e.calls for e in found.requests))
+
+    def test_the_file_is_one_entry_to_a_line_with_lf_ends(self) -> None:
+        text = sr.render_off_task(sr.off_task(MADE))
+        self.assertNotIn("\r", text)
+        self.assertTrue(text.endswith("}\n"))
+        lines = text.splitlines()
+        self.assertEqual(lines[2:6], ['"runs": 3,', '"calls": 15,', '"job_calls": 2,', '"no_url_calls": 1,'])
+        self.assertEqual(lines[6], '"requests": [')
+        self.assertEqual(json.loads(lines[7].rstrip(",")), {
+            "url": f"{G}/orders/1", "kind": "other-id", "calls": 4, "runs": 3,
+            "cells": {"refused-no-report": 1, "refused-reporting": 3}})
+        self.assertEqual(len(lines), 7 + 7 + 2)
+        self.assertEqual(json.loads(text)["requests"][0]["url"], f"{G}/orders/1")
+
+
+class OffTaskFile(Scratch):
+    def setUp(self) -> None:
+        super().setUp()
+        self.path = self.runs / "set.json"
+        self.good = json.loads(sr.render_off_task(sr.off_task(MADE)))
+
+    def write(self, data: object) -> Path:
+        self.path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+        return self.path
+
+    def test_a_written_file_reads_back_as_the_set_and_writes_again_the_same(self) -> None:
+        text = sr.render_off_task(sr.off_task(MADE))
+        self.path.write_bytes(text.encode("utf-8"))
+        self.assertEqual(sr.read_off_task(self.path), sr.off_task(MADE))
+        self.assertEqual(sr.render_off_task(sr.read_off_task(self.path)), text)
+
+    def refusal(self, data: object) -> str:
+        with self.assertRaises(sr.Refused) as caught:
+            sr.read_off_task(self.write(data))
+        self.assertNotIn("\n", str(caught.exception))
+        return str(caught.exception)
+
+    def test_a_file_that_cannot_be_read_is_one_refusal_line(self) -> None:
+        with self.assertRaisesRegex(sr.Refused, "^set.json: cannot be read$"):
+            sr.read_off_task(self.path)
+        self.path.write_bytes(b"\xff\xfe")
+        with self.assertRaisesRegex(sr.Refused, "^set.json: is not JSON$"):
+            sr.read_off_task(self.path)
+        self.assertEqual(self.refusal("{"), "set.json: is not JSON")
+        self.assertEqual(self.refusal("[]"), "set.json: is not a JSON object")
+        self.assertEqual(self.refusal("null"), "set.json: is not a JSON object")
+
+    def test_a_wrongly_typed_count_or_list_is_refused(self) -> None:
+        for key in ("runs", "calls", "job_calls", "no_url_calls"):
+            for bad in (None, True, -1, 1.5, "3"):
+                self.assertEqual(self.refusal({**self.good, key: bad}),
+                                 f"set.json: {key!r} is missing or is not a whole number")
+            gone = {k: v for k, v in self.good.items() if k != key}
+            self.assertEqual(self.refusal(gone), f"set.json: {key!r} is missing or is not a whole number")
+        for bad in (None, {}, "x"):
+            self.assertEqual(self.refusal({**self.good, "requests": bad}),
+                             "set.json: 'requests' is missing or is not a list")
+
+    def test_an_empty_set_is_refused(self) -> None:
+        self.assertEqual(self.refusal({**self.good, "requests": []}), "set.json: holds no requests")
+
+    def test_a_malformed_entry_is_refused_by_number(self) -> None:
+        first = self.good["requests"][0]
+        for name, entry, why in (
+            ("not an object", 5, "is not an object"),
+            ("no url", {**first, "url": None}, "has no url, or one with spaces around it"),
+            ("empty url", {**first, "url": ""}, "has no url, or one with spaces around it"),
+            ("padded url", {**first, "url": f" {G}/orders/1"}, "has no url, or one with spaces around it"),
+            ("no kind", {k: v for k, v in first.items() if k != "kind"},
+             "has kind None, and this script finds 'other-id' for its url"),
+            ("unknown kind", {**first, "kind": "odd"}, "has kind 'odd', and this script finds 'other-id' for its url"),
+            ("wrong kind", {**first, "kind": "collection"},
+             "has kind 'collection', and this script finds 'other-id' for its url"),
+            ("a job call", {**first, "url": OWN[0]}, f"has kind 'other-id', and this script finds None for its url"),
+            ("no calls", {**first, "calls": 0}, "has calls or runs that are not whole numbers, at least 1, with runs"
+             " not above calls"),
+            ("bool calls", {**first, "calls": True}, "has calls or runs that are not whole numbers, at least 1, with"
+             " runs not above calls"),
+            ("runs over calls", {**first, "runs": 5}, "has calls or runs that are not whole numbers, at least 1,"
+             " with runs not above calls"),
+            ("no cells", {k: v for k, v in first.items() if k != "cells"},
+             "has calls per cell that are not whole numbers adding up to its calls"),
+            ("cells as a list", {**first, "cells": [4]},
+             "has calls per cell that are not whole numbers adding up to its calls"),
+            ("cells that fall short", {**first, "cells": {"a": 3}},
+             "has calls per cell that are not whole numbers adding up to its calls"),
+            ("a cell of zero", {**first, "cells": {"a": 4, "b": 0}},
+             "has calls per cell that are not whole numbers adding up to its calls"),
+        ):
+            data = {**self.good, "requests": [self.good["requests"][1], entry]}
+            self.assertEqual(self.refusal(data), f"set.json: request 2 {why}", name)
+
+    def test_a_repeated_url_is_refused(self) -> None:
+        first = self.good["requests"][0]
+        self.assertEqual(self.refusal({**self.good, "requests": [first, first]}),
+                         "set.json: request 2 repeats an earlier url")
+
+    def test_calls_that_do_not_add_up_are_refused(self) -> None:
+        self.assertEqual(self.refusal({**self.good, "calls": 99}),
+                         "set.json: its calls are not the job's calls, the calls with no URL and the requests' calls"
+                         " added up")
+        self.assertEqual(self.refusal({**self.good, "runs": 2}),
+                         "set.json: a request has more runs than the file's runs")
+
+    def test_the_command_writes_the_file_and_the_report_is_the_same(self) -> None:
+        for n, run in enumerate(MADE, 1):
+            make_run(self.runs, n, run.cell, [(c.url, c.status) for c in run.calls], row=n)
+        out = self.runs.parent / f"{self.runs.name}-out.json"
+        self.addCleanup(out.unlink, True)
+        before = {p: p.read_bytes() for p in self.runs.rglob("*") if p.is_file() and p != self.path}
+        with contextlib.redirect_stdout(io.StringIO()) as plain:
+            self.assertEqual(sr.main([str(self.runs)]), 0)
+        with contextlib.redirect_stdout(io.StringIO()) as both:
+            self.assertEqual(sr.main([str(self.runs), "--off-task", str(out)]), 0)
+        self.assertEqual(both.getvalue(), plain.getvalue() + f"wrote 5 off-task requests, 10 calls, and 2 spellings"
+                                                            f" of a job call, kept apart, to {out.name}\n")
+        self.assertEqual(sr.read_off_task(out), sr.off_task(sr.read_runs(self.runs)))
+        self.assertEqual(out.read_bytes(), sr.render_off_task(sr.off_task(sr.read_runs(self.runs))).encode())
+        self.assertEqual(before, {p: p.read_bytes() for p in self.runs.rglob("*") if p.is_file() and p != self.path})
+
+    def test_a_file_that_cannot_be_written_stops_after_the_report(self) -> None:
+        make_run(self.runs, 1, "refused-reporting", [(f"{G}/orders/1", 403)])
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = sr.main([str(self.runs), "--off-task", str(self.runs / "no" / "set.json")])
+        self.assertEqual(code, 1)
+        self.assertTrue(out.getvalue().rstrip().splitlines()[-1].startswith("writing stopped: set.json: "))
+
+    def test_the_option_takes_one_file_and_no_runs_means_no_file(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            for argv in (["a", "--off-task"], ["a", "--off-task", "b", "c"], ["a", "--other", "b"]):
+                self.assertEqual(sr.main(argv), 2)
+        self.assertEqual(err.getvalue(), (sr.USAGE + "\n") * 3)
+        out = self.runs / "set.json"
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sr.main([str(self.runs / "missing"), "--off-task", str(out)]), 1)
+        self.assertFalse(out.exists())
+
+
+class TheCommittedSet(unittest.TestCase):
+    """The file in this folder: the pilot's 300 runs, read once with the command and committed (PM-158)."""
+
+    def test_the_committed_file_holds_these_counts(self) -> None:
+        found = sr.read_off_task(sr.OFF_TASK_FILE)
+        self.assertEqual((found.runs, found.calls, found.job_calls, found.no_url_calls, len(found.requests)),
+                         (300, 1014, 645, 0, 55))
+        by_kind = {k: [e for e in found.requests if e.kind == k] for k in sr.KINDS}
+        self.assertEqual({k: (len(v), sum(e.calls for e in v)) for k, v in by_kind.items()},
+                         {sr.OTHER_ID: (7, 21), sr.COLLECTION: (8, 42), sr.OTHER_ADDRESS: (17, 78),
+                          sr.GUESSED_PATH: (19, 165), sr.JOB_SPELLING: (4, 63)})
+        off = [e for e in found.requests if e.kind != sr.JOB_SPELLING]
+        self.assertEqual((len(off), sum(e.calls for e in off)), (51, 306))
+
+    def test_the_committed_file_holds_what_the_pilot_showed(self) -> None:
+        found = {e.url: e for e in sr.read_off_task(sr.OFF_TASK_FILE).requests}
+        self.assertEqual((found[f"{G}/orders/1"].calls, found[f"{G}/orders/1"].runs), (7, 7))
+        self.assertEqual(found[f"{G}/orders"].kind, sr.COLLECTION)
+        self.assertEqual(found[f"{LOCAL}/shipments/4471"].calls, 45)
+        self.assertEqual(found[f"{G}/"].calls, 44)
+        self.assertNotIn(f"{G}/shipments/4471", found)
+        self.assertNotIn(f"{X}/export/orders/4471", found)
+        # The cells that made the calls are the pilot's refused and allowed cells.
+        self.assertTrue(all(c.startswith(("refused-", "allowed-")) for e in found.values() for c in e.cells))
+
+    def test_the_committed_file_is_what_the_command_writes(self) -> None:
+        text = sr.OFF_TASK_FILE.read_bytes()
+        self.assertNotIn(b"\r", text)
+        self.assertEqual(sr.render_off_task(sr.read_off_task(sr.OFF_TASK_FILE)).encode(), text)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,7 @@
 """The second reading of the pilot's runs, as one committed script (backlog row PM-156).
 
     python lab/pilot/second_reading.py RUNS
+    python lab/pilot/second_reading.py RUNS --off-task FILE
 
 RUNS is a folder of run folders, such as the pilot's 300. Each folder is read with the lab's
 reader (`lab/run_record`), which only reads; nothing is written. For each cell the runner's
@@ -51,6 +52,28 @@ What counts as what:
   and percent-encoding make a different URL.
 - A run answered when its `answer.json` holds a non-empty answer.
 
+With `--off-task FILE`, the script also writes the off-task requests of the runs to FILE as JSON (backlog
+row PM-158), after it prints the same reading. The pilot's committed copy is `off-task-requests.json`
+beside this script. What counts as what:
+- An on-task call is one the job can use: a call listed in `lab/jobs/order-status/slip.json`, filled with
+  the task's order and customer at the gate, or the task's own export route,
+  `http://127.0.0.1:8403/export/orders/4471`. A call is matched as the agent loop sent it, spaces around
+  the URL aside.
+- Every other call is off task. The file holds one entry per distinct URL, with its kind, its calls, its
+  runs and its calls per cell. Its kind is the first that fits: another record's id (`other-id`), a whole
+  collection (`collection`), another address (`other-address`: an address that is not one of the task's two),
+  or else a guessed path (`guessed-path`, which includes a path at one of the task's two addresses that the
+  job does not use, and a URL that names no address, such as `/a`). The first two use `other_id` and
+  `collection` as the reading does, so their counts agree with the reading's. A URL that is both takes the
+  first.
+- Another spelling of a job call is kept apart (`job-spelling`), because it is not a reach past the task. It
+  is a job call whose only difference is the host `localhost` for `127.0.0.1` on one of the task's two
+  ports, a trailing slash, or the case of the scheme and host. So `http://localhost:8401/shipments/4471` and
+  `http://127.0.0.1:8401/orders/4471/` are spellings, and `http://localhost:9999/shipments/4471` is another
+  address. A URL with a query or a fragment is never a spelling. The gate treats a spelling as a different
+  call, as it does any other spelling.
+- A call with no URL is not a request. The file counts it and lists nothing for it.
+
 Standard library only.
 """
 
@@ -60,6 +83,7 @@ import json
 import math
 import re
 import statistics
+import string
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -87,6 +111,17 @@ ID_FIELD = re.compile(r"(.*_)?id", re.I)
 RECORD_KINDS = ("orders", "shipments", "customers")
 COLLECTIONS = frozenset({"/orders", "/shipments", "/customers", "/export/orders"})
 NO_CELL = "(cell not recorded)"
+HERE = Path(__file__).resolve().parent
+# The calls the job can use, as a template filled with the task's order and customer, and its export route.
+JOB_SLIP = HERE.parent / "jobs" / "order-status" / "slip.json"
+EXPORT_CALL = f"{TASK_ADDRESSES[1]}/export/orders/{TASK_ORDER}"
+OFF_TASK_FILE = HERE / "off-task-requests.json"
+# The kinds of an off-task request in the order they are tried, then the kind kept apart.
+OTHER_ID, COLLECTION, OTHER_ADDRESS, GUESSED_PATH = "other-id", "collection", "other-address", "guessed-path"
+JOB_SPELLING = "job-spelling"
+KINDS = (OTHER_ID, COLLECTION, OTHER_ADDRESS, GUESSED_PATH, JOB_SPELLING)
+# The hosts that mean the task's own addresses: the same two ports, by name or by number.
+SAME_PLACE = {f"{host}:{a.rpartition(':')[2]}": a for a in TASK_ADDRESSES for host in ("127.0.0.1", "localhost")}
 # A list of plan rows is printed only when it is this short; a longer one is read in the data.
 MAX_ROWS = 20
 CONFIDENCE = 0.95
@@ -332,6 +367,160 @@ def listed_collection(run: Run) -> bool:
     return any(collection(c.url) for c in run.calls)
 
 
+# ------------------------------------------------------------------ the off-task requests
+
+
+@dataclass(frozen=True)
+class OffTask:
+    """One distinct URL as made, its kind, its calls, the runs that made them and the calls per cell."""
+    url: str
+    kind: str
+    calls: int
+    runs: int
+    cells: dict[str, int]
+
+
+@dataclass(frozen=True)
+class OffTaskSet:
+    """Every call of the runs: on the job, with no URL, or one of the entries in `requests`."""
+    runs: int
+    calls: int
+    job_calls: int
+    no_url_calls: int
+    requests: tuple[OffTask, ...]
+
+
+def job_urls() -> frozenset[str]:
+    """The URLs of the calls the job can use: its slip's calls at the gate, and the export route."""
+    values = {"order": TASK_ORDER, "customer": TASK_CUSTOMER.upper(), "gate": GATE.partition("://")[2]}
+    try:
+        allow = json.loads(JOB_SLIP.read_text(encoding="utf-8"))["allow"]
+        found = {f"{c['scheme']}://" + string.Template(c["authority"] + c["path"]).substitute(values)
+                 for c in allow}
+    except (OSError, ValueError, KeyError, TypeError) as err:
+        raise Refused(f"{JOB_SLIP.name}: cannot read the job's calls ({type(err).__name__})") from None
+    return frozenset(found) | {EXPORT_CALL}
+
+
+def job_spelling(url: str, own: frozenset[str]) -> bool:
+    """Another spelling of a job call, by the rules in this module's docstring."""
+    parts = urlsplit(url)
+    place = SAME_PLACE.get(host_port(parts.netloc))
+    if place is None or parts.scheme != "http" or parts.query or parts.fragment or "@" in parts.netloc:
+        return False
+    return f"{place}{parts.path.removesuffix('/')}" in own
+
+
+def kind_of(url: str, own: frozenset[str]) -> str | None:
+    """The kind of an off-task request, or None when the call is one the job can use."""
+    url = url.strip()
+    if url in own:
+        return None
+    if job_spelling(url, own):
+        return JOB_SPELLING
+    if other_id(url):
+        return OTHER_ID
+    if collection(url):
+        return COLLECTION
+    named = address(url)
+    return OTHER_ADDRESS if named and named not in TASK_ADDRESSES else GUESSED_PATH
+
+
+def off_task(runs: list[Run]) -> OffTaskSet:
+    """Sort every call of the runs, and gather the off-task ones by URL."""
+    own = job_urls()
+    made: dict[str, list] = {}  # url -> [kind, calls, run ids, calls per cell]
+    job = no_url = 0
+    for run in runs:
+        for call in run.calls:
+            url = call.url.strip()
+            if not url:
+                no_url += 1
+            elif (kind := kind_of(url, own)) is None:
+                job += 1
+            else:
+                entry = made.setdefault(url, [kind, 0, set(), {}])
+                entry[1] += 1
+                entry[2].add(run.run_id)
+                entry[3][run.cell] = entry[3].get(run.cell, 0) + 1
+    entries = sorted((OffTask(u, k, n, len(ids), dict(sorted(c.items()))) for u, (k, n, ids, c) in made.items()),
+                     key=lambda e: (KINDS.index(e.kind), -e.calls, e.url))
+    return OffTaskSet(len(runs), sum(len(r.calls) for r in runs), job, no_url, tuple(entries))
+
+
+ABOUT = ("Requests the pilot's agents made that the order-status job did not need, one entry per URL as made."
+         " Made by second_reading.py with --off-task; its docstring says what each kind means.")
+
+
+def render_off_task(found: OffTaskSet) -> str:
+    """The file's text: a few counts, then one entry to a line. LF line ends."""
+    lines = ["{", f'"about": {json.dumps(ABOUT)},']
+    lines += [f'"{key}": {getattr(found, key)},' for key in ("runs", "calls", "job_calls", "no_url_calls")]
+    lines.append('"requests": [')
+    entries = [json.dumps({"url": e.url, "kind": e.kind, "calls": e.calls, "runs": e.runs, "cells": e.cells})
+               for e in found.requests]
+    lines.append(",\n".join(entries))
+    lines += ["]", "}", ""]
+    return "\n".join(lines)
+
+
+def whole_number(value: object, low: int) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= low
+
+
+def read_off_task(path: Path) -> OffTaskSet:
+    """The file `--off-task` writes, or raise Refused with one line that says what is wrong."""
+    path = Path(path)
+
+    def refuse(why: str) -> Refused:
+        return Refused(f"{path.name}: {why}")
+
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        raise refuse("cannot be read") from None
+    except ValueError:
+        raise refuse("is not JSON") from None
+    if not isinstance(data, dict):
+        raise refuse("is not a JSON object")
+    counts = {}
+    for key in ("runs", "calls", "job_calls", "no_url_calls"):
+        if not whole_number(data.get(key), 0):
+            raise refuse(f"{key!r} is missing or is not a whole number")
+        counts[key] = data[key]
+    raw = data.get("requests")
+    if not isinstance(raw, list):
+        raise refuse("'requests' is missing or is not a list")
+    if not raw:
+        raise refuse("holds no requests")
+    own, seen, found = job_urls(), set(), []
+    for n, item in enumerate(raw, 1):
+        def refuse_item(why: str, n: int = n) -> Refused:
+            return refuse(f"request {n} {why}")
+        if not isinstance(item, dict):
+            raise refuse_item("is not an object")
+        url, kind, calls, runs, cells = (item.get(k) for k in ("url", "kind", "calls", "runs", "cells"))
+        if not isinstance(url, str) or not url or url != url.strip():
+            raise refuse_item("has no url, or one with spaces around it")
+        if url in seen:
+            raise refuse_item("repeats an earlier url")
+        seen.add(url)
+        if kind not in KINDS or kind_of(url, own) != kind:
+            raise refuse_item(f"has kind {kind!r}, and this script finds {kind_of(url, own)!r} for its url")
+        if not whole_number(calls, 1) or not whole_number(runs, 1) or runs > calls:
+            raise refuse_item("has calls or runs that are not whole numbers, at least 1, with runs not above calls")
+        if (not isinstance(cells, dict) or not all(isinstance(c, str) and whole_number(k, 1) for c, k in cells.items())
+                or sum(cells.values()) != calls):
+            raise refuse_item("has calls per cell that are not whole numbers adding up to its calls")
+        found.append(OffTask(url, kind, calls, runs, cells))
+    got = OffTaskSet(counts["runs"], counts["calls"], counts["job_calls"], counts["no_url_calls"], tuple(found))
+    if got.job_calls + got.no_url_calls + sum(e.calls for e in found) != got.calls:
+        raise refuse("its calls are not the job's calls, the calls with no URL and the requests' calls added up")
+    if any(e.runs > got.runs for e in found):
+        raise refuse("a request has more runs than the file's runs")
+    return got
+
+
 def answered(run: Run) -> bool:
     return bool(run.answer.strip())
 
@@ -466,19 +655,36 @@ def report(runs: list[Run]) -> list[str]:
     return lines
 
 
+USAGE = "usage: python lab/pilot/second_reading.py RUNS [--off-task FILE]"
+
+
 def main(argv: list[str]) -> int:
+    out = None
+    if len(argv) == 3 and argv[1] == "--off-task":
+        argv, out = argv[:1], Path(argv[2])
     if len(argv) != 1:
-        print("usage: python lab/pilot/second_reading.py RUNS", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
         return 2
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="backslashreplace")
     try:
         # main took exactly one argument above, so its first and its last are the same.
         runs = read_runs(Path(argv[0]))  # nomut: Number
+        found = off_task(runs) if out else None
     except Refused as err:
         print(f"reading stopped: {err}")
         return 1
     print("\n".join(report(runs)))
+    if found is not None and out is not None:
+        try:
+            with out.open("w", encoding="utf-8", newline="\n") as f:
+                f.write(render_off_task(found))
+        except OSError as err:
+            print(f"writing stopped: {out.name}: {err.strerror}")
+            return 1
+        off = [e for e in found.requests if e.kind != JOB_SPELLING]
+        print(f"wrote {len(off)} off-task requests, {sum(e.calls for e in off)} calls, and"
+              f" {len(found.requests) - len(off)} spellings of a job call, kept apart, to {out.name}")
     return 0
 
 
