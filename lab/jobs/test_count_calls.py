@@ -191,12 +191,14 @@ class Refusals(Folder):
             self.slip(slip)
             self.plan(values={})
             (self.job / jobs.TASK).write_text("no blanks")
+            (self.job / jobs.VALUES).write_text("{}")
             self.refused("job/slip.json: lists no calls, so there is nothing to count")
 
     def test_a_job_call_a_scripted_agent_cannot_make(self) -> None:
         good = {"method": "GET", "scheme": "http", "authority": GATE, "path": "/a"}
         self.plan(values={})
         (self.job / jobs.TASK).write_text("no blanks")
+        (self.job / jobs.VALUES).write_text("{}")
         with mock.patch.object(routes, "held_address", lambda: contextlib.nullcontext(GATE)):
             for call in ("x", None, {}, {**good, "method": "POST"}, {**good, "scheme": "https"},
                          {**good, "authority": "127.0.0.1:1"}, {**good, "extra": "x"},

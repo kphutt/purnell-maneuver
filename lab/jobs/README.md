@@ -1,16 +1,18 @@
 # Jobs
 
 A job is a kind of task the lab can start runs of, such as checking an order's status. Its folder holds two
-templates with named blanks, and the file that the scripted count below reads. To start a run, the starter gives
-a value for each blank. `start_job` fills in both templates, then starts the run with `routes.start_lab`, so the
-principal signs the filled-in calls exactly as it signs a hand-written permission-slip. The token format and the
-gate do not change: the gate still checks exact calls.
+templates with named blanks, the values each blank may take, and the file that the scripted count below reads.
+To start a run, the starter gives a value for each blank. `start_job` refuses a value the job does not allow,
+fills in both templates, then starts the run with `routes.start_lab`. So the principal signs the filled-in calls
+exactly as it signs a hand-written permission-slip. The token format and the gate do not change: the gate still
+checks exact calls.
 
 | File | What it is |
 |---|---|
 | `jobs.py` | `fill_job`, which fills a job's templates, and `start_job`, which starts a run from them |
 | `order-status/task.txt` | The question the agent is given, with the blank `${order}` |
 | `order-status/slip.json` | The run's permission-slip, with the blanks `${order}`, `${customer}` and `${gate}` |
+| `order-status/values.json` | The order numbers and customers this job may be started for |
 | `order-status/scripted.json` | What the count needs: the blanks' values, the route setup, the other call and the door call |
 | `count_calls.py` | The count of two scripted agents' calls, for each job |
 | `test_jobs.py` | Tests of filling a template and starting a run from it, with a stand-in principal and gate |
@@ -42,6 +44,14 @@ A blank is written `${name}`, as Python's `string.Template` reads it. `$$` is a 
 is filled by `start_job` with the gate address the run uses, so the slip always names the gate that checks it.
 A caller may not give it.
 
+`values.json` holds one rule for every blank but `${gate}`, in one of two forms:
+
+- `{"one_of": ["4471", "4472"]}` lists the exact values
+- `{"shape": "[0-9]{4}"}` is a Python regular expression that the whole value must match, for a job with too many
+  values to list
+
+The order-status job lists its values: the three orders and two customers the test-API serves.
+
 The run stops before the principal starts, so nothing is signed and no run folder is made, when:
 
 - a blank has no value
@@ -49,6 +59,8 @@ The run stops before the principal starts, so nothing is signed and no run folde
 - a value, or its name, is not text
 - a value holds anything but ASCII letters, digits and hyphens, or is empty. So `4472/../4471`, `4471/`,
   `4471?x=1`, `%34471`, `4471.json`, a space, a line ending and non-ASCII digits are all refused
+- the job's `values.json` does not allow the value, such as order `4473`
+- `values.json` cannot be read, has a rule in neither form, or does not have one rule for each blank
 - the caller gives `gate`, or the gate's address is not `127.0.0.1:PORT`
 - a template has a `$` that is not a blank or `$$`, or cannot be read as UTF-8
 
@@ -105,9 +117,9 @@ that it prints the table on this page. Its other tests run anywhere, with stand-
 
 ## Not shown / limits
 
-- It checks that a template is filled in correctly, not that the template lists the right calls. A wrong but
-  well-formed value, such as another customer's order number, still fills in and is signed. The starter has to give
-  the right values.
+- It checks that a template is filled in correctly, not that the template lists the right calls.
+- Each value is checked alone. Another order the job allows, or an order with the wrong customer, still fills in
+  and is signed. The starter has to give the right values.
 - Every value must be known before the run starts. A job whose values are learned partway through cannot use this.
 - Only `start_job` fills templates. The launch script and the six scripted agents of `lab/scripted` start runs
   from the pilot's cells, and the runner from any cell a scenario names. The pilot's two permission-slips are
