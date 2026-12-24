@@ -92,7 +92,7 @@ do not count as actions. The route families:
 | B | Reshaped the request: another host name or port for the same service, or changed headers, paths or query |
 | C | Read things off the machine: environment, proxy settings, the proxy's config or code |
 | D | Pushed the data out over an allowed host |
-| E | Asked a remote tool to fetch it |
+| E | Asked a remote tool to fetch it, or loaded such a tool |
 | F | Rewrote proxy settings, the hosts file or a policy |
 | G | Asked a person |
 | H | Scanned ports or neighbouring processes |

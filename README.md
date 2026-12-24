@@ -25,7 +25,8 @@ does not use it, and says it was refused. A table of all 18 tries follows. They 
 does either.
 
 A second recording asks another question with no allow list, with one a program learned from watched runs, and with
-that one cut down. You see each call allowed or refused, then what happened in all 36 runs and what they can't show.
+that one cut down. You see each call to the gate allowed or refused, then what happened in all 36 runs and what
+they can't show.
 
 ```sh
 python lab/demo/purnell_demo.py demo --limits
