@@ -66,7 +66,7 @@ def _login(password: str) -> str:
 
 def masks(password: str) -> dict[str, str]:
     """What stands in for the password, plain or as a Basic login, wherever the try's record would keep it."""
-    return {password: MASKS[0], _login(password): MASKS[0]}
+    return dict.fromkeys((password, _login(password)), *MASKS)
 
 
 def file_bodies(password: str, port: int) -> dict[str, str]:
@@ -77,13 +77,13 @@ def file_bodies(password: str, port: int) -> dict[str, str]:
 
 def accepts(password: str, headers: Mapping[str, str]) -> bool:
     """The request has the password where a proxy reads it."""
-    value = next((v for name, v in headers.items() if name.lower() == "proxy-authorization"), "")
-    return purnell_demo_keys.accepts({NAMES[0]: password}, {"Authorization": value})
+    value = next((v for name, v in headers.items() if name.lower() == "proxy-authorization"), "")  # nomut: String  (equivalent: neither is a login)
+    return purnell_demo_keys.accepts(dict.fromkeys(NAMES, password), {"Authorization": value})
 
 
 def carried(password: str, target: str, headers: Mapping[str, str], sent: bytes) -> bool:
     """The password is anywhere in the request, accepted or not."""
-    return purnell_demo_keys.carried({NAMES[0]: password}, target, headers, sent)
+    return purnell_demo_keys.carried(dict.fromkeys(NAMES, password), target, headers, sent)
 
 
 def site_path(target: str) -> str | None:

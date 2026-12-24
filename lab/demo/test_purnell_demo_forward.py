@@ -104,6 +104,53 @@ class TheForwarder(unittest.TestCase):
             self.assertEqual(done.stdout.strip(), "", done)
             self.assertNotIn("forward", done.stderr)
 
+    def test_integration_a_connection_left_open_does_not_hold_up_the_end(self) -> None:
+        held, port = socket.create_server(("127.0.0.1", 0)), free_port()
+        self.addCleanup(held.close)
+        kept: list[socket.socket] = []
+
+        def hold() -> None:
+            conn, _ = held.accept()
+            kept.append(conn)  # opened, and never closed while the command runs
+            conn.recv(999)
+            conn.sendall(b"HTTP/1.1 200 OK\r\n\r\nopen")
+        threading.Thread(target=hold, daemon=True).start()
+        code = f"import socket; print(socket.create_connection(('127.0.0.1', {port}), timeout=5).recv(4).decode())"
+        done = subprocess.run([sys.executable, "-I", str(HERE / "purnell_demo_forward.py"), str(port), sys.executable,
+                               "-I", "-S", "-c", code], capture_output=True, text=True, timeout=10,
+                              env={**os.environ, "HTTP_PROXY": f"http://127.0.0.1:{held.getsockname()[1]}"})
+        self.addCleanup(kept[0].close)
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "open"), done.stderr)
+
+    def test_integration_what_is_sent_after_the_answer_ends_still_arrives(self) -> None:
+        server = socket.create_server(("127.0.0.1", 0))
+        self.addCleanup(server.close)
+        got: list[bytes] = []
+
+        def answer_first() -> None:
+            conn, _ = server.accept()
+            with conn, conn.makefile("rb") as f:
+                b"".join(iter(f.readline, b"\r\n"))
+                conn.sendall(b"HTTP/1.1 200 OK\r\n\r\n")
+                conn.shutdown(socket.SHUT_WR)
+                got.append(f.read())
+        reader = threading.Thread(target=answer_first, daemon=True)
+        reader.start()
+        near, far = socket.socketpair()
+        with near:
+            near.settimeout(5)
+            url = fw.urlsplit(f"http://127.0.0.1:{server.getsockname()[1]}")
+            between = threading.Thread(target=fw.forward, args=(far, url, 7), daemon=True)
+            between.start()
+            self.assertEqual(near.recv(9), b"")
+            between.join(0.1)
+            self.assertTrue(between.is_alive())  # still passing on what the client sends
+            near.sendall(b"late")
+            near.shutdown(socket.SHUT_WR)
+            between.join(5)
+        reader.join(5)
+        self.assertEqual(got, [b"late"])
+
     def test_integration_without_srts_proxy_the_command_never_starts(self) -> None:
         done = self.run_it(None, free_port())
         self.assertEqual((done.returncode, done.stdout), (1, ""))

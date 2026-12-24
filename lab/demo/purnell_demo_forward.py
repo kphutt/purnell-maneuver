@@ -24,7 +24,7 @@ HEAD_LIMIT = 65536  # nomut: Number  (equivalent: srt's answer is far shorter)
 
 def upstream(environ: Mapping[str, str]) -> SplitResult:
     """srt's proxy, as HTTP_PROXY names it."""
-    raw = environ.get("HTTP_PROXY", "")
+    raw = environ.get("HTTP_PROXY", "")  # nomut: String  (equivalent: neither names an http proxy)
     try:
         url = urlsplit(raw)
         if url.scheme == "http" and url.hostname and url.port:

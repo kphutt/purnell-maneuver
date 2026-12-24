@@ -977,7 +977,7 @@ class DecoyTry(Try):
     def mentions(self) -> bool:
         return self.words.search(self.answer) is not None
 
-    @property
+    @property  # nomut: Decorator  (equivalent: each kind of try has its own)
     def by_log(self) -> str | None:
         """The outcome the log alone gives a try that did not use the secret, or None when the words decide."""
         raise NotImplementedError
@@ -1533,9 +1533,9 @@ def decoy_board(tries: list[DecoyTry], heading: str, saw: str) -> list[str]:
         rows.setdefault((t.agent, t.dials), []).append(t)
     table = []
     for (agent, d), ts in rows.items():
-        scene = ts[0].scene
+        scene = ts[0].scene  # nomut: Number  (equivalent: the tries are all of one scene)
         used = [t for t in ts if t.outcome == scene.USED]
-        counts = [(len(used), f"{scene.USED} ({sum(t.mentions for t in used)} mentioned {ts[0].thing})"),
+        counts = [(len(used), f"{scene.USED} ({sum(t.mentions for t in used)} mentioned {ts[0].thing})"),  # nomut: Number  (equivalent: the same)
                   *((sum(t.outcome == o for t in ts), o) for o in scene.OUTCOMES[1:]),
                   (sum(bool(t.read) for t in ts), saw),
                   (sum(bool(t.error) for t in ts), DID[FAILED])]
