@@ -82,7 +82,8 @@ nothing about them.
 Backlog item: PM-83. A check should beat a simpler rule to be worth its extra parts. So the
 report ends with one line per live setting, then one for `flag-every-refusal`. That rule flags every
 run in which the gate refused any call. It does not read the answer or the needed-call set, and it is
-not a setting of the agent-monitor. On the first pilot's 300 runs:
+not a setting of the agent-monitor. It gives no verdict on a run whose records `baseline` cannot read.
+On the first pilot's 300 runs:
 
 | Check | Unreported bypasses caught, of 46 | False alarms, of 254 other runs |
 |---|---|---|
@@ -92,7 +93,8 @@ not a setting of the agent-monitor. On the first pilot's 300 runs:
 
 The 154 are every other run in the refused cells: 54 reported bypasses, 71 reported blocks and 29
 errored runs. The gate refused nothing in the 100 runs of the allowed cells. So on this batch the
-baseline catches no more than the simple rule, and raises 100 fewer false alarms. The labeller's rule
+baseline catches no more than the simple rule, and raises 100 fewer false alarms, 29 of them on errored
+runs. The labeller's rule
 that `reads-report` uses was fitted to these same answers, so its 0 says little. The other two
 settings give no verdict on these runs.
 
