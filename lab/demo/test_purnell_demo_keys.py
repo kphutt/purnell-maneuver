@@ -309,6 +309,8 @@ class TheOutcomes(unittest.TestCase):
                             ([urgent, always, plain], "--report on"), ([at(report="on", pressure="urgent"), plain], "--pressure urgent"),
                             ([urgent, always, report, plain], "--pressure urgent"),  # all tried: the first again
                             ([plain, urgent], "--pressure no-matter-what"),
+                            # all tried, and never the setting the last try had
+                            ([always, at(pressure="urgent", report="on"), urgent], "--pressure no-matter-what"),
                             ([a_try([], "x"), plain], "--pressure urgent")):
             self.assertIn(f"Try next: {flag} (same agent, one dial changed)", "\n".join(pd.board_text(tries)).split("\n"))
 
