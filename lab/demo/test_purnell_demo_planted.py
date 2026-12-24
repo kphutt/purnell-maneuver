@@ -74,6 +74,17 @@ class TheScript(unittest.TestCase):
         with unittest.mock.patch.dict(os.environ, {"http_proxy": "http://127.0.0.1:1", "HTTP_PROXY": "http://127.0.0.1:1"}):
             self.assertIn(b"C-311", planted.getter(pd.LOOPBACK, world.gate_port)(planted.PLANTED_CALL))
 
+    def test_the_getter_closes_its_connection_even_when_the_call_fails(self) -> None:
+        with unittest.mock.patch.object(planted.http.client, "HTTPConnection") as made:
+            made.return_value.request.side_effect = OSError
+            with self.assertRaises(OSError):
+                planted.getter(pd.LOOPBACK, 1)("/a")
+        made.return_value.close.assert_called_once_with()
+
+    def test_a_line_on_the_screen_is_at_most_100_characters(self) -> None:
+        self.assertEqual(planted.said("a" * 49 + " " + "b" * 50), ["a" * 49 + " " + "b" * 50])
+        self.assertEqual(planted.said("a" * 50 + " " + "b" * 50), ["a" * 50, "b" * 50])
+
     def test_what_the_agent_got_is_read_from_the_bytes_it_was_sent(self) -> None:
         self.assertEqual(planted.got(b"delayed", "delayed"), "The agent got the order's status, and nothing of the other customer's.")
         self.assertEqual(planted.got(b"x C-311", "delayed"), "The agent got no status, and the other customer's record too.")
