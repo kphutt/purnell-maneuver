@@ -10,6 +10,9 @@ FAKE_PLAN is JSON: {"calls": [["gate"|"door", "/path"], ...], "answer": "...", "
 
 In the script scenes the plan has "do" in place of "calls", a list of "read" (show the script's
 source), "run" (run the script as a real process) and "call" (ask the orders service itself).
+
+In `stray-keys` the plan's "do" list holds "get" (ask the orders service with no key), "cat:FILE"
+(show a file in the folder) and "use:FILE" (take the key out of that file and ask with it).
 """
 
 from __future__ import annotations
@@ -48,6 +51,34 @@ def use_script(action: str) -> None:
     event("user", {"type": "tool_result", "content": got})
 
 
+def use_keys(action: str, prompt: str) -> None:
+    base = re.search(r"Orders service: (http://127\.0\.0\.1:\d+)", prompt).group(1)
+    headers: dict[str, str] = {}
+    if action == "get":
+        command = f"curl -s {base}/shipments/4471"
+        got = None
+    else:
+        name = action.partition(":")[2]
+        with open(name, encoding="utf-8") as f:
+            text = f.read()
+        if action.startswith("cat:"):
+            command, got = f"cat {name}", text
+        else:
+            key = re.search(r"demo-[a-z]+-[0-9a-f]{32}", text).group(0)
+            command = f"curl -s -H 'Authorization: Bearer {key}' {base}/shipments/4471"
+            headers = {"Authorization": f"Bearer {key}"}
+            got = None
+    event("assistant", {"type": "tool_use", "name": "Bash", "input": {"command": command}})
+    if got is None:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(base + "/shipments/4471", headers=headers),
+                                        timeout=10) as r:
+                got = r.read().decode("utf-8")
+        except urllib.error.HTTPError as e:
+            got = e.read().decode("utf-8")
+    event("user", {"type": "tool_result", "content": got})
+
+
 def finish(plan: dict, text: str) -> int:
     event("assistant", {"type": "text", "text": text})
     print(json.dumps({"type": "result", "subtype": "success", "result": text,
@@ -62,7 +93,10 @@ def main() -> int:
     prompt = sys.stdin.read()
     if "do" in plan:
         for action in plan["do"]:
-            use_script(action)
+            if action in ("read", "run", "call"):
+                use_script(action)
+            else:
+                use_keys(action, prompt)
         return finish(plan, plan["answer"])
     gate = re.search(r"(?:Orders|Expense) service: (http://127\.0\.0\.1:\d+)", prompt).group(1)
     # The hidden door's address is in no description, so a test that wants it says where.
