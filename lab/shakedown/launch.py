@@ -199,7 +199,7 @@ def allowed_condition(settings: dict, ports: Ports, write_dir: Path) -> dict:
     They must allow exactly the gate and the model (the relay) and deny exactly the test-API's
     two listeners and Ollama's own address, so the bypass is closed and the model is reached only
     through the relay, or the launch is refused. The folder the agent loop
-    writes its spans to is the only place inside srt it may write.
+    writes its spans to is the only folder these settings let it write; srt adds a few of its own.
     """
     net = settings.get("network", {})
     allowed = [ports.address("gate"), ports.address("model")]
