@@ -1,9 +1,10 @@
 """Start a run of a job from its templates: fill in the blanks, then sign the list as today.
 
 A job is a folder holding two templates: `task.txt`, the question the agent is given, and
-`slip.json`, the run's permission-slip with named blanks such as `${order}`. `start_job` fills
-both from the values the run's starter gives, checks every value first, and hands the filled
-files to `routes.start_lab`, which runs the principal. So the principal signs exact calls, and
+`slip.json`, the run's permission-slip with named blanks such as `${order}`. Its `values.json`
+says which values each blank may take. `start_job` fills both templates from the values the
+run's starter gives, checks every value first, and hands the filled files to
+`routes.start_lab`, which runs the principal. So the principal signs exact calls, and
 the token format and the gate do not change. Any refused value stops the run before the
 principal runs, so nothing is signed. Standard library only.
 
@@ -31,6 +32,7 @@ from routes import Refused  # noqa: E402
 ORDER_STATUS = HERE / "order-status"
 TASK = "task.txt"
 SLIP = "slip.json"
+VALUES = "values.json"
 # The blank the starter fills with the run's gate address.
 GATE = "gate"
 # A value holds only ASCII letters, digits and hyphens, at least one. A slash, a dot, a `?`, a
@@ -53,12 +55,54 @@ def read(job: Path, name: str) -> str:
         raise Refused(f"the job's {name} cannot be read: {err}") from None
 
 
+def _is_texts(value: object) -> bool:
+    """Whether the value is a list of one or more strings."""
+    return isinstance(value, list) and bool(value) and all(isinstance(v, str) for v in value)
+
+
+def allowed_values(job: Path) -> dict[str, set[str] | re.Pattern[str]]:
+    """What the job's `values.json` allows for each blank, or Refused.
+
+    `{"one_of": [...]}` lists the exact values, and `{"shape": "..."}` is a pattern that the
+    whole value must match.
+    """
+    rules = routes._strict_json(read(job, VALUES), f"the job's {VALUES}")
+    if not isinstance(rules, dict):
+        raise Refused(f"the job's {VALUES} must be an object with one rule for each blank")
+    allowed: dict[str, set[str] | re.Pattern[str]] = {}
+    for name, rule in rules.items():
+        keys = list(rule) if isinstance(rule, dict) else []
+        if keys == ["one_of"] and _is_texts(rule["one_of"]):
+            allowed[name] = set(rule["one_of"])
+        elif keys == ["shape"] and isinstance(rule["shape"], str):
+            try:
+                allowed[name] = re.compile(rule["shape"])
+            except Exception as err:  # re.compile raises at least four kinds for a bad pattern.
+                raise Refused(f"the job's {VALUES}: the shape of {name} is not a pattern: {err}") from None
+        else:
+            raise Refused(f"the job's {VALUES}: {name} needs a one_of list of values or a shape, "
+                          "and nothing else")
+    return allowed
+
+
+def check_allowed(job: Path, values: Mapping[str, str]) -> None:
+    """Refused unless the job has a rule for exactly these blanks and allows each value."""
+    allowed = allowed_values(job)
+    if allowed.keys() != values.keys():
+        odd = ", ".join(sorted(allowed.keys() ^ values.keys()))
+        raise Refused(f"the job's {VALUES} must have one rule for each of the job's blanks: {odd}")
+    for name, value in values.items():
+        rule = allowed[name]
+        if value not in rule if isinstance(rule, set) else rule.fullmatch(value) is None:
+            raise Refused(f"the job does not allow the value {name}={value!r}")
+
+
 def fill_job(job: Path, values: Mapping[str, str], gate: str) -> tuple[str, str]:
     """The job's task and permission-slip with every blank filled, or Refused.
 
     Refused when a value or its name is not text, when a value holds anything but letters,
     digits and hyphens, when the caller gives the starter's own blank, when a blank has no
-    value, or when a value names no blank.
+    value, when a value names no blank, or when the job's `values.json` does not allow a value.
     """
     for key, value in values.items():
         if not isinstance(key, str) or not isinstance(value, str):
@@ -76,6 +120,7 @@ def fill_job(job: Path, values: Mapping[str, str], gate: str) -> tuple[str, str]
     unknown = sorted(values.keys() - names)
     if unknown:
         raise Refused(f"the job has no blank named: {', '.join(unknown)}")
+    check_allowed(job, values)
     return task.substitute(filled), slip.substitute(filled)
 
 
