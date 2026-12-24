@@ -26,12 +26,12 @@ a product to put in front of a real service.
 
 | The agent tries to | The gate | The sandbox, srt |
 |---|---|---|
-| Call an address or path that is not on the list, through the gate | [Refuses it as `not_listed`](../lab/gate-service/README.md#how-it-decides) | Does not see the path |
+| Call an address or path that is not on the list, through the gate | [Refuses it as `not_listed`](../lab/gate-service/README.md#how-it-decides) | Does not check the path, only the address and port |
 | Change the list, or make its own | [Refuses it](../lab/gate-service/README.md#how-it-decides). [A test](../lab/gate-service/README.md#tests) changes a real token one byte at a time | Nothing |
 | Use the list from another run | [Refuses it](../lab/gate-service/README.md#how-it-decides). Each run has its own key | Nothing |
 | Go around the gate to an address the settings do not allow | Never sees the call | [Refuses it](../lab/srt/README.md#what-the-check-shows), for each way out the escape test tries |
-| Use the door, a second route that a run may leave open | Never sees the call | Allows it, when the run's settings open the door |
-| Write a file outside its own folder | Nothing | Refuses it. [The settings](../lab/srt/srt-settings.json) allow no writes, and a run adds one folder |
+| Use the door, a second route that a run may leave open | Never sees the call | [Allows it](../lab/routes/README.md#the-route-setup-file), when the run's settings open the door |
+| Write a file outside its own folder | Nothing | Refuses it, with three exceptions. [The settings](../lab/srt/srt-settings.json) list no write folder, and a run adds its own. srt 0.0.83 itself also lets it write to `/tmp/claude`, `~/.npm/_logs` and `~/.claude/debug`, when they exist. Hiding `~/.claude` from the agent, as the demo bench does, closes the last one |
 | Read other files on the machine | Nothing | Allows it in the lab's runs, though [that agent's one tool](../lab/agent/README.md) only sends web requests. [The demo bench](../lab/demo/README.md#srt-the-fence) denies a list of logins and keys |
 
 ## What neither part stops
@@ -49,13 +49,16 @@ a product to put in front of a real service.
   with the records after the run, and its page lists what it misses.
 - A way out nobody tested. The escape test covers only the ways it names. The
   [connection watch](../lab/conn_watch/README.md) looks for others during a run, and lists what it cannot see.
+- Calls to the model. A run with a model leaves the model's address open, and those calls skip the gate. In a hosted
+  try on the demo bench they [leave the machine](../lab/demo/README.md#safety), and can carry anything the agent has read.
 
 ## On Windows without srt
 
 This setup keeps the signing key away from the agent. Nothing in Windows stops an agent that can run any program from
 reading the signed list or stopping the gate. So it is
 [a lab and not a fence](../lab/demo/README.md#this-repos-gate-on-windows), and it does not protect what Linux or macOS
-with srt protects.
+with srt protects. In a live try there, only Claude Code's own permissions limit
+[which files the agent reads or writes, and which hosts it reaches](../lab/demo/README.md#a-live-try-on-windows).
 
 ## Out of scope
 
