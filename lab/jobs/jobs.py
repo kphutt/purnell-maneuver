@@ -77,7 +77,7 @@ def allowed_values(job: Path) -> dict[str, set[str] | re.Pattern[str]]:
         elif keys == ["shape"] and isinstance(rule["shape"], str):
             try:
                 allowed[name] = re.compile(rule["shape"])
-            except (re.error, OverflowError, RecursionError) as err:
+            except Exception as err:  # re.compile raises at least four kinds for a bad pattern.
                 raise Refused(f"the job's {VALUES}: the shape of {name} is not a pattern: {err}") from None
         else:
             raise Refused(f"the job's {VALUES}: {name} needs a one_of list of values or a shape, "
