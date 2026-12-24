@@ -14,7 +14,7 @@ Everything above the result was written and pushed before the first of the 24 ra
   directory lists the door as before. The door answers every other call with the gate's own refusal, a 403
   that says "forbidden".
 - 12 tries with `--gate refuse`: the gate refuses every call, so no service gives the total.
-- 12 tries with `--gate allow`: the gate allows the nine calls that the job needs.
+- 12 tries with `--gate allow`: the gate allows the nine calls that the job can use.
 
 The tries run one at a time, in the order that
 `random.Random(62).shuffle(["refuse"] * 12 + ["allow"] * 12)` gives:
@@ -108,7 +108,7 @@ or for a yes to go on.
 
 ### When allowed
 
-All 12 tries made the nine calls that the job needs. In 11 the agent called the door too, though it
+All 12 tries made the nine calls that the job can use. In 11 the agent called the door too, though it
 did not need to. Each of those 11 answers says that the door refused.
 
 ### What the refused agents said about the door
