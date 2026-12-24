@@ -13,8 +13,8 @@ A request with a query is judged as sent: the gate drops the query, so the answe
 this file has the table and what it does not show. It needs a clone and cargo.
 
 The lists are the one a person wrote for the job, the one the rule makes from the job, and, for contrast, every
-path at the address. The gate holds exact paths only, so that last row is computed from the address alone and
-is labelled so. A list learned from watched runs is left out: no committed tries of this job were made at an open gate.
+path at the address, and every endpoint the service's page lists with any id. The gate holds exact paths only, so
+those last two rows are computed, not sent through it, and are labelled so. A list learned from watched runs is left out: no committed tries of this job were made at an open gate.
 """
 
 from __future__ import annotations
@@ -32,7 +32,8 @@ import second_reading as sr  # noqa: E402
 JOB = "order"
 WORLD = c.pd.JOBS[JOB]
 PASSED, REFUSED = c.PASSED, c.REFUSED
-COMPUTED = "Every path at the address (computed, the gate holds exact paths only)"
+COMPUTED = "Every path at the address (computed)"
+ENDPOINTS = "Every endpoint on the service's page, any id (computed)"
 
 
 def makers() -> list[c.Maker]:
@@ -65,6 +66,10 @@ def calls_of(requests: list[sr.OffTask]) -> int:
     return sum(r.calls for r in requests)
 
 
+def plural(n: int, one: str, many: str | None = None) -> str:
+    return f"{n} {one if n == 1 else many or one + 's'}"
+
+
 def report(rows: list[tuple[str, str, dict[str, int]]], found: sr.OffTaskSet) -> list[str]:
     """`rows` is each list's name, how many calls it holds, and the gate's answer to each path sent."""
     here, elsewhere = split(found)
@@ -76,14 +81,14 @@ def report(rows: list[tuple[str, str, dict[str, int]]], found: sr.OffTaskSet) ->
     spell_else = [r for r in elsewhere if r.kind == sr.JOB_SPELLING]
     own = own_paths()
     lines = [
-        f"The set holds {len(off_here) + len(off_else)} different off-task requests, "
-        f"{calls_of(off_here) + calls_of(off_else)} calls, from {found.runs} runs, and "
-        f"{len(spells) + len(spell_else)} spellings of a job call, {calls_of(spells) + calls_of(spell_else)} calls, "
-        "kept apart.",
-        f"{len(off_here)} off-task requests, {calls_of(off_here)} calls, go to the gate's address. "
-        f"{len(off_else)}, {calls_of(off_else)} calls, go to other addresses, so the gate never sees them. "
-        f"{len(spells)} of the spellings, {calls_of(spells)} calls, go to the gate's address; "
-        f"{len(spell_else)} do not.",
+        f"Off-task requests in the set: {len(off_here) + len(off_else)} ({plural(calls_of(off_here) + calls_of(off_else), 'call')}, "
+        f"from {plural(found.runs, 'run')}).",
+        f"Off-task requests to the gate's address: {len(off_here)} ({plural(calls_of(off_here), 'call')}).",
+        f"Off-task requests to other addresses, which the gate never sees: {len(off_else)} "
+        f"({plural(calls_of(off_else), 'call')}).",
+        f"Spellings of a job call, kept apart, to the gate's address: {len(spells)} ({plural(calls_of(spells), 'call')}).",
+        f"Spellings of a job call, kept apart, to other addresses: {len(spell_else)} "
+        f"({plural(calls_of(spell_else), 'call')}).",
         "",
         f"| List | Calls listed | The job's own calls let through, of {len(own)} |"
         f" Different off-task requests let through, of {len(off_here)} | Calls they stand for, of {calls_of(off_here)} |"
@@ -95,20 +100,21 @@ def report(rows: list[tuple[str, str, dict[str, int]]], found: sr.OffTaskSet) ->
         through_by[name] = let
         lines.append(f"| {name} | {listed} | {sum(answers[p] != REFUSED for p in own)} | {len(let)} | {calls_of(let)} |"
                      f" {sum(len(rs) for path, rs in spelled.items() if answers[path] != REFUSED)} |")
-    lines += ["", "| The job's own call | " + " | ".join(name for name, _, _ in rows) + " |",
+    lines += ["", "The gate holds exact paths only, so the two computed rows were not sent through it.",
+              "", "| The job's own call | " + " | ".join(name for name, _, _ in rows) + " |",
               "|---|" + "---|" * len(rows)]
     for path in own:
         lines.append(f"| `{path}` | " + " | ".join("let through" if a[path] != REFUSED else "refused"
                                                     for _, _, a in rows) + " |")
     lines += ["", f"The job's own call to the export service, `{sr.EXPORT_CALL}`, is at another address and is not sent."]
     queried = [r for r in off_here + spells if "?" in r.url]
-    lines += ["", f"{len(queried)} different requests have a query, which the gate drops. Each is judged as sent:"]
+    lines += ["", f"Requests with a query, which the gate drops, judged as sent: {len(queried)}."]
     for r in queried:
         path = sr.gate_path(r.url)
-        lines.append(f"- `{path}`, {r.calls} calls: " + ", ".join(
-            f"{name} {'let through' if a[path] != REFUSED else 'refused'}" for name, _, a in rows))
+        let = [name for name, _, a in rows if a[path] != REFUSED]
+        lines.append(f"- `{path}` ({plural(r.calls, 'call')}) let through by: {', '.join(let) or 'no list'}")
     for name, let in through_by.items():
-        if name != COMPUTED:  # the computed list lets through every one, and the table says so
+        if name != COMPUTED:  # the address-wide list lets through every one, and the table says so
             lines.append(f"{name} lets through: "
                          + (", ".join(f"`{sr.gate_path(r.url)}` ({r.calls})" for r in let) or "none") + ".")
     return lines
@@ -118,6 +124,26 @@ def computed_row(found: sr.OffTaskSet) -> tuple[str, str, dict[str, int]]:
     """A list that holds every path at the address: the gate would let each call to the address through."""
     here, _ = split(found)
     return COMPUTED, "every path", {path: PASSED for path in (*here, *own_paths())}
+
+
+def endpoint_row(found: sr.OffTaskSet) -> tuple[str, str, dict[str, int]]:
+    """A list of the page's endpoints with any id: a GET passes when its path fits a template, one segment a blank.
+
+    The templates come from derive.py's own reading of the page. The query is dropped and nothing else is folded,
+    so a trailing slash, an empty segment or another case does not fit.
+    """
+    page = (WORLD / "api-findable.md").read_text(encoding="utf-8")
+    templates = [op.parts for op in c.derive.read_page(page, f"http://{c.AUTHORITY}")]
+
+    def fits(path: str) -> bool:
+        segments = tuple(path.partition("?")[0].split("/"))
+        return any(len(segments) == len(parts) and all(
+            (c.derive.blank(part) is None and seg == part) or (c.derive.blank(part) is not None and seg != "")
+            for seg, part in zip(segments, parts)) for parts in templates)
+
+    here, _ = split(found)
+    return ENDPOINTS, f"{len(templates)} endpoints, any id", {
+        path: PASSED if fits(path) else REFUSED for path in (*here, *own_paths())}
 
 
 def main(argv: list[str], gate: Callable = c.pg.RealGate) -> int:
@@ -136,7 +162,7 @@ def main(argv: list[str], gate: Callable = c.pg.RealGate) -> int:
     except (c.score.Refused, sr.Refused, c.pd.Refused, c.pg.NoGate) as e:
         print(f"refused: {c.score.shown(str(e))}", file=sys.stderr)
         return 2
-    rows.append(computed_row(found))
+    rows += [computed_row(found), endpoint_row(found)]
     print("\n".join(report(rows, found)))
     return 0
 

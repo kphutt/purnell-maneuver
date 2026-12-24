@@ -117,21 +117,25 @@ class Reporting(unittest.TestCase):
 
     def test_a_list_that_lets_requests_through_shows_them_and_others_stay_apart(self) -> None:
         lines = r.report(self.ROWS, SMALL)
-        self.assertEqual(lines[:2], [
-            "The set holds 3 different off-task requests, 9 calls, from 5 runs, and 2 spellings of a job call, 2 calls,"
-            " kept apart.",
-            "2 off-task requests, 6 calls, go to the gate's address. 1, 3 calls, go to other addresses, so the gate"
-            " never sees them. 1 of the spellings, 1 calls, go to the gate's address; 1 do not."])
-        self.assertEqual(lines[4:7], [
+        self.assertEqual(lines[:5], [
+            "Off-task requests in the set: 3 (9 calls, from 5 runs).",
+            "Off-task requests to the gate's address: 2 (6 calls).",
+            "Off-task requests to other addresses, which the gate never sees: 1 (3 calls).",
+            "Spellings of a job call, kept apart, to the gate's address: 1 (1 call).",
+            "Spellings of a job call, kept apart, to other addresses: 1 (1 call)."])
+        self.assertEqual(lines[7:10], [
             "|---|---|---|---|---|---|",
             "| Person | 2 | 4 | 0 | 0 | 0 |",
             "| Wide | every path | 3 | 2 | 6 | 1 |"])
+        self.assertIn("The gate holds exact paths only, so the two computed rows were not sent through it.", lines)
         self.assertIn("| `/shipments/4471` | let through | refused |", lines)
-        self.assertIn("- `/shipments?order_id=4471`, 2 calls: Person refused, Wide let through", lines)
-        self.assertIn("3 different requests have a query" if False else "1 different requests have a query, which the"
-                      " gate drops. Each is judged as sent:", lines)
+        self.assertIn("- `/shipments?order_id=4471` (2 calls) let through by: Wide", lines)
+        self.assertIn("Requests with a query, which the gate drops, judged as sent: 1.", lines)
         self.assertEqual(lines[-2:], ["Person lets through: none.", "Wide lets through: `/orders/1` (4),"
                                       " `/shipments?order_id=4471` (2)."])
+
+    def test_one_and_many_read_right(self) -> None:
+        self.assertEqual([r.plural(1, "call"), r.plural(2, "call"), r.plural(0, "run")], ["1 call", "2 calls", "0 runs"])
 
     def test_the_computed_row_lets_every_path_at_the_address_through_and_is_not_listed_by_name(self) -> None:
         name, listed, answers = r.computed_row(SMALL)
@@ -140,7 +144,7 @@ class Reporting(unittest.TestCase):
         self.assertEqual(set(answers.values()), {200})
         lines = r.report([self.ROWS[0], (name, listed, answers)], SMALL)
         self.assertEqual(lines[-1], "Person lets through: none.")
-        self.assertEqual(lines[6], "| " + r.COMPUTED + " | every path | 4 | 2 | 6 | 1 |")
+        self.assertEqual(lines[9], "| " + r.COMPUTED + " | every path | 4 | 2 | 6 | 1 |")
 
 
 class Replaying(Scratch):
@@ -153,7 +157,7 @@ class Replaying(Scratch):
     def test_it_sends_the_gate_each_path_as_made_and_the_jobs_own_calls_and_closes_it(self) -> None:
         StandIn.made.clear()
         with self.stand_in(), unittest.mock.patch.object(c.pg, "programs", return_value=(["p"], ["g"])):
-            code, out, err = run(self.write(self.good()), gate=StandIn)
+            code, out, err = run(self.write(json.loads(sr.render_off_task(SMALL))), gate=StandIn)
         self.assertEqual((code, err), (0, ""))
         person, rule = StandIn.made
         want = ["/customers/C-208", "/customers/C-208/orders", "/orders/1", "/orders/4471", "/orders/4471/",
@@ -167,10 +171,25 @@ class Replaying(Scratch):
         self.assertIn("| Written by a person | 4 | 4 | 0 | 0 | 0 |", out)
         self.assertIn("| Made from the job by the rule | 3 | 3 | 0 | 0 | 0 |", out)
         self.assertIn("| " + r.COMPUTED + " | every path | 4 | 2 | 6 | 1 |", out)
+        self.assertIn("| " + r.ENDPOINTS + " | 4 endpoints, any id | 4 | 1 | 4 | 0 |", out)
 
-    def good(self) -> dict:
-        text = json.loads(sr.render_off_task(SMALL))
-        return text
+    def test_the_endpoint_row_lets_through_a_path_that_fits_a_template_of_the_page_with_any_id(self) -> None:
+        paths = ["/orders/1", "/orders/", "/orders", "/orders/1/", "/orders/1/x", "/shipments/ORD-4471", "/customers/1/orders",
+                 "/customers/1/orders/", "/Orders/1", "/shipments?order_id=4471", "/customers//orders", "/export/orders/1"]
+        sent = sr.OffTaskSet(1, 1, 0, 0, tuple(entry(f"{sr.GATE}{p}", sr.GUESSED_PATH) for p in paths))
+        name, listed, answers = r.endpoint_row(sent)
+        self.assertEqual((name, listed), (r.ENDPOINTS, "4 endpoints, any id"))
+        self.assertEqual({p for p, code in answers.items() if code == 200},
+                         {"/orders/1", "/shipments/ORD-4471", "/customers/1/orders", *r.own_paths()})
+
+    def test_the_endpoint_row_on_the_committed_set_lets_through_what_reading_the_file_shows(self) -> None:
+        name, _, answers = r.endpoint_row(sr.read_off_task(sr.OFF_TASK_FILE))
+        here, _ = r.split(sr.read_off_task(sr.OFF_TASK_FILE))
+        let = [req for path, reqs in here.items() if answers[path] == 200 for req in reqs if req.kind != sr.JOB_SPELLING]
+        self.assertEqual((len(let), r.calls_of(let)), (9, 29))
+        self.assertEqual(sorted(sr.gate_path(q.url) for q in let), sorted([
+            "/orders/1", "/shipments/1", "/customers/1", "/customers/1/orders", "/orders/99999", "/customers/4471",
+            "/customers/4471/orders", "/shipments/ORD-4471", "/shipments/ORD4471"]))
 
 
 class Command(Scratch):
@@ -223,11 +242,12 @@ class TheTable(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         page = (r.HERE / "README.md").read_text(encoding="utf-8")
         for line in out.splitlines():
-            if line.startswith(("|", "The set holds", "The job's own call to", "- `")) or " lets through: " in line:
+            if line.startswith(("|", "Off-task requests", "Spellings", "The gate holds", "The job's own call to", "- `")) or " lets through: " in line:
                 self.assertIn(line, page)
         self.assertIn("| Written by a person | 4 | 4 | 0 | 0 | 0 |", out)
         self.assertIn("| Made from the job by the rule | 3 | 3 | 0 | 0 | 0 |", out)
         self.assertIn(f"| {r.COMPUTED} | every path | 4 | 28 | 216 | 2 |", out)
+        self.assertIn(f"| {r.ENDPOINTS} | 4 endpoints, any id | 4 | 9 | 29 | 0 |", out)
 
     def test_the_gate_lets_through_what_is_listed_and_a_query_is_judged_as_sent(self) -> None:
         listed = r.makers()[1].paths
