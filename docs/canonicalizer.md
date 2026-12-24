@@ -56,8 +56,8 @@ can act on much more than that, so an allowed call can do something the list nev
 
 | Fact | What a destination might do with it | What the lab's gate service does |
 |---|---|---|
-| Query | Pick the action or the record. Some frameworks also read a different method from it, as in `_method=DELETE` | Passes it on, unchecked |
-| Body | Pick the action or the record. It holds an MCP tool's arguments. A form field can name a different method, as in the query | Passes up to 65,536 bytes on, unchecked |
+| Query | Pick the action or the record. Some frameworks also read a different method from it, as in `_method=DELETE` | Passes it on. The check reads its length and raw bytes, not its meaning |
+| Body | Pick the action or the record. It holds an MCP tool's arguments. A form field can name a different method, as in the query | Passes up to 65,536 bytes on, and reads only the length |
 | A header that names another method: `X-HTTP-Method-Override`, `X-HTTP-Method`, `X-Method-Override` | Run a `DELETE` where the check approved a `POST` ([OWASP](https://wstg.owasp.org/latest/06-Configuration_and_Deployment_Management/05-HTTP_Methods/)) | Drops it |
 | A header that names another path: `X-Original-URL`, `X-Rewrite-URL` | Serve that path, not the one the check approved ([a Symfony advisory](https://symfony.com/blog/cve-2018-14773-remove-support-for-legacy-and-risky-http-headers)) | Drops it |
 | A header that names another host: `Forwarded`, `X-Forwarded-Host` | Choose another site or customer behind the same address | Drops it, and sends its own `Host` |
@@ -65,12 +65,12 @@ can act on much more than that, so an allowed call can do something the list nev
 | `Mcp-Param-` headers, which copy a tool's arguments | Route on them. [MCP requires](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http#server-validation) a server to refuse a value that differs from the body | Drops them. It checks no MCP call |
 | `Upgrade` | Change the protocol, so no later message is a request the gate can check | Drops it |
 | Any other header, such as `Range` or `Content-Type` | Send part of an answer, or read the same body another way | Drops it |
-| The port or socket the call arrived on, and the caller's address | Treat a call on an admin port, or from an inside address, as trusted | Does not check them |
+| The port or socket the call arrived on, and the caller's address | Treat a call on an admin port, or from an inside address, as trusted | Does not check them. It opens its own connection, so the destination sees the gate's address on every call |
 
 The last header row has no end, because a destination can give any header a meaning. So a reader that refuses only
 the headers named here will miss some. The safer rule is the other way round: pass on a short list of headers, and
 drop or refuse the rest. The lab's gate service does that.
 
-Dropping headers does not help with the query or the body, since most calls need them. An allowed path means every
-query and every body on that path. Where that is too much, the destination has to check them itself, or a gate has
-to refuse a call that has them. The library does neither.
+Dropping headers does not help with the query or the body, since a job's own calls may need them. An allowed path
+means any query and any body on that path, up to the size limits. Where that is too much, the destination has to
+check them itself, or a gate has to refuse a call that has them. The library does neither.
