@@ -36,27 +36,32 @@ const DEFAULT_LIMIT: f64 = 5.0;
 /// Each row's median in nanoseconds, rounded, on an AMD Ryzen 7 7800X3D
 /// under Windows 11, built with Rust 1.100.0.
 const BASELINES: [(&str, f64); 6] = [
-    ("present, short list", 60_000.0),
-    ("check allowed, short list", 1_200.0),
-    ("check denied, short list", 1_200.0),
-    ("present, full list", 78_000.0),
-    ("check allowed, full list", 170_000.0),
-    ("check denied, full list", 170_000.0),
+    ("present, short list", 37_000.0),
+    ("check allowed, short list", 700.0),
+    ("check denied, short list", 700.0),
+    ("present, full list", 49_000.0),
+    ("check allowed, full list", 97_000.0),
+    ("check denied, full list", 97_000.0),
 ];
 
 type Failure = Box<dyn std::error::Error>;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let code = match parse_limit(&args).and_then(|limit| run(limit).map_err(|e| e.to_string())) {
+    let result = parse_limit(&args).and_then(|limit| run(limit).map_err(|e| e.to_string()));
+    if let Err(message) = &result {
+        eprintln!("bench_check: {message}");
+    }
+    std::process::exit(exit_code(&result));
+}
+
+/// 0 when every row is within the limit, 1 when one is not, 2 when the run could not be made.
+fn exit_code(result: &Result<bool, String>) -> i32 {
+    match result {
         Ok(true) => 0,
         Ok(false) => 1,
-        Err(message) => {
-            eprintln!("bench_check: {message}");
-            2
-        }
-    };
-    std::process::exit(code);
+        Err(_) => 2,
+    }
 }
 
 /// The limit from the arguments: none, or `--limit` and a number above zero.
@@ -109,10 +114,8 @@ fn run(limit: f64) -> Result<bool, Failure> {
         }
     }
 
-    let mut within = true;
-    for ((name, baseline), median) in BASELINES.iter().zip(medians) {
-        let ok = is_within(median, *baseline, limit);
-        within &= ok;
+    for ((name, baseline), median) in BASELINES.iter().zip(&medians) {
+        let ok = is_within(*median, *baseline, limit);
         println!(
             "{name:<26} {median:>9.0} ns   baseline {baseline:>7.0} ns   {:.2}x   {}",
             median / baseline,
@@ -120,7 +123,16 @@ fn run(limit: f64) -> Result<bool, Failure> {
         );
     }
     println!("limit: {limit} times the baseline");
-    Ok(within)
+    Ok(all_within(&medians, limit))
+}
+
+/// True when there is one median for each baseline and every one is within the limit.
+fn all_within(medians: &[f64], limit: f64) -> bool {
+    medians.len() == BASELINES.len()
+        && BASELINES
+            .iter()
+            .zip(medians)
+            .all(|((_, baseline), median)| is_within(*median, *baseline, limit))
 }
 
 fn is_within(median: f64, baseline: f64, limit: f64) -> bool {
@@ -136,12 +148,28 @@ fn time<T>(mut step: impl FnMut() -> T) -> f64 {
         }
         start.elapsed().as_nanos()
     };
+    let calls = calls_per_batch(&mut batch);
+    median(
+        (0..BATCHES)
+            .map(|_| per_call(batch(calls), calls))
+            .collect(),
+    )
+}
+
+/// Doubles the calls until a batch takes [`BATCH_NANOS`], or the count can double no more.
+fn calls_per_batch(mut batch: impl FnMut(u32) -> u128) -> u32 {
     let mut calls: u32 = 1;
-    while batch(calls) < BATCH_NANOS && calls < u32::MAX / 2 {
-        calls = calls.saturating_mul(2);
+    while batch(calls) < BATCH_NANOS {
+        let Some(more) = calls.checked_mul(2) else {
+            break;
+        };
+        calls = more;
     }
-    let per_call = (0..BATCHES).map(|_| batch(calls) as f64 / f64::from(calls));
-    median(per_call.collect())
+    calls
+}
+
+fn per_call(nanos: u128, calls: u32) -> f64 {
+    nanos as f64 / f64::from(calls)
 }
 
 /// The middle value, or the upper of the two middle ones. NaN when there is none, which no limit
@@ -190,11 +218,15 @@ fn token(key: &SigningKey<'_>, count: usize) -> Result<String, Failure> {
     seal_signed(key, EXPIRES, run, &calls(count)?).map_err(debug)
 }
 
-/// The longest token of this shape that seals, and how many calls it lists.
+/// The longest token of this shape that seals, and how many calls it lists. Each call takes at
+/// least one byte, so the search ends.
 fn longest_token(key: &SigningKey<'_>) -> Result<(String, usize), Failure> {
     let mut longest = (token(key, 1)?, 1_usize);
-    while let Ok(text) = token(key, longest.1.saturating_add(1)) {
-        longest = (text, longest.1.saturating_add(1));
+    for count in 2..=seal::MAX_TOKEN_BYTES {
+        match token(key, count) {
+            Ok(text) => longest = (text, count),
+            Err(_) => break,
+        }
     }
     Ok(longest)
 }
@@ -227,6 +259,55 @@ mod tests {
         assert!(is_within(50.0, 10.0, 5.0));
         assert!(!is_within(50.1, 10.0, 5.0));
         assert!(!is_within(median(Vec::new()), 10.0, 5.0));
+    }
+
+    #[test]
+    fn one_slow_row_anywhere_fails_the_run() {
+        let at_limit: Vec<f64> = BASELINES.iter().map(|(_, b)| b * 5.0).collect();
+        assert!(all_within(&at_limit, 5.0));
+        for row in 0..at_limit.len() {
+            let mut medians = at_limit.clone();
+            medians[row] += 1.0;
+            assert!(!all_within(&medians, 5.0), "row {row}");
+        }
+    }
+
+    #[test]
+    fn a_missing_or_extra_row_fails_the_run() {
+        assert!(!all_within(&[1.0; 5], 5.0));
+        assert!(!all_within(&[1.0; 7], 5.0));
+    }
+
+    #[test]
+    fn the_exit_code_follows_the_result() {
+        assert_eq!(exit_code(&Ok(true)), 0);
+        assert_eq!(exit_code(&Ok(false)), 1);
+        assert_eq!(exit_code(&Err("no".to_string())), 2);
+    }
+
+    #[test]
+    fn a_batch_time_is_divided_by_its_calls() {
+        assert_eq!(per_call(1_000, 4), 250.0);
+    }
+
+    #[test]
+    fn a_batch_grows_until_it_takes_long_enough() {
+        assert_eq!(calls_per_batch(|calls| u128::from(calls) * 100), 16_384);
+        assert_eq!(calls_per_batch(|_| BATCH_NANOS), 1);
+        assert_eq!(calls_per_batch(|_| 0), 1 << 31);
+    }
+
+    #[test]
+    fn a_step_is_timed_in_nanoseconds() {
+        let wait = std::time::Duration::from_micros(20);
+        // A sleep is never shorter than asked, so this holds on a busy machine too.
+        assert!(time(|| std::thread::sleep(wait)) >= 20_000.0);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn a_debug_build_refuses_to_run() {
+        assert!(run(DEFAULT_LIMIT).is_err());
     }
 
     #[test]
