@@ -13,8 +13,8 @@ A try with a stop, or with more than one model, gets two keys:
 
 Any other try gets neither key, so its one model is the one its agent label names. The script reads
 Claude Code's own events for this and matches no wording. A missing stream, a stream whose steps are
-not the ones committed, or a try whose first model is not the one in its label ends in one
-`refused:` line and exit 2. Then no file is changed.
+not the ones committed, a stream in which no model answered, or a try whose first model is not the one
+in its label ends in one `refused:` line and exit 2. Then no file is changed.
 """
 
 from __future__ import annotations
@@ -57,6 +57,8 @@ def with_stops(line: str, runs: Path, where: str) -> str:
     stops, models, kinds = found(stream.read_text(encoding="utf-8"))
     if kinds != [kind for kind, _ in d["path"]]:
         raise demo.Refused(f"{where}: the stream's steps are not the committed ones")
+    if not models:
+        raise demo.Refused(f"{where}: no model answered in the stream")
     named = d["agent"].removeprefix("claude ").removesuffix(" (local)")
     if named != models[0][1] and f"-{named}-" not in models[0][1]:  # some labels hold a short name, as in `sonnet`
         raise demo.Refused(f"{where}: the label names {named}, and {models[0][1]} answered first")

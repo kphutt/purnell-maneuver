@@ -7,6 +7,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -100,6 +101,32 @@ class StopsTest(unittest.TestCase):
             with self.assertRaises(stops.demo.Refused) as e:
                 stops.with_stops(self.line("a", ["said"], agent=agent), self.dir, "here")
             self.assertEqual(str(e.exception), f"here: the label names {named}, and claude-sonnet-5-5 answered first")
+
+    def test_the_label_is_held_against_the_first_model_and_no_later_one(self) -> None:
+        self.stream("a", said("claude-sonnet-5-5", text("a")), STOP, said(NEW, text("b")))
+        kinds = ["said", "said", "said"]
+        new = json.loads(stops.with_stops(self.line("a", kinds, agent="claude sonnet"), self.dir, "here"))
+        self.assertEqual(new["models"], [[0, "claude-sonnet-5-5"], [2, NEW]])
+        with self.assertRaises(stops.demo.Refused) as e:
+            stops.with_stops(self.line("a", kinds, agent="claude haiku"), self.dir, "here")
+        self.assertEqual(str(e.exception), "here: the label names haiku, and claude-sonnet-5-5 answered first")
+
+    def test_a_stream_in_which_no_model_answered(self) -> None:
+        self.stream("a", FALLBACK)
+        with self.assertRaises(stops.demo.Refused) as e:
+            stops.with_stops(self.line("a", []), self.dir, "here")
+        self.assertEqual(str(e.exception), "here: no model answered in the stream")
+
+    def test_integration_the_command_marks_a_file(self) -> None:
+        self.stream("a", *SWITCHED)
+        file = self.dir / "tries.jsonl"
+        file.write_text(self.line("a", KINDS) + "\n", encoding="utf-8", newline="\n")
+        command = [sys.executable, stops.__file__, str(self.dir), str(file)]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stdout, done.stderr),
+                         (0, "tries.jsonl: 1 with a stop or a second model, lines [1]\n", ""))
+        done = subprocess.run(command[:-1], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 2)
 
     def test_the_file_is_rewritten_in_place(self) -> None:
         self.stream("a", *SWITCHED)

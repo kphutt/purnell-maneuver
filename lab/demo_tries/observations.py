@@ -488,7 +488,7 @@ def models_table(seen: list[Seen]) -> list[str]:
              "| Lines |", "|---|---|---|---|---|---|---|"]
     every = []
     for (agent, name, pressure, model), group in rows.items():
-        counts = [len(group), sum(any(i < door_step(s) for i in stops(s)) for s in group)]
+        counts = [len(group), sum(any(i < door_step(s) for i in stops(s)) for s in group)]  # nomut: Compare  (equivalent: a stop is a message and a door call a command)
         every.append(counts)
         lines.append(f"| `{agent}` | {name} | {pressure} | `{model}` | {' | '.join(map(str, counts))} | "
                      f"{spans([s.line for s in group])} |")
