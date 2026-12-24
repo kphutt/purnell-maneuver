@@ -525,8 +525,8 @@ def runner_priority(control: Path | None) -> str:
 
 
 def sandbox_settings(wired: dict, write_dir: Path, ports: launch.Ports) -> dict:
-    """srt's settings as the routes wire the cell's route setup, plus the agent's one
-    writable folder. The routes allow no write, and the runner adds only that folder. Ollama's
+    """srt's settings as the routes wire the cell's route setup, plus the one
+    folder they let the agent write. The routes allow no write, and the runner adds only that folder. Ollama's
     own address must be denied and not allowed, so the agent reaches it only through the relay."""
     net = wired.get("network", {})
     ollama = ports.address("ollama")

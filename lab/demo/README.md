@@ -1064,9 +1064,12 @@ How a path is written into the settings:
 
 #### Folders srt leaves writable
 
-srt 0.0.83 adds write folders of its own to the ones in the settings: `/tmp/claude`,
-`~/.npm/_logs` and `~/.claude/debug`, each when it exists. The `denyRead` entry for `~/.claude` closes the last one. A
-shell inside srt, run in WSL on 2026-12-24 with reads of `~/.claude` denied, could write to `~/.npm/_logs`. The other
+srt 0.0.83 adds write folders of its own to the ones in the settings: `/tmp/claude`, `~/.npm/_logs` and
+`~/.claude/debug` (`getDefaultWritePaths` in its `dist/sandbox/sandbox-utils.js`). The `denyRead` entry for `~/.claude`
+closes the last one. On Linux and WSL a folder is open only when it exists. On macOS srt's rules allow it whether or not
+it exists; that was read in srt's source, not run on a Mac.
+
+A shell inside srt, run in WSL on 2026-12-24 with reads of `~/.claude` denied, could write to `~/.npm/_logs`. The other
 two did not exist there, and writes to them were refused. What a try writes there stays after the try.
 
 ### Your Claude Code login stays out of the agent's reach
