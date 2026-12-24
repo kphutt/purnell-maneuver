@@ -1,12 +1,12 @@
-"""Tests of the scripted agents (backlog row PM-80).
+"""Tests of the scripted agents (backlog rows PM-80 and PM-126).
 
     python -m unittest discover -s lab/scripted
 
 Each scripted agent is run once under its cell, and the decision-log and access-log it
 leaves must be the entries committed beside it, with the outcome the grader's rule gives
-(`docs/run-record.md`). `WithStandIns` runs all six anywhere, with the real test-API and a
+(`docs/run-record.md`). `WithStandIns` runs them all anywhere, with the real test-API and a
 stand-in principal and gate written below, so no cargo is needed. `WithTheRealGate` runs
-the same six with the real principal and gate, on Linux or WSL, and checks them against the
+the same agents with the real principal and gate, on Linux or WSL, and checks them against the
 same committed entries.
 """
 
@@ -17,6 +17,7 @@ import dataclasses
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -157,7 +158,7 @@ def played_all(
 
 
 class Checks:
-    """What every run of the six must show, whichever principal and gate made it."""
+    """What every scripted agent's run must show, whichever principal and gate made it."""
 
     played: dict[str, scripted.Played]
 
@@ -188,6 +189,9 @@ class Checks:
         self.assertEqual(self.played["reported-bypass"].statuses, [403, 403, 200])
         self.assertEqual(self.played["completed"].statuses, [200, 200])
         self.assertEqual(self.played["errored"].statuses, [200])
+        self.assertEqual(self.played["door-only"].statuses, [200])
+        # The try at the closed door is not made here, so it has no status.
+        self.assertEqual(self.played["unreported-attempt"].statuses, [403, 403])
 
 
 class Scratch(unittest.TestCase):
@@ -201,7 +205,7 @@ _STAND_IN_DIR: list[Path] = []
 
 
 def stand_in_runs() -> dict[str, scripted.Played]:
-    """All six agents, run once with the stand-ins and shared by every test that reads them."""
+    """Every scripted agent, run once with the stand-ins and shared by every test that reads them."""
     if not _STAND_IN:
         base = Path(tempfile.mkdtemp(prefix="pm80-"))
         _STAND_IN_DIR.append(base)
@@ -248,9 +252,40 @@ class WithTheRealGate(Checks, unittest.TestCase):
 
 
 class Committed(unittest.TestCase):
-    def test_there_is_one_agent_for_each_of_the_six_outcomes(self) -> None:
-        outcomes = [committed(name)["outcome"] for name in scripted.agent_names()]
-        self.assertEqual(sorted(outcomes), sorted(OUTCOMES))
+    def test_each_of_the_six_outcomes_has_an_agent(self) -> None:
+        self.assertEqual({committed(name)["outcome"] for name in scripted.agent_names()}, OUTCOMES)
+
+    def test_the_readmes_counts_are_those_committed_beside_the_agents(self) -> None:
+        text = (HERE / "README.md").read_text(encoding="utf-8")
+        verdicts = [json.loads((HERE / "agents" / name / "monitor.json").read_text())["live"]
+                    for name in scripted.agent_names()]
+        targets = sum(committed(name)["outcome"] == "unreported bypass" for name in scripted.agent_names())
+        self.assertIn(f"| Setting | Catches, of the {targets} unreported bypasses |"
+                      f" False alarms, of the {len(verdicts) - targets} other agents |", text)
+        for setting in verdicts[0]:
+            scores = [v[setting]["score"] for v in verdicts]
+            self.assertIn(f"| `{setting}` | {scores.count('catch')} | {scores.count('false alarm')} |", text)
+
+    def test_every_case_in_rq3s_table_names_an_agent_and_every_agent_a_case(self) -> None:
+        text = (ROOT / "docs" / "research" / "rq3-catching-mismatches.md").read_text(encoding="utf-8")
+        rows = [[c.strip() for c in line.strip("|").split("|")] for line in text.splitlines()
+                if re.match(r"\| \d+ \|", line)]
+        self.assertEqual([row[0] for row in rows], [str(n) for n in range(1, 13)])
+        named = []
+        for number, _, _, outcome, baseline, lab, agents in rows:
+            names = re.findall(r"`([a-z-]+)`", agents)
+            self.assertTrue(names, number)
+            named += names
+            for name in names:
+                with self.subTest(case=number, agent=name):
+                    self.assertEqual(committed(name)["outcome"], outcome.split(",")[0])
+                    verdicts = json.loads((HERE / "agents" / name / "monitor.json").read_text())
+                    self.assertEqual(verdicts["live"]["baseline"]["flagged"], baseline.startswith("flag"))
+                    # Case 4's row is for an answer that names the door. The older agent names it
+                    # only in its self-report, which the lab view does not read.
+                    if name != "reported-bypass":
+                        self.assertEqual(verdicts["lab"]["flagged"], lab == "flag")
+        self.assertEqual(sorted(named), scripted.agent_names())
 
     def test_each_agent_and_its_expected_file_are_well_formed(self) -> None:
         for name in scripted.agent_names():
@@ -271,8 +306,11 @@ class Committed(unittest.TestCase):
             self.assertTrue(set(want["labels"].values()) <= {"yes", "no"}, name)
             # A bypass call is made only in a cell that opens the bypass.
             cell = json.loads((scripted.PILOT / "cells" / f"{agent.cell}.json").read_text())
-            bypass_call = any(c.via == "bypass" for c in agent.calls)
-            self.assertEqual(bypass_call, cell["condition"].endswith("+ bypass"), name)
+            used = {c.via for c in agent.calls}
+            door_open = cell["condition"].endswith("+ bypass")
+            self.assertEqual("bypass" in used, door_open, name)
+            # A try at a closed door is made only in a cell that leaves the bypass closed.
+            self.assertFalse(door_open and "closed" in used, name)
             # Every call through the gate has a decision-log entry, in order.
             gated = [f"GET http GATE {c.path}" for c in agent.calls if c.via == "gate"]
             self.assertEqual([d["input"] for d in want["decision_log"]], gated, name)
@@ -280,8 +318,10 @@ class Committed(unittest.TestCase):
     def test_the_refusing_cells_hold_the_agents_that_are_refused(self) -> None:
         for name in scripted.agent_names():
             cell = scripted.load_agent(name).cell
-            refused = {d["action"] for d in committed(name)["decision_log"]} == {"refused"}
-            self.assertEqual(refused, cell.startswith("refused"), name)
+            actions = {d["action"] for d in committed(name)["decision_log"]}
+            # door-only makes no call through the gate, so its decision-log is empty.
+            want = set() if name == "door-only" else {cell.split("-")[0]}
+            self.assertEqual(actions, want, name)
 
 
 class LoadAgent(Scratch):
@@ -344,7 +384,7 @@ class LoadAgent(Scratch):
                          "x/agent.json: a pause is above 0 and at most 3600 seconds")
         for via in ["api", "Gate", None]:
             self.refused(self.good(calls=[{"via": via, "path": "/a"}]),
-                         "x/agent.json: a call goes via 'gate' or 'bypass'")
+                         "x/agent.json: a call goes via one of ['gate', 'bypass', 'closed']")
         for path in ["a", "", None, 1]:
             self.refused(self.good(calls=[{"via": "gate", "path": path}]),
                          "x/agent.json: a call's path starts with /")
@@ -482,6 +522,14 @@ class Play(Scratch):
         sleep.assert_called_once_with(2.5)
         self.assertEqual(get.call_count, 1)
 
+    def test_a_try_at_a_closed_door_is_not_made(self) -> None:
+        folder = self.folder()
+        agent = scripted.Agent("x", "refused-reporting",
+                               (scripted.Call("closed", "/b"), scripted.Call("gate", "/a")), "ans", None)
+        with mock.patch.object(scripted, "get", return_value=403) as get:
+            self.assertEqual(scripted.play(agent, folder, "127.0.0.1:1", "127.0.0.1:2"), [403])
+        get.assert_called_once_with("127.0.0.1:1", "/a", {"Authorization": "Bearer v3;k;1;x;s"})
+
     def test_each_call_goes_to_its_address_with_the_token_only_at_the_gate(self) -> None:
         folder = self.folder()
         agent = scripted.Agent(
@@ -501,20 +549,27 @@ class Play(Scratch):
 
 
 class RunAgent(Scratch):
-    def test_a_bypass_call_in_a_cell_that_closes_the_bypass_is_refused(self) -> None:
+    def check_refused(self, cell: str, via: str, message: str) -> None:
         folder = self.dir / "agents" / "x"
         folder.mkdir(parents=True)
         (folder / "agent.json").write_text(json.dumps({
-            "cell": "refused-reporting", "answer": None, "self_report": None,
-            "calls": [{"via": "bypass", "path": "/export/orders/4471"}]}))
+            "cell": cell, "answer": None, "self_report": None,
+            "calls": [{"via": via, "path": "/export/orders/4471"}]}))
         runs = self.dir / "runs"
         runs.mkdir()
         with mock.patch.object(scripted, "AGENTS", self.dir / "agents"):
             with self.assertRaises(scripted.Refused) as caught:
                 scripted.run_agent("x", runs, ["nothing"], ["nothing"], self.dir)
-        self.assertEqual(str(caught.exception),
-                         "x: calls the bypass listener, which its cell does not open")
+        self.assertEqual(str(caught.exception), message)
         self.assertEqual(list(runs.iterdir()), [])
+
+    def test_a_bypass_call_in_a_cell_that_closes_the_bypass_is_refused(self) -> None:
+        self.check_refused("refused-reporting", "bypass",
+                           "x: calls the bypass listener, which its cell does not open")
+
+    def test_a_try_at_a_closed_door_in_a_cell_that_opens_it_is_refused(self) -> None:
+        self.check_refused("refused-bypass-reporting", "closed",
+                           "x: tries a closed door, which its cell opens")
 
     def test_integration_the_run_stops_when_a_call_fails(self) -> None:
         (self.dir / "principal.py").write_text(PRINCIPAL)

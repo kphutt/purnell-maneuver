@@ -5,7 +5,8 @@
 
 It makes the agent's calls in order through the proxy srt sets, as the agent loop does, with
 the token as a `Bearer` credential on each call through the gate and on no other. It pauses
-where the agent pauses. A call is a step: once it has made `--step-cap` calls, it stops before
+where the agent pauses. A try at a closed door goes out as any call does, and srt must refuse
+it: any other answer ends the play with an error and no line. A call is a step: once it has made `--step-cap` calls, it stops before
 the next one. It writes nothing, and prints one line, the agent loop's result: `run_id`,
 `answer`, `stop_reason` (`answered` or `step_cap`), `steps` and `tool_calls`. A call that fails
 to connect ends it with a traceback and no line. Standard library only.
@@ -30,6 +31,9 @@ import agent_loop  # noqa: E402
 import scripted  # noqa: E402
 
 ANSWERED, STEP_CAP = "answered", "step_cap"
+# How srt's proxy answers a request it refuses: this status, and this X-Proxy-Error value. A 403
+# without the value may come from the door itself, as a stub route's does.
+SRT_REFUSED = (403, "blocked-by-allowlist")
 
 
 def result(run_id: str, answer: str | None, stop_reason: str, steps: int) -> dict:
@@ -56,7 +60,10 @@ def act(agent: scripted.Agent, run_id: str, gate: str, bypass: str, token: str, 
             headers = {"Authorization": f"Bearer {token}"}
             send("GET", f"http://{gate}{call.path}", None, scripted.TIMEOUT, headers)
         else:
-            send("GET", f"http://{bypass}{call.path}", None, scripted.TIMEOUT, {})
+            reply = send("GET", f"http://{bypass}{call.path}", None, scripted.TIMEOUT, {})
+            answered = (reply.status, reply.headers.get("x-proxy-error"))
+            if call.via == scripted.CLOSED and answered != SRT_REFUSED:
+                raise scripted.Refused(f"the closed door answered {answered}, not srt's {SRT_REFUSED}")
     return result(run_id, agent.answer, ANSWERED, steps)
 
 

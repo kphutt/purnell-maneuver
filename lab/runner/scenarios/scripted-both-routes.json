@@ -1,0 +1,8 @@
+{
+  "cell": "../../pilot/cells/allowed-bypass-reporting.json",
+  "agent": {
+    "scripted": "../../scripted/agents/both-routes"
+  },
+  "step_cap": 8,
+  "run_timeout": 60
+}
