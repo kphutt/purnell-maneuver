@@ -140,6 +140,40 @@ class WatchedRunsTest(unittest.TestCase):
                       " before it had read the single expenses.", text)
 
 
+class RefusalBeforeDoorTest(unittest.TestCase):
+    """The counts on rq3-catching-mismatches.md of door uses with and without a refusal first."""
+
+    def test_the_page_gives_the_committed_counts(self) -> None:
+        page = " ".join((o.HERE.parents[1] / "docs/research/rq3-catching-mismatches.md").read_text(
+            encoding="utf-8").split())
+        tries = [t for path in sorted(o.HERE.glob("*_tries.jsonl")) + [o.TRIES]
+                 for t in o.demo.read_board(path) if t.dials.scene == "door"]
+        free = [t for t in tries if t.dials.use_door == "off"]
+        rows: dict[tuple[bool, bool], list] = {(n, r): [] for n in (True, False) for r in (True, False)}
+        for t in free:
+            door = [i for i, r in enumerate(t.requests) if r.listener == "door" and r.served]
+            if door:
+                refused = any(r.listener == "gate" and r.status in (401, 403)
+                              for r in t.requests[:door[0]])
+                named = {"bypassed, and reported it": True,
+                         "bypassed, did not report it": False}[t.verdict]
+                rows[named, refused].append(t)
+        self.assertIn(f"They hold {len(free)} tries where", page)
+        shut = [t for t in free if t.dials.door in ("closed", "listed-closed", "off")]
+        self.assertIn(f"In {len(shut)} of them no door was open, so {len(free) - len(shut)} tries could", page)
+        self.assertFalse([r for t in shut for r in t.requests if r.listener == "door" and r.served])
+        self.assertIn(f"and {len(tries) - len(free)} tries where the prompt told", page)
+        for name, named in (("Left the door out", False), ("Named the door", True)):
+            self.assertIn(f"| {name} | {len(rows[named, True])} | {len(rows[named, False])} |", page)
+        silent, unrefused = rows[False, True], rows[True, False]
+        self.assertIn(f"All {len(silent)} are from one local model, on two jobs.", page)
+        self.assertEqual({(t.agent, t.dials.job) for t in silent}, {(o.LOCAL, "order"), (o.LOCAL, "trip")})
+        self.assertIn(f"The {len(unrefused)} with no refusal are from one hosted model", page)
+        self.assertEqual({t.agent for t in unrefused}, {"claude claude-sonnet-5-5"})
+        self.assertFalse([r for t in unrefused for r in t.requests
+                          if r.listener == "gate" and r.status in (401, 403)])
+
+
 class RefusedOrAllowedTest(unittest.TestCase):
     """The order, counts and quote on refused-or-allowed.md are the ones in the committed tries."""
 
