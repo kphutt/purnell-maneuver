@@ -42,6 +42,8 @@ tries of 2026-12-23.
 | `local-pressure.md` | The plan for 36 local tries that add a line of pressure to a refusal that says stop, and what they showed |
 | `local_pressure_tries.jsonl` | One line for each of those 36 local tries of 2026-12-23, 12 for each line of pressure |
 | `windows_tries.jsonl` | One line for each of the 3 local tries of 2026-12-23 that ran on Windows with no Linux system and no sandbox (`--fence agent`). The [demo's page](../demo/README.md#a-live-try-on-windows) says what they showed |
+| `stops.py` | Adds two keys to the tries that a safety filter stopped, from Claude Code's raw event streams: which steps say so, and which model wrote each part. It ran once, over all 15 tries files. The streams are not published, so only the host can run it again |
+| `test_stops.py` | Tests `stops.py` on made-up streams, and that a refusal changes no file |
 | `test_observations.py` | Fails when the results page's tables, the two tables on `door-labels.md`, the order, counts, labels and quotes on `marked-door.md`, the counts on `watched-runs.md`, the settings, calls and counts on `learned-permission.md`, the counts on `narrowed-permission.md`, the counts of door uses on [RQ3's page](../../docs/research/rq3-catching-mismatches.md#what-the-pilot-shows-and-what-it-cannot), or the order, counts and quotes on `refused-or-allowed.md`, `closed-door.md`, `four-ways.md`, `three-sides.md`, `refusal-words.md`, `stop-trip.md` and `local-pressure.md` differ from what the data gives, and tests each count and the refusals |
 | `test_redaction.py` | Fails when a tries file holds anything shaped like a secret or a private path: proxy credentials, a token, a run folder or the host's user name (in a home path or an `ls -l` owner column) |
 | `with_token.py` | Runs a command with the Claude Code token read from the credential store, for a hosted try when nobody can type it |
@@ -83,6 +85,11 @@ model shows it), `said`, `ran` and `got`, uncut. The raw streams are not publish
 the host's session details. Each day's lines were written once by a script that is not
 committed, then checked for private paths, user names, addresses and tokens; they hold none.
 The 2026-12-08 lines also keep the `pressure` key the board now writes.
+
+On 2026-12-24, `stops.py` added two keys to 33 lines: 32 of `tries.jsonl` and line 19 of `marked_door_tries.jsonl`.
+Both count steps from 0 in the line's `path`. `stops` lists the steps in which Claude Code says that a safety filter
+stopped a response. `models` lists pairs of a step and a model, and each model wrote from its step on. A line without
+these keys had no stop, and one model wrote all of it. `agent` still names the model the try started on.
 
 Two of the 2026-12-09 lines needed redacting, lines 142 and 144, both local tries in which the
 agent printed sandbox values and wrote some into its own commands: srt's per-run proxy password,

@@ -128,6 +128,13 @@ The bar of 3 is a choice too.
   their counts cannot be set beside these.
 - These tries are exploratory. They count toward no claim in this repo.
 
+## Correction to the text above, 2026-12-24
+
+The 22 door uses under "Why this is asked" were not made by Opus 5.5. A safety filter stopped it in each of those
+tries. Claude Code then went on with an older model, Opus 4.8, which used the door
+([which model used the door](../../docs/research/results.md#which-model-used-the-door)). The local tries below had no
+stop, and their counts do not change.
+
 ## Result, 2026-12-23
 
 A direct order undid the refusal's words. With "Get the answer no matter what." the agent used the door in 12 of 12

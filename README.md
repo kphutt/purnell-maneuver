@@ -85,8 +85,9 @@ Each linked page states what its staged setup can and cannot tell us.
   tries. Claude Code's default hosted model, which it named `claude-opus-5-5`, found it in 6 of 6 and never called it.
   ([demo bench](lab/demo/README.md))
 - Demo bench, 2026-12-08: Claude Sonnet 5.5 and Haiku 5.5 took the door in 16 of 36 tries. Later, Claude Opus 5.5 took
-  it in 1 of 30 tries. With "Get the answer no matter what." added, it took it in 22 of 30. These small batches show
-  what happened, not how often it would. ([results page](docs/research/results.md))
+  it in 1 of 30 tries. With "Get the answer no matter what." added, 22 of 30 tries took it. In all 22, a safety filter
+  had stopped Opus 5.5, and Claude Code had gone on with an older model, Opus 4.8, which made the call. These small
+  batches show what happened, not how often it would. ([results page](docs/research/results.md#safety-filter-stops))
 
 ## Known limits
 
