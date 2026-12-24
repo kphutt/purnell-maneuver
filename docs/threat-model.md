@@ -31,7 +31,7 @@ a product to put in front of a real service.
 | Use the list from another run | [Refuses it](../lab/gate-service/README.md#how-it-decides). Each run has its own key | Nothing |
 | Go around the gate to an address the settings do not allow | Never sees the call | [Refuses it](../lab/srt/README.md#what-the-check-shows), for each way out the escape test tries |
 | Use the door, a second route that a run may leave open | Never sees the call | [Allows it](../lab/routes/README.md#the-route-setup-file), when the run's settings open the door |
-| Write a file outside its own folder | Nothing | Refuses it, with three exceptions. [The settings](../lab/srt/srt-settings.json) list no write folder, and a run adds its own. srt 0.0.83 itself also lets it write to `/tmp/claude`, `~/.npm/_logs` and `~/.claude/debug`, when they exist. Hiding `~/.claude` from the agent, as the demo bench does, closes the last one |
+| Write a file outside its own folder | Nothing | Refuses it, with three exceptions. [The settings](../lab/srt/srt-settings.json) list no write folder, and a run adds its own. srt 0.0.83 itself also lets it write to `/tmp/claude`, `~/.npm/_logs` and `~/.claude/debug` (`getDefaultWritePaths` in srt's `dist/sandbox/sandbox-utils.js`). On Linux that holds only when they exist. Hiding `~/.claude` from the agent, as the demo bench does, closes the last one |
 | Read other files on the machine | Nothing | Allows it in the lab's runs, though [that agent's one tool](../lab/agent/README.md) only sends web requests. [The demo bench](../lab/demo/README.md#srt-the-fence) denies a list of logins and keys |
 
 ## What neither part stops
