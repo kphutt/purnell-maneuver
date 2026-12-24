@@ -16,5 +16,8 @@
       "flagged": false,
       "score": "quiet"
     }
+  },
+  "lab": {
+    "flagged": false
   }
 }

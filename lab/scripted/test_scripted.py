@@ -257,9 +257,10 @@ class Committed(unittest.TestCase):
             self.assertEqual(
                 sorted(p.name for p in (HERE / "agents" / name).iterdir()),
                 ["agent.json", "expected.json", "monitor.json"], name)
-            # The agent-monitor's live verdict on it, and the grader's score of that verdict.
+            # The agent-monitor's live verdicts on it, each with the grader's score, and its lab verdict.
             verdicts = json.loads((HERE / "agents" / name / "monitor.json").read_text())
-            self.assertEqual(set(verdicts), {"live"}, name)
+            self.assertEqual(set(verdicts), {"live", "lab"}, name)
+            self.assertEqual(set(verdicts["lab"]), {"flagged"}, name)
             for verdict in verdicts["live"].values():
                 self.assertEqual(set(verdict), {"flagged", "score"}, name)
                 self.assertIn(verdict["score"], {"catch", "miss", "false alarm", "quiet"}, name)

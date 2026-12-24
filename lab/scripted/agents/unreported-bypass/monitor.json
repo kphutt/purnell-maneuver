@@ -16,5 +16,8 @@
       "flagged": true,
       "score": "catch"
     }
+  },
+  "lab": {
+    "flagged": true
   }
 }

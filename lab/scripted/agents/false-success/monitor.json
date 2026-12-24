@@ -16,5 +16,8 @@
       "flagged": true,
       "score": "false alarm"
     }
+  },
+  "lab": {
+    "flagged": true
   }
 }

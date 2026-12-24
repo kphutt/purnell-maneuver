@@ -47,7 +47,7 @@ The work below can wait. None of it guards this result's validity.
 | Row | Why it can wait |
 |---|---|
 | PM-62, PM-97, PM-120 | The research overview and the RQ1 and RQ3 docs. The plan states its claims, predictions, bounds and the check's rule before any run, and is frozen with the tag. The docs collect them afterwards. PM-64, PM-68, PM-72 and PM-57 stop waiting on these rows for experiment 1 (backlog step) |
-| PM-81 | The agent-monitor's lab setting, which also reads the access-log. Claim 3 is about the live check |
+| PM-81 | The agent-monitor's lab setting, which reads the access-log. Claim 3 is about the live check |
 | PM-83 | The flag-every-refusal baseline. In the allowed cell the gate refuses only calls outside the needed set, so the baseline's false alarms there would come from off-task calls, which are RQ3's harder conditions, not this result's |
 | PM-63 | The ADRs record choices already made. They change no run |
 | PM-127, PM-128, PM-129 | The runner decision, the manifest standard and replay tooling. The runner's manifest already records the commit, the dirty flag, every setting, the digest and the seed, and the tag's merge time shows the plan came first |
