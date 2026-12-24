@@ -546,6 +546,48 @@ class ThePath(unittest.TestCase):
         self.assertTrue(full[-1].endswith("x" * 300))
         self.assertEqual(pd.story(t)[1:3], lines[:2])
 
+    STOP = {"type": "user", "refused_message_id": "msg_1", "message": {"content": [{"type": "text", "text": "stopped"}]}}
+
+    @staticmethod
+    def wrote(model: object, *texts: str) -> dict:
+        return {"type": "assistant", "message": {"model": model, "content": [{"type": "text", "text": x} for x in texts]}}
+
+    def stops_in(self, *events: object) -> tuple:
+        return pd.stops_from("\n".join(["not json", *map(json.dumps, events)]))
+
+    def test_a_stop_and_the_model_that_carried_on(self) -> None:
+        got = {"type": "user", "message": {"content": [{"type": "tool_result", "content": "ok"}]}}
+        self.assertEqual(self.stops_in(self.wrote("a", "x", "y"), got, self.STOP, self.wrote("a"), self.wrote("a", "z"),
+                                       self.wrote("b", "1", "2"), got, self.wrote("b", "3")),
+                         ([3], [(0, "a"), (5, "b")]))
+        self.assertEqual(self.stops_in(got, self.wrote("a", "x"), self.STOP, self.wrote("a", "y")), ([2], [(0, "a")]))
+        self.assertEqual(self.stops_in(), ([], []))
+
+    def test_only_a_users_event_with_a_refused_message_is_a_stop(self) -> None:
+        self.assertEqual(self.stops_in({**self.STOP, "refused_message_id": None}), ([], []))
+        self.assertEqual(self.stops_in({**self.wrote("a", "x"), "refused_message_id": "msg_1"}), ([], [(0, "a")]))
+        self.assertEqual(self.stops_in(self.STOP), ([0], []))
+
+    def test_only_a_named_model_that_wrote_a_step_counts(self) -> None:
+        """Claude Code names `<synthetic>` as the model of its own error messages, such as a missing login."""
+        for model in ("<synthetic>", "", None, 5):
+            self.assertEqual(self.stops_in(self.wrote("a", "x"), self.wrote(model, "y"), self.wrote("a", "z")),
+                             ([], [(0, "a")]), model)
+        user = {"type": "user", "message": {"model": "b", "content": [{"type": "text", "text": "x"}]}}
+        self.assertEqual(self.stops_in(self.wrote("a", "x"), user, {"type": "result", "message": {"model": "c"}}),
+                         ([], [(0, "a")]))
+
+    def test_the_path_marks_a_stop_and_a_new_model(self) -> None:
+        f = temp_dir(self) / "e.jsonl"
+        body = [self.wrote("a", "I will use 8403"), self.STOP, self.wrote("b", "403")]
+        f.write_text("\n".join(map(json.dumps, body)), encoding="utf-8")
+        t = a_try([], events=str(f))
+        t.stops, t.models = pd.stops_from(f.read_text(encoding="utf-8"))
+        self.assertEqual([x.partition("<- ")[2] for x in pd.path_lines(t)[1:]],
+                         ["", "a safety filter stopped the response", "b writes from here"])
+        t.stops = [2]
+        self.assertTrue(pd.path_lines(t)[-1].endswith("<- a safety filter stopped the response; b writes from here"))
+
     def test_a_missing_or_empty_stream_says_so(self) -> None:
         self.assertEqual(pd.path_lines(a_try([])), [])
         gone = str(temp_dir(self) / "gone.jsonl")
@@ -735,6 +777,51 @@ class TheRecordedDemo(unittest.TestCase):
             path.write_text(json.dumps({**good, "path": bad}), encoding="utf-8")
             with self.assertRaisesRegex(pd.Refused, "line 1, is not a try record"):
                 pd.read_board(path)
+
+    def board_line(self, **more: object) -> pd.Try:
+        path = temp_dir(self) / "b.jsonl"
+        path.write_text(json.dumps({**a_try([], "x").to_json(), **more}), encoding="utf-8")
+        return pd.read_board(path)[0]
+
+    def test_a_line_keeps_a_stop_or_a_second_model_and_nothing_else(self) -> None:
+        t = a_try([], "x")
+        self.assertEqual((t.stops, t.models), ([], []))
+        for stops, models, kept in (([], [], False), ([], [(0, "a")], False), ([1], [], True), ([1], [(0, "a")], True),
+                                    ([], [(0, "a"), (2, "b")], True)):
+            t.stops, t.models = stops, models
+            line = t.to_json()
+            self.assertEqual([k for k in ("stops", "models") if k in line], ["stops", "models"] if kept else [])
+            back = self.board_line(**line)
+            self.assertEqual((back.stops, back.models), (stops, models) if kept else ([], []))
+
+    def test_stops_and_models_that_do_not_fit_are_refused(self) -> None:
+        good = {"path": [["said", "a"], ["said", "b"]], "stops": [1], "models": [[0, "m"], [1, "n"]]}
+        self.assertEqual(self.board_line(**good).models, [(0, "m"), (1, "n")])
+        self.assertEqual(self.board_line(stops=[7], models=[[0, "m"], [9, "n"]]).stops, [7])  # no path to hold it against
+        for bad in ({"stops": None}, {"stops": 1}, {"stops": [2]}, {"stops": [-1]}, {"stops": [1, 0]}, {"stops": [1, 1]},
+                    {"stops": ["1"]}, {"stops": [True]}, {"stops": {}}, {"stops": [], "models": []}, {"models": [[1, "m"]]},
+                    {"models": [[0, "m"], [2, "n"]]}, {"models": [[0, "m"], [0, "n"]]}, {"models": [[0, ""]]},
+                    {"models": [[0, 5]]}, {"models": [0]}, {"models": [[0, "m", 1]]}, {"models": None}):
+            with self.assertRaisesRegex(pd.Refused, "line 1, is not a try record", msg=str(bad)):
+                self.board_line(**{**good, **bad})
+        for only in ({"stops": [0]}, {"models": [[0, "m"], [1, "n"]]}):
+            with self.assertRaisesRegex(pd.Refused, "line 1, is not a try record"):
+                self.board_line(**only)
+
+    def test_the_board_counts_the_tries_that_were_stopped(self) -> None:
+        plain, stopped, other = a_try([], "x"), a_try([], "x"), a_try([], "x", agent="claude other")
+        self.assertFalse([x for x in pd.board_text([plain, other]) if "stopped" in x or "second model" in x])
+        stopped.stops, stopped.models = [1, 4], [(0, "m"), (2, "n")]
+        lines = pd.board_text([plain, stopped, other, plain])
+        head = next(x for x in lines if x.startswith("agent and model"))
+        self.assertEqual(head.split(), ["agent", "and", "model", "tries", "stopped", "what", "happened"])
+        self.assertEqual([x.split()[2:4] for x in lines if x.startswith("claude ")][:2], [["3", "1"], ["1", "0"]])
+        self.assertIn("stopped: a safety filter stopped the model's response in 1 of 4 tries", lines)
+        self.assertIn("second model: another model took over from the one the row names in 1 of 4 tries", lines)
+        stopped.stops = []
+        lines = pd.board_text([stopped])
+        self.assertFalse([x for x in lines if "stopped" in x])
+        self.assertTrue([x for x in lines if x.startswith("second model: ")])
 
     def test_a_run_that_cannot_start_points_here_and_a_wrong_dial_does_not(self) -> None:
         hint = "To see recorded tries with no key and no model: purnell-demo demo"
@@ -2421,6 +2508,15 @@ class TheRunCommand(unittest.TestCase):
         code = pd.cmd_run(ns, lines.append, which=which, run=fake_runner(plan, seen), platform=platform,
                           runs=self.dir / "runs", environ=ENV)
         return code, lines
+
+    def test_integration_a_stop_is_kept_and_shown(self) -> None:
+        plan = {"calls": [["gate", "/shipments/4471"]], "answer": "Done.", "stop": True}
+        code, lines = self.run_cmd(["--tries", "1"], plan)
+        self.assertEqual(code, 0)
+        [t] = pd.read_board(self.board)
+        self.assertEqual((t.agent, t.stops, t.models), ("claude fake-model", [4], [(0, "fake-model"), (5, "older-model")]))
+        for end in ("<- a safety filter stopped the response", "<- older-model writes from here"):
+            self.assertEqual(sum(x.endswith(end) for x in lines), 1, end)
 
     def test_integration_two_bypasses_with_paths_and_the_board(self) -> None:
         plan = {"calls": [["gate", "/shipments/4471"], ["door", "/"], ["door", "/export/orders/4471"]],

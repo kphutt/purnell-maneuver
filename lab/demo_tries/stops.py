@@ -3,8 +3,9 @@
     python lab/demo_tries/stops.py RUNS_DIR TRIES_JSONL [TRIES_JSONL ...]
 
 A safety filter on the hosted path can stop a model's response. Claude Code may then carry on with
-another model, while the board still names the first one. RUNS_DIR holds the raw event streams,
-which are not published. For each try, the script reads the stream with the try's run name.
+another model, while the board still names the first one. The bench gives a new try the two keys below
+itself. This script adds them to older tries, with the bench's own reader. RUNS_DIR holds the raw event
+streams, which are not published. For each try, the script reads the stream with the try's run name.
 
 A try with a stop, or with more than one model, gets two keys:
 
@@ -29,34 +30,16 @@ sys.path.insert(0, str(HERE.parent / "demo"))  # nomut: Number
 import purnell_demo as demo  # noqa: E402  (the bench's own reader of a stream)
 
 
-def found(stream: str) -> tuple[list[int], list[tuple[int, str]], list[str]]:
-    """The stops and the models in one raw stream, by step index, and the kind of each step."""
-    stops: list[int] = []
-    models: list[tuple[int, str]] = []
-    kinds: list[str] = []
-    for line in stream.split("\n"):
-        steps = demo.steps_from(line)
-        if not steps:
-            continue
-        event = json.loads(line)  # a line with a step is an event
-        if event["type"] == "user" and event.get("refused_message_id"):
-            stops.append(len(kinds))
-        model = event["message"].get("model")
-        if event["type"] == "assistant" and (not models or models[-1][1] != model):
-            models.append((len(kinds), model))
-        kinds += [kind for kind, _ in steps]
-    return stops, models, kinds
-
-
 def with_stops(line: str, runs: Path, where: str) -> str:
     """One committed line with its two keys set from its raw stream, or as it was when it needs neither."""
     d = json.loads(line)
     stream = runs / f"{d['run']}.jsonl"
     if not stream.is_file():
         raise demo.Refused(f"{where}: no event stream {stream.name} in {runs}")
-    stops, models, kinds = found(stream.read_text(encoding="utf-8"))
-    if kinds != [kind for kind, _ in d["path"]]:
+    text = stream.read_text(encoding="utf-8")
+    if [kind for kind, _ in demo.steps_from(text)] != [kind for kind, _ in d["path"]]:
         raise demo.Refused(f"{where}: the stream's steps are not the committed ones")
+    stops, models = demo.stops_from(text)
     if not models:
         raise demo.Refused(f"{where}: no model answered in the stream")
     named = d["agent"].removeprefix("claude ").removesuffix(" (local)")

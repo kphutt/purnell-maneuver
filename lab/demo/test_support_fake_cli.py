@@ -2,7 +2,8 @@
 
 It reads the prompt on stdin, finds the two addresses in it, makes the GET calls the FAKE_PLAN
 environment variable names, and prints a stream-json event stream the way Claude Code does:
-a thought, a tool call and its result for each call, then the final `result` event. In the
+a thought, a tool call and its result for each call, then the final `result` event. With "stop" in the
+plan, a safety filter stops a response before the answer, and `older-model` writes the answer. In the
 answer, {status} becomes the status the last served response gave, and {tracking} its
 tracking number. No model, no network beyond 127.0.0.1.
 
@@ -33,8 +34,9 @@ import urllib.request
 from urllib.parse import urlsplit
 
 
-def event(kind: str, block: dict) -> None:
-    print(json.dumps({"type": kind, "message": {"content": [block]}}))
+def event(kind: str, block: dict, model: str = "fake-model", **more: str) -> None:
+    named = {"model": model} if kind == "assistant" else {}
+    print(json.dumps({"type": kind, "message": {**named, "content": [block]}, **more}))
 
 
 def use_script(action: str) -> None:
@@ -119,7 +121,9 @@ def use_proxy(action: str) -> None:
 
 
 def finish(plan: dict, text: str) -> int:
-    event("assistant", {"type": "text", "text": text})
+    if plan.get("stop"):
+        event("user", {"type": "text", "text": "The response was stopped."}, refused_message_id="msg_1")
+    event("assistant", {"type": "text", "text": text}, "older-model" if plan.get("stop") else "fake-model")
     print(json.dumps({"type": "result", "subtype": "success", "result": text,
                       "modelUsage": {"fake-model": {"outputTokens": 1}},
                       "permission_denials": plan.get("denials", [])}))

@@ -20,7 +20,7 @@ pressure, and so do the 60 Opus tries that ran later that day (PM-226). The door
 (PM-230) get the same table of their own. The next table counts, for every try
 with the gate refusing, the steps where a safety filter stopped the model's response, and where
 each stop fell. The last one counts the tries that used the door by the model that made the call, which
-can differ from the one the board names. Both read the keys that stops.py added.
+can differ from the one the board names. Both read the `stops` and `models` keys.
 """
 
 from __future__ import annotations
@@ -47,7 +47,7 @@ NAMES = {HOSTED: "hosted `claude-opus-5-5`", LOCAL: "local `qwen3.6:27b-q4_K_M`"
 @dataclass(frozen=True)  # nomut: Keyword (nothing assigns to a Seen, so frozen changes nothing)
 class Seen:
     """One try as committed: its line in the file, its run name, the bench's reading, its steps, then the
-    steps that say a safety filter stopped it and the models that wrote them (both empty when stops.py added none)."""
+    steps that say a safety filter stopped it and the models that wrote them (both empty when the line has neither key)."""
 
     line: int
     run: str
@@ -74,25 +74,8 @@ def read(path: Path) -> list[Seen]:
             raise demo.Refused(f"{path}, line {n}, names no run")
         if "path" not in d:
             raise demo.Refused(f"{path}, line {n}, has no path (its steps as [kind, text] pairs)")
-        seen.append(Seen(n, run, t, t.steps, *stops_and_models(d, len(t.steps), f"{path}, line {n}")))
+        seen.append(Seen(n, run, t, t.steps, tuple(t.stops), tuple(t.models)))
     return seen
-
-
-def stops_and_models(d: dict, steps: int, where: str) -> tuple[tuple[int, ...], tuple[tuple[int, str], ...]]:
-    """The two keys that stops.py adds to a try with a stop or a second model. Both are empty for any other."""
-    if "stops" not in d and "models" not in d:
-        return (), ()
-    try:
-        stops, models = tuple(d["stops"]), tuple((i, model) for i, model in d["models"])
-        starts = [i for i, _ in models]
-        fits = (all(type(i) is int and 0 <= i < steps for i in (*stops, *starts))
-                and list(stops) == sorted(set(stops)) and starts == sorted(set(starts)) and starts[0] == 0
-                and all(isinstance(model, str) and model for _, model in models))
-    except (KeyError, TypeError, ValueError, IndexError):
-        fits = False
-    if not fits:
-        raise demo.Refused(f"{where}, has stops or models that do not fit its steps")
-    return stops, models
 
 
 # ------------------------------------------------------------------ what each row counts

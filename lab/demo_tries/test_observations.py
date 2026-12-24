@@ -1059,15 +1059,15 @@ class StopTest(Base):
         self.assertEqual((s.stopped, s.models), ((1,), ((0, "m"), (1, "n"))))
         self.assertEqual(self.seen(1, **{**good, "stops": [0]}).stopped, (0,))
         for bad in ({"stops": None}, {"stops": [2]}, {"stops": [-1]}, {"stops": [1, 0]}, {"stops": [1, 1]}, {"stops": ["1"]},
-                    {"stops": [True]}, {"models": []}, {"models": [[1, "m"]]}, {"models": [[0, "m"], [2, "n"]]},
+                    {"stops": [True]}, {"stops": [], "models": []}, {"models": [[1, "m"]]}, {"models": [[0, "m"], [2, "n"]]},
                     {"models": [[0, "m"], [0, "n"]]}, {"models": [[0, ""]]}, {"models": [[0, 5]]}, {"models": [0]},
                     {"models": [[0, "m", 1]]}, {"models": None}):
             path = self.write(json.dumps({**self.lines[0], **good, **bad}))
-            self.assertEqual(self.refused(path), f"refused: {path}, line 1, has stops or models that do not fit its steps\n", bad)
+            self.assertIn(f"{path}, line 1, is not a try record", self.refused(path), bad)
         for key in ("stops", "models"):
             line = {**self.lines[0], **good}
             del line[key]
-            self.assertIn("has stops or models that do not fit its steps", self.refused(self.write(json.dumps(line))))
+            self.assertIn("line 1, is not a try record", self.refused(self.write(json.dumps(line))))
 
     def test_where_a_stop_fell(self) -> None:
         s = self.path(("ran", self.DIRECTORY), ("got", "{}"), ("thought", "hm"), ("said", self.STOP))

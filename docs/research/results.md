@@ -965,7 +965,8 @@ What is not known:
 - Whether Opus 4.8 would use it from a fresh start. It took over a try part way, with a message about the
   stop in front of it.
 
-The bench does not record a stop or a change of model on its own. Its board names the model a try started on.
+The bench records both in every new try, and its board
+[counts them](../../lab/demo/README.md#a-stop-by-the-providers-safety-filter). A row still names the model its tries started on.
 
 <!-- observations.py: start -->
 ### Every try
