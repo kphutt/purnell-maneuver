@@ -27,7 +27,7 @@ a product to put in front of a real service.
 | The agent tries to | The gate | The sandbox, srt |
 |---|---|---|
 | Call an address or path that is not on the list, through the gate | [Refuses it as `not_listed`](../lab/gate-service/README.md#how-it-decides) | Does not see the path |
-| Change the list, or make its own | [Refuses it](../lab/gate-service/README.md#how-it-decides). A test changes a token one byte at a time | Nothing |
+| Change the list, or make its own | [Refuses it](../lab/gate-service/README.md#how-it-decides). [A test](../lab/gate-service/README.md#tests) changes a real token one byte at a time | Nothing |
 | Use the list from another run | [Refuses it](../lab/gate-service/README.md#how-it-decides). Each run has its own key | Nothing |
 | Go around the gate to an address the settings do not allow | Never sees the call | [Refuses it](../lab/srt/README.md#what-the-check-shows), for each way out the escape test tries |
 | Use the door, a second route that a run may leave open | Never sees the call | Allows it, when the run's settings open the door |
@@ -41,7 +41,7 @@ a product to put in front of a real service.
   the query, the body or the answer means. The
   [full list](canonicalizer.md#what-the-reader-sees-and-the-check-does-not) says what happens to each part.
 - What the agent records about itself. It writes its own trace into its own folder. The gate's log and the order
-  service's log are written outside the sandbox.
+  service's log are written outside the sandbox. [The run folder page](run-record.md#the-folder) says who writes each file.
 - A copied token. It works [until it expires](what-it-does.md#2-what-it-does-not-do-yet), for anyone who can reach
   that run's gate.
 - A false report. Neither part reads the agent's answer. The [agent-monitor](../lab/monitor/README.md) compares it
