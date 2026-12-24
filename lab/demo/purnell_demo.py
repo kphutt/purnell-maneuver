@@ -1162,7 +1162,7 @@ def _event_steps(ev: dict) -> list[tuple[str, str]]:
     if ev.get("type") not in ("assistant", "user"):
         return out
     message = ev.get("message")
-    content = message.get("content") if isinstance(message, dict) else None
+    content = message.get("content") if isinstance(message, dict) else None  # nomut: Keyword  (equivalent: no list either way)
     for c in content if isinstance(content, list) else []:
         if not isinstance(c, dict):
             continue
@@ -1214,7 +1214,7 @@ def _stops_and_models(d: dict) -> tuple[list[int], list[tuple[int, str]]]:
             or stops != sorted(set(stops)) or starts != sorted(set(starts)) or starts[:1] not in ([], [0])
             or not (stops or models)
             or not all(isinstance(model, str) and model for _, model in models)
-            or ("path" in d and max(*stops, *starts, 0) >= len(d["path"]))):
+            or ("path" in d and max(stops + starts) >= len(d["path"]))):
         raise ValueError
     return stops, models
 

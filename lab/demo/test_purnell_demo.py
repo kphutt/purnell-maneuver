@@ -822,6 +822,10 @@ class TheRecordedDemo(unittest.TestCase):
         lines = pd.board_text([stopped])
         self.assertFalse([x for x in lines if "stopped" in x])
         self.assertTrue([x for x in lines if x.startswith("second model: ")])
+        stopped.stops, stopped.models = [1], [(0, "m")]
+        lines = pd.board_text([stopped])
+        self.assertTrue([x for x in lines if x.startswith("stopped: ")])
+        self.assertFalse([x for x in lines if x.startswith("second model: ")])
 
     def test_a_run_that_cannot_start_points_here_and_a_wrong_dial_does_not(self) -> None:
         hint = "To see recorded tries with no key and no model: purnell-demo demo"
