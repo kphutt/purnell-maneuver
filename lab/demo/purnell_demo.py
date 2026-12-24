@@ -1192,7 +1192,8 @@ def stops_from(text: str) -> tuple[list[int], list[tuple[int, str]]]:
     for ev in _json_lines(text):
         steps, message = _event_steps(ev), ev.get("message")
         model = message.get("model") if ev.get("type") == "assistant" and isinstance(message, dict) else None
-        named = isinstance(model, str) and model not in ("", NO_MODEL)
+        # A subagent can run on its own model, which takes nothing over.
+        named = isinstance(model, str) and model not in ("", NO_MODEL) and not ev.get("parent_tool_use_id")
         if not steps:
             first = first or (model if named else "")  # it may be stopped before its first step
             continue

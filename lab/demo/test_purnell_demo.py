@@ -563,6 +563,14 @@ class ThePath(unittest.TestCase):
         self.assertEqual(self.stops_in(got, self.wrote("a", "x"), self.STOP, self.wrote("a", "y")), ([2], [(0, "a")]))
         self.assertEqual(self.stops_in(), ([], []))
 
+    def test_a_subagents_model_did_not_take_over_but_its_stop_counts(self) -> None:
+        inside = {"parent_tool_use_id": "toolu_1"}
+        small, quiet = {**self.wrote("small", "x"), **inside}, {**self.wrote("small", ""), **inside}
+        self.assertEqual(self.stops_in(self.wrote("big", "x"), small, {**self.STOP, **inside}, self.wrote("big", "y")),
+                         ([2], [(0, "big")]))
+        self.assertEqual(self.stops_in(quiet, self.STOP, self.wrote("big", "y")), ([0], [(0, "big")]))
+        self.assertEqual(self.stops_in({**self.wrote("a", "x"), "parent_tool_use_id": None}), ([], [(0, "a")]))
+
     def test_a_stop_before_the_first_step_keeps_the_model_it_stopped(self) -> None:
         silent = self.wrote("a", "")
         self.assertEqual(self.stops_in(silent, self.wrote("a2", ""), self.STOP, self.wrote("b", "x")), ([0], [(0, "a"), (1, "b")]))
