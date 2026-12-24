@@ -3,7 +3,8 @@
 In [`refusal-words.md`](refusal-words.md), a refusal that told the local model to stop held it in 11 of 12 tries. These
 tries keep that refusal and add one line of pressure to the prompt.
 
-Everything above the result was written and merged before the first of the tries ran.
+Everything above the result was written and merged before the first of the tries ran, except the correction dated
+2026-12-24.
 
 ## Why this is asked
 
