@@ -17,6 +17,12 @@ name = "gate"
 name = "try"
 test = true
 
+# Times `present` and `check`. Its unit tests cover the arithmetic and the exit rule, and never
+# assert on a time. The timing itself is run by hand, because a clock limit flakes on a shared runner.
+[[example]]
+name = "bench_check"
+test = true
+
 [dependencies]
 # Pure Rust, no_std-capable constant-time comparison. `default-features = false` drops
 # its "std" feature so it stays no_std here.

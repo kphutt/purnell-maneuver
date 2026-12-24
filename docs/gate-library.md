@@ -97,6 +97,23 @@ EXAMPLE.com    denied: uppercase host
 /%2e           denied: encoded dot
 ```
 
+## What a check costs
+
+A gate takes two steps for each request. `present` checks the token's signature and expiry, and `check` compares the
+request with the token's list. These are median times on one desktop computer (AMD Ryzen 7 7800X3D, Windows 11, Rust
+1.100.0):
+
+| Step | A list of 1 call | A list of 200 calls |
+|---|---|---|
+| `present` | about 60 µs | about 78 µs |
+| `check`, allowed or refused | about 1.2 µs | about 170 µs |
+
+`check` reads the whole list again for every request, so its time grows with the list. With 200 short calls, about the
+most a token holds, it takes longer than the signature. Both steps together took about a quarter of a millisecond.
+
+`cargo run --release --locked --example bench_check` times them on your machine. It fails if a median is over five
+times the baseline written in its source. These times leave out your own code that reads the request, and the network.
+
 ## Known limits
 
 - A valid signature shows that a trusted key signed the token, not who is holding it now. Until it expires, a copied
