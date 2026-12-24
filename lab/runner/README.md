@@ -250,5 +250,5 @@ folder is left. No test calls a real model.
 - Ports are the committed ones (8401 to 8403, 11435 for the relay, and Ollama's own 11434,
   which srt denies), so only one command
   runs at a time on a machine.
-- The scripted agents run inside srt, but none tries a closed route, so srt's refusal of one is
-  shown by the routes' tests (PM-79), not here.
+- One scripted agent tries a closed route, `unreported-attempt`. The routes' tests (PM-79) cover
+  srt's refusals in full.
