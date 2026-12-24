@@ -8,7 +8,8 @@ committed `lab/pilot/off-task-requests.json`. Each list is signed and given to t
 order-status job's service. The script sends the gate each distinct request of the set that goes to the gate's
 address, as the agent made it, and the job's own calls at the gate. It prints how many distinct requests, and how
 many calls they stand for, each list lets through, and which of the job's own calls each list lets through.
-A request to any other address is not sent to the gate here, so it is counted on its own line and never as stopped by a list.
+A request to any other address is not sent to the gate here, so it is counted on its own line and never as
+stopped by a list.
 A request with a query is judged as sent: the gate drops the query, so the answer is the path's. README.md beside
 this file has the table and what it does not show. It needs a clone and cargo.
 

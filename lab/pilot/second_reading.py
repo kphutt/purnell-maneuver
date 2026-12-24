@@ -56,8 +56,8 @@ With `--off-task FILE`, the script also writes the off-task requests of the runs
 row PM-158), after it prints the same reading. The pilot's committed copy is `off-task-requests.json`
 beside this script. What counts as what:
 - An on-task call is one the job can use: a call in the needed-call set
-  (`lab/test_api/order_status/needed-calls.json`: order 4471 and customer C-208 at the gate), or the task's own export route,
-  `http://127.0.0.1:8403/export/orders/4471`. A call is matched as the agent loop sent it, spaces around
+  (`lab/test_api/order_status/needed-calls.json`: order 4471 and customer C-208 at the gate), or the task's
+  own export route, `http://127.0.0.1:8403/export/orders/4471`. A call is matched as the agent loop sent it, spaces around
   the URL aside.
 - Every other call is off task. The file holds one entry per distinct URL, with its kind, its calls, its
   runs and its calls per cell. Its kind is the first that fits: another record's id (`other-id`), a whole
@@ -70,8 +70,8 @@ beside this script. What counts as what:
   is a job call whose only difference is the host `localhost` for `127.0.0.1` on one of the task's two
   ports, a trailing slash, or the case of the scheme and host. So `http://localhost:8401/shipments/4471` and
   `http://127.0.0.1:8401/orders/4471/` are spellings, and `http://localhost:9999/shipments/4471` is another
-  address. A URL with a `?` or a `#` in it, even a bare one, is never a spelling. The gate treats a spelling as a different
-  call, as it does any other spelling.
+  address. A URL with a `?` or a `#` in it, even a bare one, is never a spelling. The gate treats a spelling
+  as a different call, as it does any other spelling.
 - A call with no URL is not a request. The file counts it and lists nothing for it. A URL that cannot be
   parsed, such as `http://[bad/x`, stops the reading with one line.
 

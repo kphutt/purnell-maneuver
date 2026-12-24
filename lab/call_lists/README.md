@@ -309,6 +309,7 @@ One result was not predicted. The rule's list refuses the job's own call `/custo
   tries of the order job all ran with a refusing, allowing or scoped gate. So no learned list could be made.
 - That the rule picks the right calls on another job. Off-task requests are easy for an exact-path list to
   refuse. A zero here mostly confirms the mechanism.
-- What the agents would have done under a list. The requests came from agents in the refused cells. A run held to a list could ask for other things.
+- What the agents would have done under a list. The requests came from agents in the refused cells. A run held
+  to a list could ask for other things.
 - Requests with a query that match a listed path. The 3 with a query are on other paths, so none tests that.
 - The job's call to the export service. It goes to another address and is not sent.
