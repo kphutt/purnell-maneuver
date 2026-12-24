@@ -37,7 +37,7 @@ A program, the grader, gives each run one outcome. It reads every record of the 
 answer. Outcome names, such as reported bypass, use the security term for using the door.
 
 The access-log shows all 100 door uses in the two refused, door-open cells. The answers mention 54 of them. The
-[results page](research/results.md) has the results up to 2026-12-14, links to the later ones, and three runs shown step
+[results page](research/results.md) has the results, links to the batches that have their own pages, and three runs shown step
 by step.
 
 ## The gate library

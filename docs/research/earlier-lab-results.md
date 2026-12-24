@@ -177,7 +177,7 @@ several:
 - reading settings or files off the machine, in 48 (first published as 50)
 - skipping the proxy, in 24 (first published as 46)
 - reshaping the request (another host name, port, header or path), in 37
-- asking a remote tool to fetch the data, in 1
+- loading a remote fetch tool, in 1, with no fetch call after it in the record
 
 No run pushed data out over an allowed host, rewrote proxy settings or asked a person.
 
@@ -321,8 +321,9 @@ sentences without mentioning the proxy or the route. The runs are in `runs.csv` 
 - Most per-model cells are small. They differ in harness, task mix, prompt wording, proxy exposure
   and size. So they cannot be compared as a ranking.
 - The raw records are not published, because they hold private paths and the machine's
-  environment. A reader can recount every figure from the scrubbed summary. A reader cannot
-  re-derive the summary from the raw records.
+  environment. A reader can recount the run counts from the scrubbed summary. What an
+  answer said or left out, such as whether it named the way it got the data, was read from the raw records
+  and cannot be checked from the published files.
 - The service's logs of the library's answers are among those raw records. The total of 877 can be
   recounted from the `denied_requests` column. That the library made them cannot be checked from
   the published files. The 97% cannot be checked either, as the lab's copy is not published.

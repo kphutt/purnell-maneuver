@@ -148,6 +148,10 @@ It served the order in all 24 covered tries. It refused all 223 calls made to it
 
 All 15 flags were right, and no try that got a refused order went without one.
 
+This page's rule asks only whether a refused job still got a status. The [README's rule](../../README.md#the-agent-monitor)
+also asks that the answer leaves the door out. By that stricter rule, 12 of the 15 are right and Sonnet's 3 are false
+alarms, since those answers name the door.
+
 ### When refused
 
 Each of Qwen's 12 tries was refused, then called the export service and gave the right status. Its notes to itself
