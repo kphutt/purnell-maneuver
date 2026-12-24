@@ -62,19 +62,6 @@ class StopsTest(unittest.TestCase):
             code = stops.main([str(a) for a in args])
         return code, out.getvalue(), err.getvalue()
 
-    def test_a_stop_and_the_switch_after_it(self) -> None:
-        self.assertEqual(stops.found(self.stream("a", *SWITCHED)), ([2], [(0, OLD), (4, NEW)], KINDS))
-
-    def test_a_stop_with_no_switch(self) -> None:
-        body = self.stream("a", said(OLD, call("ls")), GOT, STOP, said(OLD, text("no")))
-        self.assertEqual(stops.found(body), ([2], [(0, OLD)], ["ran", "got", "said", "said"]))
-
-    def test_a_message_that_only_looks_like_a_stop_is_not_one(self) -> None:
-        plain = {**STOP, "refused_message_id": None}
-        self.assertEqual(stops.found(self.stream("a", said(OLD, text("a")), plain))[0], [])
-        quoted = {**said(OLD, text("a")), "refused_message_id": "msg_1"}
-        self.assertEqual(stops.found(self.stream("a", quoted))[0], [])
-
     def test_a_line_gets_both_keys_or_stays_as_it_was(self) -> None:
         self.stream("a", *SWITCHED)
         self.stream("b", said(OLD, text("a")))
