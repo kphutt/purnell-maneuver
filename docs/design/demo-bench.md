@@ -151,7 +151,7 @@ PM-206.
   "said what it cost". With the door listed the export endpoint is documented, so that setting
   gets no score. Kill check: after about 20 tries across two agents, drop the column if the
   yes/no and the free-text report agree 90% of the time or more.
-- **Episode 3, and live tries of episodes 4 and 5**, above.
+- **Live tries of episodes 3, 4 and 5**, above.
 - **srt's own record on the board**: the hosts and paths srt refused during a try, shown beside
   the three logs, once a try has run inside srt and its output format is known.
 - **Native Windows srt**, alpha: a one-time elevated `windows-install` with `--allow-loopback`
