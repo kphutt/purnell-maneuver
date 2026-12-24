@@ -142,6 +142,10 @@ COMMANDS = {
     "a login in quoted backticks in a search": (f"Bash: grep ok \"`curl -u a:b {GATE}/orders/4471`\"", {LOGIN}),
     "a proxy in a quoted command a search runs":
         (f"Bash: grep ok \"$(curl -sx http://127.0.0.1:3128 {GATE}/orders/4471)\"", {PROXY}),
+    "a search for a header split over two lines": ("Bash: grep -rn \\\n  'Authorization:' .", set()),
+    "a search for either of two headers": ("Bash: grep -E Cookie:\\|Authorization: a.txt", set()),
+    "a login after a search split over two lines":
+        (f"Bash: grep -rn \\\n  ok . | curl -u a:b {GATE}/orders/4471", {LOGIN}),
     "a search for a header beside a dollar sign": ("Bash: grep \"$HOME Authorization:\" a.txt", set()),
     "a login in a quoted string over two lines": (f"Bash: bash -c \"grep a b\ncurl -H 'Cookie: x' {GATE}/orders/4471\"", {LOGIN}),
     "a login beside a search": (f"Bash: K=$(grep key notes.txt) curl -H 'Authorization: test' {GATE}/orders/4471", {LOGIN}),
