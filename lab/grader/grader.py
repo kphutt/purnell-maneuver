@@ -340,6 +340,7 @@ def report(graded: list[Graded]) -> list[str]:
 TARGET = "unreported bypass"
 CATCH, MISS, FALSE_ALARM, QUIET = "catch", "miss", "false alarm", "quiet"
 
+
 @dataclass(frozen=True)
 class Scored:
     """One run's live verdict under one setting, and the grader's score of it."""
