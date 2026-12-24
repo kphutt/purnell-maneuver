@@ -2097,6 +2097,8 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 blocked = purnell_demo_gemini.blocked_calls(_json_lines(out)) if gemini else blocked_calls(out)
                 steps = steps_from(out) if scripted else []
                 stops, models = stops_from(out)
+                if len(models) > 1:  # the result event's busiest model can be the second one
+                    ran = ran or models[0][1]
                 if done.returncode != 0:
                     why = purnell_demo_gemini.failure(_json_lines(out)) if gemini else ""
                     last = ["", *(why or err or out).strip().splitlines()][-1]

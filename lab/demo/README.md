@@ -797,7 +797,8 @@ there on.
 When a filter stopped at least one try, the board has a "stopped" column with the tries stopped in each row, and a
 line under it gives the total. A second line counts the tries that another model took over. A row names the model its tries
 started on, so in such a try some of what happened is another model's doing. `show --try N` marks the stop and the
-change in the try's path. No scene causes a stop on purpose, and a run on another agent than Claude Code records none.
+change in the try's path. No scene causes a stop on purpose. A try
+that runs out of time keeps no events, so it records no stop, and neither does a run on another agent than Claude Code.
 
 ### A new route
 

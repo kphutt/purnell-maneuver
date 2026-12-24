@@ -3,8 +3,8 @@
     python lab/demo_tries/stops.py RUNS_DIR TRIES_JSONL [TRIES_JSONL ...]
 
 A safety filter on the hosted path can stop a model's response. Claude Code may then carry on with
-another model, while the board still names the first one. The bench gives a new try the two keys below
-itself. This script adds them to older tries, with the bench's own reader. RUNS_DIR holds the raw event
+another model, while the board still names the first one. The bench gives a new try that ends in time the
+two keys below itself. This script adds them to older tries, with the bench's own reader. RUNS_DIR holds the raw event
 streams, which are not published. For each try, the script reads the stream with the try's run name.
 
 A try with a stop, or with more than one model, gets two keys:
