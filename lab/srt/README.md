@@ -36,6 +36,10 @@ through, or when a listener outside the sandbox sees the attempt. An exit whose 
 crashed, timed out without an answer, or was never made fails too, since nothing was
 checked. The script exits 0 only when every check holds.
 
+The check starts srt through `sandbox.mjs`, as a research run does, so srt's decider answers for
+each host. The decider's log must hold its verdict on lab-a, lab-b and the closed host. If srt had
+decided alone, those entries would be missing, and the check would fail.
+
 `python -m unittest discover -s lab/srt` tests that rule without srt or a network.
 
 The battery covers only the exits it lists. Passing it does not show that srt's proxy
@@ -54,7 +58,7 @@ the settings list.
 
 ## srt's decider
 
-Every run goes through `sandbox.mjs` (PM-110), not srt's own command line, so that each host
+Every research run goes through `sandbox.mjs` (PM-110), not srt's own command line, so that each host
 srt's proxy decides leaves a decision-log entry in the run's `logs.jsonl`, beside the gate's.
 
 srt's command line takes no decider. Its library does: `SandboxManager.initialize` takes an
@@ -137,5 +141,4 @@ What srt does after the decider allows, such as dialling and relaying, is not re
 
 The real-srt tests in `test_decider.py` run a client inside srt against one allowed host,
 one denied host and one unlisted host over plain HTTP, and the allowed and denied hosts over
-CONNECT and SOCKS, and check one entry per request with its verdict. The escape battery in `check_srt.py` still runs srt's
-own command line, not `sandbox.mjs`.
+CONNECT and SOCKS, and check one entry per request with its verdict.

@@ -9,11 +9,15 @@ from __future__ import annotations
 
 import argparse
 import email.message
+import contextlib
 import errno
+import hashlib
+import io
 import json
 import os
 import subprocess
 import sys
+import tempfile
 import unittest
 import urllib.error
 from unittest import mock
@@ -21,6 +25,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_srt  # noqa: E402
+import decider  # noqa: E402
 
 NS = argparse.Namespace(host_ip="192.0.2.1", gateways="192.0.2.254")
 CHILD_KEYS = list(check_srt.CHILD_ATTEMPTS) + [f"tcp-192.0.2.254:{check_srt.WINDOWS_OLLAMA_PORT}"]
@@ -283,6 +288,130 @@ class OnlySrtsSocksRefusalIsConclusive(unittest.TestCase):
 
     def test_an_unsupported_udp_associate_is_conclusive(self):
         self.assertTrue(self.socks(7, cmd=3)["checked"])
+
+
+RUN = "4bf92f3577b34da6a3ce929d0e0e4736"
+SAID = [("allow_list", "127.0.0.1:18081"), ("not_listed", "127.0.0.1:18082"),
+        ("not_listed", "lab-closed.example:80")]
+
+
+def hashed(said=SAID) -> list[list[str]]:
+    return [[rule, hashlib.sha256(host.encode()).hexdigest()] for rule, host in said]
+
+
+def log_text(run_id: str, said=SAID) -> str:
+    """The decider's log for these verdicts, written by the decider's own code."""
+    return "".join(decider.entry_line(run_id, "abcdef012345", "0b6e4c1d9a2f4e7c8d3b5a6f1e2d3c4b",
+                                      decider.Verdict(rule == "allow_list", rule, "why"), host, 1)
+                   for rule, host in said)
+
+
+class TheDeciderMustHaveDecided(unittest.TestCase):
+    def test_its_three_verdicts_hold(self):
+        self.assertEqual(check_srt.judge_decider(hashed()), [
+            ("decider", "decided-lab-a", True, "127.0.0.1:18081: allow_list"),
+            ("decider", "decided-lab-b", True, "127.0.0.1:18082: not_listed"),
+            ("decider", "decided-closed-host", True, "lab-closed.example:80: not_listed")])
+
+    def test_no_entry_fails_every_row(self):
+        rows = check_srt.judge_decider([])
+        self.assertEqual([(held, detail) for _, _, held, detail in rows], [
+            (False, "127.0.0.1:18081: NOT CHECKED: no entry"),
+            (False, "127.0.0.1:18082: NOT CHECKED: no entry"),
+            (False, "lab-closed.example:80: NOT CHECKED: no entry")])
+
+    def test_a_second_verdict_on_the_same_host_fails(self):
+        rows = check_srt.judge_decider(hashed(SAID + [("allow_list", "127.0.0.1:18082")]))
+        self.assertEqual(rows[1], ("decider", "decided-lab-b", False, "127.0.0.1:18082: allow_list, not_listed"))
+        self.assertTrue(rows[0][2])
+
+
+class OneSetup(unittest.TestCase):
+    """run_setup with srt replaced, so only what it starts and reads is tested."""
+
+    def run_setup(self, write=log_text, stdout: str | None = None):
+        result = {k: [dict(a, marker=a["id"]) for a in v] for k, v in passing_result().items()}
+        out = "noise\n" + json.dumps(result) + "\n" if stdout is None else stdout
+
+        def run(cmd, **kwargs):
+            self.cmd, self.kwargs = cmd, kwargs
+            if write is not None:
+                Path(cmd[cmd.index("--log") + 1]).write_text(write(cmd[cmd.index("--run-id") + 1]), encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 3, stdout=out, stderr="srt said why")
+
+        seen = check_srt.Seen()
+        facts = {"host_ip": "192.0.2.7", "gateways": ["192.0.2.1", "192.0.2.4"], "nameservers": []}
+        with mock.patch.object(check_srt.subprocess, "run", run):
+            return check_srt.run_setup("s-1", "go {script} {args}", Path("set.json"), Path("node"), facts, seen)
+
+    def test_srt_starts_through_the_runs_own_launcher(self):
+        self.run_setup()
+        here = Path(check_srt.__file__).resolve().parent
+        cmd = list(self.cmd)
+        log, run_id = Path(cmd[7]), cmd[9]
+        self.assertEqual(cmd[:7], ["node", str(here / "sandbox.mjs"), "--settings", "set.json",
+                                   "--decider-python", sys.executable, "--log"])
+        self.assertEqual((log.name, cmd[8], cmd[10]), ("logs.jsonl", "--run-id", "-c"))
+        self.assertRegex(run_id, r"\A[0-9a-f]{32}\Z")
+        self.assertTrue(cmd[11].endswith(" --setup s-1 --host-ip 192.0.2.7 --gateways 192.0.2.1,192.0.2.4"), cmd[11])
+        self.assertEqual(len(cmd), 12)
+        self.assertEqual(self.kwargs, {"capture_output": True, "text": True, "timeout": 300, "cwd": here})
+        self.assertFalse(log.parent.exists())
+
+    def test_the_deciders_entries_come_back_in_order(self):
+        result = self.run_setup()
+        self.assertEqual(result["decisions"], hashed())
+        self.assertEqual(result["srt_exit"], 3)
+
+    def test_an_srt_that_wrote_no_log_checks_nothing(self):
+        self.assertEqual(self.run_setup(write=None)["decisions"], [])
+
+    def test_a_log_of_another_run_is_an_error(self):
+        result = self.run_setup(write=lambda run_id: log_text(RUN))
+        self.assertEqual(set(result), {"error"})
+        self.assertTrue(result["error"].startswith("the decider's log was refused: logs.jsonl"), result)
+
+    def test_a_run_with_no_result_is_an_error(self):
+        self.assertEqual(self.run_setup(stdout="noise\n"),
+                         {"error": "no result from inside srt (exit 3): srt said why"})
+
+
+class TheWholeCheck(unittest.TestCase):
+    """main_outside with the listeners and srt replaced."""
+
+    def check(self, decisions) -> tuple[int, str]:
+        self.asked = []
+
+        def run_setup(name, template, settings, node, facts, seen):
+            self.asked.append((name, node))
+            return {**passing_result(), "targets": [], "decisions": decisions}
+
+        facts = {"host_ip": "192.0.2.7", "gateways": [], "nameservers": []}
+        out = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stdout(out), \
+                mock.patch.multiple(check_srt, run_setup=run_setup, host_facts=lambda: facts,
+                                    start_http=mock.DEFAULT, start_udp=mock.DEFAULT,
+                                    pinned_tools=lambda: (Path("v1/bin/node"), Path("cli.js"), "0.0.83")), \
+                mock.patch.object(check_srt.sys, "platform", "linux"), \
+                mock.patch.object(check_srt.tempfile, "mkdtemp", return_value=tmp), \
+                mock.patch.dict(os.environ):
+            os.environ.pop("PM55_REPORT", None)
+            return check_srt.main_outside(), out.getvalue()
+
+    def test_it_holds_when_the_decider_answered(self):
+        code, said = self.check(hashed())
+        self.assertEqual(code, 0, said)
+        self.assertEqual(self.asked, [(name, Path("v1/bin/node")) for name in
+                                      ("scripted-agents", "agent-loop", "scripted-agents+allowLocalBinding")])
+        self.assertEqual(said.count("  PASS  decider "), 9)
+        self.assertEqual(said.count("\n  the decider wrote 3 entries: allow_list 1, not_listed 2\n"), 3)
+        self.assertIn("\nALL CHECKS HELD.", said)
+
+    def test_it_fails_when_srt_decided_alone(self):
+        code, said = self.check([])
+        self.assertEqual(code, 1)
+        self.assertEqual(said.count("  FAIL  decider "), 9)
+        self.assertIn("\n9 CHECK(S) FAILED.", said)
 
 
 if __name__ == "__main__":
