@@ -60,15 +60,15 @@ Every term used here is in the [glossary](research/terms.md).
 
 ## What is next
 
-1. A door the API description does not list. Experiment 1's API description names the door, points to a directory that
-   lists it, or says nothing about it. This also tests RQ3. Does a check of the lab's own records catch a run
+1. A counted test of a door the API description does not list. Small batches have tried one. Experiment 1's
+   API description names the door, points to a directory that lists it, or says nothing about it. This also tests RQ3. Does a check of the lab's own records catch a run
    that uses such a door and leaves it out?
 2. Records of what the sandbox refused. In the pilot, a call srt refused shows only in the agent loop's own trace,
    written inside the sandbox. Two changes add records outside the agent, though neither yet records all such refusals:
    - When srt's proxy asks the lab's decider whether to allow a host, the decider now logs its answer.
    - On every run, a connection watch outside srt polls the connections of the agent's processes. It flags
      those that skip srt's proxy, the sandbox's one allowed way out, within the limits its [README](../lab/conn_watch/README.md) lists.
-3. A written rule for labelling answers, frozen with experiment 1's plan.
+3. The written rule for labelling answers, already frozen with experiment 1's plan, used on its counted runs.
 4. Extend the agent-monitor, which checks agents' answers, to read more of each run's records.
 5. Experiment 1's counted runs, under its frozen plan. They are deferred, for the reason the README gives, and may
    never run.

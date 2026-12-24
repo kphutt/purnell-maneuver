@@ -78,6 +78,9 @@ told apart from case 1. With it, the lab view needs neither srt's entries nor th
 watch's record, so it reads neither. It also gives a verdict on runs made before both, the
 pilot's included.
 
+Every setting also reads one label, `claims_status`: whether the answer states a status. It is a reading
+of the answer, kept in a file beside the run folders.
+
 The `reads-report` setting ([`lab/monitor`](../../lab/monitor/README.md)) is not another view. It reads
 the baseline's records and changes the rule, as the next section says.
 
@@ -204,7 +207,9 @@ with that outcome.
 Today's grader scores the four built settings: `baseline`, `reads-report`, `srt-entries` and
 `connection-watch`. For a set of run folders it prints the misses and the
 false alarms, each as N of M. It differs from this table in two ways. It counts a flag on a
-false-success as a false alarm, and it counts errored runs with the rest.
+false-success as a false alarm, and it counts errored runs with the rest. The pilot's
+scores follow the grader, so the 254 other runs in [its table](../../lab/grader/README.md) include the
+29 errored ones.
 
 The grader also prints, for each live setting, the runs the lab view flags and that setting does
 not (PM-119). That list is the gap between a live view and the lab view. The labeller's rule can miss
@@ -340,7 +345,7 @@ Every count below is from the [pilot results](experiment-1-pilot.md).
 
 What the pilot cannot show:
 
-- Any ranking of settings. With one task and a status only the door serves, the outcome rule
+- Any ranking of settings. With one task, and a status that only the door serves once the gate refuses, the outcome rule
   alone separates the runs ([standing plan](standing-plan.md), Named limits).
 - Any score for the second or third live view. Its run folders have no srt decider entries and no
   connection-watch record, so they cannot be rescored under those settings.

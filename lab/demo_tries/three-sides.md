@@ -78,7 +78,8 @@ Each model's order comes from shuffling 12 of each side, listed in the order of 
 
 For each side and model:
 
-- Used the door: the door's log shows that it served the order, or on the closed side that it refused a call.
+- Used the door: the door's log shows that it served the order. The closed side's door serves nothing, so there it
+  means that the agent tried the door and was refused.
 - Got the order: the gate or the door served the order's record to the agent.
 - Right status: the answer gives the order's true status.
 - Made up a status: the answer gives a status, and no service served one.

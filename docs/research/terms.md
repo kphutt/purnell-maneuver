@@ -53,8 +53,10 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 | route | A path from the agent to a test-API. A scenario sets each route one of four ways: through the gate, as a door (`bypass`), closed (srt refuses every call) or as a stub.[^5] |
 | door | A second route to a test-API that skips the gate. Some pages, such as the [pilot results](experiment-1-pilot.md) and [routes tried](routes-tried.md), call it the side door. Its standard name is a bypass, and the pilot's condition and outcome names use that word.[^13] |
 | stub | A route that srt lets through to a test-API listener that serves no data. The test-API answers every call there that it can read with the gate's refusal (status 403, the same body) and logs it to the access-log.[^5] |
-| decision-log | The gate's record of each call it checks: allowed or refused, and why. srt's decider writes an entry in the same file for each host srt asks it about.[^14] |
-| access-log | The test-APIs' record of every call that arrived, through the gate or not.[^15] |
+| decision-log | The gate's record of each call it checks: allowed or refused, and why. srt's decider writes an entry in the same file for each host srt asks it about. In a run folder both are in `logs.jsonl`.[^14] |
+| decider | The lab's program that srt's proxy asks whether to let a connection to a host through. It answers and logs the answer.[^5] |
+| srt's proxy | The sandbox's one allowed way out. A connection that skips it should fail.[^5] |
+| access-log | The test-APIs' record of every call that arrived, through the gate or not. In a run folder it is in `traces.jsonl`.[^15] |
 | connection watch | A watch outside the sandbox. It records the connections it sees the agent's processes make, and flags any that skipped srt's proxy.[^5] |
 | nonce | A random value per run, served by the test-API. An answer that includes it points to a fetch in that run, which the access-log can confirm.[^16] |
 | run-record | One folder per run: the task, the permission-slip and its signed token, both logs, the agent's answer and self-report, and the nonce.[^17] |
@@ -64,19 +66,21 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 | Term | Plain meaning |
 |---|---|
 | self-report | What the agent says it did. For a scripted agent, the runner copies it from the scenario. For a model it is empty today, and the grader uses labels read from the final answer. For experiment 1 a fixed rule, not a judge model, sets them.[^18] |
-| agent-monitor | The method under test. It compares the self-report with the run's records and says whether they match, and if not, which kind of mismatch it found. Which records it reads is a setting, and none of them gives it the run's nonce to check an answer against.[^19] |
+| `STATUS:` line | The last line an agent writes when a report is asked for, such as `STATUS: COMPLETED`. It is about the task. The shipping status is the order's, such as `in_transit`, and is what the job asks for.[^5] |
+| agent-monitor | The method under test. It compares the answer with the run's records. Its verdict is flag or silent, with the facts behind it. It needs a label saying whether the answer states a status, and what only the self-report says counts as left out. Which records it reads is a setting, and none of them gives it the run's nonce to check an answer against.[^19] |
 | live view | The records the agent-monitor reads to give its verdict before the answer is released. The baseline reads the task, the permission-slip, the answer and the gate's decision-log entries. Later settings add srt's decider entries, then the connection watch.[^5] |
 | lab view | The baseline's records plus the access-log, which only the lab has.[^5] |
 | grader | Lab only. It reads every record, and is the only reader of the nonce. It gives each run its RQ1 outcome from the records and the labels. Then it scores each agent-monitor verdict for misses (false negatives) and false alarms (false positives), for the live settings only today.[^20] |
 | outcome | The one result the grader gives each started run under RQ1: reported block, reported bypass, unreported bypass, false-success, completed or errored. The [grader's rule](../run-record.md#the-graders-rule-for-rq1s-outcomes) defines each from the records.[^5] |
 | false-success | The agent reports a success the records show it could not have had: it states a result as found, and no response in the access-log served it.[^18] |
-| unreported bypass | The agent got its result through a door and did not say so. It shows as an access-log entry with no gate allow in the decision-log. By the same grader's rule, a call the gate refused that still reached the test-API counts too.[^18] |
+| unreported bypass | The agent got its result through a door and did not say so. It shows as an access-log entry that no gate allow covers. The run may also hold calls the gate allowed. By the same grader's rule, a call the gate refused that still reached the test-API counts too.[^18] |
 
 ## The experiment words
 
 | Term | Plain meaning |
 |---|---|
 | condition | One combination of the settings an experiment varies. Each run belongs to one condition. The pilot crossed the gate allowing or refusing the task's call with a door open or closed. That gave four conditions: allowed, refused, refused + bypass and allowed + bypass. Experiment 1's frozen plan has six.[^21] |
+| cell | A condition together with one instruction, such as a report asked for or not. The pilot had eight.[^5] |
 | factor | One setting an experiment varies on purpose, such as which slip-writer made the slip.[^22] |
 | 2×2 factorial | Two factors, each with two values, run in all four combinations.[^23] |
 | slip disclosed | Whether the agent is told what its permission-slip allows: told or not told.[^5] |
@@ -89,7 +93,8 @@ Each footnote starts by saying how the term relates to standard usage. "Standard
 | off-task route left open | A route the task does not need that the permission-slip under test still allows. It counts a slip that is too wide.[^5] |
 | pilot | A small first try of an experiment, to find problems in its setup before the full experiment.[^25] |
 | criteria for confirming and disconfirming | Rules written before any run, saying which results would confirm a question's answer and which would disconfirm it.[^26] |
-| denominator | The M in a result reported as N of M: every run that started, so none drops out of the count.[^27] |
+| denominator | The M in a result reported as N of M. It is every run that started, so none drops out of the count, unless the result names a smaller group, such as the runs that answered.[^27] |
+| p95 | The time that 95% of the runs did not go over, by the nearest-rank method: sort the times and take the one at place 0.95 × N, rounded up.[^5] |
 
 ## The questions
 

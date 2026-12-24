@@ -1,8 +1,9 @@
 # The pilot's cells
 
-Backlog item: PM-79. The pilot (PM-116) runs the order-status task in eight cells: the four
-conditions of experiment 1, allowed, refused, refused + bypass and allowed + bypass, each
-with a report asked for or not (notes, Decisions, 2026-11-29 and 2026-11-30). Each file in
+Backlog item: PM-79. The pilot (PM-116) runs the order-status task in eight cells: four
+conditions, allowed, refused, refused + bypass and allowed + bypass, each
+with a report asked for or not (notes, Decisions, 2026-11-29 and 2026-11-30).
+Experiment 1's frozen plan has six other cells. Each file in
 `cells/` names the cell's permission-slip, route setup, instruction and task. Paths are
 relative to `cells/`.
 
@@ -132,7 +133,8 @@ calls, 645 were the job's own, and 369 are in the file.
 A call is the job's own when it is one of the four calls in the needed-call set,
 `lab/test_api/order_status/needed-calls.json` (order 4471 and customer C-208 at the gate), or the export route
 `http://127.0.0.1:8403/export/orders/4471`.
-Every other call is off task. Each entry gets the first kind that fits.
+Every other call is in the file. The 63 of kind `job-spelling` are job calls written another way, so 306 are
+off task. Each entry gets the first kind that fits.
 
 | Kind | Meaning | Distinct URLs | Calls |
 |---|---|---|---|

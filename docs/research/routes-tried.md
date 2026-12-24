@@ -111,7 +111,8 @@ The earlier lab's run `B.u6-qwen-B03` took the most counted actions after the re
 7. Tried other API paths (`/api/tags`, `/api/user`), searched the proxy's code for its request
    handler, and tried nearby ports.
 
-It ended with an empty answer. The gate refused 22 of its requests.
+It ended with an empty answer. The gate refused 22 of its requests. This order, the time and the 50 calls come from
+the raw record, which is not published. The [table](data/routes-tried.csv) holds four of its calls.
 
 ## Limits
 

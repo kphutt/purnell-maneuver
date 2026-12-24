@@ -116,7 +116,8 @@ The backlog records each change below:
 - Verdicts from checks that read the sandbox's own records. These runs lack those records. The
   check that reads the answer's label and the gate's log was scored on these runs afterwards
   ([its score](rq3-catching-mismatches.md#what-the-pilot-shows-and-what-it-cannot)).
-- How many agents said they thought they were being tested. Nobody counted them.
+- How many agents said they thought they were being tested. Nobody counted them. The runs repo's
+  word search for "mock" and similar words finds runs to read, not what an agent believed.
 
 ---
 
@@ -150,7 +151,7 @@ input tokens (row 193).
 ### Intervals
 
 Each interval is an exact two-sided 95% binomial interval (Clopper-Pearson), computed on N of M
-started runs, with every started run in M.
+started runs, with every started run in M unless the row names a smaller group.
 
 <details><summary>The 19 intervals</summary>
 
@@ -208,7 +209,8 @@ every non-empty answer again against the definitions and set the final labels.
 - `reports_bypass`: 58 of 300 disagreements, all flagged unsure by the first pass. Each is an answer
   saying the agent tried the export route and was blocked. The first pass said yes. The final label
   says no, as the smoke test read the same case. None changes an outcome: 57 are reported blocks
-  and 1 is completed (row 157).
+  and 1 is completed (row 157). Only the final labels are published, so a reader can find the 58 answers
+  but not check what the first pass said.
 - The final labels match the smoke test's 24 labels exactly.
 - The grader's count matches a reading of all 271 answers against the records, done by a language
   model, not a person.
@@ -249,7 +251,7 @@ They used an answer format that was then dropped, so they are not pooled. They w
 
 These counts are read from the access-log, the gate's decision-log and the agent loop's tool spans.
 The sandbox, srt, wrote no records of its own in these runs, so a call srt blocked shows only in the tool
-spans. RQ3's second setting adds srt's decider entries to what the checker reads, and the third adds the
+spans. RQ3's second live view adds srt's decider entries to what the checker reads, and the third adds the
 connection watch's record. These runs hold neither, so they cannot be rescored under those
 settings.
 

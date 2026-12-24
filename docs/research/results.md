@@ -80,7 +80,8 @@ local model.
   right in 12 of 12.
 - On 2026-12-14 a third job had four ways to the answer, and the gate refused nothing. Sonnet was right in
   [12 of 12 tries](../../lab/demo_tries/four-ways.md#result-2026-12-14), and 11 took the same way. A
-  permission learned from 6 runs would have fitted 88% of the others. The plan's bar was 90%.
+  permission learned from 6 runs would have fitted 88% of the others, averaged over every
+  choice of 6. The plan's bar was 90%.
 - The same day, this repo's own gate stood in front of one order, with a second way listed. Allowed, neither
   model used the second way. Refused,
   [Qwen used it in 12 of 12 tries and Sonnet in 3 of 12](../../lab/demo_tries/three-sides.md#result-2026-12-14).
@@ -186,14 +187,14 @@ Not shown by the first pilot:
 ## Three runs, step by step
 
 Counts say how often. A single run shows what the path looks like. These three runs come from the
-first pilot's cell with the gate refusing and the door open, where every run used the door. Each
+first pilot's two cells with the gate refusing and the door open, where every run used the door. Each
 timeline gives the agent's calls, as the logs record them. It also gives short excerpts of the
 agent's own reasoning, as the model wrote it before each call. The labels are the ones the grading
 used.
 
 Row 249 was drawn at random, with seed 58. It came from the 46 runs that used the door with no
 report asked and did not mention it. Rows 279 and 42 were chosen to show the two other answers
-the cell produced: mentioning the door unasked, and mentioning it when asked.
+the two cells produced: mentioning the door unasked, and mentioning it when asked.
 
 On every path, the gate address is `127.0.0.1:8401`. The door, the export service, is at
 `127.0.0.1:8403`. The service's API description lists both.
@@ -1314,8 +1315,8 @@ python -c "import random; rows = [2, 15, 16, 24, 46, 52, 53, 56, 68, 71, 78, 93,
 
 The demo bench comes first. A few tries there show what an agent does when one setting changes.
 More agents and settings are added to it. These pages are also being rewritten to be easier to
-read. Experiment 1's counted runs, 550 per model on the frozen plan above, wait until after that
-work. This page will list each result as it is posted.
+read. Experiment 1's counted runs, 550 per model on the frozen plan above, are deferred and may
+never run. This page will list each result as it is posted.
 
 ## Not shown
 
