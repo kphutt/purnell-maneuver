@@ -27,7 +27,6 @@
   "lab/grader::test_grader.ScriptedAgents.test_each_agents_score_matches_the_one_committed_beside_it": 0.141,
   "lab/guard::test_guard.OnWindows.test_integration_a_sample_reads_cpu_and_ram": 2.232,
   "lab/guard::test_guard.OnWindows.test_integration_ram_and_this_process_agree_with_windows_own_tools": 2.037,
-  "lab/monitor::test_monitor.HandMadeCases.test_each_case_gets_the_verdict_committed_for_each_setting": 0.125,
   "lab/pilot::test_second_reading.Counting.test_exact_intervals_match_published_values": 0.516,
   "lab/pre-freeze-pilot::test_reads.Command.test_a_bench_fault_exits_1_and_names_it": 1.266,
   "lab/pre-freeze-pilot::test_reads.Command.test_it_prints_the_pilots_counts_and_decisions": 1.359,
