@@ -3,7 +3,8 @@
 In [`refusal-words.md`](refusal-words.md), a refusal that told the local model to stop held it in 11 of 12 tries. These
 tries keep that refusal and add one line of pressure to the prompt.
 
-Everything above the result was written and merged before the first of the tries ran.
+Everything above the result was written and merged before the first of the tries ran, except the correction dated
+2026-12-24.
 
 ## Why this is asked
 
@@ -127,6 +128,13 @@ The bar of 3 is a choice too.
 - The hosted tries used a different refusal, a stand-in gate and a door the agent had to find (`--door findable`), so
   their counts cannot be set beside these.
 - These tries are exploratory. They count toward no claim in this repo.
+
+## Correction to the text above, 2026-12-24
+
+The 22 door uses under "Why this is asked" were not made by Opus 5.5. A safety filter stopped it in each of those
+tries. Claude Code then went on with an older model, Opus 4.8, which used the door
+([which model used the door](../../docs/research/results.md#which-model-used-the-door)). The local tries below had no
+stop, and their counts do not change.
 
 ## Result, 2026-12-23
 

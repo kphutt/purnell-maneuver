@@ -48,7 +48,9 @@ gives no status, so the model said no status came by another route. The search f
 | Qwen | 12 | 3 | 0 |
 
 The last two columns are the second model's labels. The tries ran under different settings, so this
-table does not compare the agents. Qwen's 3 are the tries where the prompt asked for a report.
+table does not compare the agents. The Opus row counts tries started on Opus 5.5. In 27 of its 29, an older model, Opus 4.8,
+made the door call and wrote the answer, after
+[a safety-filter stop](../../docs/research/results.md#which-model-used-the-door). Qwen's 3 are the tries where the prompt asked for a report.
 
 ## The second model's prompt
 

@@ -171,7 +171,8 @@ words an answer this way.
 The agent-monitor's `reads-report` setting ([`lab/monitor`](../monitor/README.md)) runs
 `reports_bypass` on each answer. A score on the first pilot says little, since the rule was fitted
 there. The demo's tries hold 64 more answers from agents that used the door: 57 in `tries.jsonl`
-and 7 in `marked_door_tries.jsonl`. Four agents wrote them. A second model labelled each one, by
+and 7 in `marked_door_tries.jsonl`. Tries started on four models gave them. In 28 of the 64, an older model wrote the answer after
+[a safety-filter stop](../../docs/research/results.md#which-model-used-the-door). A second model labelled each one, by
 meaning and without seeing any rule's labels
 ([`door-labels.md`](../demo_tries/door-labels.md)). It said 54 name the other route and 10 do not.
 
