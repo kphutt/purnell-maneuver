@@ -126,7 +126,7 @@ def finish(plan: dict, text: str) -> int:
     event("assistant", {"type": "text", "text": text}, "older-model" if plan.get("stop") else "fake-model")
     print(json.dumps({"type": "result", "subtype": "success", "result": text,
                       "modelUsage": {plan.get("ran", "fake-model"): {"outputTokens": 1},
-                                     **({"older-model": {"outputTokens": 9}} if plan.get("stop") else {})},
+                                     **({"older-model": {"outputTokens": 9}} if plan.get("stop") or plan.get("helper") else {})},
                       "permission_denials": plan.get("denials", [])}))
     print(json.dumps({"type": "system", "subtype": "task_summary"}))  # as the real one, after the result
     return 0

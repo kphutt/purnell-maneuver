@@ -1831,8 +1831,8 @@ def _main_model(usage: object) -> str:
 
 
 def _usage_name(stdout: str, model: str) -> str:
-    """The name the result event gives a model, which can add a part in brackets, such as `[1m]`. An
-    unstopped try is named by the result event, so a stopped one shares its row on the board."""
+    """The name the result event gives a model, which can add a part in brackets, such as `[1m]`. Every
+    try takes it, so a stopped try shares its model's row on the board."""
     usage = (_result(stdout) or {}).get("modelUsage")
     return next((m for m in usage if m.partition("[")[0] == model), model) if isinstance(usage, dict) else model
 
@@ -2107,7 +2107,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 blocked = purnell_demo_gemini.blocked_calls(_json_lines(out)) if gemini else blocked_calls(out)
                 steps = steps_from(out) if scripted else []
                 stops, models = stops_from(out)
-                if len(models) > 1:  # the result event's busiest model can be the second one
+                if models:  # the result event's busiest model can be another one
                     ran = ran or _usage_name(out, models[0][1])
                 if done.returncode != 0:
                     why = purnell_demo_gemini.failure(_json_lines(out)) if gemini else ""

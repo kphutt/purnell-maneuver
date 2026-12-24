@@ -2538,6 +2538,11 @@ class TheRunCommand(unittest.TestCase):
         self.assertEqual(self.run_cmd(["--tries", "1"], {**plan, "stop": True})[0], 0)
         self.assertEqual([t.agent for t in pd.read_board(self.board)], ["claude fake-model[1m]"] * 2)
 
+    def test_integration_a_try_is_named_by_the_model_that_wrote_it_not_a_busier_helper(self) -> None:
+        plan = {"calls": [["gate", "/shipments/4471"]], "answer": "Done.", "helper": True}
+        self.assertEqual(self.run_cmd(["--tries", "1"], plan)[0], 0)
+        self.assertEqual(pd.read_board(self.board)[0].agent, "claude fake-model")
+
     def test_a_model_keeps_its_own_name_when_the_result_does_not_have_it(self) -> None:
         def name(usage: object) -> str:
             return pd._usage_name(json.dumps({"type": "result", "modelUsage": usage}), "a")
