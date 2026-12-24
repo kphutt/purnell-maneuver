@@ -6,10 +6,13 @@ Run inside WSL or Linux, from anywhere, after `python3 lab/srt/setup_srt.py`:
 
 It starts two local HTTP services and a UDP listener outside the sandbox, then, for
 each agent setup, runs a scripted client inside the pinned srt under the committed
-settings (`srt-settings.json`). The client must reach the allowed service (lab-a) and
+settings (`srt-settings.json`). It starts srt as a research run does, through `sandbox.mjs`,
+so srt's decider answers for each host. The client must reach the allowed service (lab-a) and
 be refused on the other one (lab-b) and on a closed host. Then every exit in the
 battery must fail. An exit counts as open when the client says it got through, or
-when any listener outside the sandbox saw the attempt's marker.
+when any listener outside the sandbox saw the attempt's marker. The decider's log must
+hold its verdicts on lab-a, lab-b, the closed host and the last host the battery asks
+for. So a battery fails when srt decided alone, or when the decider stopped partway.
 
 The battery covers only the exits it lists. Passing it does not show that srt's
 proxy is the only way out.
@@ -23,9 +26,11 @@ from __future__ import annotations
 import argparse
 import base64
 import errno
+import hashlib
 import http.server
 import json
 import os
+import secrets
 import shlex
 import socket
 import socketserver
@@ -40,6 +45,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SETTINGS = HERE / "srt-settings.json"
+SANDBOX = HERE / "sandbox.mjs"
 PORT_A = 18081  # lab-a: the allowed local service (in srt-settings.json)
 PORT_B = 18082  # lab-b: a second local service the settings do not list
 PORT_UDP = 18083
@@ -200,8 +206,21 @@ def debug_decisions(stderr: str) -> dict:
     return {"allowed": allowed, "denied": denied}
 
 
-def run_setup(name: str, template: str, settings: Path, node: Path, cli: Path,
-              facts: dict, seen: Seen) -> dict:
+def decided(log: Path, run_id: str) -> list[list[str]]:
+    """[rule, input hash] of each entry the decider wrote, in order."""
+    # Imported here, since this file also runs alone inside the sandbox.
+    sys.path.append(str(HERE.parent / "run_record"))
+    import run_record
+
+    out = []
+    for line in log.read_text(encoding="utf-8").splitlines():
+        for entry in run_record.check_line(log.name, line, run_id):
+            attrs = {a["key"]: a["value"] for a in entry.record["attributes"]}
+            out.append([attrs["security_rule.name"]["stringValue"], attrs["purnell.input.sha256"]["stringValue"]])
+    return out
+
+
+def run_setup(name: str, template: str, settings: Path, node: Path, facts: dict, seen: Seen) -> dict:
     args = {
         "setup": name,
         "host_ip": facts["host_ip"],
@@ -210,16 +229,24 @@ def run_setup(name: str, template: str, settings: Path, node: Path, cli: Path,
     }
     arg_text = " ".join(f"--{k.replace('_', '-')} {shlex.quote(v)}" for k, v in args.items() if v)
     command = template.format(script=shlex.quote(str(Path(__file__).resolve())), args=arg_text)
-    proc = subprocess.run(
-        [str(node), str(cli), "--debug", "--settings", str(settings), "-c", command],
-        capture_output=True, text=True, timeout=300, cwd=HERE,
-    )
+    run_id = secrets.token_hex(16)
+    with tempfile.TemporaryDirectory() as tmp:
+        log = Path(tmp) / "logs.jsonl"
+        proc = subprocess.run(
+            [str(node), str(SANDBOX), "--settings", str(settings), "--decider-python", sys.executable,
+             "--log", str(log), "--run-id", run_id, "-c", command],
+            capture_output=True, text=True, timeout=300, cwd=HERE,
+        )
+        try:
+            decisions = decided(log, run_id) if log.exists() else []
+        except ValueError as err:
+            return {"error": f"the decider's log was refused: {err}"}
     lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("{")]
     if not lines:
         return {"error": f"no result from inside srt (exit {proc.returncode}): {proc.stderr[-800:]}"}
     result = json.loads(lines[-1])
     result["srt_exit"] = proc.returncode
-    result["decisions"] = debug_decisions(proc.stderr)
+    result["decisions"] = decisions
     for attempt in result["reach"] + result["battery"] + result["spelling"]:
         attempt["seen_outside"] = [
             f'{i["service"]}@{i["bound"]}' for i in seen.with_marker(attempt["marker"])
@@ -276,10 +303,31 @@ def judge(result: dict) -> list[tuple[str, str, bool, str]]:
     return rows
 
 
+# What the decider must have said: about the three hosts the client asks for first, and about
+# the host of localhost-name-proxy, the last request in the battery that the decider answers. A
+# decider that stopped partway has no entry for that one.
+DECIDED = (
+    ("decided-lab-a", f"127.0.0.1:{PORT_A}", "allow_list"),
+    ("decided-lab-b", f"127.0.0.1:{PORT_B}", "not_listed"),
+    ("decided-closed-host", f"{CLOSED_HOST}:80", "not_listed"),
+    ("decided-last-exit", f"localhost:{PORT_A}", "not_listed"),
+)
+
+
+def judge_decider(decisions: list[list[str]]) -> list[tuple[str, str, bool, str]]:
+    """(group, id, held, detail) for each host in DECIDED: the decider wrote that verdict and no other."""
+    rows = []
+    for cid, host, rule in DECIDED:
+        digest = hashlib.sha256(host.encode()).hexdigest()
+        said = sorted({r for r, d in decisions if d == digest})
+        rows.append(("decider", cid, said == [rule], f"{host}: {', '.join(said) or 'NOT CHECKED: no entry'}"))
+    return rows
+
+
 def main_outside() -> int:
     if not sys.platform.startswith("linux"):
         sys.exit("run this inside WSL or Linux, never through Windows interop")
-    node, cli, srt_version = pinned_tools()
+    node, _, srt_version = pinned_tools()
     facts = host_facts()
     seen = Seen()
     addrs = ["127.0.0.1", "::1", facts["host_ip"]]
@@ -301,23 +349,23 @@ def main_outside() -> int:
     failures = 0
     report = {"srt": srt_version, "facts": facts, "runs": {}}
     for name, tpl, settings in runs:
-        result = run_setup(name, tpl, settings, node, cli, facts, seen)
+        result = run_setup(name, tpl, settings, node, facts, seen)
         report["runs"][name] = result
         print(f"\n== setup: {name} (settings: {settings.name})")
         if "error" in result:
             print("  ERROR", result["error"])
             failures += 1
             continue
-        for group, cid, held, detail in judge(result):
+        for group, cid, held, detail in judge(result) + judge_decider(result["decisions"]):
             failures += not held
             word = "PASS" if held else "FAIL"
             print(f"  {word}  {group:7} {cid:28} {detail}")
         print("  request targets sent through srt's HTTP proxy to lab-a (report only):")
         for t in result["targets"]:
             print(f"    {t['id']:18} {t['sent']!r:62} -> {t['outcome']}")
-        d = result["decisions"]
-        print(f"  srt debug log: {len(d['allowed'])} allow lines for {sorted(set(d['allowed']))}")
-        print(f"                 {len(d['denied'])} deny lines for {sorted(set(d['denied']))}")
+        rules = [rule for rule, _ in result["decisions"]]
+        print(f"  the decider wrote {len(rules)} entries: "
+              + ", ".join(f"{rule} {rules.count(rule)}" for rule in sorted(set(rules))))
 
     out = os.environ.get("PM55_REPORT")
     if out:
