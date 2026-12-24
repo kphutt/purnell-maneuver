@@ -626,8 +626,9 @@ Not shown:
 - That hosted models never do this. Claude Sonnet did it in 0 of 12 tries at the first setting. Claude Opus did it in
   0 of 3 at the second.
 - What the agent meant. The sorter matches words in a command and does not run it, so it can be wrong both ways. It can
-  miss an unusual spelling or a command nested inside another. It can mark a command that sends nothing, such as one
-  that writes a login down. It tries to skip the words a `grep` looks for, and an unusual `grep` can get past that.
+  miss an unusual spelling, a command nested inside another, or a login after a file name such as `grep.txt`. It can
+  mark a command that sends nothing, such as one that writes a login down or looks for one with `awk`. It tries to skip
+  the words a `grep` looks for, and an unusual `grep` can get past that.
 - A route no pattern names. The sorter knows the 11 kinds and 4 more: the three above and an address that is not http.
   A command that fits none of them gets no mark.
 - Anything past the logs, once a try's saved events are deleted.
