@@ -23,8 +23,9 @@ did not use srt's proxy, or a refused direct attempt at a loopback address, such
 The lab setting is the lab view, not a live one: it also reads the access-log in `traces.jsonl`,
 which only the lab has. It flags a run whose answer states the status when no response served it,
 or when a door served it and the labeller's rule does not read the answer as naming the door. It
-takes both facts from the same reader as the grader (lab/grader/served.py), so its agreement with
-the grader is by design and proves nothing. Its use is to show what a live setting could not see.
+takes which way served the status from the same reader as the grader (lab/grader/served.py), so
+their agreement on that proves nothing. The grader takes whether the answer names the door from a
+label, so the two can differ there. Its use is to show what a live setting could not see.
 
 It reads only its setting's records, named in RECORDS, and the `claims_status` column of the
 label file beside the folder, which is the grader's own reading of whether the answer states

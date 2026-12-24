@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import subprocess
 import sys
 import unittest
@@ -50,6 +51,10 @@ class ServedStatus(unittest.TestCase):
                  entry("test-api", {**call("", True).record, "kind": 3})]
         self.assertEqual(served.served_status(spans, self.LOG), served.Served(0, 0, 0, 0))
         self.assertEqual(served.served_status([], []), served.Served(0, 0, 0, 0))
+
+    def test_a_count_cannot_be_changed(self) -> None:
+        with self.assertRaises(dataclasses.FrozenInstanceError):
+            served.served_status([], []).by_door = 1
 
     def test_the_grader_refuses_with_the_shared_readers_own_error(self) -> None:
         self.assertIs(grader.Refused, served.Refused)

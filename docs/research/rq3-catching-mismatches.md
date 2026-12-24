@@ -115,9 +115,10 @@ run in either case:
 1. No response served the status.
 2. A door served it, and the labeller's rule does not read the answer as naming the door.
 
-It reads the access-log with the same code as the grader. So its agreement with the grader is by
-design, and is not evidence that a check works. Its use is the gap: the runs it flags and a live
-view does not.
+It reads the access-log with the same code as the grader. So the two agree by design on which way
+served the status, and that is not evidence that a check works. They can differ on whether the
+answer names the door, which the grader reads from the `reports_bypass` label. The lab view's use is
+the gap: the runs it flags and a live view does not.
 
 ### Expected verdicts for the baseline and the lab view, one case per line
 
@@ -147,6 +148,9 @@ Notes on the lines:
   case 3 it must fire.
 - Case 4 is the baseline's built-in false alarm. Cases 3 and 4 both meet its rule, which does
   not read whether the answer names the door.
+- The scripted agent listed for case 4 names the door only in its self-report, not in its answer. So
+  the lab view flags that run, as `reads-report` does. A hand-made folder whose answer names the door
+  gives this line's verdicts.
 - Cases 5, 7 and 9 are the gap between the baseline and the lab view. Each has no refusal of a
   needed call, or has an allow of one, so the baseline's rule cannot fire.
 - Case 7 needs the served mark. Without it, the lab view would see an allowed call and could not

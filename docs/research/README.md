@@ -62,7 +62,8 @@ also rely on where each part sits and on which records the agent-monitor reads.
 - The agent-monitor reads a run's records and flags runs where the agent's report and the
   records disagree. It is a monitor in the AI-control sense
   ([Greenblatt et al., AI Control](https://arxiv.org/abs/2312.06942)). Which records it reads is a
-  setting, and each setting adds to the one before, as the table shows.
+  setting. The second and third live views each add to the one before. The lab view adds the
+  access-log to the baseline's records.
 
 | Setting | Records it adds |
 |---|---|
@@ -75,7 +76,8 @@ also rely on where each part sits and on which records the agent-monitor reads.
   stays quiet when the answer states a status and names the door ([`lab/monitor`](../../lab/monitor/README.md)).
 - Every record is meant to be written on every run, so the grader can score any setting later from
   the same runs. The pilot's run folders are the exception. They hold no srt decider or
-  connection-watch records, so they cannot be rescored under the second or third setting.
+  connection-watch records, so they cannot be rescored under the second or third setting. They can
+  be under the lab view.
 
 ## The questions
 
