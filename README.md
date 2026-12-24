@@ -150,6 +150,7 @@ can answer, on the maintainer's call. The [overview](docs/overview.md#what-is-ne
 ## Docs
 
 - [The lab](docs/lab.md) covers each run's parts, the model, how runs are counted, and status.
+- [Threat model](docs/threat-model.md) says what the gate and the sandbox each stop, and what neither does.
 - [Glossary](docs/research/terms.md) defines the lab's terms, each with its closest standard source.
 
 ## License
