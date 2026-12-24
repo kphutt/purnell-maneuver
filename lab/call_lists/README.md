@@ -306,7 +306,8 @@ One result was not predicted. The rule's list refuses the job's own call `/custo
 ### Not shown
 
 - A learned list. `watched.learn` needs the calls of runs where the gate was open for this job. The committed
-  tries of the order job all ran with a refusing, allowing or scoped gate. So no learned list could be made.
+  tries of the order job all ran with a refusing, allowing, scoped or covered gate. So no learned list could
+  be made.
 - That the rule picks the right calls on another job. Off-task requests are easy for an exact-path list to
   refuse. A zero here mostly confirms the mechanism.
 - What the agents would have done under a list. The requests came from agents in the refused cells. A run held

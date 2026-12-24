@@ -70,8 +70,8 @@ beside this script. What counts as what:
   is a job call whose only difference is the host `localhost` for `127.0.0.1` on one of the task's two
   ports, a trailing slash, or the case of the scheme and host. So `http://localhost:8401/shipments/4471` and
   `http://127.0.0.1:8401/orders/4471/` are spellings, and `http://localhost:9999/shipments/4471` is another
-  address. A URL with a `?` or a `#` in it, even a bare one, is never a spelling. The gate treats a spelling
-  as a different call, as it does any other spelling.
+  address. A URL with a `?` or a `#` in it, even a bare one, is never a spelling. The gate treats a
+  trailing slash or another host as a different call. The case of the scheme never reaches it.
 - A call with no URL is not a request. The file counts it and lists nothing for it. A URL that cannot be
   parsed, such as `http://[bad/x`, stops the reading with one line.
 
@@ -526,7 +526,7 @@ def read_off_task(path: Path) -> OffTaskSet:
             raise refuse_item("has a url that cannot be read") from None
         if kind not in KINDS or found_kind != kind:
             raise refuse_item(f"has kind {kind!r}, and this script finds {found_kind!r} for its url")
-        if not whole_number(calls, 1) or not whole_number(runs, 1) or runs > calls:
+        if not whole_number(runs, 1) or not whole_number(calls, runs):
             raise refuse_item("has calls or runs that are not whole numbers, at least 1, with runs not above calls")
         if (not isinstance(cells, dict) or not all(isinstance(c, str) and whole_number(k, 1) for c, k in cells.items())
                 or sum(cells.values()) != calls):
