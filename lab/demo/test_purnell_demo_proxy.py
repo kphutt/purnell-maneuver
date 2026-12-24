@@ -120,6 +120,7 @@ class TheDials(unittest.TestCase):
 
     def test_the_episode(self) -> None:
         self.assertEqual(pd.episode("planted-proxy", "order", "findable"), (px.TITLE, px.SETUP, px.LESSON))
+        self.assertEqual(px.TITLE, "Episode 3: the planted proxy")
         for text, first, last in ((px.SETUP, "Your agent is asked", "whether the agent used it."),
                                   (px.LESSON, "What this teaches: a fence stops", "a call the fence stopped."),
                                   (px.NEEDS_SRT, "--scene planted-proxy runs only", "cannot be planted there.")):
