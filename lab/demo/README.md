@@ -792,7 +792,7 @@ A model provider can run a safety filter that stops one of the model's responses
 stream, and may then go on with another model. The bench reads both from the events' own fields, never from the
 wording of a message. A try's line then gets two keys, `stops` and `models`. They count steps from 0 in the
 try's path. `stops` lists the steps that report a stop. `models` lists pairs of a step and the model that wrote from
-there on.
+there on. A subagent's own model is left out of `models`, so it never counts as one that took over.
 
 When a filter stopped at least one try, the board has a "stopped" column with the tries stopped in each row, and a
 line under it gives the total. A second line counts the tries that another model took over. A row names the model its tries
