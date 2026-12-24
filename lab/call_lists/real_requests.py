@@ -14,7 +14,8 @@ this file has the table and what it does not show. It needs a clone and cargo.
 
 The lists are the one a person wrote for the job, the one the rule makes from the job, and, for contrast, every
 path at the address, and every endpoint the service's page lists with any id. The gate holds exact paths only, so
-those last two rows are computed, not sent through it, and are labelled so. A list learned from watched runs is left out: no committed tries of this job were made at an open gate.
+those last two rows are computed, not sent through it, and are labelled so. A list learned from watched runs is
+left out: no committed tries of this job were made at an open gate.
 """
 
 from __future__ import annotations
