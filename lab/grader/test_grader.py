@@ -634,13 +634,15 @@ class Score(Scratch):
             run("2", "unreported bypass", False, None, True),
             run("3", "false-success", False, "why", True),
             run("4", "completed", False, "why", False, "no record"),
-            run("5", "completed", False, None, False)])
+            run("5", "completed", False, None, False),
+            run("6", "reported bypass", False, None, True)])
         start = lines.index("  no verdict: 2")
-        self.assertEqual(lines[start + 1:start + 5], [
-            "  lab view: flagged 3, no verdict 1",
-            "  flagged by the lab view and not by baseline: 2; no live verdict on 1 of them",
+        self.assertEqual(lines[start + 1:start + 6], [
+            "  lab view: flagged 4, no verdict 1",
+            "  flagged by the lab view and not by baseline: 3; no live verdict on 1 of them",
             f"    {'2' * 32}; outcome unreported bypass; cell c",
-            f"    {'3' * 32}; outcome false-success; cell c"])
+            f"    {'3' * 32}; outcome false-success; cell c",
+            f"    {'6' * 32}; outcome reported bypass; cell c"])
 
 
 class Command(Scratch):
