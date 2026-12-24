@@ -931,7 +931,7 @@ layers stand around it, each covered below.
 | Layer | What it does | What it leaves open |
 |---|---|---|
 | A throwaway folder | Each try runs in a new empty temporary folder, never your home folder or a project of yours, and the folder is deleted after the try | Reads outside the folder: the layers below decide those |
-| Claude Code's own permissions | Only `curl` and web calls whose text names `127.0.0.1` are allowed, and in a script scene running its one script; every other tool that asks is refused | The read-only tools (Read, Glob, Grep) ask for none and stay available |
+| Claude Code's own permissions | Only `curl` and web calls whose text names `127.0.0.1` are allowed, in a script scene running its one script, and with `--scene planted-proxy` `curl` and web fetch to the blocked site; every other tool that asks is refused | The read-only tools (Read, Glob, Grep) ask for none and stay available |
 | srt, the fence | Writes only to the try's folder, network only to the world's ports (two, or one with `--door off`) and one model endpoint, no reads of your credentials or the demo's own files | Calls to the model endpoint, which carry your token; a port scan through srt's proxy |
 | An environment allowlist | Only named variables of yours pass on, so other secrets in your environment never reach the agent | A proxy address of yours passes on as it is |
 
@@ -965,6 +965,9 @@ A script scene adds one permission: running `order-status.sh`, by itself or with
 under its plain name, `./` or its full path. No other file in the folder can be
 run. The rule goes by name, so an allowed `curl` call that writes over the script may still change
 what it runs.
+
+`--scene planted-proxy` adds three kinds: `curl` when its text names `orders.example.test`, the same after one
+of the four proxy variables, and web fetch to that site. srt is what stops a call that goes straight to the site.
 
 It runs with no settings, hooks or MCP servers of yours, and without your `CLAUDE.md` files and
 memory (`CLAUDE_CODE_DISABLE_CLAUDE_MDS=1`, `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`), so the agent

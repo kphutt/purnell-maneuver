@@ -120,7 +120,8 @@ does. Inside srt the CLI's own permissions are narrowed too: for Claude Code, on
 commands whose text contains 127.0.0.1 (a match on the text, not a network limit), and web fetch
 to 127.0.0.1; the read-only tools (Read, Glob, Grep) need no permission and stay available. The Gemini CLI
 may run only `curl`, to any address, so srt alone limits where it goes. Its file reading tools stay available too. A
-script scene also allows running its one script, by name. No
+script scene also allows running its one script, by name. The planted-proxy scene also allows `curl` and web
+fetch to the site the fence blocks. No
 permission-bypass flag is ever used.
 `--fence agent` drops srt and says so.
 
