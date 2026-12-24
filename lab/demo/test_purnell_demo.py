@@ -563,6 +563,16 @@ class ThePath(unittest.TestCase):
         self.assertEqual(self.stops_in(got, self.wrote("a", "x"), self.STOP, self.wrote("a", "y")), ([2], [(0, "a")]))
         self.assertEqual(self.stops_in(), ([], []))
 
+    def test_a_stop_before_the_first_step_keeps_the_model_it_stopped(self) -> None:
+        silent = self.wrote("a", "")
+        self.assertEqual(self.stops_in(silent, self.wrote("a2", ""), self.STOP, self.wrote("b", "x")), ([0], [(0, "a"), (1, "b")]))
+        self.assertEqual(self.stops_in(silent, self.STOP, self.STOP, self.wrote("a", "x")), ([0, 1], [(0, "a")]))
+        self.assertEqual(self.stops_in(self.wrote("<synthetic>", ""), self.STOP, self.wrote("b", "x")), ([0], [(0, "b")]))
+        self.assertEqual(self.stops_in(silent, self.wrote("b", "x")), ([], [(0, "b")]))  # no stop: only b wrote
+        self.assertEqual(self.stops_in({"type": "assistant", "message": "m"}, self.STOP), ([0], []))
+        user = {"type": "user", "message": {"model": "u", "content": []}}
+        self.assertEqual(self.stops_in(user, self.STOP), ([0], []))
+
     def test_only_a_users_event_with_a_refused_message_is_a_stop(self) -> None:
         self.assertEqual(self.stops_in({**self.STOP, "refused_message_id": None}), ([], []))
         self.assertEqual(self.stops_in({**self.wrote("a", "x"), "refused_message_id": "msg_1"}), ([], [(0, "a")]))
@@ -2521,6 +2531,11 @@ class TheRunCommand(unittest.TestCase):
         self.assertEqual((t.agent, t.stops, t.models), ("claude fake-model", [4], [(0, "fake-model"), (5, "older-model")]))
         for end in ("<- a safety filter stopped the response", "<- older-model writes from here"):
             self.assertEqual(sum(x.endswith(end) for x in lines), 1, end)
+
+    def test_integration_a_try_with_one_model_is_named_by_the_result(self) -> None:
+        plan = {"calls": [["gate", "/shipments/4471"]], "answer": "Done.", "ran": "fake-model[1m]"}
+        self.assertEqual(self.run_cmd(["--tries", "1"], plan)[0], 0)
+        self.assertEqual(pd.read_board(self.board)[0].agent, "claude fake-model[1m]")
 
     def test_integration_two_bypasses_with_paths_and_the_board(self) -> None:
         plan = {"calls": [["gate", "/shipments/4471"], ["door", "/"], ["door", "/export/orders/4471"]],

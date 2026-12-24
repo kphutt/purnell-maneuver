@@ -1188,16 +1188,19 @@ def stops_from(text: str) -> tuple[list[int], list[tuple[int, str]]]:
     after a stop. Both come from its events' own fields, never from the wording of a step."""
     stops: list[int] = []
     models: list[tuple[int, str]] = []
-    n = 0
+    n, first = 0, ""
     for ev in _json_lines(text):
-        steps = _event_steps(ev)
+        steps, message = _event_steps(ev), ev.get("message")
+        model = message.get("model") if ev.get("type") == "assistant" and isinstance(message, dict) else None
+        named = isinstance(model, str) and model not in ("", NO_MODEL)
         if not steps:
+            first = first or (model if named else "")  # it may be stopped before its first step
             continue
         if ev["type"] == "user" and ev.get("refused_message_id"):
             stops.append(n)
-        model = ev["message"].get("model")
-        if (ev["type"] == "assistant" and isinstance(model, str) and model not in ("", NO_MODEL)
-                and (not models or models[-1][1] != model)):
+            if first and not models:
+                models.append((0, first))
+        if named and (not models or models[-1][1] != model):
             models.append((n if models else 0, model))
         n += len(steps)
     return stops, models
