@@ -51,8 +51,8 @@ With `--go`, in this order:
    allowed condition: srt lets the agent reach the gate, `127.0.0.1:8401`, and the relay, and
    denies the test-API's two listeners, so the door is closed, and Ollama's own
    `127.0.0.1:11434`, so the model is reached only through the relay. Otherwise it refuses. It adds
-   one thing, the agent's own folder in the staging folder, the one place inside srt the
-   agent may write, where the loop writes its spans. The loop attaches the token as a
+   one thing, the agent's own folder in the staging folder, the one folder the settings let
+   the agent write, where the loop writes its spans. The loop attaches the token as a
    `Bearer` credential on each call to the gate's address, and nowhere else. The model is
    never shown the token or told about the gate.
 5. When the loop ends, the run times out, or Ctrl-C arrives, it stops srt, the gate, the

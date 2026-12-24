@@ -1885,8 +1885,9 @@ def save_events(stdout: str, runs: Path | None = None, agent: str = "claude") ->
 # ---------------------------------------------------------------- the fence
 
 # srt (Anthropic's sandbox runtime) is the fence `run` relies on: Claude Code and everything it
-# starts may write only the try's folder, and reach only the world's ports and the one model
-# endpoint it needs. Claude Code's own permissions stay on inside it.
+# starts may write only the try's folder (and two folders srt itself leaves open, see "Folders srt
+# leaves writable" in the README), and reach only the world's ports and the one model endpoint it
+# needs. Claude Code's own permissions stay on inside it.
 #
 # Claude Code runs inside srt, so whatever Claude Code can read, the agent's commands can read
 # too. So Claude Code never gets the user's saved login: each try gives it a fresh settings
@@ -2005,7 +2006,7 @@ def windows_drives(mounts: Path = Path("/proc/mounts")) -> list[Path]:
 def inside_srt(cmd: list[str], tmpdir: Path) -> list[str]:
     """What srt runs. srt's NO_PROXY lists 127.0.0.1, which would send the agent's calls to the
     sandbox's own empty loopback, so it is cleared; Claude Code's temporary files go to the
-    try's own folder, the one other place it may write."""
+    try's own folder, the one other folder the settings let it write."""
     return ["env", "-u", "NO_PROXY", "-u", "no_proxy", f"TMPDIR={tmpdir}",
             f"CLAUDE_CODE_TMPDIR={tmpdir}", *cmd]
 
