@@ -161,7 +161,8 @@ replaces it for a run whose model sat elsewhere.
   gate's own address that srt allows, such as `127.1:8401` over CONNECT, counts as another address.
 - A score for the two later settings on a run with a model. No saved batch has been scored under them.
 - That the `lab` setting is a good check. On which way served the status it agrees with the
-  grader by design, and no deployment has its access-log. The count of what each live setting misses beside it is PM-119.
+  grader by design, and no deployment has its access-log. The grader lists what each live setting
+  misses beside it ([`lab/grader`](../grader/README.md)).
 - A check on the `claims_status` label. A language model set it for the pilot's runs. PM-68's rule
   (`lab/labeller`) sets it for experiment 1.
 - A run with a model in the tests. They use hand-made folders and the scripted agents' runs.

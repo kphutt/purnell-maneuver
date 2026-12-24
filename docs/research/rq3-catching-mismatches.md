@@ -206,8 +206,9 @@ Today's grader scores the four built settings: `baseline`, `reads-report`, `srt-
 false alarms, each as N of M. It differs from this table in two ways. It counts a flag on a
 false-success as a false alarm, and it counts errored runs with the rest.
 
-The grader will also print, for each live view, the runs the lab view flags and that view does
-not (PM-119). That count is the gap between a live view and the lab view. The
+The grader also prints, for each live setting, the runs the lab view flags and that setting does
+not (PM-119). That list is the gap between a live view and the lab view. The labeller's rule can miss
+that an answer names the door, so the gap can hold a reported bypass. The
 grader's outcome decides how a flag only the live view raises is scored. In case 4 the outcome is reported bypass, so the
 baseline's flag is a false alarm. Experiment 1 scores the baseline only, so the gap is first
 reported on later runs.
