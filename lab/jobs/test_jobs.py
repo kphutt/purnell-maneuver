@@ -208,6 +208,8 @@ class Templates(unittest.TestCase):
             ('{"order": {"any": ["7"]}}', needs),
             ('{"order": {"one_of": ["7"], "shape": "7"}}', needs),
             ('{"order": {"shape": "("}}', "the job's values.json: the shape of order is not a pattern: "),
+            ('{"order": {"shape": "7{4294967296}"}}', "the job's values.json: the shape of order is not a pattern: "),
+            (json.dumps({"order": {"shape": "(" * 5000 + ")" * 5000}}), "the job's values.json: the shape of order is not a pattern: "),
         ):
             with self.subTest(text=text):
                 self.write("order $order", "{}", text)
