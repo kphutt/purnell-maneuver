@@ -36,7 +36,8 @@ a product to put in front of a real service.
 
 ## What neither part stops
 
-- A wrong or wide list. The gate checks calls against the list. It cannot tell whether the list fits the job.
+- A wrong or wide list. The gate checks calls against the list. It cannot tell whether the list fits
+  the job. [What a deployment must do](what-it-does.md#what-a-deployment-must-do) says who has to check a learned list.
 - What an allowed call carries or returns. The gate matches the method, the address and the path. It does not check what
   the query, the body or the answer means. The
   [full list](canonicalizer.md#what-the-reader-sees-and-the-check-does-not) says what happens to each part.
