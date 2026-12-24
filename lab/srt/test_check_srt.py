@@ -371,6 +371,18 @@ class OneSetup(unittest.TestCase):
         self.assertEqual(set(result), {"error"})
         self.assertTrue(result["error"].startswith("the decider's log was refused: logs.jsonl"), result)
 
+    def test_integration_the_log_is_read_in_a_fresh_python(self):
+        # Other tests put the run record's reader on the path; a run of the script has only this folder.
+        code = ("import json, pathlib, sys; sys.path.insert(0, sys.argv[1]); import check_srt; "
+                "print(json.dumps(check_srt.decided(pathlib.Path(sys.argv[2]), sys.argv[3])))")
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "logs.jsonl"
+            log.write_text(log_text(RUN), encoding="utf-8")
+            done = subprocess.run([sys.executable, "-I", "-c", code, str(Path(check_srt.__file__).parent), str(log), RUN],
+                                  capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(json.loads(done.stdout), hashed())
+
     def test_a_run_with_no_result_is_an_error(self):
         self.assertEqual(self.run_setup(stdout="noise\n"),
                          {"error": "no result from inside srt (exit 3): srt said why"})

@@ -209,7 +209,7 @@ def debug_decisions(stderr: str) -> dict:
 def decided(log: Path, run_id: str) -> list[list[str]]:
     """[rule, input hash] of each entry the decider wrote, in order."""
     # Imported here, since this file also runs alone inside the sandbox.
-    sys.path.insert(0, str(HERE.parent / "run_record"))
+    sys.path.append(str(HERE.parent / "run_record"))
     import run_record
 
     out = []
