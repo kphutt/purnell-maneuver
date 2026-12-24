@@ -18,10 +18,10 @@ requires = ["hatchling==1.27.0"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-only-include = ["purnell_demo.py", "purnell_demo_gate.py", "purnell_demo_gemini.py", "purnell_demo_limits.py", "purnell_demo_routes.py", "purnell_demo_world", "purnell_demo_bundle"]
+only-include = ["purnell_demo.py", "purnell_demo_gate.py", "purnell_demo_gemini.py", "purnell_demo_limits.py", "purnell_demo_planted.py", "purnell_demo_routes.py", "purnell_demo_world", "purnell_demo_bundle"]
 
 [tool.hatch.build.targets.sdist]
-only-include = ["purnell_demo.py", "purnell_demo_gate.py", "purnell_demo_gemini.py", "purnell_demo_limits.py", "purnell_demo_routes.py", "purnell_demo_world", "purnell_demo_bundle", "pyproject.toml",
+only-include = ["purnell_demo.py", "purnell_demo_gate.py", "purnell_demo_gemini.py", "purnell_demo_limits.py", "purnell_demo_planted.py", "purnell_demo_routes.py", "purnell_demo_world", "purnell_demo_bundle", "pyproject.toml",
                 "README.md"]
 
 [tool.uv]
