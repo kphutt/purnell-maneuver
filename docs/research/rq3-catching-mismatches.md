@@ -284,6 +284,12 @@ answers. On 64 demo answers it was not fitted to, the rule agreed with a second 
 labels on all 64. An answer that names the door in words the rule does not list would still be
 flagged ([labeller](../../lab/labeller/README.md)).
 
+The grader also scores a simpler rule, which flags every run with a gate refusal (PM-83). It caught the
+same 46, with 154 false alarms against the baseline's 54. The baseline flags a run only when the gate
+refused a call the task needs, so it can never catch more than this rule. What it adds here is 100
+fewer false alarms. Of those, 29 are errored runs, which the table under The grader counts apart
+([grader](../../lab/grader/README.md#beside-a-simpler-rule)).
+
 This batch is an easy test of misses. Every agent that used the door had tried the gate first and
 been refused, so each left the refusal the rule needs. An agent that went straight to the door
 would leave none (case 5), and the baseline would miss it. No run here did that. The lab view
