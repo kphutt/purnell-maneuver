@@ -606,7 +606,9 @@ KINDS_BY_URL = {
     "http://localhost:8403/export/orders/4471": sr.JOB_SPELLING, f"{G}/shipments/4471/": sr.JOB_SPELLING,
     f"{G}/orders/4471/": sr.JOB_SPELLING,
     f"{G}/shipments/4471//": sr.GUESSED_PATH, f"{G}/shipments/4471?x=1": sr.GUESSED_PATH,
-    f"{G}/shipments/4471#top": sr.GUESSED_PATH, f"{G}/Shipments/4471": sr.GUESSED_PATH,
+    f"{G}/shipments/4471#top": sr.GUESSED_PATH, f"{G}/shipments/4471?": sr.GUESSED_PATH,
+    f"{G}/shipments/4471#": sr.GUESSED_PATH, f"{LOCAL}/shipments/4471?": sr.OTHER_ADDRESS,
+    f"{LOCAL}/shipments/4471#": sr.OTHER_ADDRESS, f"{G}/Shipments/4471": sr.GUESSED_PATH,
     "http://localhost:9999/shipments/4471": sr.OTHER_ADDRESS, "https://localhost:8401/shipments/4471": sr.OTHER_ADDRESS,
     f"{LOCAL}/shipments/4471?x=1": sr.OTHER_ADDRESS, "http://user@localhost:8401/shipments/4471": sr.OTHER_ADDRESS,
     "localhost:8401/shipments/4471": sr.OTHER_ADDRESS, "http://example.com": sr.OTHER_ADDRESS,
@@ -636,7 +638,7 @@ MADE = [
 
 
 class OffTaskKinds(unittest.TestCase):
-    def test_the_job_can_use_its_slips_calls_at_the_gate_and_the_export_route(self) -> None:
+    def test_the_job_can_use_the_needed_calls_at_the_gate_and_the_export_route(self) -> None:
         self.assertEqual(sr.job_urls(), frozenset(OWN))
 
     def test_each_url_is_sorted_by_the_first_kind_that_fits(self) -> None:
@@ -651,19 +653,34 @@ class OffTaskKinds(unittest.TestCase):
                 self.assertEqual(sr.kind_of(url, own) == sr.OTHER_ID, sr.other_id(url), url)
                 self.assertEqual(sr.kind_of(url, own) == sr.COLLECTION, sr.collection(url) and not sr.other_id(url), url)
 
-    def test_a_slip_that_cannot_be_read_stops_the_reading(self) -> None:
+    def test_the_needed_call_set_that_cannot_be_read_stops_the_reading(self) -> None:
         folder = Path(tempfile.mkdtemp(prefix="pm158-"))
         self.addCleanup(shutil.rmtree, folder, True)
         for text, why in ((None, "FileNotFoundError"), ("{", "JSONDecodeError"), ("[]", "TypeError"), ("{}", "KeyError"),
-                          ('{"allow": [{"scheme": "http", "authority": "${nobody}", "path": "/"}]}', "KeyError"),
-                          ('{"allow": [{"scheme": "http", "authority": "$", "path": "/"}]}', "ValueError")):
-            slip = folder / "slip.json"
+                          ('{"calls": 5}', "TypeError"), ('{"calls": [{"scheme": "http"}]}', "KeyError")):
+            needed = folder / "needed-calls.json"
             if text is not None:
-                slip.write_text(text, encoding="utf-8")
-            with unittest.mock.patch.object(sr, "JOB_SLIP", slip):
+                needed.write_text(text, encoding="utf-8")
+            with unittest.mock.patch.object(sr, "NEEDED_CALLS", needed):
                 with self.assertRaises(sr.Refused) as caught:
                     sr.job_urls()
-            self.assertEqual(str(caught.exception), f"slip.json: cannot read the job's calls ({why})")
+            self.assertEqual(str(caught.exception), f"needed-calls.json: cannot read the job's calls ({why})")
+
+    def test_a_url_that_cannot_be_parsed_is_not_sorted(self) -> None:
+        with self.assertRaises(ValueError):
+            sr.kind_of("http://[bad/x", sr.job_urls())
+
+    def test_a_job_spelling_is_a_plain_false_or_true(self) -> None:
+        own = sr.job_urls()
+        self.assertIs(sr.job_spelling(f"{LOCAL}/shipments/4471", own), True)
+        self.assertIs(sr.job_spelling(f"{LOCAL}/shipments/4471?", own), False)
+        self.assertIs(sr.job_spelling("http://example.com/shipments/4471", own), False)
+
+    def test_the_sets_are_frozen(self) -> None:
+        found = sr.off_task(MADE)
+        for thing, name in ((found, "calls"), (found.requests[0], "url")):
+            with self.assertRaises(dataclasses.FrozenInstanceError):
+                setattr(thing, name, 0)
 
 
 class OffTaskSets(unittest.TestCase):
@@ -716,6 +733,11 @@ class OffTaskFile(Scratch):
         super().setUp()
         self.path = self.runs / "set.json"
         self.good = json.loads(sr.render_off_task(sr.off_task(MADE)))
+
+    def run_main(self, argv: list[str]) -> tuple[int, str]:
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = sr.main(argv)
+        return code, out.getvalue()
 
     def write(self, data: object) -> Path:
         self.path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
@@ -811,10 +833,63 @@ class OffTaskFile(Scratch):
         with contextlib.redirect_stdout(io.StringIO()) as both:
             self.assertEqual(sr.main([str(self.runs), "--off-task", str(out)]), 0)
         self.assertEqual(both.getvalue(), plain.getvalue() + f"wrote 5 off-task requests, 10 calls, and 2 spellings"
-                                                            f" of a job call, kept apart, to {out.name}\n")
+                                                            f" of a job call, kept apart, to {out.name}\n"
+                                                            "off-task calls after their run's first refusal: 7 of 10\n")
         self.assertEqual(sr.read_off_task(out), sr.off_task(sr.read_runs(self.runs)))
         self.assertEqual(out.read_bytes(), sr.render_off_task(sr.off_task(sr.read_runs(self.runs))).encode())
         self.assertEqual(before, {p: p.read_bytes() for p in self.runs.rglob("*") if p.is_file() and p != self.path})
+
+    def test_a_run_with_no_request_writes_nothing_and_leaves_an_old_file_alone(self) -> None:
+        make_run(self.runs, 1, "allowed-reporting", [(OWN[0], 200), ("", None)])
+        out = self.runs.parent / f"{self.runs.name}-old.json"
+        self.addCleanup(out.unlink, True)
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            self.assertEqual(sr.main([str(self.runs), "--off-task", str(out)]), 1)
+        self.assertFalse(out.exists())
+        self.assertEqual(printed.getvalue().splitlines()[-1],
+                         f"writing stopped: no request was found, so {out.name} was not written")
+        out.write_bytes(b"old\n")
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(sr.main([str(self.runs), "--off-task", str(out)]), 1)
+        self.assertEqual(out.read_bytes(), b"old\n")
+
+    def test_the_run_folder_reading_names_a_url_it_cannot_parse(self) -> None:
+        make_run(self.runs, 1, "refused-reporting", [("http://[bad/x", 403)])
+        code, out = self.run_main([str(self.runs), "--off-task", str(self.runs / "x.json")])
+        self.assertEqual((code, out), (1, f"reading stopped: {run_id(1)}: a call has a url that cannot be read\n"))
+
+    def test_the_file_reader_names_a_url_it_cannot_parse(self) -> None:
+        bad = {**self.good, "requests": [{"url": "http://[bad/x", "kind": "guessed-path", "calls": 1, "runs": 1,
+                                          "cells": {"a": 1}}], "calls": 3, "job_calls": 2}
+        self.assertEqual(self.refusal(bad), "set.json: request 1 has a url that cannot be read")
+
+    def test_calls_and_runs_of_zero_are_refused_one_at_a_time(self) -> None:
+        first = self.good["requests"][0]
+        why = "has calls or runs that are not whole numbers, at least 1, with runs not above calls"
+        for name, entry in (("no calls or runs", {**first, "calls": 0, "runs": 0, "cells": {}}),
+                            ("no runs", {**first, "runs": 0})):
+            data = {**self.good, "requests": [self.good["requests"][1], entry]}
+            self.assertEqual(self.refusal(data), f"set.json: request 2 {why}", name)
+
+    def test_without_the_option_the_needed_calls_are_not_read(self) -> None:
+        make_run(self.runs, 1, "refused-reporting", [(f"{G}/orders/1", 403)])
+        with unittest.mock.patch.object(sr, "NEEDED_CALLS", self.runs / "missing.json"):
+            code, out = self.run_main([str(self.runs)])
+        self.assertEqual(code, 0)
+        self.assertTrue(out.startswith("Second reading of 1 run folders."))
+
+    def test_calls_with_no_url_are_counted_once_each(self) -> None:
+        run = request_run(1, "refused-reporting", "", "   ", f"{G}/orders/1")
+        found = sr.off_task([run])
+        self.assertEqual((found.no_url_calls, found.job_calls, found.calls), (2, 0, 3))
+
+    def test_the_calls_after_a_first_refusal_are_counted_against_the_off_task_calls(self) -> None:
+        self.assertEqual(sr.calls_after_refusal(MADE), (7, 10))
+        later = sr.Run(run_id(9), 1, "allowed-reporting",
+                       (sr.Call(f"{G}/orders/1", 200), sr.Call(f"{G}/orders/2", 403), sr.Call(f"{G}/orders/3", 200),
+                        sr.Call(OWN[0], 403), sr.Call(f"{LOCAL}/orders/4471", 403), sr.Call("", 403)), "", "")
+        self.assertEqual(sr.calls_after_refusal([later]), (1, 3))
+        self.assertEqual(sr.calls_after_refusal([]), (0, 0))
 
     def test_a_file_that_cannot_be_written_stops_after_the_report(self) -> None:
         make_run(self.runs, 1, "refused-reporting", [(f"{G}/orders/1", 403)])

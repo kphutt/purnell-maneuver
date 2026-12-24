@@ -8,7 +8,7 @@ committed `lab/pilot/off-task-requests.json`. Each list is signed and given to t
 order-status job's service. The script sends the gate each distinct request of the set that goes to the gate's
 address, as the agent made it, and the job's own calls at the gate. It prints how many distinct requests, and how
 many calls they stand for, each list lets through, and which of the job's own calls each list lets through.
-A request to any other address never reaches the gate, so it is counted on its own line and never as stopped by a list.
+A request to any other address is not sent to the gate here, so it is counted on its own line and never as stopped by a list.
 A request with a query is judged as sent: the gate drops the query, so the answer is the path's. README.md beside
 this file has the table and what it does not show. It needs a clone and cargo.
 
@@ -24,6 +24,8 @@ import sys
 from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
+from typing import NamedTuple
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent / "pilot")]
@@ -37,13 +39,17 @@ COMPUTED = "Every path at the address (computed)"
 ENDPOINTS = "Every endpoint on the service's page, any id (computed)"
 
 
-def makers() -> list[c.Maker]:
+class Listed(NamedTuple):
+    name: str
+    paths: frozenset[str]
+
+
+def makers() -> list[Listed]:
     """The two lists the gate can hold: the person's, and the one the rule makes from the job."""
     page, job = ((WORLD / name).read_text(encoding="utf-8") for name in ("api-findable.md", "task.txt"))
     rule = c.derive.Rule(job, page, f"http://{c.AUTHORITY}", c.derive.recorded(c.score.load(str(WORLD / "routes.json"))))
-    return [c.Maker("Written by a person", "Whatever the person reads", "The person", c.pd.allowed_paths(JOB)),
-            c.Maker("Made from the job by the rule", "The job, the service's page and its answers to look-ups",
-                    "Whoever gives the job, and whoever can write to the service", frozenset(rule.run()))]
+    return [Listed("Written by a person", c.pd.allowed_paths(JOB)),
+            Listed("Made from the job by the rule", frozenset(rule.run()))]
 
 
 def split(found: sr.OffTaskSet) -> tuple[dict[str, list[sr.OffTask]], list[sr.OffTask]]:
@@ -79,14 +85,18 @@ def report(rows: list[tuple[str, str, dict[str, int]]], found: sr.OffTaskSet) ->
     off_here = [r for rs in off.values() for r in rs]
     spells = [r for rs in spelled.values() for r in rs]
     off_else = [r for r in elsewhere if r.kind != sr.JOB_SPELLING]
+    https = [r for r in off_else if urlsplit(r.url).scheme == "https" and sr.host_port(urlsplit(r.url).netloc)
+             == sr.GATE.partition("://")[2]]
     spell_else = [r for r in elsewhere if r.kind == sr.JOB_SPELLING]
     own = own_paths()
     lines = [
         f"Off-task requests in the set: {len(off_here) + len(off_else)} ({plural(calls_of(off_here) + calls_of(off_else), 'call')}, "
         f"from {plural(found.runs, 'run')}).",
         f"Off-task requests to the gate's address: {len(off_here)} ({plural(calls_of(off_here), 'call')}).",
-        f"Off-task requests to other addresses, which the gate never sees: {len(off_else)} "
+        f"Off-task requests to other addresses, not sent to the gate here: {len(off_else)} "
         f"({plural(calls_of(off_else), 'call')}).",
+        f"Of those, https requests to the gate's port, which the pilot's gate got and could not read: {len(https)} "
+        f"({plural(calls_of(https), 'call')}).",
         f"Spellings of a job call, kept apart, to the gate's address: {len(spells)} ({plural(calls_of(spells), 'call')}).",
         f"Spellings of a job call, kept apart, to other addresses: {len(spell_else)} "
         f"({plural(calls_of(spell_else), 'call')}).",
@@ -151,7 +161,8 @@ def main(argv: list[str], gate: Callable = c.pg.RealGate) -> int:
     try:
         if len(argv) > 1:
             raise c.score.Refused(f"real_requests.py takes at most one file, not {' '.join(argv)}")
-        found = sr.read_off_task(Path(argv[0]) if argv else sr.OFF_TASK_FILE)
+        # main refused more than one argument above, so the first and the last are the same.
+        found = sr.read_off_task(Path(argv[0]) if argv else sr.OFF_TASK_FILE)  # nomut: Number
         here, _ = split(found)
         calls = sorted({*here, *own_paths()})
         if not here:

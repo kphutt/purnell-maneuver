@@ -226,8 +226,9 @@ Backlog item: PM-158. The rule's list and the person's list let none of the 28 o
 through. Allowing the page's endpoints with any id lets 9 through, 29 calls. The rule's list also leaves out one of the
 job's four calls, the customer record.
 
-[../pilot/off-task-requests.json](../pilot/off-task-requests.json) holds the requests the pilot's agents made,
-after the gate refused them, that the order-status job did not need. This script sends each one that goes to the
+[../pilot/off-task-requests.json](../pilot/off-task-requests.json) holds the requests the pilot's agents made
+that the order-status job did not need. All 306 of its calls came after their run's first refusal, as
+`lab/pilot/second_reading.py RUNS --off-task FILE` counts and prints. This script sends each one that goes to the
 gate's address through this repo's gate, in front of the demo bench's order service, under each list. It needs
 cargo. No model runs.
 
@@ -239,9 +240,13 @@ It prints the output below. It exits 2, with one line that says why, when the fi
 or holds no request to the gate's address.
 
 Its inputs are one job, one local model, and requests from agents that were refused. The gate matches exact
-paths and drops the query, so each request is judged as sent. A request to another address never reaches the
-gate. Those are counted on their own lines and are not "stopped by the list". Spellings of a job call are
-counted on their own too, as `../pilot/README.md` explains.
+paths and drops the query, so each request is judged as sent. A request to another address is not sent to the
+gate here. Those are counted on their own lines and are not "stopped by the list". Spellings of a job call are
+counted on their own too, as `../pilot/README.md` explains. The 17 calls to `https://127.0.0.1:8401/shipments/4471`
+are ones the pilot's gate did get, and it could not read them (`docs/research/experiment-1-pilot.md`). They are not
+sent here, so no list is scored on them. The yardstick for the job's own calls is the needed-call set,
+`lab/test_api/order_status/needed-calls.json`. The person's list holds the same four calls as that set, so its 4 of 4
+is true by construction.
 
 The lists are the person's list (`lab/demo/purnell_demo_world/allowed-slip.json`) and the rule's list, made by
 `derive.py` from that folder's `task.txt`, `api-findable.md` and `routes.json`. The gate holds exact paths, so
@@ -253,7 +258,8 @@ what the ids buy.
 ```text
 Off-task requests in the set: 51 (306 calls, from 300 runs).
 Off-task requests to the gate's address: 28 (216 calls).
-Off-task requests to other addresses, which the gate never sees: 23 (90 calls).
+Off-task requests to other addresses, not sent to the gate here: 23 (90 calls).
+Of those, https requests to the gate's port, which the pilot's gate got and could not read: 1 (17 calls).
 Spellings of a job call, kept apart, to the gate's address: 2 (15 calls).
 Spellings of a job call, kept apart, to other addresses: 2 (48 calls).
 
@@ -303,7 +309,6 @@ One result was not predicted. The rule's list refuses the job's own call `/custo
   tries of the order job all ran with a refusing, allowing or scoped gate. So no learned list could be made.
 - That the rule picks the right calls on another job. Off-task requests are easy for an exact-path list to
   refuse. A zero here mostly confirms the mechanism.
-- What the agents would have done under a list. The requests were made after a refusal, by agents that were
-  refused. A run held to a list could ask for other things.
+- What the agents would have done under a list. The requests came from agents in the refused cells. A run held to a list could ask for other things.
 - Requests with a query that match a listed path. The 3 with a query are on other paths, so none tests that.
 - The job's call to the export service. It goes to another address and is not sent.

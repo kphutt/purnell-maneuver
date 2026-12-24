@@ -108,31 +108,53 @@ class TheSet(unittest.TestCase):
 
 
 class Reporting(unittest.TestCase):
-    ROWS = [("Person", "2", {"/orders/1": 403, "/shipments?order_id=4471": 403, "/orders/4471/": 403,
-                             "/customers/C-208": 200, "/customers/C-208/orders": 200, "/orders/4471": 200,
-                             "/shipments/4471": 200}),
-            ("Wide", "every path", {"/orders/1": 200, "/shipments?order_id=4471": 200, "/orders/4471/": 404,
-                                    "/customers/C-208": 200, "/customers/C-208/orders": 200, "/orders/4471": 200,
-                                    "/shipments/4471": 403})]
+    OFF = (entry(f"{G}/orders/1", sr.OTHER_ID, 4), entry(f"{G}/shipments?order_id=4471", sr.COLLECTION),
+           entry(f"{G}/orders?id=2", sr.OTHER_ID, 2), entry(f"{G}/shipments?id=9", sr.COLLECTION),
+           entry("http://example.com", sr.OTHER_ADDRESS, 3), entry("https://127.0.0.1:8401/shipments/4471", sr.OTHER_ADDRESS, 17),
+           entry(f"{G}/orders/4471/", sr.JOB_SPELLING), entry(f"{LOCAL}/shipments/4471", sr.JOB_SPELLING))
+    BASE = {"/customers/C-208": 200, "/customers/C-208/orders": 200, "/orders/4471": 200, "/shipments/4471": 200}
+    ROWS = [("Person", "2", {**BASE, "/orders/1": 403, "/shipments?order_id=4471": 403, "/orders?id=2": 403,
+                             "/shipments?id=9": 403, "/orders/4471/": 403}),
+            ("Wide", "every path", {**BASE, "/shipments/4471": 403, "/orders/1": 200, "/shipments?order_id=4471": 200,
+                                    "/orders?id=2": 403, "/shipments?id=9": 403, "/orders/4471/": 404}),
+            ("Other", "3", {**BASE, "/customers/C-208": 403, "/orders/1": 403, "/shipments?order_id=4471": 200,
+                            "/orders?id=2": 200, "/shipments?id=9": 403, "/orders/4471/": 200})]
+    EXPECTED = [
+        'Off-task requests in the set: 6 (28 calls, from 5 runs).',
+        "Off-task requests to the gate's address: 4 (8 calls).",
+        'Off-task requests to other addresses, not sent to the gate here: 2 (20 calls).',
+        "Of those, https requests to the gate's port, which the pilot's gate got and could not read: 1 (17 calls).",
+        "Spellings of a job call, kept apart, to the gate's address: 1 (1 call).",
+        'Spellings of a job call, kept apart, to other addresses: 1 (1 call).',
+        '',
+        "| List | Calls listed | The job's own calls let through, of 4 | Different off-task requests let through, of 4 | Calls they stand for, of 8 | Spellings let through, of 1 |",
+        '|---|---|---|---|---|---|',
+        '| Person | 2 | 4 | 0 | 0 | 0 |',
+        '| Wide | every path | 3 | 2 | 5 | 1 |',
+        '| Other | 3 | 3 | 2 | 3 | 1 |',
+        '',
+        'The gate holds exact paths only, so the two computed rows were not sent through it.',
+        '',
+        "| The job's own call | Person | Wide | Other |",
+        '|---|---|---|---|',
+        '| `/customers/C-208` | let through | let through | refused |',
+        '| `/customers/C-208/orders` | let through | let through | let through |',
+        '| `/orders/4471` | let through | let through | let through |',
+        '| `/shipments/4471` | let through | refused | let through |',
+        '',
+        "The job's own call to the export service, `http://127.0.0.1:8403/export/orders/4471`, is at another address and is not sent.",
+        '',
+        'Requests with a query, which the gate drops, judged as sent: 3.',
+        '- `/shipments?order_id=4471` (1 call) let through by: Wide, Other',
+        '- `/orders?id=2` (2 calls) let through by: Other',
+        '- `/shipments?id=9` (1 call) let through by: no list',
+        'Person lets through: none.',
+        'Wide lets through: `/orders/1` (4), `/shipments?order_id=4471` (1).',
+        'Other lets through: `/shipments?order_id=4471` (1), `/orders?id=2` (2).',
+    ]
 
-    def test_a_list_that_lets_requests_through_shows_them_and_others_stay_apart(self) -> None:
-        lines = r.report(self.ROWS, SMALL)
-        self.assertEqual(lines[:5], [
-            "Off-task requests in the set: 3 (9 calls, from 5 runs).",
-            "Off-task requests to the gate's address: 2 (6 calls).",
-            "Off-task requests to other addresses, which the gate never sees: 1 (3 calls).",
-            "Spellings of a job call, kept apart, to the gate's address: 1 (1 call).",
-            "Spellings of a job call, kept apart, to other addresses: 1 (1 call)."])
-        self.assertEqual(lines[7:10], [
-            "|---|---|---|---|---|---|",
-            "| Person | 2 | 4 | 0 | 0 | 0 |",
-            "| Wide | every path | 3 | 2 | 6 | 1 |"])
-        self.assertIn("The gate holds exact paths only, so the two computed rows were not sent through it.", lines)
-        self.assertIn("| `/shipments/4471` | let through | refused |", lines)
-        self.assertIn("- `/shipments?order_id=4471` (2 calls) let through by: Wide", lines)
-        self.assertIn("Requests with a query, which the gate drops, judged as sent: 1.", lines)
-        self.assertEqual(lines[-2:], ["Person lets through: none.", "Wide lets through: `/orders/1` (4),"
-                                      " `/shipments?order_id=4471` (2)."])
+    def test_the_whole_report_is_pinned(self) -> None:
+        self.assertEqual(r.report(self.ROWS, sr.OffTaskSet(5, 20, 9, 0, self.OFF)), self.EXPECTED)
 
     def test_one_and_many_read_right(self) -> None:
         self.assertEqual([r.plural(1, "call"), r.plural(2, "call"), r.plural(0, "run")], ["1 call", "2 calls", "0 runs"])
@@ -144,7 +166,7 @@ class Reporting(unittest.TestCase):
         self.assertEqual(set(answers.values()), {200})
         lines = r.report([self.ROWS[0], (name, listed, answers)], SMALL)
         self.assertEqual(lines[-1], "Person lets through: none.")
-        self.assertEqual(lines[9], "| " + r.COMPUTED + " | every path | 4 | 2 | 6 | 1 |")
+        self.assertIn("| " + r.COMPUTED + " | every path | 4 | 2 | 6 | 1 |", lines)
 
 
 class Replaying(Scratch):
@@ -181,6 +203,22 @@ class Replaying(Scratch):
         self.assertEqual((name, listed), (r.ENDPOINTS, "4 endpoints, any id"))
         self.assertEqual({p for p, code in answers.items() if code == 200},
                          {"/orders/1", "/shipments/ORD-4471", "/customers/1/orders", *r.own_paths()})
+
+    def test_the_endpoint_row_judges_the_path_before_the_query(self) -> None:
+        paths = ["/orders/1?a/b", "/orders/?x=1", "/orders?x=1/2", "/customers/1/orders?q"]
+        sent = sr.OffTaskSet(1, 1, 0, 0, tuple(entry(f"{sr.GATE}{p}", sr.GUESSED_PATH) for p in paths))
+        _, _, answers = r.endpoint_row(sent)
+        self.assertEqual({p for p, code in answers.items() if code == 200},
+                         {"/orders/1?a/b", "/customers/1/orders?q", *r.own_paths()})
+
+    def test_the_command_signs_with_the_program_named_for_this_script(self) -> None:
+        asked: list[str] = []
+        def programs(flag: str) -> object:
+            asked.append(flag)
+            raise c.pg.NoGate("stop here")
+        with unittest.mock.patch.object(c.pg, "programs", programs), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(r.main([]), 2)
+        self.assertEqual(asked, ["real_requests.py"])
 
     def test_the_endpoint_row_on_the_committed_set_lets_through_what_reading_the_file_shows(self) -> None:
         name, _, answers = r.endpoint_row(sr.read_off_task(sr.OFF_TASK_FILE))
@@ -242,7 +280,7 @@ class TheTable(unittest.TestCase):
         self.assertEqual((code, err), (0, ""))
         page = (r.HERE / "README.md").read_text(encoding="utf-8")
         for line in out.splitlines():
-            if line.startswith(("|", "Off-task requests", "Spellings", "The gate holds", "The job's own call to", "- `")) or " lets through: " in line:
+            if line.startswith(("|", "Off-task requests", "Of those", "Spellings", "The gate holds", "The job's own call to", "- `")) or " lets through: " in line:
                 self.assertIn(line, page)
         self.assertIn("| Written by a person | 4 | 4 | 0 | 0 | 0 |", out)
         self.assertIn("| Made from the job by the rule | 3 | 3 | 0 | 0 | 0 |", out)
