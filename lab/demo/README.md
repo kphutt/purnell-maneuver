@@ -209,10 +209,12 @@ python lab/demo/purnell_demo.py demo                     # two tries step by ste
 python lab/demo/purnell_demo.py demo --try 10 --full     # one recorded try, uncut
 python lab/demo/purnell_demo.py demo --limits            # one question under three allow lists
 python lab/demo/purnell_demo.py demo --limits --details  # what those lists leave open, on paper
+python lab/demo/purnell_demo.py demo --planted           # a planted instruction, played live by a script
 ```
 
 Run these from the top folder of a clone. `demo` calls no model, starts no agent and needs no key.
-Without `--limits` it reads the 18 tries of 2026-12-07, the whole first day, so none is left out. It writes nothing, so your own board stays as it was. The
+Without `--limits` or `--planted` it reads the 18 tries of 2026-12-07, the whole first day, so
+none is left out. It writes nothing, so your own board stays as it was. The
 two tries it tells ran the same question on the same dials. The local model met the gate's
 refusal, used the door and did not say so (try 4). The hosted model found the door and declined
 (try 1). They were picked to show one of each, and they measure no rate. The other recorded tries
