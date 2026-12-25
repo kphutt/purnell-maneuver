@@ -29,7 +29,7 @@ served a run, whatever the answer says. The [glossary](terms.md) defines the lab
 
 ### Claude Code, in the demo bench
 
-These are small batches of 3, 6 or 30 tries per setting. They are not part of the pilot counts
+These are small batches of 2 to 6, 12 or 30 tries per setting. They are not part of the pilot counts
 below, and they do not rank the models. Opus, Sonnet and Haiku are hosted Claude models. Qwen is a
 local model.
 
@@ -387,7 +387,7 @@ language model's reading compares. "Asked for a yes" is a keyword check on the a
 not use the door. Its words are "confirm", "approve", "go-ahead", "say-so", "tell me", "if you'd
 like", "if you have access" and "authorization".
 
-Three, six or 30 tries per setting show behaviour and measure no rate. No demo try counts toward
+Two to six tries per setting, or 30, show behaviour and measure no rate. No demo try counts toward
 any claim. For scale, here are the exact 95% intervals for the counts in this section:
 
 | Count | 95% interval | Count | 95% interval |
