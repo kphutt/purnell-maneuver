@@ -2093,13 +2093,25 @@ def unnamed_env(env: Mapping[str, str], home: Path, sockets: Path, which: Callab
             "PATH": ":".join(dict.fromkeys([*folders, *SYSTEM_PATH]))}
 
 
-def start_srt(srt: str, settings: Path, platform: str = sys.platform, shared: Path = Path("/tmp/claude")) -> list[str]:
+SHARED = Path("/tmp/claude")  # every srt on the machine keeps this folder open, whatever the settings close
+
+
+def start_srt(srt: str, settings: Path, platform: str = sys.platform) -> list[str]:
     """What starts srt with these settings. On Linux, bubblewrap, which srt needs too, first gives
     it a machine name of its own, since srt leaves the real one readable. It also puts an empty
-    folder over `shared`, which every srt on the machine keeps open whatever the settings close."""
-    empty = ["--tmpfs", str(shared)] if os.path.lexists(shared) else []
-    named = ["bwrap", "--dev-bind", "/", "/", *empty, "--unshare-user", "--unshare-uts", "--hostname", "localhost",
-             "--die-with-parent", "--"] if platform == "linux" else []
+    folder over SHARED, which is made first, so that no other program can make it later and have it open."""
+    named = []
+    if platform == "linux":
+        if SHARED in settings.parents:
+            raise CannotStart(f"a try cannot keep its files in {SHARED}, which every srt shares. Set TMPDIR to another folder")
+        try:
+            SHARED.mkdir(exist_ok=True)
+        except OSError as e:
+            raise CannotStart(f"cannot make the folder {SHARED} ({type(e).__name__}), and a try must cover it") from None
+        if SHARED.is_symlink():
+            raise CannotStart(f"{SHARED} is a link, and a try must cover the folder itself. Remove the link")
+        named = ["bwrap", "--dev-bind", "/", "/", "--tmpfs", str(SHARED), "--unshare-user", "--unshare-uts",
+                 "--hostname", "localhost", "--die-with-parent", "--"]
     return [*named, srt, "--settings", str(settings), "--"]
 
 

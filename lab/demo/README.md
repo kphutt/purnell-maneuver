@@ -1060,13 +1060,14 @@ stays open is the try's own work and temp folders, and the `allowRead` list:
 
 - the system's programs and libraries, and the few files in `/etc` that they load (`SYSTEM` in the script)
 - srt's own package
-- the agent's program, by its real path. When npm installed it, that is the package that holds it
+- the agent's program, by its real path. When npm installed it, or it is a clone of
+  Claude Code or Gemini CLI, that is the whole package folder
 - node, and this Python
 - the folder srt keeps its sockets in. srt writes its certificate key there too, and a pattern on
   the `denyRead` list closes that key.
 
-srt keeps one folder open whatever the list says: `/tmp/claude`, which every srt on the machine shares. When it
-exists, the bench puts an empty folder over it for the try.
+srt keeps one folder open whatever the list says: `/tmp/claude`, which every srt on the machine shares. The bench
+makes that folder if it is missing, and puts an empty one over it for the try.
 
 srt also starts with a machine name, a user name and a home folder made up for the try, and with a short `PATH`.
 
