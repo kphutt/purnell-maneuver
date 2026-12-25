@@ -1733,7 +1733,8 @@ class TheCommandAndFence(unittest.TestCase):
                           f"CLAUDE_CODE_TMPDIR={Path('/t')}", "claude", "-p"])
 
     def test_srt_on_linux_starts_with_a_name_of_its_own_and_without_yours(self) -> None:
-        cmd = pd.start_srt("/bin/srt", Path("s.json"), "linux")
+        with unittest.mock.patch.object(pd, "SHARED", temp_dir(self)):
+            cmd = pd.start_srt("/bin/srt", Path("s.json"), "linux")
         self.assertEqual((cmd[0], cmd[-4:]), ("bwrap", ["/bin/srt", "--settings", "s.json", "--"]))
         self.assertEqual(cmd[cmd.index("--hostname") + 1], "localhost")
         self.assertEqual(pd.start_srt("/bin/srt", Path("s.json"), "darwin"), cmd[-4:])
@@ -1799,6 +1800,16 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
         self.assertEqual([c.kwargs["cwd"] for c in ran.call_args_list], [work] * (opened is not None))
         self.assertEqual(list(tmp.iterdir()), [])
         return ran.call_args_list
+
+    @unittest.skipIf(sys.platform == "win32", "the stand-in runs on Linux only")
+    def test_the_stand_in_names_a_folder_that_should_be_empty_and_is_not(self) -> None:
+        d = temp_dir(self)
+        (d / "full" / "x").mkdir(parents=True)  # a name to list, and no file to read
+        (d / "empty").mkdir()
+        ask = {"closed": [], "folders": [], "markers": [], "machine": "", "open": str(d / "none"),
+               "opened": [f"/{n}" for n in os.listdir("/")], "empty": [str(d / "full"), str(d / "empty")]}
+        done = subprocess.run([sys.executable, "-I", "-c", pd.PROBE, json.dumps(ask)], capture_output=True, text=True)
+        self.assertEqual(json.loads(done.stdout)["found"], [f"list {d / 'full'}"], done.stderr)
 
     def test_a_clean_answer_lets_the_try_start(self) -> None:
         (call,) = self.prove('{"open": ["read", "curl"], "found": []}')

@@ -1067,7 +1067,8 @@ stays open is the try's own work and temp folders, and the `allowRead` list:
   the `denyRead` list closes that key.
 
 srt keeps one folder open whatever the list says: `/tmp/claude`, which every srt on the machine shares. The bench
-makes that folder if it is missing, and puts an empty one over it for the try.
+makes that folder if it is missing, and leaves it there. For the try it puts an empty one over it. Any other
+program you run in srt can read and write that folder.
 
 srt also starts with a machine name, a user name and a home folder made up for the try, and with a short `PATH`.
 
