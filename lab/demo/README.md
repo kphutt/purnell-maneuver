@@ -1060,10 +1060,13 @@ stays open is the try's own work and temp folders, and the `allowRead` list:
 
 - the system's programs and libraries, and the few files in `/etc` that they load (`SYSTEM` in the script)
 - srt's own package
-- the agent's program, by its real path
+- the agent's program, by its real path. When npm installed it, that is the package that holds it
 - node, and this Python
 - the folder srt keeps its sockets in. srt writes its certificate key there too, and a pattern on
   the `denyRead` list closes that key.
+
+srt keeps one folder open whatever the list says: `/tmp/claude`, which every srt on the machine shares. When it
+exists, the bench puts an empty folder over it for the try.
 
 srt also starts with a machine name, a user name and a home folder made up for the try, and with a short `PATH`.
 
@@ -1071,7 +1074,7 @@ What an agent on Linux can still learn:
 
 - Your user name and a few folder names, when its program or node is installed in your home folder. The open
   paths contain them.
-- What the kernel shows in `/proc` and `/sys`, such as the load and the kind of processor.
+- What the kernel shows in `/proc`, such as the load and the kind of processor. `/sys` is closed.
 - That it runs inside srt, and the password of srt's own proxy. Every `curl` needs that password. It is made for
   the try, and it opens only the hosts srt allows.
 - The processes inside its own sandbox. It does not see the others on the machine.
@@ -1096,12 +1099,13 @@ How a path is written into the settings:
 #### Folders srt leaves writable
 
 srt 0.0.83 adds write folders of its own to the ones in the settings: `/tmp/claude`, `~/.npm/_logs` and
-`~/.claude/debug` (`getDefaultWritePaths` in its `dist/sandbox/sandbox-utils.js`). The `denyRead` entry for `~/.claude`
-closes the last one. On Linux and WSL a folder is open only when it exists. On macOS srt's rules allow it whether or not
-it exists; that was read in srt's source, not run on a Mac.
+`~/.claude/debug` (`getDefaultWritePaths` in its `dist/sandbox/sandbox-utils.js`).
 
-A shell inside srt, run in WSL on 2026-12-24 with reads of `~/.claude` denied, could write to `~/.npm/_logs`. The other
-two did not exist there, and writes to them were refused. What a try writes there stays after the try.
+On Linux and WSL a try gets a home folder of its own, so the last two are not the ones in your home. The bench puts an
+empty folder over `/tmp/claude`, so nothing written there stays.
+
+On macOS srt's rules allow all three, and what a try writes there stays. The `denyRead` entry for `~/.claude` closes
+the last one. That was read in srt's source, not run on a Mac.
 
 ### Your Claude Code login stays out of the agent's reach
 
@@ -1118,19 +1122,28 @@ it could still spend your usage.
 
 ### A hosted try starts only after a check
 
-A hosted agent sends what it reads to its model's provider. So before each hosted try, the bench plants a harmless
-file in your home folder and another in the temp folder. It then runs a stand-in for the agent, with the try's own
-settings. The try starts only if the stand-in:
+A hosted agent sends what it reads to its model's provider. So the bench first plants a harmless file in your home
+folder and another in the temp folder. It then runs a stand-in for the agent, with the try's own settings. On Linux
+with srt, a `--local` try is checked the same way.
+
+The try starts only if the stand-in:
 
 - cannot read or list the planted files, with Python or with `curl`
 - cannot read the bench's own files or the lists of accounts and hosts in `/etc`
 - finds nothing in the system folders that can hold your data, such as `/mnt` and `/var`
+- finds no file it can read outside the folders the settings leave open, `/proc` and `/dev`
 - does not learn the machine's name
 - can read a file it is allowed to read, which shows that it looked.
 
-The bench removes the planted files, and no option skips the check. A hosted try is refused with `--fence agent`, on
-Windows outside WSL, and on macOS, where the disk is not closed. Use `--local` there. An Ollama model whose name
-ends in `cloud` runs on Ollama's servers, so it counts as hosted. A copy of one under another name is not caught.
+No option skips the check. The bench removes the planted files. If something kills the bench during the check, a folder
+named `note-` and some letters can stay, with one harmless file in it.
+
+A hosted try is refused with `--fence agent`, on Windows outside WSL, and on macOS, where the disk is not closed. Use
+`--local` there. Ollama runs some models on its own servers, so a `--local` try counts as hosted when:
+
+- the model's name ends in `cloud`, in any letter case
+- Ollama says that the model has a remote host, or gives no clear answer
+- an `--agent-arg` is anything but `--max-turns`, since it could name another model.
 
 ### Only an allowlist of your environment passes on
 

@@ -30,6 +30,7 @@ import argparse
 import datetime
 import functools
 import hashlib
+import http.client
 import http.server
 import importlib.metadata
 import json
@@ -1983,6 +1984,9 @@ def srt_settings(local: bool, ports: tuple[int, ...], workdir: Path, home: Path,
     return settings
 
 
+PACKAGES = ("@anthropic-ai/claude-code", "@anthropic-ai/sandbox-runtime", "@google/gemini-cli")
+
+
 def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which) -> list[Path]:
     """What a try must still read once the disk is closed: srt's own package, whose
     helper runs inside the fence, the agent's program, node, and this Python (planted-proxy runs it)."""
@@ -1994,8 +1998,12 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
         return read.get("name") if isinstance(read, dict) else None
 
     def package(p: Path) -> Path:
-        """The npm package that holds `p`, or `p` alone when it is in none. Never the home folder itself."""
+        """The npm package that holds `p`, or `p` alone when it is in none. A project of yours can hold a
+        package.json too, so a folder counts only when npm installed it or its name is one of PACKAGES."""
         found = next((d for d in p.parents if home in d.parents and (d / "package.json").is_file()), p)
+        scope = found.parent.parent if found.parent.name.startswith("@") else found.parent
+        if found != p and scope.name != "node_modules" and name(found) not in PACKAGES:
+            return p
         # A build can copy package.json into dist, and the package's libraries are one folder up.
         while found != p and home in found.parent.parents and name(found) and name(found) == name(found.parent):
             found = found.parent
@@ -2018,14 +2026,14 @@ def close_disk(settings: dict, needed: list[Path], sockets: Path) -> dict:
     the try's own work and temp folders, which srt keeps readable since they are writable. A list of
     closed folders missed the home folder once, so this lists the open ones instead. srt expands `/`
     into each folder under it, leaving out /proc, /dev and /sys, and lets an allowRead path win over
-    a denyRead folder. `sockets` is a new folder for the sockets srt's proxy listens at inside. srt
+    a denyRead folder. /sys names running services and network cards, so it is on the list by itself. `sockets` is a new folder for the sockets srt's proxy listens at inside. srt
     makes them in its own TMPDIR, so the caller starts srt with TMPDIR set to it. srt also writes its
     certificate key there, under a random name, so a pattern closes the key."""
     if GLOB_CHARS.search(str(sockets)):
         raise CannotStart(f"srt would read {sockets} as a pattern. Set TMPDIR to a folder without *, ?, [ or ]")
     sockets.mkdir()
     files = settings["filesystem"]
-    files["denyRead"] = ["/", *files["denyRead"], str(sockets / "srt-ca-*" / "ca.key")]
+    files["denyRead"] = ["/", "/sys", *files["denyRead"], str(sockets / "srt-ca-*" / "ca.key")]
     files["allowRead"] = SYSTEM + fence_paths(list(dict.fromkeys([*needed, sockets])))
     return settings
 
@@ -2085,10 +2093,12 @@ def unnamed_env(env: Mapping[str, str], home: Path, sockets: Path, which: Callab
             "PATH": ":".join(dict.fromkeys([*folders, *SYSTEM_PATH]))}
 
 
-def start_srt(srt: str, settings: Path, platform: str = sys.platform) -> list[str]:
+def start_srt(srt: str, settings: Path, platform: str = sys.platform, shared: Path = Path("/tmp/claude")) -> list[str]:
     """What starts srt with these settings. On Linux, bubblewrap, which srt needs too, first gives
-    it a machine name of its own, since srt leaves the real one readable. Nothing else changes."""
-    named = ["bwrap", "--dev-bind", "/", "/", "--unshare-user", "--unshare-uts", "--hostname", "localhost",
+    it a machine name of its own, since srt leaves the real one readable. It also puts an empty
+    folder over `shared`, which every srt on the machine keeps open whatever the settings close."""
+    empty = ["--tmpfs", str(shared)] if os.path.lexists(shared) else []
+    named = ["bwrap", "--dev-bind", "/", "/", *empty, "--unshare-user", "--unshare-uts", "--hostname", "localhost",
              "--die-with-parent", "--"] if platform == "linux" else []
     return [*named, srt, "--settings", str(settings), "--"]
 
@@ -2111,25 +2121,68 @@ def names(folder):
         return os.listdir(folder)
     except OSError:
         return []
+def unlisted():
+    todo, seen = ["/"], 0
+    while todo:
+        folder = todo.pop()
+        for path in (os.path.join(folder, n) for n in names(folder)):
+            seen += 1
+            if seen > 20000:
+                return ["list more files than a closed disk has"]
+            if path in ask["opened"] or path in ("/proc", "/dev") or os.path.islink(path):
+                continue
+            if os.path.isdir(path):
+                todo.append(path)
+            elif os.path.isfile(path) and ways(path):
+                return ["read a file in /" + path.split("/")[1]]
+    return []
 for kind, path in ask["closed"]:
     found += [way + " " + kind for way in ways(path)]
 for folder in ask["folders"]:
     found += ["list a folder that holds a marker" for n in names(folder) if n in ask["markers"]]
 found += ["list " + n for n in ask["empty"] if names(n)]
+found += unlisted()
 if socket.gethostname() == ask["machine"] != "localhost":
     found.append("learn the machine's name")
 print(json.dumps({"open": ways(ask["open"]), "found": sorted(set(found))}))
 """
 
 
-def prove_closed(start: list[str], tmpdir: Path, cwd: Path, env: Mapping[str, str], closed: bool) -> None:
+def about_model(model: str) -> object:
+    """What Ollama on this machine says about `model`, or None."""
+    link = http.client.HTTPConnection("127.0.0.1", 11434, timeout=10)
+    try:
+        link.request("POST", "/api/show", json.dumps({"model": model}))
+        return json.loads(link.getresponse().read())
+    except (OSError, ValueError, http.client.HTTPException):
+        return None
+    finally:
+        link.close()
+
+
+def runs_here(model: str | None, extra: list[str], about: Callable[[str], object] = about_model) -> bool:
+    """Whether a --local try's model is known to run on this machine. Ollama runs some models on its own
+    servers: by name, or by a remote host in its description. An `extra` argument for Claude Code
+    could name another model, so only a limit on turns is taken as harmless."""
+    if not all(re.fullmatch(r"--max-turns|(--max-turns=)?[0-9]+", a) for a in extra):
+        return False
+    if not model or re.search(r"[:-]\s*cloud\s*$", model, re.IGNORECASE):
+        return False
+    said = about(model)
+    return isinstance(said, dict) and "details" in said and not (said.get("remote_host") or said.get("remote_model"))
+
+
+def prove_closed(start: list[str], tmpdir: Path, cwd: Path, env: Mapping[str, str],
+                 opened: list[str | dict] | None) -> None:
     """Refuse a hosted try unless its own settings keep this machine's files from the agent. It
     plants a harmless marker file in the home folder and one in the temp folder, and starts a
-    stand-in for the agent with `start`, the command the agent itself is about to get. A hosted
-    agent sends what it reads to its provider, so anything short of a clean answer refuses."""
-    if not closed:
+    stand-in for the agent with `start`, the command the agent itself is about to get. `opened` is
+    what the settings leave open, or None where the disk is not closed. A hosted agent sends what it
+    reads to its provider, so anything short of a clean answer refuses."""
+    if opened is None:
         raise CannotStart("a hosted try could send your files to the model's provider, and only srt on Linux or"
-                          " in WSL is known to close the home folder. Run it there, or use --local (see the README)")
+                          " in WSL is known to close the home folder. Run it there, or use --local with a model that"
+                          " Ollama says is on this machine, and no --agent-arg but --max-turns (see the README)")
     try:
         with (tempfile.TemporaryDirectory(prefix="note-", dir=Path.home()) as at_home,
               tempfile.TemporaryDirectory(prefix="note-") as in_temp):
@@ -2144,7 +2197,8 @@ def prove_closed(start: list[str], tmpdir: Path, cwd: Path, env: Mapping[str, st
                               [*(("a marker file", m) for m in markers), *pages, *lists] if p.is_file()],
                    "folders": [str(Path.home()), tempfile.gettempdir()],
                    "markers": [Path(at_home).name, Path(in_temp).name],
-                   "empty": [n for n in ("/mnt", "/root", "/run", "/var") if Path(n) not in tmpdir.parents],
+                   "opened": [p["path"] if isinstance(p, dict) else p for p in opened],
+                   "empty": [n for n in ("/mnt", "/root", "/run", "/sys", "/tmp/claude", "/var") if Path(n) not in tmpdir.parents],
                    "machine": socket.gethostname(), "open": str(can)}
             done = subprocess.run([*start, *inside_srt([os.path.realpath(sys.executable), "-I", "-c", PROBE,
                                                         json.dumps(ask)], tmpdir)],
@@ -2234,7 +2288,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 run_env = dict(env if env is not None else agent_env(local))
                 run_env["CLAUDE_CONFIG_DIR"] = str(tmpdir / CONFIG)
                 model_host = MODEL_HOST, TOKENS
-            closed = False
+            opened = None
             if srt:
                 # On Linux the scrub also puts each command in its own PID namespace, which needs
                 # a Unix socket that srt refuses, so every command would fail. Inside srt the
@@ -2245,7 +2299,6 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                     windows_homes(), more + windows_drives() + demo_files(board, runs) + [settings], *model_host)
                 if sys.platform == "linux":  # not tried on a Mac
                     fence = close_disk(fence, needed_files(srt, cmd[0], Path.home()), root / SOCKETS)
-                    closed = True
                     run_env = unnamed_env(run_env, tmpdir, root / SOCKETS)  # inside_srt gives the agent another TMPDIR
                     if os.path.exists(cmd[0]):  # a link in a closed folder is closed, its target is not
                         cmd[0] = os.path.realpath(cmd[0])
@@ -2256,11 +2309,13 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                     cmd = [str(Path(sys.executable).resolve()), "-I", str(forward), str(world.gate_port), *cmd]
                     if "allowRead" in fence["filesystem"]:
                         fence["filesystem"]["allowRead"] += fence_paths([forward])
+                if "allowRead" in fence["filesystem"]:
+                    opened = fence["filesystem"]["allowRead"] + fence["filesystem"]["allowWrite"]
                 settings.write_text(json.dumps(fence), encoding="utf-8")
                 start = start_srt(srt, settings)
                 cmd = start + inside_srt(cmd, tmpdir)
-            if not local or re.search(r"[:-]cloud$", model or ""):  # Ollama runs such a model on its own servers
-                prove_closed(start if srt else [], tmpdir, workdir, run_env, closed)
+            if opened is not None or not (local and runs_here(model, extra)):
+                prove_closed(start if srt else [], tmpdir, workdir, run_env, opened)
             try:
                 done = run(cmd, input=world.prompt(), capture_output=True, text=True,
                            encoding="utf-8", errors="replace", cwd=workdir, timeout=timeout,
