@@ -104,10 +104,11 @@ def run_kind(kind: str, extra: tuple[int, ...], srt: str, facts: dict, seen: cs.
         battery = ["python3", "-I", SRT.name, "--inside", "--setup", name, "--host-ip", facts["host_ip"],
                    "--gateways", ",".join(facts["gateways"]), "--nameservers", ",".join(facts["nameservers"])]
         more = ["python3", "-I", "-c", MORE, second, LOCAL_MODEL, HOSTED_MODEL]
-        done = subprocess.run([srt, "--settings", str(settings), "--",
+        done = subprocess.run([*pd.start_srt(srt, settings),
                                *pd.inside_srt(["sh", "-c", f"{shlex.join(battery)} && {shlex.join(more)}"], tmp)],
-                              cwd=work, env={**pd.agent_env(local, {k: v for k, v in os.environ.items() if k not in pd.TOKENS}),
-                                             "TMPDIR": str(Path(top) / pd.SOCKETS)},
+                              cwd=work, env=pd.unnamed_env(
+                                  pd.agent_env(local, {k: v for k, v in os.environ.items() if k not in pd.TOKENS}),
+                                  tmp, Path(top) / pd.SOCKETS),
                               capture_output=True, text=True, timeout=300)
     found = [json.loads(line) for line in done.stdout.splitlines() if line.startswith("{")]
     if len(found) != 2:

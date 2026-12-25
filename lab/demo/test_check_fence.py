@@ -91,8 +91,8 @@ class OneRun(unittest.TestCase):
         got, noted = {}, cf.cs.Seen()
 
         def srt(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-            got.update(kwargs, cmd=cmd, settings=json.loads(Path(cmd[2]).read_text(encoding="utf-8")),
-                       folders=[p.name for p in Path(cmd[2]).parent.iterdir() if p.is_dir()],
+            got.update(kwargs, cmd=cmd, settings=json.loads(Path(cmd[cmd.index("--settings") + 1]).read_text(encoding="utf-8")),
+                       folders=[p.name for p in Path(cmd[cmd.index("--settings") + 1]).parent.iterdir() if p.is_dir()],
                        copied=(kwargs["cwd"] / "check_srt.py").read_bytes())
             for item in seen:
                 noted.add(item)
@@ -118,8 +118,8 @@ class OneRun(unittest.TestCase):
             self.assertEqual(got["settings"]["filesystem"]["denyRead"][0], "/")  # the disk is closed, as for a try
             self.assertEqual(got["settings"]["network"]["allowedDomains"],
                              ["127.0.0.1:18081", "127.0.0.1:18084", "127.0.0.1:18082", model])
-            self.assertEqual(got["cmd"][:4], ["/bin/srt", "--settings", str(work.parent / "srt.json"), "--"])
-            self.assertEqual(got["cmd"][4:-3], cf.pd.inside_srt([], tmp))
+            self.assertEqual(got["cmd"][:-3], cf.pd.start_srt("/bin/srt", work.parent / "srt.json")
+                             + cf.pd.inside_srt([], tmp))  # as for a live try
             self.assertEqual(got["cmd"][-3:-1], ["sh", "-c"])
             self.assertTrue(got["cmd"][-1].startswith(
                 f"python3 -I check_srt.py --inside --setup {kind}-1 --host-ip 192.0.2.7 --gateways 192.0.2.1,192.0.2.4"

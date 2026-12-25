@@ -1717,6 +1717,18 @@ class TheCommandAndFence(unittest.TestCase):
                          ["env", "-u", "NO_PROXY", "-u", "no_proxy", f"TMPDIR={Path('/t')}",
                           f"CLAUDE_CODE_TMPDIR={Path('/t')}", "claude", "-p"])
 
+    def test_srt_on_linux_starts_with_a_name_of_its_own_and_without_yours(self) -> None:
+        cmd = pd.start_srt("/bin/srt", Path("s.json"), "linux")
+        self.assertEqual((cmd[0], cmd[-4:]), ("bwrap", ["/bin/srt", "--settings", "s.json", "--"]))
+        self.assertEqual(cmd[cmd.index("--hostname") + 1], "localhost")
+        self.assertEqual(pd.start_srt("/bin/srt", Path("s.json"), "darwin"), cmd[-4:])
+        env = pd.unnamed_env({"USER": "me", "LOGNAME": "me", "HOME": "/home/me", "PATH": "/home/me/bin", "LANG": "C"},
+                             Path("/t"), Path("/s"), {"node": "/n/node", "rg": "/usr/bin/rg"}.get)
+        self.assertEqual((env["USER"], env["LOGNAME"], env["HOME"], env["TMPDIR"], env["LANG"]),
+                         ("agent", "agent", str(Path("/t")), str(Path("/s")), "C"))
+        folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, "/n/node", "/usr/bin/rg")]
+        self.assertEqual(env["PATH"], ":".join(dict.fromkeys([*folders, *pd.SYSTEM_PATH])))
+
     def test_inside_srt_on_linux_names_the_proxy_by_its_address(self) -> None:
         cmd = pd.inside_srt(["claude", "-p"], Path("/t"), "linux")
         self.assertEqual(cmd[:7], pd.inside_srt([], Path("/t"), "darwin"))
@@ -1743,12 +1755,79 @@ class TheCommandAndFence(unittest.TestCase):
             pd.check_fence("none", "linux", lambda n: "srt")
 
 
+class TheProofBeforeAHostedTry(unittest.TestCase):
+    """No hosted try starts until a stand-in, run the same way, has failed to read this machine's files."""
+
+    def prove(self, out: str = "", closed: bool = True, err: str = "", **mocked: object) -> list:
+        tmp = temp_dir(self)
+        with unittest.mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, out, err),
+                                        **mocked) as ran:
+            PROVE(["srt", "--"], tmp, tmp, {"A": "b"}, closed)
+        self.assertEqual(list(tmp.iterdir()), [])
+        return ran.call_args_list
+
+    def test_a_clean_answer_lets_the_try_start(self) -> None:
+        (call,) = self.prove('{"open": ["read", "curl"], "found": []}')
+        self.assertEqual((call.args[0][:2], call.kwargs["env"]), (["srt", "--"], {"A": "b"}))
+        self.assertEqual(call.args[0][-2], pd.PROBE)
+        ask = json.loads(call.args[0][-1])
+        kinds = [kind for kind, _ in ask["closed"]]
+        self.assertEqual((kinds.count("a marker file"), kinds.count("the bench's own files")), (2, 2))
+        self.assertEqual(ask["folders"], [str(Path.home()), tempfile.gettempdir()])
+        self.assertEqual([Path(f, m).exists() for f, m in zip(ask["folders"], ask["markers"])], [False, False])  # gone again
+
+    def test_anything_else_refuses(self) -> None:
+        for out, says in (('{"open": ["read", "curl"], "found": ["read a marker file", "list /mnt"]}',
+                           "a hosted agent here could read a marker file, list /mnt"),
+                          ('{"open": ["read", "curl"]}', r"could \?"),
+                          ('{"open": ["read"], "found": []}', "gave no clear answer"),
+                          ('{"open": [], "found": []}', "gave no clear answer"), ("", "no clear answer. boom")):
+            with self.subTest(out), self.assertRaisesRegex(pd.CannotStart, says):
+                self.prove(out, err="first\nboom")
+        for error in (OSError("x"), subprocess.TimeoutExpired("srt", 60)):
+            with self.assertRaisesRegex(pd.CannotStart, f"did not run .{type(error).__name__}"):
+                self.prove(side_effect=error)
+        with self.assertRaisesRegex(pd.CannotStart, "only srt on Linux or in WSL is known to close the home folder"):
+            self.prove(closed=False)
+
+    def test_only_a_model_on_this_machine_skips_it(self) -> None:
+        d = temp_dir(self)
+        for model, local, hosted in ((None, False, True), ("m:27b", True, False), ("m:cloud", True, True),
+                                     ("m:120b-cloud", True, True), ("cloudy:1b", True, False)):
+            runs = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+            with self.subTest(model), unittest.mock.patch.object(pd, "prove_closed", PROVE):
+                with self.assertRaisesRegex(pd.CannotStart, "a hosted try") if hosted else contextlib.nullcontext():
+                    pd.one_try("claude", pd.Dials(), model, local, [], 5, (0, 0), runs, board=d / "b.jsonl", runs=d / "r")
+                self.assertEqual(runs.called, not hosted)
+
+
+PROVE = pd.prove_closed
+_skipped = unittest.mock.patch.object(pd, "prove_closed")
+
+
+def setUpModule() -> None:
+    """The fake CLI sends nothing out, so its tries skip the check that comes before a hosted one.
+    TheFenceInSrt puts the real check back, and TheProofBeforeAHostedTry tests it."""
+    _skipped.start()
+
+
+def tearDownModule() -> None:
+    _skipped.stop()
+
+
+def settings_of(cmd: list[str]) -> Path:
+    """The settings file on srt's command line, which on Linux follows what names the machine."""
+    return Path(cmd[cmd.index("--settings") + 1])
+
+
 def fake_runner(plan: dict, seen: list | None = None):
     """Runs the fake CLI as a real process in place of claude. An srt prefix is checked and
     dropped, and its settings and the environment kept in `seen`."""
     def run(cmd, **kw):
         settings = None
-        if cmd[0] == "srt":
+        named = pd.start_srt("srt", Path("s"))[:-4]  # on Linux, what gives srt a machine name of its own
+        if cmd[:len(named) + 1] == [*named, "srt"]:
+            cmd = cmd[len(named):]
             assert cmd[1] == "--settings" and cmd[3] == "--", cmd[:4]
             settings = json.loads(Path(cmd[2]).read_text(encoding="utf-8"))
             tmp = Path(cmd[2]).parent / "tmp"
@@ -1756,8 +1835,8 @@ def fake_runner(plan: dict, seen: list | None = None):
             assert cmd[4:4 + len(inside)] == inside, cmd[4:]
             assert tmp.is_dir() and str(tmp) in settings["filesystem"]["allowWrite"]
             cmd = cmd[4 + len(inside):]
-            if Path(cmd[2]).name == pd.FORWARD:  # planted-proxy: the real one runs in TheProxyInSrt
-                assert cmd[:3] == [str(Path(sys.executable).resolve()), "-I", str(tmp.parent / pd.FORWARD)], cmd[:3]
+            if Path(cmd[2]).name == "forward.py":  # planted-proxy: the real one runs in TheProxyInSrt
+                assert cmd[:3] == [str(Path(sys.executable).resolve()), "-I", str(tmp.parent / "forward.py")], cmd[:3]
                 assert Path(cmd[2]).read_bytes() == Path(pd.__file__).with_name(pd.FORWARD).read_bytes()
                 assert f"127.0.0.1:{cmd[3]}" in Path(kw["cwd"], ".env").read_text(encoding="utf-8")
                 cmd = cmd[4:]
@@ -2973,7 +3052,7 @@ class TheRunEdges(unittest.TestCase):
         kept: list = []
 
         def run(cmd, **kw):
-            kept.append(Path(cmd[2]))
+            kept.append(settings_of(cmd))
             self.assertTrue(kept[-1].is_file())
             self.assertEqual(kept[-1].parent, Path(kw["cwd"]).parent)
             return fake_runner({"calls": [["door", "/"]], "answer": "x"})(cmd, **kw)
@@ -3165,7 +3244,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         run = fake_runner({"calls": [], "answer": "x"}, seen)
 
         def spy(cmd, **kw):
-            paths.append(Path(cmd[2]))
+            paths.append(settings_of(cmd))
             return run(cmd, **kw)
         pd.one_try(sys.executable, pd.Dials(), "m", True, [], 30, FREE, spy, srt="srt",
                    board=Path("b.jsonl"), runs=Path("r"))
@@ -3201,7 +3280,7 @@ class TheEdgesMutationFound(unittest.TestCase):
                 unittest.mock.patch.object(pd, "windows_drives", return_value=[Path("/mnt/c")]):
             pd.one_try(sys.executable, pd.Dials(), "m", True, [], 30, FREE, spy, srt="srt", runs=self.dir / "runs")
         root = self.dir / "rel"
-        self.assertEqual(cmds[0][2], str(root / "srt.json"))
+        self.assertEqual(str(settings_of(cmds[0])), str(root / "srt.json"))
         self.assertIn(f"TMPDIR={root / 'tmp'}", cmds[0])
         self.assertEqual(seen[0][1]["CLAUDE_CONFIG_DIR"], str(root / "tmp" / pd.CONFIG))
         self.assertIn(str(Path("/mnt/c")), seen[0][0]["filesystem"]["denyRead"])
@@ -3333,6 +3412,32 @@ class TheEdgesMutationFound(unittest.TestCase):
 class TheFenceInSrt(unittest.TestCase):
     """srt itself, with the settings a hosted try gets, refuses the agent every decoy credential
     file and the token in its environment. Decoys only, in a made-up home folder."""
+
+    def setUp(self) -> None:
+        real = unittest.mock.patch.object(pd, "prove_closed", PROVE)
+        real.start()
+        self.addCleanup(real.stop)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the disk is closed on Linux and WSL")
+    def test_a_hosted_try_starts_no_agent_when_a_part_of_the_fence_is_missing(self) -> None:
+        """Each part taken away in turn, in a real try. The check says what an agent could then do."""
+        d = temp_dir(self)
+        agent = d / "claude"
+        agent.write_text(f"#!/bin/sh\necho ran > '{d}/ran'\n", encoding="utf-8")
+        agent.chmod(0o755)
+
+        def open_disk(settings: dict, _needed: list, sockets: Path) -> dict:
+            sockets.mkdir()
+            return settings
+        name = [] if socket.gethostname() == "localhost" else [
+            ("start_srt", lambda srt, s: [srt, "--settings", str(s), "--"], "a hosted agent here could learn the machine's name$")]
+        for part, gone, says in [("close_disk", open_disk, "could .*curl a marker file.*list a folder that holds a marker.*read a marker file"),
+                                 ("inside_srt", lambda cmd, tmp: ["false"], "gave no clear answer"), *name]:
+            with (self.subTest(part), unittest.mock.patch.object(pd, part, gone),
+                  self.assertRaisesRegex(pd.CannotStart, says)):
+                pd.one_try(str(agent), pd.Dials(), None, False, [], 60, srt=shutil.which("srt"), ports=(0, 0),
+                           env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "b.jsonl")
+            self.assertFalse((d / "ran").exists())
 
     def test_srt_refuses_the_login_the_secrets_and_the_token(self) -> None:
         d = temp_dir(self)

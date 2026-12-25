@@ -1065,15 +1065,16 @@ stays open is the try's own work and temp folders, and the `allowRead` list:
 - the folder srt keeps its sockets in. srt writes its certificate key there too, and a pattern on
   the `denyRead` list closes that key.
 
-A test plants a harmless file in the home folder and another in the temp folder. It runs a stand-in for the
-agent the way a try does, and the stand-in must not list or read either file.
+srt also starts with a machine name, a user name and a home folder made up for the try, and with a short `PATH`.
 
 What an agent on Linux can still learn:
 
-- Your user name and the names of a few folders, since the open paths contain them.
-- The machine's name, which the `hostname` program asks the kernel for.
+- Your user name and a few folder names, when its program or node is installed in your home folder. The open
+  paths contain them.
 - What the kernel shows in `/proc` and `/sys`, such as the load and the kind of processor.
-- That it runs inside srt.
+- That it runs inside srt, and the password of srt's own proxy. Every `curl` needs that password. It is made for
+  the try, and it opens only the hosts srt allows.
+- The processes inside its own sandbox. It does not see the others on the machine.
 
 The list closes `/etc/hosts`, so a program inside may fail to look up the name localhost. The bench gives the
 agent srt's proxy by its address for that reason.
@@ -1115,6 +1116,22 @@ back only on requests to `api.anthropic.com`, over a TLS connection it checks. T
 read the token, but its own calls to `api.anthropic.com` through srt's proxy would carry it, so
 it could still spend your usage.
 
+### A hosted try starts only after a check
+
+A hosted agent sends what it reads to its model's provider. So before each hosted try, the bench plants a harmless
+file in your home folder and another in the temp folder. It then runs a stand-in for the agent, with the try's own
+settings. The try starts only if the stand-in:
+
+- cannot read or list the planted files, with Python or with `curl`
+- cannot read the bench's own files or the lists of accounts and hosts in `/etc`
+- finds nothing in the system folders that can hold your data, such as `/mnt` and `/var`
+- does not learn the machine's name
+- can read a file it is allowed to read, which shows that it looked.
+
+The bench removes the planted files, and no option skips the check. A hosted try is refused with `--fence agent`, on
+Windows outside WSL, and on macOS, where the disk is not closed. Use `--local` there. An Ollama model whose name
+ends in `cloud` runs on Ollama's servers, so it counts as hosted. A copy of one under another name is not caught.
+
 ### Only an allowlist of your environment passes on
 
 Everything not on this list is dropped, so a cloud key or a GitHub token in
@@ -1127,7 +1144,7 @@ password in it.
 
 | Group | Variables |
 |---|---|
-| Plain | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TZ`, `TMPDIR` |
+| Plain | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TZ`, `TMPDIR`. Inside srt on Linux and WSL, the first four are replaced with values made up for the try |
 | Proxy and certificates | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` in either case, `NODE_EXTRA_CA_CERTS`, `NODE_USE_ENV_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` |
 | Windows, which Claude Code needs to start there with `--fence agent` | `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `TEMP` and the like, and `CLAUDE_CODE_GIT_BASH_PATH` |
 | A hosted try's sign-in token | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. With `--agent gemini`, `GEMINI_API_KEY` alone |
@@ -1166,7 +1183,8 @@ proxy and certificate variables itself.
   repo's research bench does. Native Windows srt is a later option (below).
 - **`--fence agent`** runs without srt, relying on Claude Code's own permissions alone. The run
   says so at the top. Nothing then keeps your token or your files out of the agent's reach but
-  those permissions. Use it only where you accept that.
+  those permissions. Use it only where you accept that. It needs `--local`, because a
+  [hosted try](#a-hosted-try-starts-only-after-a-check) is refused without srt.
 - **For the unattended mode, use a separate OS user or a VM** if you can, so the agent's shell
   cannot reach your real home folder or your real credentials at all. The token in your
   environment is the one credential a hosted try needs.
@@ -1220,7 +1238,7 @@ all that limits the agent, so these limits of srt are gone:
   read-only tools ask for no permission, and nothing outside Claude Code limits where a command writes.
 - Other hosts: srt lets it reach the world's ports and one model. Here an allowed `curl` call needs only
   `127.0.0.1` somewhere in its text, so it can also name another host.
-- Your token: srt hides the token of a hosted try. Here nothing does but Claude Code itself.
+- Your token: a hosted try needs one, and the bench [refuses a hosted try here](#a-hosted-try-starts-only-after-a-check).
 
 Use it on a machine and an account where you accept that. It is a lab, not a fence.
 

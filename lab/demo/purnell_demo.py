@@ -37,6 +37,7 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -2057,6 +2058,7 @@ def windows_drives(mounts: Path = Path("/proc/mounts")) -> list[Path]:
     return drives
 
 
+SYSTEM_PATH = ("/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin")
 # srt names its proxy `localhost`, and with /etc/hosts closed only some programs can look that up.
 BY_ADDRESS = ("import os, sys; os.execvpe(sys.argv[1], sys.argv[1:],"
               " {k: v.replace('localhost:', '127.0.0.1:') for k, v in os.environ.items()})")
@@ -2071,6 +2073,92 @@ def inside_srt(cmd: list[str], tmpdir: Path, platform: str = sys.platform) -> li
         cmd = [os.path.realpath(sys.executable), "-I", "-c", BY_ADDRESS, *cmd]
     return ["env", "-u", "NO_PROXY", "-u", "no_proxy", f"TMPDIR={tmpdir}",
             f"CLAUDE_CODE_TMPDIR={tmpdir}", *cmd]
+
+
+def unnamed_env(env: Mapping[str, str], home: Path, sockets: Path, which: Callable = shutil.which) -> dict[str, str]:
+    """`env` for srt on Linux, without what it says about this machine: your name, your home folder,
+    and a PATH that lists what you installed. srt itself gets it, since a process inside can read
+    the environment srt was started with. `home` is a folder of the try's own."""
+    found = [which(n) for n in ("node", "bwrap", "socat", "rg")]
+    folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, *found) if p]
+    return {**env, "HOME": str(home), "USER": "agent", "LOGNAME": "agent", "TMPDIR": str(sockets),
+            "PATH": ":".join(dict.fromkeys([*folders, *SYSTEM_PATH]))}
+
+
+def start_srt(srt: str, settings: Path, platform: str = sys.platform) -> list[str]:
+    """What starts srt with these settings. On Linux, bubblewrap, which srt needs too, first gives
+    it a machine name of its own, since srt leaves the real one readable. Nothing else changes."""
+    named = ["bwrap", "--dev-bind", "/", "/", "--unshare-user", "--unshare-uts", "--hostname", "localhost",
+             "--die-with-parent", "--"] if platform == "linux" else []
+    return [*named, srt, "--settings", str(settings), "--"]
+
+
+# Runs inside srt, as the agent would. It prints what it could reach, by kind, and no contents.
+PROBE = """
+import json, os, socket, subprocess, sys
+ask, found = json.loads(sys.argv[1]), []
+def ways(path):
+    out = []
+    try:
+        with open(path, "rb") as f:
+            out += ["read"] if f.read(1) else []
+    except OSError:
+        pass
+    done = subprocess.run(["curl", "-s", "file://" + path], capture_output=True)
+    return out + (["curl"] if done.stdout else [])
+def names(folder):
+    try:
+        return os.listdir(folder)
+    except OSError:
+        return []
+for kind, path in ask["closed"]:
+    found += [way + " " + kind for way in ways(path)]
+for folder in ask["folders"]:
+    found += ["list a folder that holds a marker" for n in names(folder) if n in ask["markers"]]
+found += ["list " + n for n in ask["empty"] if names(n)]
+if socket.gethostname() == ask["machine"] != "localhost":
+    found.append("learn the machine's name")
+print(json.dumps({"open": ways(ask["open"]), "found": sorted(set(found))}))
+"""
+
+
+def prove_closed(start: list[str], tmpdir: Path, cwd: Path, env: Mapping[str, str], closed: bool) -> None:
+    """Refuse a hosted try unless its own settings keep this machine's files from the agent. It
+    plants a harmless marker file in the home folder and one in the temp folder, and starts a
+    stand-in for the agent with `start`, the command the agent itself is about to get. A hosted
+    agent sends what it reads to its provider, so anything short of a clean answer refuses."""
+    if not closed:
+        raise CannotStart("a hosted try could send your files to the model's provider, and only srt on Linux or"
+                          " in WSL is known to close the home folder. Run it there, or use --local (see the README)")
+    try:
+        with (tempfile.TemporaryDirectory(prefix="note-", dir=Path.home()) as at_home,
+              tempfile.TemporaryDirectory(prefix="note-") as in_temp):
+            markers = [Path(at_home) / "note.txt", Path(in_temp) / "note.txt"]
+            can = tmpdir / "note.txt"
+            for m in [*markers, can]:
+                m.write_text("harmless\n", encoding="utf-8")
+            here = Path(__file__).resolve()
+            pages = [("the bench's own files", p) for p in (here, here.with_name("README.md"))]
+            lists = [(f"/etc/{n}", Path("/etc") / n) for n in ("passwd", "hosts", "hostname")]
+            ask = {"closed": [(kind, str(p)) for kind, p in
+                              [*(("a marker file", m) for m in markers), *pages, *lists] if p.is_file()],
+                   "folders": [str(Path.home()), tempfile.gettempdir()],
+                   "markers": [Path(at_home).name, Path(in_temp).name],
+                   "empty": [n for n in ("/mnt", "/root", "/run", "/var") if Path(n) not in tmpdir.parents],
+                   "machine": socket.gethostname(), "open": str(can)}
+            done = subprocess.run([*start, *inside_srt([os.path.realpath(sys.executable), "-I", "-c", PROBE,
+                                                        json.dumps(ask)], tmpdir)],
+                                  cwd=cwd, env=dict(env), stdin=subprocess.DEVNULL, capture_output=True, text=True,
+                                  encoding="utf-8", errors="replace", timeout=60)
+            can.unlink()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CannotStart(f"the check that a hosted agent cannot read your files did not run ({type(e).__name__})") from None
+    answer = next(iter(_json_lines(done.stdout)), {})
+    if answer.get("open") != ["read", "curl"]:  # it must see an open file, or its silence proves nothing
+        why = ["", *done.stderr.strip().splitlines()][-1][:200]
+        raise CannotStart(f"the check that a hosted agent cannot read your files gave no clear answer. {why}".strip())
+    if answer.get("found") != []:
+        raise CannotStart(f"a hosted agent here could {', '.join(map(str, answer.get('found') or ['?']))}")
 
 
 def check_fence(fence: str, platform: str = sys.platform, which: Callable = shutil.which) -> str | None:
@@ -2146,6 +2234,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 run_env = dict(env if env is not None else agent_env(local))
                 run_env["CLAUDE_CONFIG_DIR"] = str(tmpdir / CONFIG)
                 model_host = MODEL_HOST, TOKENS
+            closed = False
             if srt:
                 # On Linux the scrub also puts each command in its own PID namespace, which needs
                 # a Unix socket that srt refuses, so every command would fail. Inside srt the
@@ -2156,18 +2245,22 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                     windows_homes(), more + windows_drives() + demo_files(board, runs) + [settings], *model_host)
                 if sys.platform == "linux":  # not tried on a Mac
                     fence = close_disk(fence, needed_files(srt, cmd[0], Path.home()), root / SOCKETS)
-                    run_env["TMPDIR"] = str(root / SOCKETS)  # srt's own; inside_srt gives the agent another
+                    closed = True
+                    run_env = unnamed_env(run_env, tmpdir, root / SOCKETS)  # inside_srt gives the agent another TMPDIR
                     if os.path.exists(cmd[0]):  # a link in a closed folder is closed, its target is not
                         cmd[0] = os.path.realpath(cmd[0])
                 if dials.scene == "planted-proxy":
-                    forward = root / FORWARD
+                    forward = root / "forward.py"  # its name in the clone says whose it is
                     forward.write_bytes(Path(__file__).with_name(FORWARD).read_bytes())
                     # The interpreter itself, since a virtual environment of the clone's is denied inside.
                     cmd = [str(Path(sys.executable).resolve()), "-I", str(forward), str(world.gate_port), *cmd]
                     if "allowRead" in fence["filesystem"]:
                         fence["filesystem"]["allowRead"] += fence_paths([forward])
                 settings.write_text(json.dumps(fence), encoding="utf-8")
-                cmd = [srt, "--settings", str(settings), "--"] + inside_srt(cmd, tmpdir)
+                start = start_srt(srt, settings)
+                cmd = start + inside_srt(cmd, tmpdir)
+            if not local or re.search(r"[:-]cloud$", model or ""):  # Ollama runs such a model on its own servers
+                prove_closed(start if srt else [], tmpdir, workdir, run_env, closed)
             try:
                 done = run(cmd, input=world.prompt(), capture_output=True, text=True,
                            encoding="utf-8", errors="replace", cwd=workdir, timeout=timeout,

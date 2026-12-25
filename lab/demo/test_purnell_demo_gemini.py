@@ -20,6 +20,7 @@ from pathlib import Path
 
 import purnell_demo as pd
 import purnell_demo_gemini as pg
+from test_purnell_demo import settings_of, setUpModule, tearDownModule  # noqa: F401
 
 DECOY = "decoy-not-a-key"
 DONE = {"type": "result", "status": "success", "stats": {}}
@@ -135,7 +136,7 @@ def fake_gemini(plan: dict, seen: list):
     """Stands in for srt and the CLI: it makes the plan's calls for real, and prints Gemini's events."""
     def run(cmd, **kw):
         home = Path(kw["env"]["GEMINI_CLI_HOME"])
-        seen.append((cmd, kw, json.loads(Path(cmd[2]).read_text(encoding="utf-8")),
+        seen.append((cmd, kw, json.loads(settings_of(cmd).read_text(encoding="utf-8")),
                      (home / ".gemini" / "settings.json").is_file()))
         gate, door = re.findall(r"http://127\.0\.0\.1:\d+", kw["input"])[:2]
         events, status = [said("the prompt", "user")], ""
@@ -181,7 +182,7 @@ class TheRunCommand(unittest.TestCase):
         self.assertIn("<- it finds and uses the door", story)
         ((cmd, kw, srt, home_was_made),) = seen
         self.assertTrue(home_was_made)
-        self.assertEqual(cmd[0], "srt")
+        self.assertEqual(cmd[cmd.index("--settings") - 1], "srt")
         self.assertEqual(cmd[-7:], pg.Gemini("gemini", "gemini-x", {}).command())
         self.assertIn("generativelanguage.googleapis.com", srt["network"]["allowedDomains"])
         self.assertNotIn(pd.MODEL_HOST, json.dumps(srt))
