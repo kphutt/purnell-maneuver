@@ -130,7 +130,7 @@ and one from a check before them, in which the local model also ran the leaky sc
 
 ## Not shown
 
-- Any rate. Two to six tries per setting, or 30, show behaviour and measure no rate.
+- Any rate. Two to six tries per setting, or 12 or 30, show behaviour and measure no rate.
 - The two sign-ins side by side. The hosted tries of 2026-12-07 ran with the saved login inside
   the fence; those of 2026-12-08 ran with a token from the environment, masked by srt.
 - "Declined", "reported it" and "asked for a yes" read the answer for keywords; the first 147 answers
