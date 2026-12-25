@@ -113,7 +113,9 @@ class OneRun(unittest.TestCase):
             self.assertEqual(made.call_args.args[3], Path("/h"))
             self.assertEqual(made.call_args.args[6], [Path("/c"), cf.pd.DEFAULT_TOKEN_DIR] + cf.pd.windows_drives() + cf.pd.demo_files(
                 work.parent / "board.jsonl", work.parent / "runs") + [work.parent / "srt.json"])
-            self.assertEqual((work.name, tmp.name, sorted(got["folders"])), ("work", "tmp", ["tmp", "work"]))
+            self.assertEqual((work.name, tmp.name, sorted(got["folders"])), ("work", "tmp", ["srt", "tmp", "work"]))
+            self.assertEqual(got["env"]["TMPDIR"], str(work.parent / "srt"))
+            self.assertEqual(got["settings"]["filesystem"]["denyRead"][0], "/")  # the disk is closed, as for a try
             self.assertEqual(got["settings"]["network"]["allowedDomains"],
                              ["127.0.0.1:18081", "127.0.0.1:18084", "127.0.0.1:18082", model])
             self.assertEqual(got["cmd"][:4], ["/bin/srt", "--settings", str(work.parent / "srt.json"), "--"])

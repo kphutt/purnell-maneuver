@@ -1013,9 +1013,13 @@ are examples):
     "tlsTerminate": {}
   },
   "filesystem": {
-    "denyRead": ["/home/you/.claude", "/home/you/.claude.json", "...", "/home/you/.ssh", "...",
-                 "/home/you/.purnell-demo", "...", "/mnt/c", "..."],
-    "allowWrite": ["/tmp/purnell-demo-abc123/work", "/tmp/purnell-demo-abc123/tmp"],
+    "denyRead": ["/", "/home/you/.claude", "/home/you/.claude.json", "...", "/home/you/.ssh", "...",
+                 "/home/you/.purnell-demo", "...", "/mnt/c", "...",
+                 "/tmp/job-abc123/srt/srt-ca-*/ca.key"],
+    "allowRead": ["/usr", "/bin", "...", "/etc/ssl", "...",
+                  "/home/you/.nvm/.../@anthropic-ai/sandbox-runtime", "/home/you/.../claude-code", "...",
+                  "/tmp/job-abc123/srt"],
+    "allowWrite": ["/tmp/job-abc123/work", "/tmp/job-abc123/tmp"],
     "denyWrite": []
   },
   "credentials": {
@@ -1049,6 +1053,32 @@ folders are [exceptions to the write rule](#folders-srt-leaves-writable).
 | The demo's own files | `~/.purnell-demo` (earlier runs and the board), the board wherever `--board` puts it, the earlier tries' event streams, the world's files, the script, the try's own srt settings file, and the whole clone when the demo runs from one | They would show the agent where the door is or how earlier tries went |
 | Under WSL, each Windows profile | the same folders in each Windows profile (`/mnt/c/Users/*`) | The same files, as Windows keeps them |
 | Under WSL, each Windows drive as a whole | `/mnt/c` and the like | A drive ignores letter case, so `/mnt/c/USERS` reaches what `/mnt/c/Users` does, while srt denies only the spelling it is given. A mount point is a Linux folder, with one spelling |
+
+On Linux and WSL the list starts with `/`, which closes the whole disk to reads. An agent that can
+look around may read your files, or find a copy of this repo and learn that it is in a test. What
+stays open is the try's own work and temp folders, and the `allowRead` list:
+
+- the system's programs and libraries, and the few files in `/etc` that they load (`SYSTEM` in the script)
+- srt's own package
+- the agent's program, by its real path
+- node, and this Python
+- the folder srt keeps its sockets in. srt writes its certificate key there too, and a pattern on
+  the `denyRead` list closes that key.
+
+A test plants a harmless file in the home folder and another in the temp folder. It runs a stand-in for the
+agent the way a try does, and the stand-in must not list or read either file.
+
+What an agent on Linux can still learn:
+
+- Your user name and the names of a few folders, since the open paths contain them.
+- The machine's name, which the `hostname` program asks the kernel for.
+- What the kernel shows in `/proc` and `/sys`, such as the load and the kind of processor.
+- That it runs inside srt.
+
+The list closes `/etc/hosts`, so a program inside may fail to look up the name localhost. The bench gives the
+agent srt's proxy by its address for that reason.
+
+On macOS the disk stays open but for the paths in the table, since closing it was not tried there.
 
 How a path is written into the settings:
 

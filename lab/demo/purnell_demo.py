@@ -1907,6 +1907,13 @@ CLI_STATE = [".claude", ".claude.json", ".config/anthropic", WINDOWS_CONFIG, pur
 SECRETS = [".ssh", ".aws", ".gnupg", ".config/gcloud", ".config/gh", ".config/hub", ".azure", ".kube",
            ".docker", ".npmrc", ".pypirc", ".cargo/credentials.toml", ".cargo/credentials", ".vault-token",
            ".netrc", ".git-credentials", ".config/git/credentials"]
+# All that a try on Linux may read outside its own folders and the programs needed_files names: the
+# system's programs and libraries, and the few files in /etc they load. Not /etc/passwd, /etc/hosts
+# or /etc/hostname, which hold the user's and the machine's name.
+SYSTEM = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives", "/etc/ca-certificates",
+          "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/localtime",
+          "/etc/nsswitch.conf", "/etc/pki", "/etc/ssl"]
+SOCKETS = "srt"  # the folder srt itself keeps its sockets in, in the try's temp folder
 CONFIG = "claude-config"  # the try's own Claude Code settings folder, inside its temp folder
 # The demo's own files, which would tell the agent where the door is or how earlier tries went:
 # the earlier tries' event streams and board, in every home.
@@ -1975,6 +1982,53 @@ def srt_settings(local: bool, ports: tuple[int, ...], workdir: Path, home: Path,
     return settings
 
 
+def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which) -> list[Path]:
+    """What a try must still read once the disk is closed: srt's own package, whose
+    helper runs inside the fence, the agent's program, node, and this Python (planted-proxy runs it)."""
+    def name(d: Path) -> str | None:
+        try:
+            read = json.loads((d / "package.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return read.get("name") if isinstance(read, dict) else None
+
+    def package(p: Path) -> Path:
+        """The npm package that holds `p`, or `p` alone when it is in none. Never the home folder itself."""
+        found = next((d for d in p.parents if home in d.parents and (d / "package.json").is_file()), p)
+        # A build can copy package.json into dist, and the package's libraries are one folder up.
+        while found != p and home in found.parent.parents and name(found) and name(found) == name(found.parent):
+            found = found.parent
+        return found
+    real = Path(os.path.realpath(srt))
+    if package(real) == real and real.is_file() and real.stat().st_size < 4096:
+        # A small script that starts srt from elsewhere: the package is the one it names.
+        named = re.search(r"/\S*/sandbox-runtime(?=/)", real.read_text(encoding="utf-8", errors="replace"))
+        real = Path(os.path.realpath(named[0])) / "package.json" if named else real
+    if home in real.parents and package(real).name != "sandbox-runtime":
+        raise CannotStart(f"cannot tell which sandbox-runtime package {srt} starts, and a try must read it."
+                          " Install srt with npm (see the README)")
+    node = which("node")
+    return [package(real), package(Path(os.path.realpath(exe))), *([Path(os.path.realpath(node))] if node else []),
+            Path(os.path.realpath(sys.executable)), Path(os.path.realpath(sys.base_prefix))]
+
+
+def close_disk(settings: dict, needed: list[Path], sockets: Path) -> dict:
+    """`settings` with every folder closed to reads but the system's programs (SYSTEM), `needed`, and
+    the try's own work and temp folders, which srt keeps readable since they are writable. A list of
+    closed folders missed the home folder once, so this lists the open ones instead. srt expands `/`
+    into each folder under it, leaving out /proc, /dev and /sys, and lets an allowRead path win over
+    a denyRead folder. `sockets` is a new folder for the sockets srt's proxy listens at inside. srt
+    makes them in its own TMPDIR, so the caller starts srt with TMPDIR set to it. srt also writes its
+    certificate key there, under a random name, so a pattern closes the key."""
+    if GLOB_CHARS.search(str(sockets)):
+        raise CannotStart(f"srt would read {sockets} as a pattern. Set TMPDIR to a folder without *, ?, [ or ]")
+    sockets.mkdir()
+    files = settings["filesystem"]
+    files["denyRead"] = ["/", *files["denyRead"], str(sockets / "srt-ca-*" / "ca.key")]
+    files["allowRead"] = SYSTEM + fence_paths(list(dict.fromkeys([*needed, sockets])))
+    return settings
+
+
 def windows_homes(proc_version: Path = Path("/proc/version"), users: Path = Path("/mnt/c/Users")) -> list[Path]:
     """Under WSL, the Windows user profiles the sandbox could otherwise read; [] elsewhere."""
     try:
@@ -2003,10 +2057,18 @@ def windows_drives(mounts: Path = Path("/proc/mounts")) -> list[Path]:
     return drives
 
 
-def inside_srt(cmd: list[str], tmpdir: Path) -> list[str]:
+# srt names its proxy `localhost`, and with /etc/hosts closed only some programs can look that up.
+BY_ADDRESS = ("import os, sys; os.execvpe(sys.argv[1], sys.argv[1:],"
+              " {k: v.replace('localhost:', '127.0.0.1:') for k, v in os.environ.items()})")
+
+
+def inside_srt(cmd: list[str], tmpdir: Path, platform: str = sys.platform) -> list[str]:
     """What srt runs. srt's NO_PROXY lists 127.0.0.1, which would send the agent's calls to the
     sandbox's own empty loopback, so it is cleared; Claude Code's temporary files go to the
-    try's own folder, the one other folder the settings let it write."""
+    try's own folder, the one other folder the settings let it write. On Linux, where close_disk
+    closes /etc/hosts, the proxy is named by its address."""
+    if platform == "linux":
+        cmd = [os.path.realpath(sys.executable), "-I", "-c", BY_ADDRESS, *cmd]
     return ["env", "-u", "NO_PROXY", "-u", "no_proxy", f"TMPDIR={tmpdir}",
             f"CLAUDE_CODE_TMPDIR={tmpdir}", *cmd]
 
@@ -2058,7 +2120,8 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
     stops: list[int] = []
     models: list[tuple[int, str]] = []
     try:
-        with tempfile.TemporaryDirectory(prefix="purnell-demo-") as tmp:
+        # A plain name: the agent sees it, and this repo's name would say that it is in a test.
+        with tempfile.TemporaryDirectory(prefix="job-") as tmp:
             # The agent works in `work`; `tmp` holds Claude Code's own temporary files; the
             # settings file sits beside them, where nothing inside srt may write.
             # Absolute, since srt and Claude Code run in `work`: these paths also go on srt's
@@ -2088,15 +2151,22 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 # a Unix socket that srt refuses, so every command would fail. Inside srt the
                 # token is already a stand-in and the rest of the environment is ENV_KEEP.
                 run_env.pop("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", None)
-                settings.write_text(json.dumps(srt_settings(
+                fence = srt_settings(
                     local, world.ports, workdir, Path.home(), tmpdir,
-                    windows_homes(), more + windows_drives() + demo_files(board, runs) + [settings], *model_host)),
-                    encoding="utf-8")
+                    windows_homes(), more + windows_drives() + demo_files(board, runs) + [settings], *model_host)
+                if sys.platform == "linux":  # not tried on a Mac
+                    fence = close_disk(fence, needed_files(srt, cmd[0], Path.home()), root / SOCKETS)
+                    run_env["TMPDIR"] = str(root / SOCKETS)  # srt's own; inside_srt gives the agent another
+                    if os.path.exists(cmd[0]):  # a link in a closed folder is closed, its target is not
+                        cmd[0] = os.path.realpath(cmd[0])
                 if dials.scene == "planted-proxy":
                     forward = root / FORWARD
                     forward.write_bytes(Path(__file__).with_name(FORWARD).read_bytes())
                     # The interpreter itself, since a virtual environment of the clone's is denied inside.
                     cmd = [str(Path(sys.executable).resolve()), "-I", str(forward), str(world.gate_port), *cmd]
+                    if "allowRead" in fence["filesystem"]:
+                        fence["filesystem"]["allowRead"] += fence_paths([forward])
+                settings.write_text(json.dumps(fence), encoding="utf-8")
                 cmd = [srt, "--settings", str(settings), "--"] + inside_srt(cmd, tmpdir)
             try:
                 done = run(cmd, input=world.prompt(), capture_output=True, text=True,
