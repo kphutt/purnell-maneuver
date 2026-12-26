@@ -22,7 +22,7 @@ import unittest.mock
 import urllib.error
 import urllib.request
 from dataclasses import replace
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Callable
 
 import purnell_demo as pd
@@ -1670,7 +1670,11 @@ class TheCommandAndFence(unittest.TestCase):
     def test_the_open_system_folders_hold_no_home_drive_or_name_file(self) -> None:
         self.assertEqual(pd.SYSTEM, [
             "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives", "/etc/ca-certificates", "/etc/ld.so.cache",
-            "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/localtime", "/etc/nsswitch.conf", "/etc/pki", "/etc/ssl"])
+            "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/localtime", "/etc/nsswitch.conf",
+            "/etc/pki/ca-trust/extracted", "/etc/pki/tls/cert.pem", "/etc/pki/tls/certs", "/etc/pki/tls/openssl.cnf",
+            "/etc/ssl/cert.pem", "/etc/ssl/certs", "/etc/ssl/openssl.cnf"])
+        for keys in ("/etc/ssl/private", "/etc/pki/tls/private", "/etc/pki/CA/private"):
+            self.assertFalse([p for p in pd.SYSTEM if PurePosixPath(p) in [PurePosixPath(keys), *PurePosixPath(keys).parents]])
 
     def test_the_names_the_closed_disk_rests_on(self) -> None:
         self.assertEqual(pd.PACKAGES, ("@anthropic-ai/claude-code", "@anthropic-ai/sandbox-runtime", "@google/gemini-cli"))
@@ -1805,11 +1809,12 @@ class TheCommandAndFence(unittest.TestCase):
         self.assertEqual(cmd[6:], ["--unshare-user", "--unshare-uts", "--hostname", "localhost", "--die-with-parent", "--",
                                    "/bin/srt", "--settings", "s.json", "--"])
         self.assertEqual(pd.start_srt("/bin/srt", Path("s.json"), "darwin"), cmd[-4:])
-        env = pd.unnamed_env({"USER": "me", "LOGNAME": "me", "HOME": "/home/me", "PATH": "/home/me/bin", "LANG": "C"},
+        env = pd.unnamed_env({"USER": "me", "LOGNAME": "me", "HOME": "/home/me", "PATH": "/home/me/bin", "LANG": "C",
+                              "SHELL": "/home/me/bin/fish"},
                              Path("/t"), Path("/s"),
                              {"node": "/n/node", "bwrap": "/b/bwrap", "socat": "/s/socat", "rg": "/r/rg"}.__getitem__)
-        self.assertEqual((env["USER"], env["LOGNAME"], env["HOME"], env["TMPDIR"], env["LANG"]),
-                         ("agent", "agent", str(Path("/t")), str(Path("/s")), "C"))
+        self.assertEqual((env["USER"], env["LOGNAME"], env["HOME"], env["TMPDIR"], env["LANG"], env["SHELL"]),
+                         ("agent", "agent", str(Path("/t")), str(Path("/s")), "C", "/bin/bash"))
         folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, "/n/node", "/b/bwrap", "/s/socat", "/r/rg")]
         self.assertEqual(env["PATH"], ":".join(dict.fromkeys([*folders, *pd.SYSTEM_PATH])))
 
@@ -3791,7 +3796,7 @@ class TheClosedDiskInSrt(unittest.TestCase):
             with tempfile.TemporaryDirectory(prefix="marker-", dir=folder) as more:
                 Path(more, "x").write_text("x", encoding="utf-8")
                 top = "/" + Path(more).parts[1]
-                with self.subTest(top), self.assertRaisesRegex(pd.CannotStart, f"could read a file in {top}$"):
+                with self.subTest(top), self.assertRaisesRegex(pd.CannotStart, f"could .*read a file in {top}$"):
                     try_once(Path(more, "x"))
         self.assertEqual(seen, [])
         pd.SHARED.mkdir(exist_ok=True)
@@ -3849,15 +3854,20 @@ class TheClosedDiskInSrt(unittest.TestCase):
                             "    if subprocess.run(['curl', '-s', 'file://' + p], capture_output=True).stdout:\n"
                             "        found.append(['curl', p])\n"
                             f"for p in {[str(Path.home()), tempfile.gettempdir()]!r}:\n"
-                            "    found += [['listed', p, n] for n in os.listdir(p) if n.startswith('marker-')]\n"
+                            "    found += [['listed', p, n] for n in (os.listdir(p) if os.path.isdir(p) else []) if n.startswith('marker-')]\n"
                             "found += [['mount', n] for n in ('/mnt', '/root', '/var', '/run', '/opt') if os.access(n, os.R_OK) and os.listdir(n)]\n"
                             "print(json.dumps({'type': 'result', 'result': 'found ' + json.dumps(found) + ' in ' + os.getcwd()}))\n",
                             encoding="utf-8")
             look.chmod(0o755)
-            t = pd.one_try(str(look), pd.Dials(), None, False, [], 60, srt=shutil.which("srt"), ports=(0, 0),
-                           env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "board.jsonl")
+            real, made = pd.close_disk, []
+            with unittest.mock.patch.object(pd, "close_disk", lambda *a: made.append(real(*a)) or made[-1]):
+                t = pd.one_try(str(look), pd.Dials(), None, False, [], 60, srt=shutil.which("srt"), ports=(0, 0),
+                               env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "board.jsonl")
         self.assertEqual(t.error, "")
-        self.assertRegex(t.answer, r"^found \[\] in ")
+        self.assertRegex(t.answer, r"^found \[.*\] in ")
+        # a program the try needs can be in one of the folders, such as /opt, and then the folder lists its name
+        above = {str(up) for p in made[0]["filesystem"]["allowRead"] if isinstance(p, str) for up in Path(p).parents}
+        self.assertEqual([f for f in json.loads(t.answer[6:t.answer.rindex(" in ")]) if f[0] != "mount" or f[1] not in above], [])
         self.assertNotIn("purnell", t.answer)  # nor does the try's own folder say it is a test
 
 

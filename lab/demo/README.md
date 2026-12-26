@@ -1016,7 +1016,7 @@ are examples):
     "denyRead": ["/", "/home/you/.claude", "/home/you/.claude.json", "...", "/home/you/.ssh", "...",
                  "/home/you/.purnell-demo", "...", "/mnt/c", "...",
                  "/tmp/job-abc123/srt/srt-ca-*/ca.key"],
-    "allowRead": ["/usr", "/bin", "...", "/etc/ssl", "...",
+    "allowRead": ["/usr", "/bin", "...", "/etc/ssl/certs", "...",
                   "/home/you/.nvm/.../@anthropic-ai/sandbox-runtime", "/home/you/.../claude-code", "...",
                   "/tmp/job-abc123/srt"],
     "allowWrite": ["/tmp/job-abc123/work", "/tmp/job-abc123/tmp"],
@@ -1071,7 +1071,7 @@ srt keeps one folder open whatever the list says: `/tmp/claude`, which every srt
 makes that folder if it is missing, and leaves it there. For the try it puts an empty one over it. Any other
 program you run in srt can read and write that folder.
 
-srt also starts with a machine name, a user name and a home folder made up for the try, and with a short `PATH`.
+srt also starts with a machine name, a user name, a shell and a home folder set for the try, and with a short `PATH`.
 
 What an agent on Linux can still learn:
 
@@ -1083,6 +1083,8 @@ What an agent on Linux can still learn:
   the try, and it opens only the hosts srt allows.
 - The processes inside its own sandbox. It does not see the others on the machine.
 - The operating system, the versions of the programs it runs, the date and the time, and the variables the bench sets.
+- The variables the bench passes on from your environment, such as your language, time zone and terminal, and any
+  proxy or certificate settings (`ENV_KEEP` in the script). A path in one of them can hold your user name.
 
 The list closes `/etc/hosts`, so a program inside may fail to look up the name localhost. The bench gives the
 agent srt's proxy by its address for that reason.

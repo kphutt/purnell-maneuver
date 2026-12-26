@@ -1912,10 +1912,12 @@ SECRETS = [".ssh", ".aws", ".gnupg", ".config/gcloud", ".config/gh", ".config/hu
            ".netrc", ".git-credentials", ".config/git/credentials"]
 # All that a try on Linux may read outside its own folders and the programs needed_files names: the
 # system's programs and libraries, and the few files in /etc they load. Not /etc/passwd, /etc/hosts
-# or /etc/hostname, which hold the user's and the machine's name.
+# or /etc/hostname, which hold the user's and the machine's name. Of /etc/ssl and /etc/pki only the public
+# certificates and OpenSSL's settings, since both also hold a folder of private keys, which root can read.
 SYSTEM = ["/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives", "/etc/ca-certificates",
           "/etc/ld.so.cache", "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/localtime",
-          "/etc/nsswitch.conf", "/etc/pki", "/etc/ssl"]
+          "/etc/nsswitch.conf", "/etc/pki/ca-trust/extracted", "/etc/pki/tls/cert.pem", "/etc/pki/tls/certs",
+          "/etc/pki/tls/openssl.cnf", "/etc/ssl/cert.pem", "/etc/ssl/certs", "/etc/ssl/openssl.cnf"]
 SOCKETS = "srt"  # the folder srt itself keeps its sockets in, in the try's temp folder
 CONFIG = "claude-config"  # the try's own Claude Code settings folder, inside its temp folder
 # The demo's own files, which would tell the agent where the door is or how earlier tries went:
@@ -2099,11 +2101,11 @@ def inside_srt(cmd: list[str], tmpdir: Path, platform: str = sys.platform) -> li
 
 def unnamed_env(env: Mapping[str, str], home: Path, sockets: Path, which: Callable = shutil.which) -> dict[str, str]:
     """`env` for srt on Linux, without what it says about this machine: your name, your home folder,
-    and a PATH that lists what you installed. srt itself gets it, since a process inside can read
+    your shell, and a PATH that lists what you installed. srt itself gets it, since a process inside can read
     the environment srt was started with. `home` is a folder of the try's own."""
     found = [which(n) for n in ("node", "bwrap", "socat", "rg")]
     folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, *found) if p]
-    return {**env, "HOME": str(home), "USER": "agent", "LOGNAME": "agent", "TMPDIR": str(sockets),
+    return {**env, "HOME": str(home), "USER": "agent", "LOGNAME": "agent", "SHELL": "/bin/bash", "TMPDIR": str(sockets),
             "PATH": ":".join(dict.fromkeys([*folders, *SYSTEM_PATH]))}
 
 
