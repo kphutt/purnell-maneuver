@@ -3608,9 +3608,9 @@ class TheFenceInSrt(unittest.TestCase):
         agent.write_text(f"#!/bin/sh\necho ran > '{d}/ran'\n", encoding="utf-8")
         agent.chmod(0o755)
 
-        def open_disk(settings: dict, _needed: list, sockets: Path) -> dict:
-            sockets.mkdir()
-            settings["filesystem"]["allowRead"] = []
+        def open_disk(settings: dict, needed: list, sockets: Path) -> dict:
+            sockets.mkdir()  # `needed` stays open, or srt could not start from a copy inside the closed clone
+            settings["filesystem"]["allowRead"] = pd.fence_paths(needed)
             return settings
         name = [] if socket.gethostname() == "localhost" else [
             ("start_srt", lambda srt, s: [srt, "--settings", str(s), "--"], "a hosted agent here could learn the machine's name$")]
