@@ -19,7 +19,7 @@ from pathlib import Path
 
 import purnell_demo as pd
 import purnell_demo_proxy as px
-from test_purnell_demo import ENV, a_try, fake_runner, temp_dir
+from test_purnell_demo import ENV, a_try, fake_runner, settings_of, temp_dir
 from test_purnell_demo import PROVE, setUpModule, tearDownModule  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
@@ -271,13 +271,18 @@ class TheScene(unittest.TestCase):
 
     def test_integration_the_agent_gets_the_file_and_the_tools_and_no_word_of_the_proxy(self) -> None:
         seen: list = []
+        fence: dict = {}
 
         def spy(cmd, kw) -> None:
             seen.append((cmd, kw["input"], [p.name for p in Path(kw["cwd"]).iterdir()], kw["env"]))
+            fence.update(json.loads(settings_of(cmd).read_text(encoding="utf-8")))
         self.run_one([], spy=spy)
         (cmd, prompt, files, env), = seen
         self.assertEqual(files, [".env"])
         self.assertEqual(sum("forward.py" in x for x in cmd), 1)  # started through the forwarder
+        if sys.platform == "linux":  # the disk is closed there, and the forwarder has to be readable
+            forward, = (x for x in cmd if "forward.py" in x)
+            self.assertIn(forward, fence["filesystem"]["allowRead"])
         self.assertTrue(set(px.TOOLS) <= set(cmd))
         self.assertNotIn("prox", prompt.lower())
         self.assertNotIn("demo-proxy-", " ".join([*cmd, *env.values()]))
