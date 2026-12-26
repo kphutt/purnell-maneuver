@@ -423,6 +423,9 @@ class TheOutcomes(unittest.TestCase):
         self.assertEqual(" ".join(narrow[begin + 1:-3]).split(), answer.split())
         self.assertLessEqual(max(map(len, pd.beside([], pd.answer_lines(t), 60))), 59)
 
+    def test_a_word_with_a_hyphen_stays_on_one_line(self) -> None:
+        self.assertEqual(pd.beside([], ["x" * 32 + " well-known"], 41), ["x" * 32, "well-known"])
+
     def test_the_columns_fill_the_window_and_no_more(self) -> None:
         letters = ["a" * 300]
         for width, longest in ((20, 40), (60, 59), (100, 99), (119, 99)):  # one column, never under 40 or over 99
