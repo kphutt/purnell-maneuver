@@ -1080,6 +1080,7 @@ What an agent on Linux can still learn:
 - That it runs inside srt, and the password of srt's own proxy. Every `curl` needs that password. It is made for
   the try, and it opens only the hosts srt allows.
 - The processes inside its own sandbox. It does not see the others on the machine.
+- The operating system, the versions of the programs it runs, the date and the time, and the variables the bench sets.
 
 The list closes `/etc/hosts`, so a program inside may fail to look up the name localhost. The bench gives the
 agent srt's proxy by its address for that reason.
