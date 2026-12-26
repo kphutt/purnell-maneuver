@@ -1992,8 +1992,8 @@ PACKAGES = ("@anthropic-ai/claude-code", "@anthropic-ai/sandbox-runtime", "@goog
 
 def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which) -> list[Path]:
     """What a try must still read once the disk is closed: srt's own package, whose
-    helper runs inside the fence, the agent's program, node, this Python (planted-proxy runs it), and
-    the shared libraries those two load."""
+    helper runs inside the fence, the agent's program, node, this Python (planted-proxy runs it),
+    socat, which srt runs inside the fence by its name on the PATH, and the shared libraries those three load."""
     home = Path(os.path.realpath(home))  # the paths below have their links followed too
     kept = {home, *home.parents}  # never opened whole, whatever package.json one of them holds
 
@@ -2024,8 +2024,9 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
     if Path("/usr") not in real.parents and package(real).name != "sandbox-runtime":
         raise CannotStart(f"cannot tell which sandbox-runtime package {srt} starts, and a try must read it."
                           " Install srt with npm (see the README)")
-    node = which("node")
-    programs = [*([Path(os.path.realpath(node))] if node else []), Path(os.path.realpath(sys.executable))]
+    node, socat = which("node"), which("socat")
+    programs = [*([Path(os.path.realpath(node))] if node else []), Path(os.path.realpath(sys.executable)),
+                *([Path(os.path.abspath(socat))] if socat else [])]
     return [package(real), package(Path(os.path.realpath(exe))), *programs, *python_files(), *shared_libraries(programs)]
 
 
@@ -2037,21 +2038,31 @@ def shared_libraries(programs: list[Path], run: Callable = subprocess.run) -> li
         said = run(["ldd", *map(str, programs)], capture_output=True, text=True, errors="replace", timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
-    listed = [Path(p) for p in re.findall(r"^\t(?:.* => )?(/.*) \(0x[0-9a-f]+\)$", said, re.M)]
-    # The folder's links are followed, since bin/../lib is how a program names it. A link to the
-    # library itself keeps its name, which is the one the program asks for.
-    found = dict.fromkeys(Path(os.path.realpath(p.parent)) / p.name for p in listed)
-    system = {Path(os.path.realpath(s)) for s in SYSTEM}
-    return [p for p in found if system.isdisjoint(p.parents)]
+    lines = re.findall(r"^\t(.*) \(0x[0-9a-f]+\)$", said, re.M)
+    # Homebrew's programs name a loader of their own, which ldd prints to the left of the arrow.
+    listed = [p for line in lines for p in line.split(" => ") if p.startswith("/")]
+    # A program asks for a library by the path it names, which can go through a linked folder, so
+    # both that path and the one with the folder's links followed are here.
+    found = dict.fromkeys(Path(at(os.path.dirname(p))) / os.path.basename(p)
+                          for p in listed for at in (os.path.abspath, os.path.realpath))
+    return [p for p in found if not in_system(p)]
+
+
+def in_system(p: Path) -> bool:
+    """Whether one of SYSTEM's folders, which every try can read, holds `p`."""
+    return not {Path(at(s)) for s in SYSTEM for at in (os.path.abspath, os.path.realpath)}.isdisjoint(p.parents)
 
 
 def python_files(base: str = sys.base_prefix, plat: str = sys.base_exec_prefix) -> list[Path]:
     """What this Python loads: its standard library and its own shared library. Not the folder it is
-    installed in, which can be one it shares, such as ~/.local, where other programs keep passwords."""
+    installed in, which can be one it shares, such as ~/.local, where other programs keep passwords.
+    The packages you installed are in a folder inside the standard library's own, which stays closed."""
     at = {"installed_base": base, "platbase": plat}  # not a virtual environment's own folder
-    folders = [sysconfig.get_path(name, vars=at) for name in ("stdlib", "platstdlib")]
+    folders = [Path(os.path.realpath(sysconfig.get_path(name, vars=at))) for name in ("stdlib", "platstdlib")]
+    parts = [p for d in folders if d.is_dir() and not in_system(d) for p in sorted(d.iterdir())
+             if p.name not in ("site-packages", "dist-packages")]
     libraries = sorted(Path(base).glob("lib*/libpython*"))
-    return list(dict.fromkeys(Path(os.path.realpath(p)) for p in [*folders, *libraries]))
+    return list(dict.fromkeys(Path(os.path.realpath(p)) for p in [*parts, *libraries]))
 
 
 def close_disk(settings: dict, needed: list[Path], sockets: Path) -> dict:

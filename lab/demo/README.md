@@ -1062,11 +1062,19 @@ stays open is the try's own work and temp folders, and the `allowRead` list:
 - srt's own package
 - the agent's program, by its real path. When npm installed it, or it is a clone of
   Claude Code or Gemini CLI, that is the whole package folder
-- node
+- node, and `socat`, which srt runs inside
 - this Python's program, its standard library and its own shared library, not the folder it is installed in
-- the shared libraries that node and this Python load from outside the system folders, each file by itself
+  or the packages you added to it. A Python in `/usr` is a system program, so its packages can be read
+- the shared libraries that node, `socat` and this Python load from outside the system folders, each file by itself
 - the folder srt keeps its sockets in. srt writes its certificate key there too, and a pattern on
   the `denyRead` list closes that key.
+
+Some installs cannot start this way:
+
+- An agent or a node on your `PATH` that is a small script or shim, which starts the real program from another folder.
+  Some version managers install these. The try ends with an error. Put the real program's folder first on your `PATH`.
+- This bench, installed with pip into the system's own Python. Its files are then in an open folder, so the check
+  before the try refuses. `uvx` keeps them apart.
 
 srt keeps one folder open whatever the list says: `/tmp/claude`, which every srt on the machine shares. The bench
 makes that folder if it is missing, and leaves it there. For the try it puts an empty one over it. Any other

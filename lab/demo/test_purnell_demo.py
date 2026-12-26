@@ -1711,9 +1711,10 @@ class TheCommandAndFence(unittest.TestCase):
             got = pd.needed_files(str(start), str(home / "claude"), home, lambda _: str(node))
             self.assertEqual(got[:3], [pkg, home / "claude", node])
         python, library = Path(os.path.realpath(sys.executable)), home / "lib" / "libnode.so"
-        for found, programs in ((None, [python]), (str(node), [node, python])):
+        socat = home / "socat"
+        for found, relay, programs in ((None, None, [python]), (str(node), str(socat), [node, python, socat])):
             with unittest.mock.patch.object(pd, "shared_libraries", return_value=[library]) as asked:
-                got = pd.needed_files(str(starts[0]), "x", home, {"node": found}.__getitem__)
+                got = pd.needed_files(str(starts[0]), "x", home, {"node": found, "socat": relay}.__getitem__)
             self.assertEqual(got[2:], [*programs, *pd.python_files(), library])
             asked.assert_called_once_with(programs)
         with self.assertRaisesRegex(pd.CannotStart, f"^cannot tell which sandbox-runtime package {re.escape(str(other))} starts"):
@@ -1787,20 +1788,37 @@ class TheCommandAndFence(unittest.TestCase):
             (home / "dist" / name).write_text(named, encoding="utf-8")
         self.assertEqual(pd.needed_files(str(srt), str(home / "dist" / "cli"), home, lambda _: None)[1], home / "dist")
 
+    @unittest.skipIf(sys.platform == "win32", "the disk is closed on Linux and WSL, where Python's folders differ")
     def test_only_what_python_loads_is_opened_and_not_the_folder_it_is_in(self) -> None:
         """A Python built into ~/.local shares that folder with other programs' passwords."""
         d = Path(os.path.realpath(temp_dir(self)))
         (d / "base" / "lib").mkdir(parents=True)
         for name in ("libpython3.so", "libother.so"):
             (d / "base" / "lib" / name).write_text("x", encoding="utf-8")
-        got = pd.python_files(str(d / "base"), str(d / "plat"))
         at = {"installed_base": str(d / "base"), "platbase": str(d / "plat")}
-        want = [Path(os.path.realpath(sysconfig.get_path(n, vars=at))) for n in ("stdlib", "platstdlib")]
-        self.assertEqual(got, list(dict.fromkeys([*want, d / "base" / "lib" / "libpython3.so"])))
-        self.assertNotIn(d / "base", got)
-        ours = pd.python_files()
-        self.assertIn(Path(os.path.realpath(os.__file__)).parent, ours)
-        self.assertNotIn(Path(os.path.realpath(sys.base_prefix)), ours)
+        folders = list(dict.fromkeys(Path(sysconfig.get_path(n, vars=at)) for n in ("stdlib", "platstdlib")))
+        library = d / "base" / "lib" / "libpython3.so"
+        self.assertEqual(pd.python_files(str(d / "base"), str(d / "plat")), [library])  # no standard library there
+        for folder in folders:
+            for name in ("site-packages", "dist-packages", "json"):
+                (folder / name).mkdir(parents=True)
+            (folder / "os.py").write_text("x", encoding="utf-8")
+        self.assertEqual(pd.python_files(str(d / "base"), str(d / "plat")),
+                         [*(f / name for f in folders for name in ("json", "os.py")), library])
+        with unittest.mock.patch.object(pd, "SYSTEM", [str(d / "base"), str(d / "plat")]):
+            self.assertEqual(pd.python_files(str(d / "base"), str(d / "plat")), [library])  # open already
+
+    def test_in_system_knows_a_folder_by_its_own_name_and_by_the_one_it_links_to(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self)))
+        (d / "usr" / "lib").mkdir(parents=True)
+        names = ["usr"]
+        if sys.platform != "win32":  # a link needs a right that Windows users lack
+            (d / "lib").symlink_to(d / "usr")
+            names.append("lib")
+        for name in names:
+            with unittest.mock.patch.object(pd, "SYSTEM", [str(d / name)]):
+                self.assertEqual([pd.in_system(p) for p in (d / name / "x", d / "usr" / "lib" / "x", d / "other" / "x")],
+                                 [True, True, False])
 
     def test_shared_libraries_lists_each_file_outside_the_system_folders(self) -> None:
         d = Path(os.path.realpath(temp_dir(self))).as_posix()
@@ -1812,12 +1830,21 @@ class TheCommandAndFence(unittest.TestCase):
                 "\tlibc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x00007335c2000000)\n"
                 "\tlibgone.so => not found\n"
                 f"\t{at}/lib/with (0x1) space.so (0x00007335c27f4000)\n"
+                f"\t{at}/lib/ld.so => /lib64/ld-linux-x86-64.so.2 (0x00007335c27f5000)\n"
                 f"{at}/bin/python:\n\tlibnode.so.137 => {at}/lib/libnode.so.137 (0x00007335c27df000)\n")
         run = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 1, said, ""))
         got = pd.shared_libraries([Path("a"), Path("b")], run)
         lib = Path(os.path.realpath(at + "/lib"))
-        self.assertEqual(got, [lib / "libnode.so.137", lib / "with (0x1) space.so"])
+        self.assertEqual(got, [lib / "libnode.so.137", lib / "with (0x1) space.so", lib / "ld.so"])
         run.assert_called_once_with(["ldd", "a", "b"], capture_output=True, text=True, errors="replace", timeout=30)
+
+    @unittest.skipIf(sys.platform == "win32", "a link needs a right that Windows users lack")
+    def test_shared_libraries_keep_the_path_through_a_linked_folder(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self)))
+        (d / "kept" / "lib").mkdir(parents=True)
+        (d / "opt").symlink_to(d / "kept")
+        run = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 0, f"\tx => {d}/opt/lib/x.so (0x0f)\n", ""))
+        self.assertEqual(pd.shared_libraries([], run), [d / "opt" / "lib" / "x.so", d / "kept" / "lib" / "x.so"])
 
     def test_shared_libraries_are_none_when_ldd_is_missing_or_hangs(self) -> None:
         for failure in (FileNotFoundError(), subprocess.TimeoutExpired("ldd", 30)):
@@ -1904,6 +1931,10 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
         self.assertEqual(list(tmp.iterdir()), [])
         return ran.call_args_list
 
+    def empty(self, *names: str) -> list[str]:
+        """`names` without the one these tests' own temp folder is in, which is /var on macOS."""
+        return [n for n in names if Path(n) not in Path(tempfile.gettempdir(), "x").parents]
+
     @unittest.skipIf(sys.platform == "win32", "the stand-in runs on Linux only")
     def test_the_stand_in_names_a_folder_that_should_be_empty_and_is_not(self) -> None:
         d = temp_dir(self)
@@ -1929,7 +1960,7 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
         self.assertEqual((kinds.count("a marker file"), kinds.count("the bench's own files")), (2, 2))
         self.assertEqual(kinds[4:], [f"/etc/{n}" for n in ("passwd", "hosts", "hostname") if Path("/etc", n).is_file()])
         self.assertEqual(ask["opened"], ["/usr", "/a*"])
-        self.assertEqual(ask["empty"], ["/mnt", "/root", "/run", "/sys", "/tmp/claude", "/var"])
+        self.assertEqual(ask["empty"], self.empty("/mnt", "/root", "/run", "/sys", "/tmp/claude", "/var"))
         self.assertEqual(ask["folders"], [str(Path.home()), tempfile.gettempdir()])
         self.assertEqual([Path(f, m).exists() for f, m in zip(ask["folders"], ask["markers"])], [False, False])  # gone again
 
@@ -1945,7 +1976,8 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
         """As root, with srt in /root, that folder lists one name. The walk still looks for files there."""
         (call,) = self.prove('{"open": ["read", "curl"], "found": []}', ["/root/srt", {"path": "/mnt/a*", "literal": True}, "/var"])
         ask = json.loads(call.args[0][-1])
-        self.assertEqual((ask["empty"], ask["opened"]), (["/run", "/sys", "/tmp/claude", "/var"], ["/root/srt", "/mnt/a*", "/var"]))
+        self.assertEqual((ask["empty"], ask["opened"]),
+                         (self.empty("/run", "/sys", "/tmp/claude", "/var"), ["/root/srt", "/mnt/a*", "/var"]))
 
     @unittest.skipUnless(sys.platform == "linux", "the disk is closed on Linux and WSL")
     def test_an_agent_started_by_a_link_is_started_by_its_own_path(self) -> None:
