@@ -2031,9 +2031,9 @@ PROVE, RUNS_HERE, NEEDED = pd.prove_closed, pd.runs_here, pd.needed_files
 
 
 def needed_files(srt: str, *rest: object) -> list[Path]:
-    """The real one, but the stand-in "srt" is no program, so it gets a place outside the home folder.
-    Looked up in the current folder, it would be refused in a clone inside the home folder."""
-    return NEEDED("/srt" if srt == "srt" else srt, *rest)
+    """The real one, but the stand-in "srt" is no program, so it gets a place in /usr, which is open
+    anyway. Anywhere else it would be refused, since no sandbox-runtime package holds it."""
+    return NEEDED("/usr/bin/srt-stand-in" if srt == "srt" else srt, *rest)
 
 
 _skipped = [unittest.mock.patch.object(pd, "prove_closed"),
