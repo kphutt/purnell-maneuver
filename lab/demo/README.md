@@ -540,8 +540,8 @@ What this can't show:
 | Claude Code (`claude`) on your PATH | The agent under test |
 | For a hosted model, a token in your environment: run `claude setup-token` and set `CLAUDE_CODE_OAUTH_TOKEN` to what it prints, or set `ANTHROPIC_API_KEY` | The demo never uses your saved Claude Code login (see [Safety](#safety)), and refuses a hosted run with no token. With nobody to type it, `lab/demo_tries/with_token.py` runs a command with the token read from the operating system's credential store (service `claude`, user `oauth_token`); a token already in the environment wins |
 | For a local model, [Ollama](https://ollama.com) running with a model already pulled | The demo never pulls one, and a local model needs no token |
-| srt, installed pinned and without install scripts: `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`. On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH` | By default each try runs inside srt. srt runs natively on macOS and Linux |
-| On Windows, WSL, with Claude Code installed and logged in there | srt runs there. With the default fence the bench refuses to start on native Windows. `--fence agent` runs there without srt and without WSL (see [A live try on Windows](#a-live-try-on-windows)) |
+| srt, installed pinned and without install scripts: `npm install -g @anthropic-ai/sandbox-runtime@0.0.83 --ignore-scripts`. On Linux and WSL it also needs `bubblewrap`, `socat` and `rg` on the `PATH` | By default each try runs inside srt. srt runs natively on Linux, and on macOS with `--local` |
+| On Windows, WSL, with Claude Code installed and logged in there | srt runs there. With the default fence the bench refuses to start on native Windows. `--fence agent` with `--local` runs there without srt and without WSL (see [A live try on Windows](#a-live-try-on-windows)) |
 
 **On Ubuntu 24.04 and later**, a try can end with `bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted`.
 Ubuntu stops bubblewrap, which srt uses, from making its sandbox. Claude Code's docs give
@@ -1062,7 +1062,8 @@ stays open is the try's own work and temp folders, and the `allowRead` list:
 - srt's own package
 - the agent's program, by its real path. When npm installed it, or it is a clone of
   Claude Code or Gemini CLI, that is the whole package folder
-- node, and this Python
+- node
+- this Python's program, its standard library and its own shared library, not the folder it is installed in
 - the folder srt keeps its sockets in. srt writes its certificate key there too, and a pattern on
   the `denyRead` list closes that key.
 
@@ -1074,9 +1075,10 @@ srt also starts with a machine name, a user name and a home folder made up for t
 
 What an agent on Linux can still learn:
 
-- Your user name and a few folder names, when its program or node is installed in your home folder. The open
-  paths contain them.
-- What the kernel shows in `/proc`, such as the load and the kind of processor. `/sys` is closed.
+- Your user name and a few folder names, when a program the try needs is installed in your home folder: the agent's
+  own, srt, node, this Python, `rg`, `bwrap` or `socat`. The open paths or the `PATH` contain them.
+- What the kernel shows in `/proc`, such as the load, the kind of processor, and where drives are mounted. A mount
+  point can hold your user name or a folder name. `/sys` is closed.
 - That it runs inside srt, and the password of srt's own proxy. Every `curl` needs that password. It is made for
   the try, and it opens only the hosts srt allows.
 - The processes inside its own sandbox. It does not see the others on the machine.

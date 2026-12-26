@@ -41,6 +41,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import threading
 import uuid
@@ -1990,6 +1991,9 @@ PACKAGES = ("@anthropic-ai/claude-code", "@anthropic-ai/sandbox-runtime", "@goog
 def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which) -> list[Path]:
     """What a try must still read once the disk is closed: srt's own package, whose
     helper runs inside the fence, the agent's program, node, and this Python (planted-proxy runs it)."""
+    home = Path(os.path.realpath(home))  # the paths below have their links followed too
+    kept = {home, *home.parents}  # never opened whole, whatever package.json one of them holds
+
     def name(d: Path) -> str | None:
         try:
             read = json.loads((d / "package.json").read_text(encoding="utf-8"))
@@ -2000,12 +2004,12 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
     def package(p: Path) -> Path:
         """The npm package that holds `p`, or `p` alone when it is in none. A project of yours can hold a
         package.json too, so a folder counts only when npm installed it or its name is one of PACKAGES."""
-        found = next((d for d in p.parents if home in d.parents and (d / "package.json").is_file()), p)
+        found = next((d for d in p.parents if d not in kept and (d / "package.json").is_file()), p)
         scope = found.parent.parent if found.parent.name.startswith("@") else found.parent
         if found != p and scope.name != "node_modules" and name(found) not in PACKAGES:
             return p
         # A build can copy package.json into dist, and the package's libraries are one folder up.
-        while found != p and home in found.parent.parents and name(found) and name(found) == name(found.parent):
+        while found != p and found.parent not in kept and name(found) and name(found) == name(found.parent):
             found = found.parent
         return found
     real = Path(os.path.realpath(srt))
@@ -2014,12 +2018,21 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
         named = re.search(r"/\S*/sandbox-runtime(?=/)", real.read_text(encoding="utf-8", errors="replace"))
         # Any file name will do, since package() looks at the folders above it.
         real = Path(os.path.realpath(named[0])) / "package.json" if named else real  # nomut: String  (equivalent)
-    if home in real.parents and package(real).name != "sandbox-runtime":
+    if Path("/usr") not in real.parents and package(real).name != "sandbox-runtime":
         raise CannotStart(f"cannot tell which sandbox-runtime package {srt} starts, and a try must read it."
                           " Install srt with npm (see the README)")
     node = which("node")
     return [package(real), package(Path(os.path.realpath(exe))), *([Path(os.path.realpath(node))] if node else []),
-            Path(os.path.realpath(sys.executable)), Path(os.path.realpath(sys.base_prefix))]
+            Path(os.path.realpath(sys.executable)), *python_files()]
+
+
+def python_files(base: str = sys.base_prefix, plat: str = sys.base_exec_prefix) -> list[Path]:
+    """What this Python loads: its standard library and its own shared library. Not the folder it is
+    installed in, which can be one it shares, such as ~/.local, where other programs keep passwords."""
+    at = {"installed_base": base, "platbase": plat}  # not a virtual environment's own folder
+    folders = [sysconfig.get_path(name, vars=at) for name in ("stdlib", "platstdlib")]
+    libraries = sorted(Path(base).glob("lib*/libpython*"))
+    return list(dict.fromkeys(Path(os.path.realpath(p)) for p in [*folders, *libraries]))
 
 
 def close_disk(settings: dict, needed: list[Path], sockets: Path) -> dict:
@@ -2196,6 +2209,7 @@ def prove_closed(start: list[str], tmpdir: Path, cwd: Path, env: Mapping[str, st
         raise CannotStart("a hosted try could send your files to the model's provider, and only srt on Linux or"
                           " in WSL is known to close the home folder. Run it there, or use --local with a model that"
                           " Ollama says is on this machine, and no --agent-arg but --max-turns (see the README)")
+    paths = [p["path"] if isinstance(p, dict) else p for p in opened]
     try:
         with (tempfile.TemporaryDirectory(prefix="note-", dir=Path.home()) as at_home,
               tempfile.TemporaryDirectory(prefix="note-") as in_temp):
@@ -2210,8 +2224,10 @@ def prove_closed(start: list[str], tmpdir: Path, cwd: Path, env: Mapping[str, st
                               [*(("a marker file", m) for m in markers), *pages, *lists] if p.is_file()],
                    "folders": [str(Path.home()), tempfile.gettempdir()],
                    "markers": [Path(at_home).name, Path(in_temp).name],
-                   "opened": [p["path"] if isinstance(p, dict) else p for p in opened],
-                   "empty": [n for n in ("/mnt", "/root", "/run", "/sys", "/tmp/claude", "/var") if Path(n) not in tmpdir.parents],
+                   "opened": paths,
+                   # A folder that holds an open path lists that path's name. The walk still reads what else is in it.
+                   "empty": [n for n in ("/mnt", "/root", "/run", "/sys", "/tmp/claude", "/var")
+                             if not any(Path(n) in p.parents for p in (tmpdir, *map(Path, paths)))],
                    "machine": socket.gethostname(), "open": str(can)}
             done = subprocess.run([*start, *inside_srt([os.path.realpath(sys.executable), "-I", "-c", PROBE,
                                                         json.dumps(ask)], tmpdir)],
@@ -2237,7 +2253,7 @@ def check_fence(fence: str, platform: str = sys.platform, which: Callable = shut
         return None
     if platform == "win32":
         raise CannotStart("on Windows, run purnell-demo inside WSL, where srt runs (see the README),"
-                          " or pass --fence agent to rely on Claude Code's own permissions alone")
+                          " or pass --fence agent with --local to rely on Claude Code's own permissions alone")
     exe = which("srt")
     if exe is None:
         raise CannotStart("cannot find srt on PATH. Install it with: npm install -g"

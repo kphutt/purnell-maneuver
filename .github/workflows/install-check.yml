@@ -85,13 +85,19 @@ jobs:
           echo "$GITHUB_WORKSPACE/lab/srt/node_modules/.bin" >> "$GITHUB_PATH"
 
       - name: Test the fence around the demo's agent
-        # Only the skip named for each system may happen. A Mac's disk is not closed, and Linux tells letter case apart.
+        # The tests skip without srt, and the letter-case one skips on a drive that tells case apart, as Linux's does.
         run: |
           command -v srt
           python3 -m unittest -v test_purnell_demo.TheFenceInSrt 2>&1 | tee "$RUNNER_TEMP/fence.txt"
-          may="this drive tells upper case from lower case"
-          if [ "$RUNNER_OS" = macOS ]; then may="the disk is closed on Linux and WSL"; fi
-          if grep "skipped '" "$RUNNER_TEMP/fence.txt" | grep -v "$may"; then exit 1; fi
+          if [ "$RUNNER_OS" = macOS ] && grep -q skipped "$RUNNER_TEMP/fence.txt"; then exit 1; fi
+        shell: bash
+        working-directory: lab/demo
+
+      - name: Test the closed disk around a whole try
+        if: runner.os == 'Linux'
+        run: |
+          python3 -m unittest -v test_purnell_demo.TheClosedDiskInSrt 2>&1 | tee "$RUNNER_TEMP/disk.txt"
+          if grep -q skipped "$RUNNER_TEMP/disk.txt"; then exit 1; fi
         shell: bash
         working-directory: lab/demo
 

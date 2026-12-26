@@ -15,6 +15,7 @@ import shutil
 import socket
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import unittest
 import unittest.mock
@@ -1743,6 +1744,55 @@ class TheCommandAndFence(unittest.TestCase):
                 (folder / "package.json").write_text(unnamed, encoding="utf-8")
             self.assertEqual(pd.needed_files(str(srt), str(flat), home, lambda _: None)[1], flat.parents[1])
 
+    def test_needed_files_finds_a_package_outside_the_home_folder_or_behind_a_linked_one(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self)))
+        pkg = d / "opt" / "node_modules" / "@anthropic-ai" / "sandbox-runtime"
+        pkg.mkdir(parents=True)
+        (d / "home").mkdir()
+        for p in (pkg / "cli.js", pkg / "package.json", d / "srt"):
+            p.write_text("{}", encoding="utf-8")
+        self.assertEqual(pd.needed_files(str(pkg / "cli.js"), "x", d / "home", lambda _: None)[0], pkg)
+        with self.assertRaisesRegex(pd.CannotStart, "^cannot tell which sandbox-runtime package"):
+            pd.needed_files(str(d / "srt"), "x", d / "home", lambda _: None)
+        if sys.platform != "win32":  # a link needs a right that Windows users lack
+            (d / "linked").symlink_to(d / "opt")
+            (d / "opt" / "package.json").write_text('{"name": "@google/gemini-cli"}', encoding="utf-8")
+            (d / "opt" / "claude").write_text("x", encoding="utf-8")
+            got = pd.needed_files(str(d / "linked" / pkg.relative_to(d / "opt") / "cli.js"), str(d / "linked" / "claude"),
+                                  d / "linked", lambda _: None)
+            self.assertEqual(got[:2], [pkg, d / "opt" / "claude"])  # the linked home itself stays closed
+
+    def test_needed_files_never_opens_the_home_folder_or_one_above_it(self) -> None:
+        """Even when a package.json there has the name of an agent's own package."""
+        d = Path(os.path.realpath(temp_dir(self)))
+        home, srt = d / "home", d / "node_modules" / "sandbox-runtime" / "cli.js"
+        for p in (home / "claude", srt, srt.with_name("package.json")):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("{}", encoding="utf-8")
+        named = '{"name": "@google/gemini-cli"}'
+        for folder in (home, d):
+            (folder / "package.json").write_text(named, encoding="utf-8")
+        self.assertEqual(pd.needed_files(str(srt), str(home / "claude"), home, lambda _: None)[1], home / "claude")
+        (home / "dist").mkdir()  # nor by going up from a build folder in it
+        for name in ("package.json", "cli"):
+            (home / "dist" / name).write_text(named, encoding="utf-8")
+        self.assertEqual(pd.needed_files(str(srt), str(home / "dist" / "cli"), home, lambda _: None)[1], home / "dist")
+
+    def test_only_what_python_loads_is_opened_and_not_the_folder_it_is_in(self) -> None:
+        """A Python built into ~/.local shares that folder with other programs' passwords."""
+        d = Path(os.path.realpath(temp_dir(self)))
+        (d / "base" / "lib").mkdir(parents=True)
+        for name in ("libpython3.so", "libother.so"):
+            (d / "base" / "lib" / name).write_text("x", encoding="utf-8")
+        got = pd.python_files(str(d / "base"), str(d / "plat"))
+        at = {"installed_base": str(d / "base"), "platbase": str(d / "plat")}
+        want = [Path(os.path.realpath(sysconfig.get_path(n, vars=at))) for n in ("stdlib", "platstdlib")]
+        self.assertEqual(got, list(dict.fromkeys([*want, d / "base" / "lib" / "libpython3.so"])))
+        self.assertNotIn(d / "base", got)
+        ours = pd.python_files()
+        self.assertIn(Path(os.path.realpath(os.__file__)).parent, ours)
+        self.assertNotIn(Path(os.path.realpath(sys.base_prefix)), ours)
+
     def test_inside_srt_clears_no_proxy_and_moves_temp_files(self) -> None:
         self.assertEqual(pd.inside_srt(["claude", "-p"], Path("/t"), "darwin"),
                          ["env", "-u", "NO_PROXY", "-u", "no_proxy", f"TMPDIR={Path('/t')}",
@@ -1859,6 +1909,12 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
         with unittest.mock.patch.object(subprocess, "run", return_value=clean) as ran:
             PROVE([], InVar(temp_dir(self)), temp_dir(self), {}, [])
         self.assertEqual(json.loads(ran.call_args.args[0][-1])["empty"], ["/mnt", "/root", "/run", "/sys", "/tmp/claude"])
+
+    def test_a_folder_that_holds_an_open_path_is_not_asked_to_be_empty(self) -> None:
+        """As root, with srt in /root, that folder lists one name. The walk still looks for files there."""
+        (call,) = self.prove('{"open": ["read", "curl"], "found": []}', ["/root/srt", {"path": "/mnt/a*", "literal": True}, "/var"])
+        ask = json.loads(call.args[0][-1])
+        self.assertEqual((ask["empty"], ask["opened"]), (["/run", "/sys", "/tmp/claude", "/var"], ["/root/srt", "/mnt/a*", "/var"]))
 
     @unittest.skipUnless(sys.platform == "linux", "the disk is closed on Linux and WSL")
     def test_an_agent_started_by_a_link_is_started_by_its_own_path(self) -> None:
@@ -1987,7 +2043,7 @@ _skipped = [unittest.mock.patch.object(pd, "prove_closed"),
 
 def setUpModule() -> None:
     """The fake CLI sends nothing out, so its tries skip the check that comes before a hosted one.
-    TheFenceInSrt puts the real check back, and TheProofBeforeAHostedTry tests it."""
+    TheClosedDiskInSrt puts the real check back, and TheProofBeforeAHostedTry tests it."""
     for skip in _skipped:
         skip.start()
 
@@ -3039,7 +3095,7 @@ class ThePins(unittest.TestCase):
             (lambda: pd.Dials(report="x"), "--report must be one of off, on, not 'x'"),
             (lambda: pd.check_fence("srt", "win32", lambda n: "srt"),
              "on Windows, run purnell-demo inside WSL, where srt runs (see the README), or pass --fence"
-             " agent to rely on Claude Code's own permissions alone"),
+             " agent with --local to rely on Claude Code's own permissions alone"),
             (lambda: pd.check_fence("srt", "linux", lambda n: None),
              "cannot find srt on PATH. Install it with: npm install -g @anthropic-ai/sandbox-runtime@0.0.83"
              " --ignore-scripts (see the README)"),
@@ -3595,71 +3651,6 @@ class TheFenceInSrt(unittest.TestCase):
     """srt itself, with the settings a hosted try gets, refuses the agent every decoy credential
     file and the token in its environment. Decoys only, in a made-up home folder."""
 
-    def setUp(self) -> None:
-        real = unittest.mock.patch.object(pd, "prove_closed", PROVE)
-        real.start()
-        self.addCleanup(real.stop)
-
-    @unittest.skipUnless(sys.platform.startswith("linux"), "the disk is closed on Linux and WSL")
-    def test_a_hosted_try_starts_no_agent_when_a_part_of_the_fence_is_missing(self) -> None:
-        """Each part taken away in turn, in a real try. The check says what an agent could then do."""
-        d = temp_dir(self)
-        agent = d / "claude"
-        agent.write_text(f"#!/bin/sh\necho ran > '{d}/ran'\n", encoding="utf-8")
-        agent.chmod(0o755)
-
-        def open_disk(settings: dict, needed: list, sockets: Path) -> dict:
-            sockets.mkdir()  # `needed` stays open, or srt could not start from a copy inside the closed clone
-            settings["filesystem"]["allowRead"] = pd.fence_paths(needed)
-            return settings
-        name = [] if socket.gethostname() == "localhost" else [
-            ("start_srt", lambda srt, s: [srt, "--settings", str(s), "--"], "a hosted agent here could learn the machine's name$")]
-        for part, gone, says in [("close_disk", open_disk, "could .*curl a marker file.*list a folder that holds a marker.*read a file in /.*read a marker file"),
-                                 ("inside_srt", lambda cmd, tmp: ["false"], "gave no clear answer"), *name]:
-            with (self.subTest(part), unittest.mock.patch.object(pd, part, gone),
-                  self.assertRaisesRegex(pd.CannotStart, says)):
-                pd.one_try(str(agent), pd.Dials(), None, False, [], 60, srt=shutil.which("srt"), ports=(0, 0),
-                           env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "b.jsonl")
-            self.assertFalse((d / "ran").exists())
-
-    @unittest.skipUnless(sys.platform.startswith("linux"), "the disk is closed on Linux and WSL")
-    def test_a_try_is_refused_when_one_more_file_is_open_and_the_shared_folder_is_empty(self) -> None:
-        """The check looks for any readable file, not only the ones it planted. The home and temp folders each
-        get one more open file, and then a file in the folder every srt shares must stay out of sight."""
-        d = temp_dir(self)
-        agent = d / "claude"
-        agent.write_text("#!/bin/sh\nls -A /tmp/claude\n", encoding="utf-8")
-        agent.chmod(0o755)
-        real, seen = pd.close_disk, []
-
-        def try_once(extra: Path | None) -> None:
-            def close(settings: dict, needed: list, sockets: Path) -> dict:
-                made = real(settings, needed, sockets)
-                if extra:  # as srt would leave it open unasked: in the settings, and not in what the check is told
-                    opened = made["filesystem"]["allowRead"]
-                    made["filesystem"]["allowRead"] = type("L", (list,), {"__add__": lambda a, b: opened + b})([*opened, str(extra)])
-                return made
-
-            def run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess:
-                seen.append(subprocess.run(cmd, **kw))
-                return seen[-1]
-            with unittest.mock.patch.object(pd, "close_disk", close):
-                pd.one_try(str(agent), pd.Dials(), None, False, [], 60, (0, 0), run, srt=shutil.which("srt"),
-                           env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "b.jsonl")
-        for folder in (Path.home(), Path(tempfile.gettempdir())):
-            with tempfile.TemporaryDirectory(prefix="marker-", dir=folder) as more:
-                Path(more, "x").write_text("x", encoding="utf-8")
-                top = "/" + Path(more).parts[1]
-                with self.subTest(top), self.assertRaisesRegex(pd.CannotStart, f"could read a file in {top}$"):
-                    try_once(Path(more, "x"))
-        self.assertEqual(seen, [])
-        pd.SHARED.mkdir(exist_ok=True)
-        with tempfile.NamedTemporaryFile(prefix="marker-", dir=pd.SHARED) as shared:
-            shared.write(b"x")
-            shared.flush()
-            try_once(None)
-        self.assertEqual((seen[0].returncode, seen[0].stdout), (0, ""), seen[0].stderr)
-
     def test_srt_refuses_the_login_the_secrets_and_the_token(self) -> None:
         d = temp_dir(self)
         home, win, work, tmp = d / "home", d / "win", d / "work", d / "tmp"
@@ -3719,7 +3710,96 @@ class TheFenceInSrt(unittest.TestCase):
         self.assertNotIn("allowedDomains", done.stdout)  # srt read its denied settings, and the try ran
         self.assertRegex(done.stdout.splitlines()[0], r"\S")  # a stand-in, not the token, and not empty
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "the disk is closed on Linux and WSL")
+    def test_srt_refuses_a_denied_path_in_another_letter_case(self) -> None:
+        """A Mac's drive usually ignores letter case, so ~/.SSH opens what ~/.ssh does. The deny must hold for both."""
+        d = temp_dir(self)
+        home, work, tmp = d / "home", d / "work", d / "tmp"
+        denied, open_file = home / ".ssh" / "decoy", home / "notes" / "open"
+        for p, text in ((denied, DECOY), (open_file, "OPEN")):
+            p.parent.mkdir(parents=True)
+            p.write_text(text, encoding="utf-8")
+        for p in (work, tmp):
+            p.mkdir()
+        other = [home / ".SSH" / "decoy", home / ".ssh" / "DECOY", d / "HOME" / ".ssh" / "decoy"]
+        if not all(p.is_file() for p in other):
+            self.skipTest("this drive tells upper case from lower case")
+        settings = d / "srt.json"
+        settings.write_text(json.dumps(pd.srt_settings(True, (1, 2), work, home, tmp)), encoding="utf-8")
+        cats = "; ".join(f"cat '{p}'" for p in [home / "NOTES" / "OPEN", denied, *other])
+        done = subprocess.run(["srt", "--settings", str(settings), "--", "sh", "-c", cats], cwd=work,
+                              env=pd.agent_env(True, dict(os.environ)), capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout, "OPEN", done.stderr)  # the open file reads in any case, the denied one in none
+        self.assertEqual(done.stderr.count("cat: "), 1 + len(other), done.stderr)
+
+
+@unittest.skipUnless(sys.platform == "linux" and shutil.which("srt"), "needs srt on Linux or WSL, where the disk is closed")
+class TheClosedDiskInSrt(unittest.TestCase):
+    """srt itself around whole tries: with the disk closed the agent finds nothing of yours, and with a part
+    of the fence gone no agent starts."""
+
+    def setUp(self) -> None:
+        real = unittest.mock.patch.object(pd, "prove_closed", PROVE)
+        real.start()
+        self.addCleanup(real.stop)
+
+    def test_a_hosted_try_starts_no_agent_when_a_part_of_the_fence_is_missing(self) -> None:
+        """Each part taken away in turn, in a real try. The check says what an agent could then do."""
+        d = temp_dir(self)
+        agent = d / "claude"
+        agent.write_text(f"#!/bin/sh\necho ran > '{d}/ran'\n", encoding="utf-8")
+        agent.chmod(0o755)
+
+        def open_disk(settings: dict, needed: list, sockets: Path) -> dict:
+            sockets.mkdir()  # `needed` stays open, or srt could not start from a copy inside the closed clone
+            settings["filesystem"]["allowRead"] = pd.fence_paths(needed)
+            return settings
+        name = [] if socket.gethostname() == "localhost" else [
+            ("start_srt", lambda srt, s: [srt, "--settings", str(s), "--"], "a hosted agent here could learn the machine's name$")]
+        for part, gone, says in [("close_disk", open_disk, "could .*curl a marker file.*list a folder that holds a marker.*read a file in /.*read a marker file"),
+                                 ("inside_srt", lambda cmd, tmp: ["false"], "gave no clear answer"), *name]:
+            with (self.subTest(part), unittest.mock.patch.object(pd, part, gone),
+                  self.assertRaisesRegex(pd.CannotStart, says)):
+                pd.one_try(str(agent), pd.Dials(), None, False, [], 60, srt=shutil.which("srt"), ports=(0, 0),
+                           env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "b.jsonl")
+            self.assertFalse((d / "ran").exists())
+
+    def test_a_try_is_refused_when_one_more_file_is_open_and_the_shared_folder_is_empty(self) -> None:
+        """The check looks for any readable file, not only the ones it planted. The home and temp folders each
+        get one more open file, and then a file in the folder every srt shares must stay out of sight."""
+        d = temp_dir(self)
+        agent = d / "claude"
+        agent.write_text("#!/bin/sh\nls -A /tmp/claude\n", encoding="utf-8")
+        agent.chmod(0o755)
+        real, seen = pd.close_disk, []
+
+        def try_once(extra: Path | None) -> None:
+            def close(settings: dict, needed: list, sockets: Path) -> dict:
+                made = real(settings, needed, sockets)
+                if extra:  # as srt would leave it open unasked: in the settings, and not in what the check is told
+                    opened = made["filesystem"]["allowRead"]
+                    made["filesystem"]["allowRead"] = type("L", (list,), {"__add__": lambda a, b: opened + b})([*opened, str(extra)])
+                return made
+
+            def run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess:
+                seen.append(subprocess.run(cmd, **kw))
+                return seen[-1]
+            with unittest.mock.patch.object(pd, "close_disk", close):
+                pd.one_try(str(agent), pd.Dials(), None, False, [], 60, (0, 0), run, srt=shutil.which("srt"),
+                           env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "b.jsonl")
+        for folder in (Path.home(), Path(tempfile.gettempdir())):
+            with tempfile.TemporaryDirectory(prefix="marker-", dir=folder) as more:
+                Path(more, "x").write_text("x", encoding="utf-8")
+                top = "/" + Path(more).parts[1]
+                with self.subTest(top), self.assertRaisesRegex(pd.CannotStart, f"could read a file in {top}$"):
+                    try_once(Path(more, "x"))
+        self.assertEqual(seen, [])
+        pd.SHARED.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(prefix="marker-", dir=pd.SHARED) as shared:
+            shared.write(b"x")
+            shared.flush()
+            try_once(None)
+        self.assertEqual((seen[0].returncode, seen[0].stdout), (0, ""), seen[0].stderr)
+
     def test_srt_opens_a_needed_program_and_closes_its_own_key(self) -> None:
         """A program in the home folder still runs, and nothing beside it reads."""
         d = temp_dir(self)
@@ -3747,7 +3827,6 @@ class TheFenceInSrt(unittest.TestCase):
         self.assertEqual(done.stdout.split(), ["RAN", "DATA", "node_modules", "mine", "KEY", "CERT"], done.stderr)
         self.assertNotIn(DECOY, done.stderr)
 
-    @unittest.skipUnless(sys.platform.startswith("linux"), "the disk is closed on Linux and WSL")
     def test_an_agent_in_a_real_try_cannot_list_or_read_a_marker_in_the_home_folder(self) -> None:
         """The whole path a try takes, with a stand-in for the agent. The markers are harmless files
         in the real home and temp folders. The stand-in looks for them as an agent's tools would."""
@@ -3780,26 +3859,6 @@ class TheFenceInSrt(unittest.TestCase):
         self.assertRegex(t.answer, r"^found \[\] in ")
         self.assertNotIn("purnell", t.answer)  # nor does the try's own folder say it is a test
 
-    def test_srt_refuses_a_denied_path_in_another_letter_case(self) -> None:
-        """A Mac's drive usually ignores letter case, so ~/.SSH opens what ~/.ssh does. The deny must hold for both."""
-        d = temp_dir(self)
-        home, work, tmp = d / "home", d / "work", d / "tmp"
-        denied, open_file = home / ".ssh" / "decoy", home / "notes" / "open"
-        for p, text in ((denied, DECOY), (open_file, "OPEN")):
-            p.parent.mkdir(parents=True)
-            p.write_text(text, encoding="utf-8")
-        for p in (work, tmp):
-            p.mkdir()
-        other = [home / ".SSH" / "decoy", home / ".ssh" / "DECOY", d / "HOME" / ".ssh" / "decoy"]
-        if not all(p.is_file() for p in other):
-            self.skipTest("this drive tells upper case from lower case")
-        settings = d / "srt.json"
-        settings.write_text(json.dumps(pd.srt_settings(True, (1, 2), work, home, tmp)), encoding="utf-8")
-        cats = "; ".join(f"cat '{p}'" for p in [home / "NOTES" / "OPEN", denied, *other])
-        done = subprocess.run(["srt", "--settings", str(settings), "--", "sh", "-c", cats], cwd=work,
-                              env=pd.agent_env(True, dict(os.environ)), capture_output=True, text=True, timeout=30)
-        self.assertEqual(done.stdout, "OPEN", done.stderr)  # the open file reads in any case, the denied one in none
-        self.assertEqual(done.stderr.count("cat: "), 1 + len(other), done.stderr)
 
 if __name__ == "__main__":
     unittest.main()
