@@ -1064,6 +1064,7 @@ stays open is the try's own work and temp folders, and the `allowRead` list:
   Claude Code or Gemini CLI, that is the whole package folder
 - node
 - this Python's program, its standard library and its own shared library, not the folder it is installed in
+- the shared libraries that node and this Python load from outside the system folders, each file by itself
 - the folder srt keeps its sockets in. srt writes its certificate key there too, and a pattern on
   the `denyRead` list closes that key.
 
@@ -1075,6 +1076,8 @@ srt also starts with a machine name, a user name, a shell and a home folder set 
 
 What an agent on Linux can still learn:
 
+- The names of the folders and files at the top of the disk, such as `/data`. The folders look empty, and the files
+  cannot be read.
 - Your user name and a few folder names, when a program the try needs is installed in your home folder: the agent's
   own, srt, node, this Python, `rg`, `bwrap` or `socat`. The open paths or the `PATH` contain them.
 - What the kernel shows in `/proc`, such as the load, the kind of processor, and where drives are mounted. A mount

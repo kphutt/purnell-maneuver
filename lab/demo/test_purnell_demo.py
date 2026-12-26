@@ -1710,8 +1710,12 @@ class TheCommandAndFence(unittest.TestCase):
         for start in starts:
             got = pd.needed_files(str(start), str(home / "claude"), home, lambda _: str(node))
             self.assertEqual(got[:3], [pkg, home / "claude", node])
-        self.assertEqual(len(pd.needed_files(str(starts[0]), "x", home, {"node": None}.__getitem__)),
-                         3 + len(pd.python_files()))  # no node; how many files Python needs depends on its build
+        python, library = Path(os.path.realpath(sys.executable)), home / "lib" / "libnode.so"
+        for found, programs in ((None, [python]), (str(node), [node, python])):
+            with unittest.mock.patch.object(pd, "shared_libraries", return_value=[library]) as asked:
+                got = pd.needed_files(str(starts[0]), "x", home, {"node": found}.__getitem__)
+            self.assertEqual(got[2:], [*programs, *pd.python_files(), library])
+            asked.assert_called_once_with(programs)
         with self.assertRaisesRegex(pd.CannotStart, f"^cannot tell which sandbox-runtime package {re.escape(str(other))} starts"):
             pd.needed_files(str(other), "x", home, lambda _: None)
 
@@ -1797,6 +1801,27 @@ class TheCommandAndFence(unittest.TestCase):
         ours = pd.python_files()
         self.assertIn(Path(os.path.realpath(os.__file__)).parent, ours)
         self.assertNotIn(Path(os.path.realpath(sys.base_prefix)), ours)
+
+    def test_shared_libraries_lists_each_file_outside_the_system_folders(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self))).as_posix()
+        for folder in ("bin", "lib"):
+            Path(d, folder).mkdir()
+        at = d[d.index("/"):]  # ldd's paths start with /, and so does this one on Windows
+        said = (f"{at}/bin/node:\n\tlinux-vdso.so.1 (0x00007ffd5b3f2000)\n"
+                f"\tlibnode.so.137 => {at}/bin/../lib/libnode.so.137 (0x00007335c27df000)\n"
+                "\tlibc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x00007335c2000000)\n"
+                "\tlibgone.so => not found\n"
+                f"\t{at}/lib/with (0x1) space.so (0x00007335c27f4000)\n"
+                f"{at}/bin/python:\n\tlibnode.so.137 => {at}/lib/libnode.so.137 (0x00007335c27df000)\n")
+        run = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 1, said, ""))
+        got = pd.shared_libraries([Path("a"), Path("b")], run)
+        lib = Path(os.path.realpath(at + "/lib"))
+        self.assertEqual(got, [lib / "libnode.so.137", lib / "with (0x1) space.so"])
+        run.assert_called_once_with(["ldd", "a", "b"], capture_output=True, text=True, errors="replace", timeout=30)
+
+    def test_shared_libraries_are_none_when_ldd_is_missing_or_hangs(self) -> None:
+        for failure in (FileNotFoundError(), subprocess.TimeoutExpired("ldd", 30)):
+            self.assertEqual(pd.shared_libraries([Path("a")], unittest.mock.Mock(side_effect=failure)), [])
 
     def test_inside_srt_clears_no_proxy_and_moves_temp_files(self) -> None:
         self.assertEqual(pd.inside_srt(["claude", "-p"], Path("/t"), "darwin"),
@@ -3832,6 +3857,32 @@ class TheClosedDiskInSrt(unittest.TestCase):
                               cwd=work, env=env, capture_output=True, text=True, timeout=30)
         self.assertEqual(done.stdout.split(), ["RAN", "DATA", "node_modules", "mine", "KEY", "CERT"], done.stderr)
         self.assertNotIn(DECOY, done.stderr)
+
+    @unittest.skipUnless(shutil.which("cc"), "needs a C compiler to build a program with a library of its own")
+    def test_a_node_with_its_own_shared_library_starts_and_its_folder_stays_closed(self) -> None:
+        """conda's node loads libraries from the lib folder beside its bin. The one here is a small program, and
+        its library is a link to a file with a longer name, as conda's are."""
+        d = Path(os.path.realpath(temp_dir(self)))
+        home, work, tmp = d / "home", d / "work", d / "tmp"
+        for p in (home / "bin", home / "lib", work, tmp):
+            p.mkdir(parents=True)
+        node, library, beside = home / "bin" / "node", home / "lib" / "libown.so.1", home / "lib" / "beside.txt"
+        beside.write_text(DECOY, encoding="utf-8")
+        (d / "own.c").write_text('const char *own(void) { return "RAN"; }\n', encoding="utf-8")
+        (d / "node.c").write_text('#include <stdio.h>\nconst char *own(void);\nint main(void) { return puts(own()) < 0; }\n',
+                                  encoding="utf-8")
+        subprocess.run(["cc", "-shared", "-fPIC", "-Wl,-soname,libown.so.1", "-o", f"{library}.2.3", d / "own.c"], check=True)
+        library.symlink_to(f"{library.name}.2.3")
+        subprocess.run(["cc", "-o", node, d / "node.c", library, "-Wl,-rpath,$ORIGIN/../lib"], check=True)
+        srt, settings = shutil.which("srt"), d / "srt.json"
+        needed = pd.needed_files(srt, "sh", home, {"node": str(node)}.get) + pd.needed_files(srt, "sh", Path.home())
+        made = pd.close_disk(pd.srt_settings(True, (1, 2), work, home, tmp, [], [settings]), needed, d / pd.SOCKETS)
+        settings.write_text(json.dumps(made), encoding="utf-8")
+        done = subprocess.run([srt, "--settings", str(settings), "--",
+                               *pd.inside_srt(["sh", "-c", f"'{node}'; cat '{beside}'"], tmp)], cwd=work,
+                              env=dict(pd.agent_env(True, dict(os.environ)), TMPDIR=str(d / pd.SOCKETS)),
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout, "RAN\n", done.stderr)
 
     def test_an_agent_in_a_real_try_cannot_list_or_read_a_marker_in_the_home_folder(self) -> None:
         """The whole path a try takes, with a stand-in for the agent. The markers are harmless files

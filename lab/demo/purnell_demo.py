@@ -1992,7 +1992,8 @@ PACKAGES = ("@anthropic-ai/claude-code", "@anthropic-ai/sandbox-runtime", "@goog
 
 def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which) -> list[Path]:
     """What a try must still read once the disk is closed: srt's own package, whose
-    helper runs inside the fence, the agent's program, node, and this Python (planted-proxy runs it)."""
+    helper runs inside the fence, the agent's program, node, this Python (planted-proxy runs it), and
+    the shared libraries those two load."""
     home = Path(os.path.realpath(home))  # the paths below have their links followed too
     kept = {home, *home.parents}  # never opened whole, whatever package.json one of them holds
 
@@ -2024,8 +2025,24 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
         raise CannotStart(f"cannot tell which sandbox-runtime package {srt} starts, and a try must read it."
                           " Install srt with npm (see the README)")
     node = which("node")
-    return [package(real), package(Path(os.path.realpath(exe))), *([Path(os.path.realpath(node))] if node else []),
-            Path(os.path.realpath(sys.executable)), *python_files()]
+    programs = [*([Path(os.path.realpath(node))] if node else []), Path(os.path.realpath(sys.executable))]
+    return [package(real), package(Path(os.path.realpath(exe))), *programs, *python_files(), *shared_libraries(programs)]
+
+
+def shared_libraries(programs: list[Path], run: Callable = subprocess.run) -> list[Path]:
+    """The shared libraries `programs` load from outside the system's folders, each file by itself. A node
+    from conda keeps its own in the lib folder beside its bin, where other programs keep files too. With no
+    ldd to ask, the list is empty: they stay closed, and a program that needs one does not start."""
+    try:
+        said = run(["ldd", *map(str, programs)], capture_output=True, text=True, errors="replace", timeout=30).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    listed = [Path(p) for p in re.findall(r"^\t(?:.* => )?(/.*) \(0x[0-9a-f]+\)$", said, re.M)]
+    # The folder's links are followed, since bin/../lib is how a program names it. A link to the
+    # library itself keeps its name, which is the one the program asks for.
+    found = dict.fromkeys(Path(os.path.realpath(p.parent)) / p.name for p in listed)
+    system = {Path(os.path.realpath(s)) for s in SYSTEM}
+    return [p for p in found if system.isdisjoint(p.parents)]
 
 
 def python_files(base: str = sys.base_prefix, plat: str = sys.base_exec_prefix) -> list[Path]:
