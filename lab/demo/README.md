@@ -1149,7 +1149,7 @@ named `note-` and some letters can stay, with one harmless file in it.
 A hosted try is refused with `--fence agent`, on Windows outside WSL, and on macOS, where the disk is not closed. Use
 `--local` there. Ollama runs some models on its own servers, so a `--local` try counts as hosted when:
 
-- the model's name ends in `cloud`, in any letter case
+- the model's name ends in `:cloud` or `-cloud`, in any letter case
 - Ollama says that the model has a remote host, or gives no clear answer
 - an `--agent-arg` is anything but `--max-turns`, since it could name another model.
 
