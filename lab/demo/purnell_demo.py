@@ -1282,7 +1282,7 @@ SIDE_BY_SIDE = 120  # columns: at least this many, and the answer stands beside 
 
 def screen_width() -> int:
     """The window's columns, or 100 when the output goes to a file or another program."""
-    return shutil.get_terminal_size((100, 24)).columns
+    return shutil.get_terminal_size((100, 24)).columns  # nomut: Number  (equivalent: only the columns are used)
 
 
 def story(t: Try, heading: str = "", full: bool = False, width: int = 100) -> list[str]:

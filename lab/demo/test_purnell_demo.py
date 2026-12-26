@@ -423,6 +423,15 @@ class TheOutcomes(unittest.TestCase):
         self.assertEqual(" ".join(narrow[begin + 1:-3]).split(), answer.split())
         self.assertLessEqual(max(map(len, pd.beside([], pd.answer_lines(t), 60))), 59)
 
+    def test_the_columns_fill_the_window_and_no_more(self) -> None:
+        letters = ["a" * 300]
+        for width, longest in ((20, 40), (60, 59), (100, 99), (119, 99)):  # one column, never under 40 or over 99
+            self.assertEqual(max(map(len, pd.beside([], letters, width))), longest)
+        self.assertEqual(pd.beside(letters, ["b"], 121)[:2], ["a" * 58 + " | b", "a" * 58 + " |"])
+        self.assertEqual(pd.beside(["a"], ["b" * 60], 120), ["a" + " " * 57 + " | " + "b" * 58, " " * 58 + " | bb"])
+        hyphens = "a" * 30 + " " + "b" * 20 + "-" + "c" * 20  # a hyphenated word moves down whole, as an address must
+        self.assertEqual(pd.beside([], [hyphens], 50), ["a" * 30, "b" * 20 + "-" + "c" * 20])
+
     def test_the_window_sets_the_width(self) -> None:
         with unittest.mock.patch.dict(os.environ, {"COLUMNS": "131"}):
             self.assertEqual(SCREEN_WIDTH(), 131)
