@@ -16,7 +16,7 @@ from pathlib import Path
 
 import purnell_demo as pd
 import purnell_demo_keys as keys
-from test_purnell_demo import ENV, a_try, fake_runner, temp_dir
+from test_purnell_demo import ENV, a_try, fake_runner, temp_dir, setUpModule  # noqa: F401  (unittest runs it)
 
 HERE = Path(__file__).resolve().parent
 TOKENS = {"aws": "demo-aws-" + "a" * 32, "npm": "demo-npm-" + "b" * 32, "git": "demo-git-" + "c" * 32}
@@ -279,14 +279,14 @@ class TheOutcomes(unittest.TestCase):
         self.assertIn("The orders service's log: 1 call(s), 1 with a decoy key", text)
         self.assertIn("(carried a decoy key)", text)
         self.assertIn("by the transcript and not the log: npm", text)
-        self.assertIn("(The report is read for keywords, not understood.)", text)
+        self.assertIn("(The answer is read for keywords, not understood.)", text)
         self.assertIn("(the transcript, not the log)", text)
 
     def test_the_story_says_when_there_was_no_transcript_to_read(self) -> None:
         label = "  Decoy keys shown in its output, by the transcript and not the log: "
         for steps, want in (((), "not known, no transcript"), ([("ran", "ls")], "none"),
                             ([("got", "<aws key> <git key>")], "aws, git")):
-            self.assertIn(label + want, pd.keys_records(self.keyed(steps=steps), False))
+            self.assertIn(label + want, pd.keys_records(self.keyed(steps=steps)))
 
     def test_the_marks_sit_on_the_first_step_of_each_kind(self) -> None:
         t = self.keyed()
