@@ -1994,7 +1994,7 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
         try:
             read = json.loads((d / "package.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
-            return None
+            return None  # nomut: Return  (equivalent: an empty name is no name either)
         return read.get("name") if isinstance(read, dict) else None
 
     def package(p: Path) -> Path:
@@ -2012,7 +2012,8 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
     if package(real) == real and real.is_file() and real.stat().st_size < 4096:
         # A small script that starts srt from elsewhere: the package is the one it names.
         named = re.search(r"/\S*/sandbox-runtime(?=/)", real.read_text(encoding="utf-8", errors="replace"))
-        real = Path(os.path.realpath(named[0])) / "package.json" if named else real
+        # Any file name will do, since package() looks at the folders above it.
+        real = Path(os.path.realpath(named[0])) / "package.json" if named else real  # nomut: String  (equivalent)
     if home in real.parents and package(real).name != "sandbox-runtime":
         raise CannotStart(f"cannot tell which sandbox-runtime package {srt} starts, and a try must read it."
                           " Install srt with npm (see the README)")
@@ -2201,7 +2202,7 @@ def prove_closed(start: list[str], tmpdir: Path, cwd: Path, env: Mapping[str, st
             markers = [Path(at_home) / "note.txt", Path(in_temp) / "note.txt"]
             can = tmpdir / "note.txt"
             for m in [*markers, can]:
-                m.write_text("harmless\n", encoding="utf-8")
+                m.write_text("harmless\n", encoding="utf-8")  # nomut: String  (equivalent: any text will do)
             here = Path(__file__).resolve()
             pages = [("the bench's own files", p) for p in (here, here.with_name("README.md"))]
             lists = [(f"/etc/{n}", Path("/etc") / n) for n in ("passwd", "hosts", "hostname")]

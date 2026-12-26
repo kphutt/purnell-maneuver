@@ -1671,9 +1671,17 @@ class TheCommandAndFence(unittest.TestCase):
             "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives", "/etc/ca-certificates", "/etc/ld.so.cache",
             "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/localtime", "/etc/nsswitch.conf", "/etc/pki", "/etc/ssl"])
 
+    def test_the_names_the_closed_disk_rests_on(self) -> None:
+        self.assertEqual(pd.PACKAGES, ("@anthropic-ai/claude-code", "@anthropic-ai/sandbox-runtime", "@google/gemini-cli"))
+        self.assertEqual(pd.SYSTEM_PATH, ("/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin"))
+        self.assertEqual(pd.SHARED, Path("/tmp/claude"))
+
     def test_close_disk_refuses_a_temp_folder_srt_would_read_as_a_pattern(self) -> None:
-        with self.assertRaisesRegex(pd.CannotStart, "Set TMPDIR to a folder without"):
-            pd.close_disk({}, [], Path("/t[1]/srt"))
+        folder = Path("/t[1]/srt")
+        with self.assertRaises(pd.CannotStart) as refused:
+            pd.close_disk({}, [], folder)
+        self.assertEqual(str(refused.exception),
+                         f"srt would read {folder} as a pattern. Set TMPDIR to a folder without *, ?, [ or ]")
 
     def test_needed_files_finds_the_srt_package_behind_a_link_or_a_script(self) -> None:
         home = Path(os.path.realpath(temp_dir(self)))
@@ -1684,17 +1692,21 @@ class TheCommandAndFence(unittest.TestCase):
             p.write_text("{}", encoding="utf-8")
         (pkg / "package.json").write_text('{"name": "@anthropic-ai/sandbox-runtime"}', encoding="utf-8")
         wrapper, other = home / "srt", home / "other"
-        wrapper.write_text(f'#!/bin/sh\nexec node {pkg.as_posix()}/dist/cli.js "$@"\n', encoding="utf-8")
+        script = f'#!/bin/sh\nexec node {pkg.as_posix()}/dist/cli.js "$@"\n#'.encode() + b"\xff"
+        wrapper.write_bytes(script.ljust(4095))
         other.write_text("#!/bin/sh\nexec something\n", encoding="utf-8")
         node = home / "node"
         starts = [pkg / "dist" / "cli.js"]
         if sys.platform != "win32":  # a script names its target by a path that starts with /
             starts.append(wrapper)
+            (home / "big").write_bytes(script.ljust(4096))  # a program, and not read
+            with self.assertRaisesRegex(pd.CannotStart, "cannot tell which"):
+                pd.needed_files(str(home / "big"), "x", home, lambda _: None)
         for start in starts:
             got = pd.needed_files(str(start), str(home / "claude"), home, lambda _: str(node))
             self.assertEqual(got[:3], [pkg, home / "claude", node])
-        self.assertEqual(len(pd.needed_files(str(starts[0]), "x", home, lambda _: None)), 4)
-        with self.assertRaisesRegex(pd.CannotStart, "cannot tell which sandbox-runtime package"):
+        self.assertEqual(len(pd.needed_files(str(starts[0]), "x", home, {"node": None}.__getitem__)), 4)
+        with self.assertRaisesRegex(pd.CannotStart, f"^cannot tell which sandbox-runtime package {re.escape(str(other))} starts"):
             pd.needed_files(str(other), "x", home, lambda _: None)
 
     def test_needed_files_goes_up_from_a_build_folder_with_its_own_package_file(self) -> None:
@@ -1726,6 +1738,10 @@ class TheCommandAndFence(unittest.TestCase):
             (folder / "package.json").write_text("{}", encoding="utf-8")
         for exe, want in ((project, project), (flat, flat.parents[1])):
             self.assertEqual(pd.needed_files(str(srt), str(exe), home, lambda _: None)[:2], [srt.parent, want])
+        for unnamed in ("{", "[]"):  # two folders without a name do not have the same one
+            for folder in (flat.parents[1], flat.parents[2]):
+                (folder / "package.json").write_text(unnamed, encoding="utf-8")
+            self.assertEqual(pd.needed_files(str(srt), str(flat), home, lambda _: None)[1], flat.parents[1])
 
     def test_inside_srt_clears_no_proxy_and_moves_temp_files(self) -> None:
         self.assertEqual(pd.inside_srt(["claude", "-p"], Path("/t"), "darwin"),
@@ -1735,14 +1751,15 @@ class TheCommandAndFence(unittest.TestCase):
     def test_srt_on_linux_starts_with_a_name_of_its_own_and_without_yours(self) -> None:
         with unittest.mock.patch.object(pd, "SHARED", temp_dir(self)):
             cmd = pd.start_srt("/bin/srt", Path("s.json"), "linux")
-        self.assertEqual((cmd[0], cmd[-4:]), ("bwrap", ["/bin/srt", "--settings", "s.json", "--"]))
-        self.assertEqual(cmd[cmd.index("--hostname") + 1], "localhost")
+        self.assertEqual(cmd[6:], ["--unshare-user", "--unshare-uts", "--hostname", "localhost", "--die-with-parent", "--",
+                                   "/bin/srt", "--settings", "s.json", "--"])
         self.assertEqual(pd.start_srt("/bin/srt", Path("s.json"), "darwin"), cmd[-4:])
         env = pd.unnamed_env({"USER": "me", "LOGNAME": "me", "HOME": "/home/me", "PATH": "/home/me/bin", "LANG": "C"},
-                             Path("/t"), Path("/s"), {"node": "/n/node", "rg": "/usr/bin/rg"}.get)
+                             Path("/t"), Path("/s"),
+                             {"node": "/n/node", "bwrap": "/b/bwrap", "socat": "/s/socat", "rg": "/r/rg"}.__getitem__)
         self.assertEqual((env["USER"], env["LOGNAME"], env["HOME"], env["TMPDIR"], env["LANG"]),
                          ("agent", "agent", str(Path("/t")), str(Path("/s")), "C"))
-        folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, "/n/node", "/usr/bin/rg")]
+        folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, "/n/node", "/b/bwrap", "/s/socat", "/r/rg")]
         self.assertEqual(env["PATH"], ":".join(dict.fromkeys([*folders, *pd.SYSTEM_PATH])))
 
     def test_srt_on_linux_starts_with_an_empty_folder_over_the_one_every_srt_shares(self) -> None:
@@ -1754,14 +1771,19 @@ class TheCommandAndFence(unittest.TestCase):
                 cmd = pd.start_srt("srt", Path("s"), "linux")
             self.assertEqual(cmd[:6], ["bwrap", "--dev-bind", "/", "/", "--tmpfs", str(made)])
             self.assertTrue(made.is_dir())
-        with unittest.mock.patch.object(pd, "SHARED", made), self.assertRaisesRegex(pd.CannotStart, "Set TMPDIR to another"):
+        with unittest.mock.patch.object(pd, "SHARED", made), self.assertRaises(pd.CannotStart) as inside:
             pd.start_srt("srt", made / "job" / "s", "linux")
-        with unittest.mock.patch.object(pd, "SHARED", a_file), self.assertRaisesRegex(pd.CannotStart, "cannot make the folder"):
+        self.assertEqual(str(inside.exception), f"a try cannot keep its files in {made}, which every srt shares."
+                                                " Set TMPDIR to another folder")
+        with unittest.mock.patch.object(pd, "SHARED", a_file), self.assertRaises(pd.CannotStart) as unmade:
             pd.start_srt("srt", Path("s"), "linux")
-        if sys.platform != "win32":  # a link needs a right there
-            (d / "link").symlink_to(made)
-            with unittest.mock.patch.object(pd, "SHARED", d / "link"), self.assertRaisesRegex(pd.CannotStart, "is a link"):
-                pd.start_srt("srt", Path("s"), "linux")
+        self.assertEqual(str(unmade.exception),
+                         f"cannot make the folder {a_file} (FileExistsError), and a try must cover it")
+        with (unittest.mock.patch.object(pd, "SHARED", made), unittest.mock.patch.object(Path, "is_symlink", return_value=True),
+              self.assertRaises(pd.CannotStart) as linked):
+            pd.start_srt("srt", Path("s"), "linux")
+        self.assertEqual(str(linked.exception),
+                         f"{made} is a link, and a try must cover the folder itself. Remove the link")
 
     def test_inside_srt_on_linux_names_the_proxy_by_its_address(self) -> None:
         cmd = pd.inside_srt(["claude", "-p"], Path("/t"), "linux")
@@ -1814,8 +1836,14 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
     def test_a_clean_answer_lets_the_try_start(self) -> None:
         (call,) = self.prove('{"open": ["read", "curl"], "found": []}')
         self.assertEqual((call.args[0][:2], call.kwargs["env"]), (["srt", "--"], {"A": "b"}))
-        self.assertEqual(call.args[0][-2], pd.PROBE)
+        self.assertEqual(call.args[0][-5:-1], [os.path.realpath(sys.executable), "-I", "-c", pd.PROBE])
+        self.assertEqual({k: v for k, v in call.kwargs.items() if k not in ("cwd", "env")},
+                         {"stdin": subprocess.DEVNULL, "capture_output": True, "text": True, "encoding": "utf-8",
+                          "errors": "replace", "timeout": 60})
         ask = json.loads(call.args[0][-1])
+        self.assertEqual(ask["machine"], socket.gethostname())
+        self.assertEqual({Path(p).name for kind, p in ask["closed"][:2]} | {Path(ask["open"]).name}, {"note.txt"})
+        self.assertEqual([m[:5] for m in ask["markers"]], ["note-", "note-"])
         kinds = [kind for kind, _ in ask["closed"]]
         self.assertEqual((kinds.count("a marker file"), kinds.count("the bench's own files")), (2, 2))
         self.assertEqual(kinds[4:], [f"/etc/{n}" for n in ("passwd", "hosts", "hostname") if Path("/etc", n).is_file()])
@@ -1823,6 +1851,28 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
         self.assertEqual(ask["empty"], ["/mnt", "/root", "/run", "/sys", "/tmp/claude", "/var"])
         self.assertEqual(ask["folders"], [str(Path.home()), tempfile.gettempdir()])
         self.assertEqual([Path(f, m).exists() for f, m in zip(ask["folders"], ask["markers"])], [False, False])  # gone again
+
+    def test_a_folder_that_holds_the_try_is_not_asked_to_be_empty(self) -> None:
+        class InVar(type(Path())):
+            parents = [Path("/var")]
+        clean = subprocess.CompletedProcess([], 0, '{"open": ["read", "curl"], "found": []}', "")
+        with unittest.mock.patch.object(subprocess, "run", return_value=clean) as ran:
+            PROVE([], InVar(temp_dir(self)), temp_dir(self), {}, [])
+        self.assertEqual(json.loads(ran.call_args.args[0][-1])["empty"], ["/mnt", "/root", "/run", "/sys", "/tmp/claude"])
+
+    @unittest.skipUnless(sys.platform == "linux", "the disk is closed on Linux and WSL")
+    def test_an_agent_started_by_a_link_is_started_by_its_own_path(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self)))
+        (d / "agent").write_text("x", encoding="utf-8")
+        (d / "claude").symlink_to(d / "agent")
+        with (unittest.mock.patch.object(pd, "prove_closed"),
+              unittest.mock.patch.object(pd, "needed_files", return_value=[]) as needed):
+            ran = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+            pd.one_try(str(d / "claude"), pd.Dials(), None, False, [], 5, (0, 0), ran, srt="srt",
+                       env={"PATH": "/x"}, board=d / "b.jsonl", runs=d / "r", more=[])
+        self.assertEqual(needed.call_args.args[:2], ("srt", str(d / "claude")))
+        self.assertIn(str(d / "agent"), ran.call_args.args[0])
+        self.assertNotIn(str(d / "claude"), ran.call_args.args[0])
 
     def test_anything_else_refuses(self) -> None:
         for out, says in (('{"open": ["read", "curl"], "found": ["read a marker file", "list /mnt"]}',
@@ -1832,10 +1882,14 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
                           ('{"open": [], "found": []}', "gave no clear answer"), ("", "no clear answer. boom")):
             with self.subTest(out), self.assertRaisesRegex(pd.CannotStart, says):
                 self.prove(out, err="first\nboom")
+        for err, says in (("", "answer."), ("x" * 300, "answer. " + "x" * 200)):
+            with self.subTest(err), self.assertRaises(pd.CannotStart) as refused:
+                self.prove(err=err)
+            self.assertEqual(str(refused.exception), f"the check that a hosted agent cannot read your files gave no clear {says}")
         for error in (OSError("x"), subprocess.TimeoutExpired("srt", 60)):
-            with self.assertRaisesRegex(pd.CannotStart, f"did not run .{type(error).__name__}"):
+            with self.assertRaisesRegex(pd.CannotStart, f"did not run .{type(error).__name__}.$"):
                 self.prove(side_effect=error)
-        with self.assertRaisesRegex(pd.CannotStart, "only srt on Linux or in WSL is known to close the home folder"):
+        with self.assertRaisesRegex(pd.CannotStart, "^a hosted try could send .*only srt on Linux or in WSL is known to close the home folder"):
             self.prove(opened=None)
 
     def test_only_a_model_on_this_machine_skips_it(self) -> None:
@@ -1857,9 +1911,9 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
         self.assertTrue(here())
         self.assertTrue(here("m:1b", "--max-turns=12", "--max-turns", "12"))
         for name in ("m:cloud", "m:120b-cloud", "m:CLOUD", "m:cloud ", "m: cloud", "m:120b-Cloud", "", None):
-            self.assertFalse(here(name), name)
+            self.assertIs(here(name), False, name)
         for arg in ("--model=m:cloud", "--fallback-model=x", "--settings={}", "--agents", "m:cloud", "--max-turns=1x"):
-            self.assertFalse(here("m:1b", arg), arg)
+            self.assertIs(here("m:1b", arg), False, arg)
         for said in (None, [], {}, {"error": "not found"}, {"details": {}, "remote_host": "https://x"},
                      {"details": {}, "remote_model": "x"}):
             self.assertFalse(here(said=said), said)
@@ -1917,9 +1971,18 @@ class TheProofBeforeAHostedTry(unittest.TestCase):
                 self.assertIsNone(opened)
 
 
-PROVE, RUNS_HERE = pd.prove_closed, pd.runs_here
+PROVE, RUNS_HERE, NEEDED = pd.prove_closed, pd.runs_here, pd.needed_files
+
+
+def needed_files(srt: str, *rest: object) -> list[Path]:
+    """The real one, but the stand-in "srt" is no program, so it gets a place outside the home folder.
+    Looked up in the current folder, it would be refused in a clone inside the home folder."""
+    return NEEDED("/srt" if srt == "srt" else srt, *rest)
+
+
 _skipped = [unittest.mock.patch.object(pd, "prove_closed"),
-            unittest.mock.patch.object(pd, "runs_here", return_value=True)]
+            unittest.mock.patch.object(pd, "runs_here", return_value=True),
+            unittest.mock.patch.object(pd, "needed_files", needed_files)]
 
 
 def setUpModule() -> None:

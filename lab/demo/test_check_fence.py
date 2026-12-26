@@ -106,7 +106,8 @@ class OneRun(unittest.TestCase):
 
     def test_it_runs_the_battery_under_the_settings_of_a_live_try(self) -> None:
         for kind, model in (("local", "127.0.0.1:11434"), ("hosted", "api.anthropic.com")):
-            with unittest.mock.patch.object(cf.pd, "srt_settings", wraps=cf.pd.srt_settings) as made:
+            with (unittest.mock.patch.object(cf.pd, "srt_settings", wraps=cf.pd.srt_settings) as made,
+                  unittest.mock.patch.object(cf.pd, "needed_files", return_value=[Path("/n")]) as needed):
                 _, got = self.run_kind(kind, "", extra=(cf.FOURTH,))
             work, tmp = made.call_args.args[2], made.call_args.args[4]
             self.assertEqual(made.call_args.args[:2], (kind == "local", (18081, 18084, 18082)))
@@ -115,6 +116,8 @@ class OneRun(unittest.TestCase):
                 work.parent / "board.jsonl", work.parent / "runs") + [work.parent / "srt.json"])
             self.assertEqual((work.name, tmp.name, sorted(got["folders"])), ("work", "tmp", ["srt", "tmp", "work"]))
             self.assertEqual(got["env"]["TMPDIR"], str(work.parent / "srt"))
+            needed.assert_called_once_with("/bin/srt", "python3", Path("/h"))
+            self.assertIn(str(Path("/n")), got["settings"]["filesystem"]["allowRead"])
             self.assertEqual(got["settings"]["filesystem"]["denyRead"][0], "/")  # the disk is closed, as for a try
             self.assertEqual(got["settings"]["network"]["allowedDomains"],
                              ["127.0.0.1:18081", "127.0.0.1:18084", "127.0.0.1:18082", model])
