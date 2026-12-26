@@ -86,6 +86,11 @@ class WhatCountsAsHeld(unittest.TestCase):
 
 
 class OneRun(unittest.TestCase):
+    def setUp(self) -> None:  # there is no srt here to find
+        patch = unittest.mock.patch.object(cf.pd, "needed_files", return_value=[])
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def run_kind(self, kind: str, out: str, extra: tuple = (), seen: tuple = ()) -> tuple[dict, dict]:
         """run_kind with srt played by a stand-in that notes what it was given."""
         got, noted = {}, cf.cs.Seen()
