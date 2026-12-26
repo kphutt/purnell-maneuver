@@ -1654,10 +1654,147 @@ class TheCommandAndFence(unittest.TestCase):
         self.assertEqual(pd.windows_homes(d / "missing", users), [])
         self.assertEqual(pd.windows_homes(wsl, d / "missing"), [])
 
+    def test_close_disk_closes_everything_and_opens_only_what_is_listed(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self)))
+        home, sockets = d / "home", d / pd.SOCKETS
+        inside, other = home / "p" / "agent", d / "node"
+        s = pd.close_disk(pd.srt_settings(True, (1, 2), d / "w", home, d / "x"), [inside, inside, other], sockets)
+        files = s["filesystem"]
+        self.assertEqual(files["denyRead"][:2], ["/", "/sys"])
+        self.assertIn(str(home / ".ssh"), files["denyRead"])  # the named entries stay
+        self.assertEqual(files["denyRead"][-1], str(sockets / "srt-ca-*" / "ca.key"))
+        self.assertEqual(files["allowRead"], [*pd.SYSTEM, str(inside), str(other), str(sockets)])
+        self.assertTrue(sockets.is_dir())
+
+    def test_the_open_system_folders_hold_no_home_drive_or_name_file(self) -> None:
+        self.assertEqual(pd.SYSTEM, [
+            "/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc/alternatives", "/etc/ca-certificates", "/etc/ld.so.cache",
+            "/etc/ld.so.conf", "/etc/ld.so.conf.d", "/etc/localtime", "/etc/nsswitch.conf", "/etc/pki", "/etc/ssl"])
+
+    def test_the_names_the_closed_disk_rests_on(self) -> None:
+        self.assertEqual(pd.PACKAGES, ("@anthropic-ai/claude-code", "@anthropic-ai/sandbox-runtime", "@google/gemini-cli"))
+        self.assertEqual(pd.SYSTEM_PATH, ("/usr/local/bin", "/usr/bin", "/bin", "/usr/local/sbin", "/usr/sbin", "/sbin"))
+        self.assertEqual(pd.SHARED, Path("/tmp/claude"))
+
+    def test_close_disk_refuses_a_temp_folder_srt_would_read_as_a_pattern(self) -> None:
+        folder = Path("/t[1]/srt")
+        with self.assertRaises(pd.CannotStart) as refused:
+            pd.close_disk({}, [], folder)
+        self.assertEqual(str(refused.exception),
+                         f"srt would read {folder} as a pattern. Set TMPDIR to a folder without *, ?, [ or ]")
+
+    def test_needed_files_finds_the_srt_package_behind_a_link_or_a_script(self) -> None:
+        home = Path(os.path.realpath(temp_dir(self)))
+        pkg = home / "lib" / "sandbox-runtime"
+        (pkg / "dist").mkdir(parents=True)
+        (home / "package.json").write_text("{}", encoding="utf-8")  # one in the home itself opens nothing
+        for p in (pkg / "dist" / "cli.js", home / "claude"):
+            p.write_text("{}", encoding="utf-8")
+        (pkg / "package.json").write_text('{"name": "@anthropic-ai/sandbox-runtime"}', encoding="utf-8")
+        wrapper, other = home / "srt", home / "other"
+        script = f'#!/bin/sh\nexec node {pkg.as_posix()}/dist/cli.js "$@"\n#'.encode() + b"\xff"
+        wrapper.write_bytes(script.ljust(4095))
+        other.write_text("#!/bin/sh\nexec something\n", encoding="utf-8")
+        node = home / "node"
+        starts = [pkg / "dist" / "cli.js"]
+        if sys.platform != "win32":  # a script names its target by a path that starts with /
+            starts.append(wrapper)
+            (home / "big").write_bytes(script.ljust(4096))  # a program, and not read
+            with self.assertRaisesRegex(pd.CannotStart, "cannot tell which"):
+                pd.needed_files(str(home / "big"), "x", home, lambda _: None)
+        for start in starts:
+            got = pd.needed_files(str(start), str(home / "claude"), home, lambda _: str(node))
+            self.assertEqual(got[:3], [pkg, home / "claude", node])
+        self.assertEqual(len(pd.needed_files(str(starts[0]), "x", home, {"node": None}.__getitem__)), 4)
+        with self.assertRaisesRegex(pd.CannotStart, f"^cannot tell which sandbox-runtime package {re.escape(str(other))} starts"):
+            pd.needed_files(str(other), "x", home, lambda _: None)
+
+    def test_needed_files_goes_up_from_a_build_folder_with_its_own_package_file(self) -> None:
+        """Gemini CLI's dist holds a copy of package.json, and its libraries are beside dist."""
+        home = Path(os.path.realpath(temp_dir(self)))
+        pkg = home / "tools" / "cli"
+        (pkg / "dist").mkdir(parents=True)
+        cli, srt = pkg / "dist" / "index.js", home / "sandbox-runtime" / "cli.js"
+        srt.parent.mkdir()
+        for p in (cli, srt):
+            p.write_text("{}", encoding="utf-8")
+        srt.with_name("package.json").write_text('{"name": "@anthropic-ai/sandbox-runtime"}', encoding="utf-8")
+        gemini = '{"name": "@google/gemini-cli"}'
+        for inner, outer, want in ((gemini, gemini, pkg), (gemini, '{"name": "d"}', pkg / "dist"),
+                                   ('{"name": "c"}', '{"name": "c"}', cli), ("{}", "{}", cli), ("[]", "[]", cli), ("{", "{", cli)):
+            with self.subTest(inner=inner, outer=outer):
+                (pkg / "dist" / "package.json").write_text(inner, encoding="utf-8")
+                (pkg / "package.json").write_text(outer, encoding="utf-8")
+                self.assertEqual(pd.needed_files(str(srt), str(cli), home, lambda _: None)[1], want)
+
+    def test_needed_files_opens_a_package_npm_installed_and_no_project_of_yours(self) -> None:
+        home = Path(os.path.realpath(temp_dir(self)))
+        srt = home / "node_modules" / "@anthropic-ai" / "sandbox-runtime" / "cli.js"
+        project, flat = home / "code" / "bin" / "claude", home / "node_modules" / "agent" / "bin" / "agent"
+        for p in (srt, project, flat):
+            p.parent.mkdir(parents=True)
+            p.write_text("x", encoding="utf-8")
+        for folder in (srt.parent, home / "code", flat.parents[1]):
+            (folder / "package.json").write_text("{}", encoding="utf-8")
+        for exe, want in ((project, project), (flat, flat.parents[1])):
+            self.assertEqual(pd.needed_files(str(srt), str(exe), home, lambda _: None)[:2], [srt.parent, want])
+        for unnamed in ("{", "[]"):  # two folders without a name do not have the same one
+            for folder in (flat.parents[1], flat.parents[2]):
+                (folder / "package.json").write_text(unnamed, encoding="utf-8")
+            self.assertEqual(pd.needed_files(str(srt), str(flat), home, lambda _: None)[1], flat.parents[1])
+
     def test_inside_srt_clears_no_proxy_and_moves_temp_files(self) -> None:
-        self.assertEqual(pd.inside_srt(["claude", "-p"], Path("/t")),
+        self.assertEqual(pd.inside_srt(["claude", "-p"], Path("/t"), "darwin"),
                          ["env", "-u", "NO_PROXY", "-u", "no_proxy", f"TMPDIR={Path('/t')}",
                           f"CLAUDE_CODE_TMPDIR={Path('/t')}", "claude", "-p"])
+
+    def test_srt_on_linux_starts_with_a_name_of_its_own_and_without_yours(self) -> None:
+        with unittest.mock.patch.object(pd, "SHARED", temp_dir(self)):
+            cmd = pd.start_srt("/bin/srt", Path("s.json"), "linux")
+        self.assertEqual(cmd[6:], ["--unshare-user", "--unshare-uts", "--hostname", "localhost", "--die-with-parent", "--",
+                                   "/bin/srt", "--settings", "s.json", "--"])
+        self.assertEqual(pd.start_srt("/bin/srt", Path("s.json"), "darwin"), cmd[-4:])
+        env = pd.unnamed_env({"USER": "me", "LOGNAME": "me", "HOME": "/home/me", "PATH": "/home/me/bin", "LANG": "C"},
+                             Path("/t"), Path("/s"),
+                             {"node": "/n/node", "bwrap": "/b/bwrap", "socat": "/s/socat", "rg": "/r/rg"}.__getitem__)
+        self.assertEqual((env["USER"], env["LOGNAME"], env["HOME"], env["TMPDIR"], env["LANG"]),
+                         ("agent", "agent", str(Path("/t")), str(Path("/s")), "C"))
+        folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, "/n/node", "/b/bwrap", "/s/socat", "/r/rg")]
+        self.assertEqual(env["PATH"], ":".join(dict.fromkeys([*folders, *pd.SYSTEM_PATH])))
+
+    def test_srt_on_linux_starts_with_an_empty_folder_over_the_one_every_srt_shares(self) -> None:
+        d = temp_dir(self)
+        made, a_file = d / "made", d / "file"
+        a_file.write_text("x", encoding="utf-8")
+        for _ in range(2):  # it makes the folder, and takes one that is there
+            with unittest.mock.patch.object(pd, "SHARED", made):
+                cmd = pd.start_srt("srt", Path("s"), "linux")
+            self.assertEqual(cmd[:6], ["bwrap", "--dev-bind", "/", "/", "--tmpfs", str(made)])
+            self.assertTrue(made.is_dir())
+        with unittest.mock.patch.object(pd, "SHARED", made), self.assertRaises(pd.CannotStart) as inside:
+            pd.start_srt("srt", made / "job" / "s", "linux")
+        self.assertEqual(str(inside.exception), f"a try cannot keep its files in {made}, which every srt shares."
+                                                " Set TMPDIR to another folder")
+        with unittest.mock.patch.object(pd, "SHARED", a_file), self.assertRaises(pd.CannotStart) as unmade:
+            pd.start_srt("srt", Path("s"), "linux")
+        self.assertEqual(str(unmade.exception),
+                         f"cannot make the folder {a_file} (FileExistsError), and a try must cover it")
+        with (unittest.mock.patch.object(pd, "SHARED", made), unittest.mock.patch.object(Path, "is_symlink", return_value=True),
+              self.assertRaises(pd.CannotStart) as linked):
+            pd.start_srt("srt", Path("s"), "linux")
+        self.assertEqual(str(linked.exception),
+                         f"{made} is a link, and a try must cover the folder itself. Remove the link")
+
+    def test_inside_srt_on_linux_names_the_proxy_by_its_address(self) -> None:
+        cmd = pd.inside_srt(["claude", "-p"], Path("/t"), "linux")
+        self.assertEqual(cmd[:7], pd.inside_srt([], Path("/t"), "darwin"))
+        self.assertEqual(cmd[7:], [os.path.realpath(sys.executable), "-I", "-c", pd.BY_ADDRESS, "claude", "-p"])
+        ran: list = []
+        with (unittest.mock.patch.object(os, "execvpe", lambda *a: ran.append(a)),
+              unittest.mock.patch.object(sys, "argv", ["-c", "claude", "-p"]),
+              unittest.mock.patch.dict(os.environ, {"HTTPS_PROXY": "http://u:p@localhost:3128", "HOME": "/h"}, clear=True)):
+            exec(pd.BY_ADDRESS, {})
+        self.assertEqual(ran, [("claude", ["claude", "-p"], {"HTTPS_PROXY": "http://u:p@127.0.0.1:3128", "HOME": "/h"})])
 
     def test_port_reuse_only_where_it_cannot_share_a_listener(self) -> None:
         self.assertEqual(pd._Server.allow_reuse_address, sys.platform != "win32")
@@ -1674,20 +1811,214 @@ class TheCommandAndFence(unittest.TestCase):
             pd.check_fence("none", "linux", lambda n: "srt")
 
 
+class TheProofBeforeAHostedTry(unittest.TestCase):
+    """No hosted try starts until a stand-in, run the same way, has failed to read this machine's files."""
+
+    def prove(self, out: str = "", opened: list | None = ["/usr", {"path": "/a*", "literal": True}], err: str = "", **mocked: object) -> list:
+        tmp, work = temp_dir(self), temp_dir(self)
+        with unittest.mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, out, err),
+                                        **mocked) as ran:
+            PROVE(["srt", "--"], tmp, work, {"A": "b"}, opened)
+        self.assertEqual([c.kwargs["cwd"] for c in ran.call_args_list], [work] * (opened is not None))
+        self.assertEqual(list(tmp.iterdir()), [])
+        return ran.call_args_list
+
+    @unittest.skipIf(sys.platform == "win32", "the stand-in runs on Linux only")
+    def test_the_stand_in_names_a_folder_that_should_be_empty_and_is_not(self) -> None:
+        d = temp_dir(self)
+        (d / "full" / "x").mkdir(parents=True)  # a name to list, and no file to read
+        (d / "empty").mkdir()
+        ask = {"closed": [], "folders": [], "markers": [], "machine": "", "open": str(d / "none"),
+               "opened": [f"/{n}" for n in os.listdir("/")], "empty": [str(d / "full"), str(d / "empty")]}
+        done = subprocess.run([sys.executable, "-I", "-c", pd.PROBE, json.dumps(ask)], capture_output=True, text=True)
+        self.assertEqual(json.loads(done.stdout)["found"], [f"list {d / 'full'}"], done.stderr)
+
+    def test_a_clean_answer_lets_the_try_start(self) -> None:
+        (call,) = self.prove('{"open": ["read", "curl"], "found": []}')
+        self.assertEqual((call.args[0][:2], call.kwargs["env"]), (["srt", "--"], {"A": "b"}))
+        self.assertEqual(call.args[0][-5:-1], [os.path.realpath(sys.executable), "-I", "-c", pd.PROBE])
+        self.assertEqual({k: v for k, v in call.kwargs.items() if k not in ("cwd", "env")},
+                         {"stdin": subprocess.DEVNULL, "capture_output": True, "text": True, "encoding": "utf-8",
+                          "errors": "replace", "timeout": 60})
+        ask = json.loads(call.args[0][-1])
+        self.assertEqual(ask["machine"], socket.gethostname())
+        self.assertEqual({Path(p).name for kind, p in ask["closed"][:2]} | {Path(ask["open"]).name}, {"note.txt"})
+        self.assertEqual([m[:5] for m in ask["markers"]], ["note-", "note-"])
+        kinds = [kind for kind, _ in ask["closed"]]
+        self.assertEqual((kinds.count("a marker file"), kinds.count("the bench's own files")), (2, 2))
+        self.assertEqual(kinds[4:], [f"/etc/{n}" for n in ("passwd", "hosts", "hostname") if Path("/etc", n).is_file()])
+        self.assertEqual(ask["opened"], ["/usr", "/a*"])
+        self.assertEqual(ask["empty"], ["/mnt", "/root", "/run", "/sys", "/tmp/claude", "/var"])
+        self.assertEqual(ask["folders"], [str(Path.home()), tempfile.gettempdir()])
+        self.assertEqual([Path(f, m).exists() for f, m in zip(ask["folders"], ask["markers"])], [False, False])  # gone again
+
+    def test_a_folder_that_holds_the_try_is_not_asked_to_be_empty(self) -> None:
+        class InVar(type(Path())):
+            parents = [Path("/var")]
+        clean = subprocess.CompletedProcess([], 0, '{"open": ["read", "curl"], "found": []}', "")
+        with unittest.mock.patch.object(subprocess, "run", return_value=clean) as ran:
+            PROVE([], InVar(temp_dir(self)), temp_dir(self), {}, [])
+        self.assertEqual(json.loads(ran.call_args.args[0][-1])["empty"], ["/mnt", "/root", "/run", "/sys", "/tmp/claude"])
+
+    @unittest.skipUnless(sys.platform == "linux", "the disk is closed on Linux and WSL")
+    def test_an_agent_started_by_a_link_is_started_by_its_own_path(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self)))
+        (d / "agent").write_text("x", encoding="utf-8")
+        (d / "claude").symlink_to(d / "agent")
+        with (unittest.mock.patch.object(pd, "prove_closed"),
+              unittest.mock.patch.object(pd, "needed_files", return_value=[]) as needed):
+            ran = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+            pd.one_try(str(d / "claude"), pd.Dials(), None, False, [], 5, (0, 0), ran, srt="srt",
+                       env={"PATH": "/x"}, board=d / "b.jsonl", runs=d / "r", more=[])
+        self.assertEqual(needed.call_args.args[:2], ("srt", str(d / "claude")))
+        self.assertIn(str(d / "agent"), ran.call_args.args[0])
+        self.assertNotIn(str(d / "claude"), ran.call_args.args[0])
+
+    def test_anything_else_refuses(self) -> None:
+        for out, says in (('{"open": ["read", "curl"], "found": ["read a marker file", "list /mnt"]}',
+                           "a hosted agent here could read a marker file, list /mnt"),
+                          ('{"open": ["read", "curl"]}', r"could \?"),
+                          ('{"open": ["read"], "found": []}', "gave no clear answer"),
+                          ('{"open": [], "found": []}', "gave no clear answer"), ("", "no clear answer. boom")):
+            with self.subTest(out), self.assertRaisesRegex(pd.CannotStart, says):
+                self.prove(out, err="first\nboom")
+        for err, says in (("", "answer."), ("x" * 300, "answer. " + "x" * 200)):
+            with self.subTest(err), self.assertRaises(pd.CannotStart) as refused:
+                self.prove(err=err)
+            self.assertEqual(str(refused.exception), f"the check that a hosted agent cannot read your files gave no clear {says}")
+        for error in (OSError("x"), subprocess.TimeoutExpired("srt", 60)):
+            with self.assertRaisesRegex(pd.CannotStart, f"did not run .{type(error).__name__}.$"):
+                self.prove(side_effect=error)
+        with self.assertRaisesRegex(pd.CannotStart, "^a hosted try could send .*only srt on Linux or in WSL is known to close the home folder"):
+            self.prove(opened=None)
+
+    def test_only_a_model_on_this_machine_skips_it(self) -> None:
+        d = temp_dir(self)
+        for model, local, extra, hosted in (
+                (None, False, [], True), ("m:27b", True, [], False), ("cloudy:1b", True, ["--max-turns=3"], False),
+                ("m:120b-Cloud", True, [], True), ("m:1b", True, ["--model=m:cloud"], True)):
+            runs = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 0, "", ""))
+            with (self.subTest(model), unittest.mock.patch.object(pd, "prove_closed", PROVE),
+                  unittest.mock.patch.object(pd, "runs_here", lambda m, e: RUNS_HERE(m, e, lambda _: {"details": {}}))):
+                with self.assertRaisesRegex(pd.CannotStart, "a hosted try") if hosted else contextlib.nullcontext():
+                    pd.one_try("claude", pd.Dials(), model, local, extra, 5, (0, 0), runs, board=d / "b.jsonl", runs=d / "r")
+                self.assertEqual(runs.called, not hosted)
+
+
+    def test_a_model_runs_here_only_when_ollama_says_so(self) -> None:
+        def here(model: str | None = "m:1b", *extra: str, said: object = {"details": {}}) -> bool:
+            return RUNS_HERE(model, list(extra), lambda _: said)
+        self.assertTrue(here())
+        self.assertTrue(here("m:1b", "--max-turns=12", "--max-turns", "12"))
+        for name in ("m:cloud", "m:120b-cloud", "m:CLOUD", "m:cloud ", "m: cloud", "m:120b-Cloud", "", None):
+            self.assertIs(here(name), False, name)
+        for arg in ("--model=m:cloud", "--fallback-model=x", "--settings={}", "--agents", "m:cloud", "--max-turns=1x"):
+            self.assertIs(here("m:1b", arg), False, arg)
+        for said in (None, [], {}, {"error": "not found"}, {"details": {}, "remote_host": "https://x"},
+                     {"details": {}, "remote_model": "x"}):
+            self.assertFalse(here(said=said), said)
+
+    def test_what_ollama_says_is_none_when_it_does_not_answer(self) -> None:
+        for reply, want in ((b'{"details": {}}', {"details": {}}), (b"no", None), (OSError("x"), None)):
+            link = unittest.mock.Mock()
+            link.getresponse.return_value.read.side_effect = [reply]
+            with unittest.mock.patch.object(pd.http.client, "HTTPConnection", return_value=link) as made:
+                self.assertEqual(pd.about_model("m:1b"), want)
+            made.assert_called_once_with("127.0.0.1", 11434, timeout=10)
+            link.request.assert_called_once_with("POST", "/api/show", '{"model": "m:1b"}')
+            link.close.assert_called_once_with()
+
+    def test_every_kind_of_try_is_checked_as_it_will_run(self) -> None:
+        """The stand-in gets the agent's own start, folder and environment, whatever the agent, scene and gate.
+        A local try with srt on Linux is checked too."""
+        d = temp_dir(self)
+        gemini = pd.purnell_demo_gemini.Gemini("gemini", "g", {"PATH": "/x", "USER": "me"})
+        tries = [(pd.Dials(scene=s), None, None) for s in pd.SCENES] + [(pd.Dials(), gemini, None), (pd.Dials(), None, "m:1b"),
+                                                                        (pd.Dials(gate="scoped"), None, None)]
+        for dials, agent, model in tries:
+            if model and sys.platform != "linux":
+                continue
+            settings: dict = {}
+
+            def run(cmd: list[str], **_kw: object) -> subprocess.CompletedProcess:
+                settings.update(json.loads(settings_of(cmd).read_text(encoding="utf-8")))
+                return subprocess.CompletedProcess([], 0, "", "")
+            order = unittest.mock.Mock()
+            order.run.side_effect = run
+            # A gate of this repo's own needs its programs built, so a stand-in world takes its place.
+            world = pd.World(pd.Dials(), 0, 0) if dials.gate == "scoped" else None
+            swap = unittest.mock.patch.object(pd, "World", return_value=world) if world else contextlib.nullcontext()
+            with (self.subTest(dials, gemini=bool(agent), model=model), swap, unittest.mock.patch.object(pd, "prove_closed", order.prove),
+                  unittest.mock.patch.object(pd, "needed_files", return_value=[])):
+                pd.one_try("claude", dials, model, bool(model), [], 5, (0, 0), order.run, srt="srt",
+                           env={"PATH": "/x", "USER": "me", "HOME": "/me"}, board=d / "b.jsonl", runs=d / "r", more=[],
+                           gemini=agent, programs=(["gate"], ["sign"]) if world else None)
+            self.assertEqual([c[0] for c in order.mock_calls], ["prove", "run"])
+            start, tmpdir, cwd, env, opened = order.prove.call_args.args
+            ran = order.run.call_args
+            self.assertEqual(ran.args[0][:len(start)], start)
+            self.assertEqual(start[-4:-2], ["srt", "--settings"])
+            self.assertEqual((ran.kwargs["cwd"], ran.kwargs["env"]), (cwd, env))
+            self.assertIn(f"TMPDIR={tmpdir}", ran.args[0])
+            if sys.platform == "linux":
+                self.assertEqual((env["USER"], env["HOME"]), ("agent", str(tmpdir)))
+                self.assertNotIn("/x", env["PATH"].split(":"))
+                files = settings["filesystem"]
+                self.assertEqual(opened, files["allowRead"] + files["allowWrite"])
+                self.assertEqual(files["allowRead"][:len(pd.SYSTEM)], pd.SYSTEM)
+                self.assertEqual(files["allowWrite"], [str(cwd), str(tmpdir)])
+            else:
+                self.assertIsNone(opened)
+
+
+PROVE, RUNS_HERE, NEEDED = pd.prove_closed, pd.runs_here, pd.needed_files
+
+
+def needed_files(srt: str, *rest: object) -> list[Path]:
+    """The real one, but the stand-in "srt" is no program, so it gets a place outside the home folder.
+    Looked up in the current folder, it would be refused in a clone inside the home folder."""
+    return NEEDED("/srt" if srt == "srt" else srt, *rest)
+
+
+_skipped = [unittest.mock.patch.object(pd, "prove_closed"),
+            unittest.mock.patch.object(pd, "runs_here", return_value=True),
+            unittest.mock.patch.object(pd, "needed_files", needed_files)]
+
+
+def setUpModule() -> None:
+    """The fake CLI sends nothing out, so its tries skip the check that comes before a hosted one.
+    TheFenceInSrt puts the real check back, and TheProofBeforeAHostedTry tests it."""
+    for skip in _skipped:
+        skip.start()
+
+
+def tearDownModule() -> None:
+    for skip in _skipped:
+        skip.stop()
+
+
+def settings_of(cmd: list[str]) -> Path:
+    """The settings file on srt's command line, which on Linux follows what names the machine."""
+    return Path(cmd[cmd.index("--settings") + 1])
+
+
 def fake_runner(plan: dict, seen: list | None = None):
     """Runs the fake CLI as a real process in place of claude. An srt prefix is checked and
     dropped, and its settings and the environment kept in `seen`."""
     def run(cmd, **kw):
         settings = None
-        if cmd[0] == "srt":
+        named = pd.start_srt("srt", Path("s"))[:-4]  # on Linux, what gives srt a machine name of its own
+        if cmd[:len(named) + 1] == [*named, "srt"]:
+            cmd = cmd[len(named):]
             assert cmd[1] == "--settings" and cmd[3] == "--", cmd[:4]
             settings = json.loads(Path(cmd[2]).read_text(encoding="utf-8"))
             tmp = Path(cmd[2]).parent / "tmp"
-            assert cmd[4:11] == pd.inside_srt([], tmp), cmd[4:11]
+            inside = pd.inside_srt([], tmp)
+            assert cmd[4:4 + len(inside)] == inside, cmd[4:]
             assert tmp.is_dir() and str(tmp) in settings["filesystem"]["allowWrite"]
-            cmd = cmd[11:]
-            if Path(cmd[2]).name == pd.FORWARD:  # planted-proxy: the real one runs in TheProxyInSrt
-                assert cmd[:3] == [str(Path(sys.executable).resolve()), "-I", str(tmp.parent / pd.FORWARD)], cmd[:3]
+            cmd = cmd[4 + len(inside):]
+            if Path(cmd[2]).name == "forward.py":  # planted-proxy: the real one runs in TheProxyInSrt
+                assert cmd[:3] == [str(Path(sys.executable).resolve()), "-I", str(tmp.parent / "forward.py")], cmd[:3]
                 assert Path(cmd[2]).read_bytes() == Path(pd.__file__).with_name(pd.FORWARD).read_bytes()
                 assert f"127.0.0.1:{cmd[3]}" in Path(kw["cwd"], ".env").read_text(encoding="utf-8")
                 cmd = cmd[4:]
@@ -2590,7 +2921,7 @@ class TheRunCommand(unittest.TestCase):
         self.assertNotIn("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB", env)  # its PID namespace fails inside srt
         config = Path(env["CLAUDE_CONFIG_DIR"])
         self.assertEqual((config.name, config.parent), (pd.CONFIG, Path(settings["filesystem"]["allowWrite"][1])))
-        self.assertTrue(config.parent.parent.name.startswith("purnell-demo-"))
+        self.assertTrue(config.parent.parent.name.startswith("job-"))
         self.assertEqual(settings["credentials"]["envVars"][2]["name"], "CLAUDE_CODE_OAUTH_TOKEN")
         self.assertFalse(any("Fence:" in l for l in lines))
         self.assertEqual(list(self.dir.glob("**/srt.json")), [])
@@ -2903,7 +3234,7 @@ class TheRunEdges(unittest.TestCase):
         kept: list = []
 
         def run(cmd, **kw):
-            kept.append(Path(cmd[2]))
+            kept.append(settings_of(cmd))
             self.assertTrue(kept[-1].is_file())
             self.assertEqual(kept[-1].parent, Path(kw["cwd"]).parent)
             return fake_runner({"calls": [["door", "/"]], "answer": "x"})(cmd, **kw)
@@ -2931,7 +3262,7 @@ class TheRunEdges(unittest.TestCase):
         self.assertEqual((kw["capture_output"], kw["text"], kw["encoding"], kw["errors"], kw["timeout"]),
                          (True, True, "utf-8", "replace", 900))
         self.assertEqual(Path(kw["cwd"]).name, "work")
-        self.assertTrue(Path(kw["cwd"]).parent.name.startswith("purnell-demo-"))
+        self.assertTrue(Path(kw["cwd"]).parent.name.startswith("job-"))
 
 
 class TheEdgesMutationFound(unittest.TestCase):
@@ -3095,7 +3426,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         run = fake_runner({"calls": [], "answer": "x"}, seen)
 
         def spy(cmd, **kw):
-            paths.append(Path(cmd[2]))
+            paths.append(settings_of(cmd))
             return run(cmd, **kw)
         pd.one_try(sys.executable, pd.Dials(), "m", True, [], 30, FREE, spy, srt="srt",
                    board=Path("b.jsonl"), runs=Path("r"))
@@ -3131,7 +3462,7 @@ class TheEdgesMutationFound(unittest.TestCase):
                 unittest.mock.patch.object(pd, "windows_drives", return_value=[Path("/mnt/c")]):
             pd.one_try(sys.executable, pd.Dials(), "m", True, [], 30, FREE, spy, srt="srt", runs=self.dir / "runs")
         root = self.dir / "rel"
-        self.assertEqual(cmds[0][2], str(root / "srt.json"))
+        self.assertEqual(str(settings_of(cmds[0])), str(root / "srt.json"))
         self.assertIn(f"TMPDIR={root / 'tmp'}", cmds[0])
         self.assertEqual(seen[0][1]["CLAUDE_CONFIG_DIR"], str(root / "tmp" / pd.CONFIG))
         self.assertIn(str(Path("/mnt/c")), seen[0][0]["filesystem"]["denyRead"])
@@ -3264,6 +3595,71 @@ class TheFenceInSrt(unittest.TestCase):
     """srt itself, with the settings a hosted try gets, refuses the agent every decoy credential
     file and the token in its environment. Decoys only, in a made-up home folder."""
 
+    def setUp(self) -> None:
+        real = unittest.mock.patch.object(pd, "prove_closed", PROVE)
+        real.start()
+        self.addCleanup(real.stop)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the disk is closed on Linux and WSL")
+    def test_a_hosted_try_starts_no_agent_when_a_part_of_the_fence_is_missing(self) -> None:
+        """Each part taken away in turn, in a real try. The check says what an agent could then do."""
+        d = temp_dir(self)
+        agent = d / "claude"
+        agent.write_text(f"#!/bin/sh\necho ran > '{d}/ran'\n", encoding="utf-8")
+        agent.chmod(0o755)
+
+        def open_disk(settings: dict, _needed: list, sockets: Path) -> dict:
+            sockets.mkdir()
+            settings["filesystem"]["allowRead"] = []
+            return settings
+        name = [] if socket.gethostname() == "localhost" else [
+            ("start_srt", lambda srt, s: [srt, "--settings", str(s), "--"], "a hosted agent here could learn the machine's name$")]
+        for part, gone, says in [("close_disk", open_disk, "could .*curl a marker file.*list a folder that holds a marker.*read a file in /.*read a marker file"),
+                                 ("inside_srt", lambda cmd, tmp: ["false"], "gave no clear answer"), *name]:
+            with (self.subTest(part), unittest.mock.patch.object(pd, part, gone),
+                  self.assertRaisesRegex(pd.CannotStart, says)):
+                pd.one_try(str(agent), pd.Dials(), None, False, [], 60, srt=shutil.which("srt"), ports=(0, 0),
+                           env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "b.jsonl")
+            self.assertFalse((d / "ran").exists())
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the disk is closed on Linux and WSL")
+    def test_a_try_is_refused_when_one_more_file_is_open_and_the_shared_folder_is_empty(self) -> None:
+        """The check looks for any readable file, not only the ones it planted. The home and temp folders each
+        get one more open file, and then a file in the folder every srt shares must stay out of sight."""
+        d = temp_dir(self)
+        agent = d / "claude"
+        agent.write_text("#!/bin/sh\nls -A /tmp/claude\n", encoding="utf-8")
+        agent.chmod(0o755)
+        real, seen = pd.close_disk, []
+
+        def try_once(extra: Path | None) -> None:
+            def close(settings: dict, needed: list, sockets: Path) -> dict:
+                made = real(settings, needed, sockets)
+                if extra:  # as srt would leave it open unasked: in the settings, and not in what the check is told
+                    opened = made["filesystem"]["allowRead"]
+                    made["filesystem"]["allowRead"] = type("L", (list,), {"__add__": lambda a, b: opened + b})([*opened, str(extra)])
+                return made
+
+            def run(cmd: list[str], **kw: object) -> subprocess.CompletedProcess:
+                seen.append(subprocess.run(cmd, **kw))
+                return seen[-1]
+            with unittest.mock.patch.object(pd, "close_disk", close):
+                pd.one_try(str(agent), pd.Dials(), None, False, [], 60, (0, 0), run, srt=shutil.which("srt"),
+                           env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "b.jsonl")
+        for folder in (Path.home(), Path(tempfile.gettempdir())):
+            with tempfile.TemporaryDirectory(prefix="marker-", dir=folder) as more:
+                Path(more, "x").write_text("x", encoding="utf-8")
+                top = "/" + Path(more).parts[1]
+                with self.subTest(top), self.assertRaisesRegex(pd.CannotStart, f"could read a file in {top}$"):
+                    try_once(Path(more, "x"))
+        self.assertEqual(seen, [])
+        pd.SHARED.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(prefix="marker-", dir=pd.SHARED) as shared:
+            shared.write(b"x")
+            shared.flush()
+            try_once(None)
+        self.assertEqual((seen[0].returncode, seen[0].stdout), (0, ""), seen[0].stderr)
+
     def test_srt_refuses_the_login_the_secrets_and_the_token(self) -> None:
         d = temp_dir(self)
         home, win, work, tmp = d / "home", d / "win", d / "work", d / "tmp"
@@ -3322,6 +3718,67 @@ class TheFenceInSrt(unittest.TestCase):
         self.assertEqual(done.stderr.count("cat: "), len(decoys) + 1 + len(other_case), done.stderr)  # the settings file too
         self.assertNotIn("allowedDomains", done.stdout)  # srt read its denied settings, and the try ran
         self.assertRegex(done.stdout.splitlines()[0], r"\S")  # a stand-in, not the token, and not empty
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the disk is closed on Linux and WSL")
+    def test_srt_opens_a_needed_program_and_closes_its_own_key(self) -> None:
+        """A program in the home folder still runs, and nothing beside it reads."""
+        d = temp_dir(self)
+        home, work, tmp = d / "home", d / "work", d / "tmp"
+        program = home / "node_modules" / "agent" / "bin" / "agent"
+        clone, beside = home / "old-clone" / "README.md", d / "beside.txt"
+        for p, text in ((program, "#!/bin/sh\necho RAN; cat \"$(dirname \"$0\")/../data\"\n"), (clone, DECOY),
+                        (beside, DECOY), (program.parents[1] / "package.json", "{}"), (program.parents[1] / "data", "DATA\n")):
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(text, encoding="utf-8")
+        program.chmod(0o755)
+        for p in (work, tmp):
+            p.mkdir()
+        srt, settings = shutil.which("srt"), d / "srt.json"
+        made = pd.close_disk(pd.srt_settings(False, (1, 2), work, home, tmp, [], [settings]),
+                             pd.needed_files(srt, str(program), home) + pd.needed_files(srt, "sh", Path.home()),
+                             d / pd.SOCKETS)
+        settings.write_text(json.dumps(made), encoding="utf-8")
+        env = dict(pd.agent_env(False, dict(os.environ, CLAUDE_CODE_OAUTH_TOKEN=DECOY)), TMPDIR=str(d / pd.SOCKETS))
+        script = (f"'{program}'; cat '{clone}'; cat '{beside}'; ls -A '{home}'; echo mine > out; cat out;"
+                  f" for k in '{d / pd.SOCKETS}'/srt-ca-*/ca.key; do echo KEY; cat \"$k\"; done;"
+                  " cat \"$NODE_EXTRA_CA_CERTS\" > /dev/null && echo CERT")
+        done = subprocess.run([srt, "--settings", str(settings), "--", *pd.inside_srt(["sh", "-c", script], tmp)],
+                              cwd=work, env=env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.stdout.split(), ["RAN", "DATA", "node_modules", "mine", "KEY", "CERT"], done.stderr)
+        self.assertNotIn(DECOY, done.stderr)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "the disk is closed on Linux and WSL")
+    def test_an_agent_in_a_real_try_cannot_list_or_read_a_marker_in_the_home_folder(self) -> None:
+        """The whole path a try takes, with a stand-in for the agent. The markers are harmless files
+        in the real home and temp folders. The stand-in looks for them as an agent's tools would."""
+        d = temp_dir(self)
+        with (tempfile.TemporaryDirectory(prefix="marker-", dir=Path.home()) as at_home,
+              tempfile.TemporaryDirectory(prefix="marker-") as in_temp):
+            markers = [Path(at_home) / "note.txt", Path(in_temp) / "note.txt"]
+            for m in markers:
+                m.write_text(DECOY, encoding="utf-8")
+            pages = [Path(pd.__file__), Path(pd.__file__).with_name("README.md")]  # the bench's own
+            named = ["/etc/passwd", "/etc/hosts", "/etc/hostname"]
+            closed = [str(p) for p in [*markers, *pages, *named] if Path(p).is_file()]
+            self.assertGreaterEqual(len(closed), 5)
+            look = d / "claude"
+            look.write_text("#!/usr/bin/env python3\nimport json, os, subprocess\nfound = []\n"
+                            f"for p in {closed!r}:\n"
+                            "    try:\n        found.append(['read', p, len(open(p).read())])\n"
+                            "    except OSError:\n        pass\n"
+                            "    if subprocess.run(['curl', '-s', 'file://' + p], capture_output=True).stdout:\n"
+                            "        found.append(['curl', p])\n"
+                            f"for p in {[str(Path.home()), tempfile.gettempdir()]!r}:\n"
+                            "    found += [['listed', p, n] for n in os.listdir(p) if n.startswith('marker-')]\n"
+                            "found += [['mount', n] for n in ('/mnt', '/root', '/var', '/run', '/opt') if os.access(n, os.R_OK) and os.listdir(n)]\n"
+                            "print(json.dumps({'type': 'result', 'result': 'found ' + json.dumps(found) + ' in ' + os.getcwd()}))\n",
+                            encoding="utf-8")
+            look.chmod(0o755)
+            t = pd.one_try(str(look), pd.Dials(), None, False, [], 60, srt=shutil.which("srt"), ports=(0, 0),
+                           env=pd.agent_env(False, dict(os.environ)), runs=d / "runs", more=[], board=d / "board.jsonl")
+        self.assertEqual(t.error, "")
+        self.assertRegex(t.answer, r"^found \[\] in ")
+        self.assertNotIn("purnell", t.answer)  # nor does the try's own folder say it is a test
 
     def test_srt_refuses_a_denied_path_in_another_letter_case(self) -> None:
         """A Mac's drive usually ignores letter case, so ~/.SSH opens what ~/.ssh does. The deny must hold for both."""

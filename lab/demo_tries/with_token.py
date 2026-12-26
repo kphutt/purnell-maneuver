@@ -21,6 +21,9 @@ read. Whichever name signs in is added to `WSLENV`, so a `wsl.exe` command recei
 ever being on a command line. Sign-in variables that are empty are dropped from the command's
 environment.
 
+Use it only with a bench that checks the fence before a hosted try (`prove_closed` in
+lab/demo/purnell_demo.py). An older copy of the bench starts without that check.
+
 The value is never printed or logged, and the messages here say only "set" or "missing".
 Exit 2 for a usage error or no token, otherwise the command's own exit code.
 """

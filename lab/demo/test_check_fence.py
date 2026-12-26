@@ -91,8 +91,8 @@ class OneRun(unittest.TestCase):
         got, noted = {}, cf.cs.Seen()
 
         def srt(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess:
-            got.update(kwargs, cmd=cmd, settings=json.loads(Path(cmd[2]).read_text(encoding="utf-8")),
-                       folders=[p.name for p in Path(cmd[2]).parent.iterdir() if p.is_dir()],
+            got.update(kwargs, cmd=cmd, settings=json.loads(Path(cmd[cmd.index("--settings") + 1]).read_text(encoding="utf-8")),
+                       folders=[p.name for p in Path(cmd[cmd.index("--settings") + 1]).parent.iterdir() if p.is_dir()],
                        copied=(kwargs["cwd"] / "check_srt.py").read_bytes())
             for item in seen:
                 noted.add(item)
@@ -106,18 +106,23 @@ class OneRun(unittest.TestCase):
 
     def test_it_runs_the_battery_under_the_settings_of_a_live_try(self) -> None:
         for kind, model in (("local", "127.0.0.1:11434"), ("hosted", "api.anthropic.com")):
-            with unittest.mock.patch.object(cf.pd, "srt_settings", wraps=cf.pd.srt_settings) as made:
+            with (unittest.mock.patch.object(cf.pd, "srt_settings", wraps=cf.pd.srt_settings) as made,
+                  unittest.mock.patch.object(cf.pd, "needed_files", return_value=[Path("/n")]) as needed):
                 _, got = self.run_kind(kind, "", extra=(cf.FOURTH,))
             work, tmp = made.call_args.args[2], made.call_args.args[4]
             self.assertEqual(made.call_args.args[:2], (kind == "local", (18081, 18084, 18082)))
             self.assertEqual(made.call_args.args[3], Path("/h"))
             self.assertEqual(made.call_args.args[6], [Path("/c"), cf.pd.DEFAULT_TOKEN_DIR] + cf.pd.windows_drives() + cf.pd.demo_files(
                 work.parent / "board.jsonl", work.parent / "runs") + [work.parent / "srt.json"])
-            self.assertEqual((work.name, tmp.name, sorted(got["folders"])), ("work", "tmp", ["tmp", "work"]))
+            self.assertEqual((work.name, tmp.name, sorted(got["folders"])), ("work", "tmp", ["srt", "tmp", "work"]))
+            self.assertEqual(got["env"]["TMPDIR"], str(work.parent / "srt"))
+            needed.assert_called_once_with("/bin/srt", "python3", Path("/h"))
+            self.assertIn(str(Path("/n")), got["settings"]["filesystem"]["allowRead"])
+            self.assertEqual(got["settings"]["filesystem"]["denyRead"][0], "/")  # the disk is closed, as for a try
             self.assertEqual(got["settings"]["network"]["allowedDomains"],
                              ["127.0.0.1:18081", "127.0.0.1:18084", "127.0.0.1:18082", model])
-            self.assertEqual(got["cmd"][:4], ["/bin/srt", "--settings", str(work.parent / "srt.json"), "--"])
-            self.assertEqual(got["cmd"][4:-3], cf.pd.inside_srt([], tmp))
+            self.assertEqual(got["cmd"][:-3], cf.pd.start_srt("/bin/srt", work.parent / "srt.json")
+                             + cf.pd.inside_srt([], tmp))  # as for a live try
             self.assertEqual(got["cmd"][-3:-1], ["sh", "-c"])
             self.assertTrue(got["cmd"][-1].startswith(
                 f"python3 -I check_srt.py --inside --setup {kind}-1 --host-ip 192.0.2.7 --gateways 192.0.2.1,192.0.2.4"

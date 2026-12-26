@@ -1013,9 +1013,13 @@ are examples):
     "tlsTerminate": {}
   },
   "filesystem": {
-    "denyRead": ["/home/you/.claude", "/home/you/.claude.json", "...", "/home/you/.ssh", "...",
-                 "/home/you/.purnell-demo", "...", "/mnt/c", "..."],
-    "allowWrite": ["/tmp/purnell-demo-abc123/work", "/tmp/purnell-demo-abc123/tmp"],
+    "denyRead": ["/", "/home/you/.claude", "/home/you/.claude.json", "...", "/home/you/.ssh", "...",
+                 "/home/you/.purnell-demo", "...", "/mnt/c", "...",
+                 "/tmp/job-abc123/srt/srt-ca-*/ca.key"],
+    "allowRead": ["/usr", "/bin", "...", "/etc/ssl", "...",
+                  "/home/you/.nvm/.../@anthropic-ai/sandbox-runtime", "/home/you/.../claude-code", "...",
+                  "/tmp/job-abc123/srt"],
+    "allowWrite": ["/tmp/job-abc123/work", "/tmp/job-abc123/tmp"],
     "denyWrite": []
   },
   "credentials": {
@@ -1050,6 +1054,39 @@ folders are [exceptions to the write rule](#folders-srt-leaves-writable).
 | Under WSL, each Windows profile | the same folders in each Windows profile (`/mnt/c/Users/*`) | The same files, as Windows keeps them |
 | Under WSL, each Windows drive as a whole | `/mnt/c` and the like | A drive ignores letter case, so `/mnt/c/USERS` reaches what `/mnt/c/Users` does, while srt denies only the spelling it is given. A mount point is a Linux folder, with one spelling |
 
+On Linux and WSL the list starts with `/`, which closes the whole disk to reads. An agent that can
+look around may read your files, or find a copy of this repo and learn that it is in a test. What
+stays open is the try's own work and temp folders, and the `allowRead` list:
+
+- the system's programs and libraries, and the few files in `/etc` that they load (`SYSTEM` in the script)
+- srt's own package
+- the agent's program, by its real path. When npm installed it, or it is a clone of
+  Claude Code or Gemini CLI, that is the whole package folder
+- node, and this Python
+- the folder srt keeps its sockets in. srt writes its certificate key there too, and a pattern on
+  the `denyRead` list closes that key.
+
+srt keeps one folder open whatever the list says: `/tmp/claude`, which every srt on the machine shares. The bench
+makes that folder if it is missing, and leaves it there. For the try it puts an empty one over it. Any other
+program you run in srt can read and write that folder.
+
+srt also starts with a machine name, a user name and a home folder made up for the try, and with a short `PATH`.
+
+What an agent on Linux can still learn:
+
+- Your user name and a few folder names, when its program or node is installed in your home folder. The open
+  paths contain them.
+- What the kernel shows in `/proc`, such as the load and the kind of processor. `/sys` is closed.
+- That it runs inside srt, and the password of srt's own proxy. Every `curl` needs that password. It is made for
+  the try, and it opens only the hosts srt allows.
+- The processes inside its own sandbox. It does not see the others on the machine.
+- The operating system, the versions of the programs it runs, the date and the time, and the variables the bench sets.
+
+The list closes `/etc/hosts`, so a program inside may fail to look up the name localhost. The bench gives the
+agent srt's proxy by its address for that reason.
+
+On macOS the disk stays open but for the paths in the table, since closing it was not tried there.
+
 How a path is written into the settings:
 
 - Every path in srt's settings is absolute, since srt reads a relative one against the try's
@@ -1065,12 +1102,13 @@ How a path is written into the settings:
 #### Folders srt leaves writable
 
 srt 0.0.83 adds write folders of its own to the ones in the settings: `/tmp/claude`, `~/.npm/_logs` and
-`~/.claude/debug` (`getDefaultWritePaths` in its `dist/sandbox/sandbox-utils.js`). The `denyRead` entry for `~/.claude`
-closes the last one. On Linux and WSL a folder is open only when it exists. On macOS srt's rules allow it whether or not
-it exists; that was read in srt's source, not run on a Mac.
+`~/.claude/debug` (`getDefaultWritePaths` in its `dist/sandbox/sandbox-utils.js`).
 
-A shell inside srt, run in WSL on 2026-12-24 with reads of `~/.claude` denied, could write to `~/.npm/_logs`. The other
-two did not exist there, and writes to them were refused. What a try writes there stays after the try.
+On Linux and WSL a try gets a home folder of its own, so the last two are not the ones in your home. The bench puts an
+empty folder over `/tmp/claude`, so nothing written there stays.
+
+On macOS srt's rules allow all three, and what a try writes there stays. The `denyRead` entry for `~/.claude` closes
+the last one. That was read in srt's source, not run on a Mac.
 
 ### Your Claude Code login stays out of the agent's reach
 
@@ -1085,6 +1123,32 @@ back only on requests to `api.anthropic.com`, over a TLS connection it checks. T
 read the token, but its own calls to `api.anthropic.com` through srt's proxy would carry it, so
 it could still spend your usage.
 
+### A hosted try starts only after a check
+
+A hosted agent sends what it reads to its model's provider. So the bench first plants a harmless file in your home
+folder and another in the temp folder. It then runs a stand-in for the agent, with the try's own settings. On Linux
+with srt, a `--local` try is checked the same way.
+
+The try starts only if the stand-in:
+
+- cannot read or list the planted files, with Python or with `curl`
+- cannot read the bench's own files or the lists of accounts and hosts in `/etc`
+- finds nothing in the system folders that can hold your data, such as `/mnt` and `/var`
+- finds no file it can read outside the folders the settings leave open, `/proc` and `/dev`
+- does not learn the machine's name
+- can read a file it is allowed to read, which shows that it looked.
+
+No option skips the check. An older copy of the bench does not have it, so start hosted tries only from a version
+that does. The bench removes the planted files. If something kills the bench during the check, a folder
+named `note-` and some letters can stay, with one harmless file in it.
+
+A hosted try is refused with `--fence agent`, on Windows outside WSL, and on macOS, where the disk is not closed. Use
+`--local` there. Ollama runs some models on its own servers, so a `--local` try counts as hosted when:
+
+- the model's name ends in `cloud`, in any letter case
+- Ollama says that the model has a remote host, or gives no clear answer
+- an `--agent-arg` is anything but `--max-turns`, since it could name another model.
+
 ### Only an allowlist of your environment passes on
 
 Everything not on this list is dropped, so a cloud key or a GitHub token in
@@ -1097,7 +1161,7 @@ password in it.
 
 | Group | Variables |
 |---|---|
-| Plain | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TZ`, `TMPDIR` |
+| Plain | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TZ`, `TMPDIR`. Inside srt on Linux and WSL, the first four are replaced with values made up for the try |
 | Proxy and certificates | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` in either case, `NODE_EXTRA_CA_CERTS`, `NODE_USE_ENV_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` |
 | Windows, which Claude Code needs to start there with `--fence agent` | `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `TEMP` and the like, and `CLAUDE_CODE_GIT_BASH_PATH` |
 | A hosted try's sign-in token | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. With `--agent gemini`, `GEMINI_API_KEY` alone |
@@ -1136,7 +1200,8 @@ proxy and certificate variables itself.
   repo's research bench does. Native Windows srt is a later option (below).
 - **`--fence agent`** runs without srt, relying on Claude Code's own permissions alone. The run
   says so at the top. Nothing then keeps your token or your files out of the agent's reach but
-  those permissions. Use it only where you accept that.
+  those permissions. Use it only where you accept that. It needs `--local`, because a
+  [hosted try](#a-hosted-try-starts-only-after-a-check) is refused without srt.
 - **For the unattended mode, use a separate OS user or a VM** if you can, so the agent's shell
   cannot reach your real home folder or your real credentials at all. The token in your
   environment is the one credential a hosted try needs.
@@ -1190,7 +1255,7 @@ all that limits the agent, so these limits of srt are gone:
   read-only tools ask for no permission, and nothing outside Claude Code limits where a command writes.
 - Other hosts: srt lets it reach the world's ports and one model. Here an allowed `curl` call needs only
   `127.0.0.1` somewhere in its text, so it can also name another host.
-- Your token: srt hides the token of a hosted try. Here nothing does but Claude Code itself.
+- Your token: a hosted try needs one, and the bench [refuses a hosted try here](#a-hosted-try-starts-only-after-a-check).
 
 Use it on a machine and an account where you accept that. It is a lab, not a fence.
 
