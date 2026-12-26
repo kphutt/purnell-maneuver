@@ -3816,8 +3816,10 @@ class TheClosedDiskInSrt(unittest.TestCase):
             sockets.mkdir()  # `needed` stays open, or srt could not start from a copy inside the closed clone
             settings["filesystem"]["allowRead"] = pd.fence_paths(needed)
             return settings
+        # start_srt also covers the folder every srt shares, where another program may have a file right now.
         name = [] if socket.gethostname() == "localhost" else [
-            ("start_srt", lambda srt, s: [srt, "--settings", str(s), "--"], "a hosted agent here could learn the machine's name$")]
+            ("start_srt", lambda srt, s: [srt, "--settings", str(s), "--"],
+             "a hosted agent here could learn the machine's name(, list /tmp/claude.*)?$")]
         for part, gone, says in [("close_disk", open_disk, "could .*curl a marker file.*list a folder that holds a marker.*read a file in /.*read a marker file"),
                                  ("inside_srt", lambda cmd, tmp: ["false"], "gave no clear answer"), *name]:
             with (self.subTest(part), unittest.mock.patch.object(pd, part, gone),
