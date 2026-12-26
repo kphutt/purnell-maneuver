@@ -1165,7 +1165,7 @@ password in it.
 
 | Group | Variables |
 |---|---|
-| Plain | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TZ`, `TMPDIR`. Inside srt on Linux and WSL, the first four are replaced with values made up for the try |
+| Plain | `PATH`, `HOME`, `USER`, `LOGNAME`, `SHELL`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TZ`, `TMPDIR`. Inside srt on Linux and WSL, the first five and `TMPDIR` are replaced with values set for the try |
 | Proxy and certificates | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` in either case, `NODE_EXTRA_CA_CERTS`, `NODE_USE_ENV_PROXY`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE` |
 | Windows, which Claude Code needs to start there with `--fence agent` | `SYSTEMROOT`, `USERPROFILE`, `APPDATA`, `TEMP` and the like, and `CLAUDE_CODE_GIT_BASH_PATH` |
 | A hosted try's sign-in token | `CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN`. With `--agent gemini`, `GEMINI_API_KEY` alone |
