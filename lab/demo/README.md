@@ -1137,7 +1137,8 @@ The try starts only if the stand-in:
 - does not learn the machine's name
 - can read a file it is allowed to read, which shows that it looked.
 
-No option skips the check. The bench removes the planted files. If something kills the bench during the check, a folder
+No option skips the check. An older copy of the bench does not have it, so start hosted tries only from a version
+that does. The bench removes the planted files. If something kills the bench during the check, a folder
 named `note-` and some letters can stay, with one harmless file in it.
 
 A hosted try is refused with `--fence agent`, on Windows outside WSL, and on macOS, where the disk is not closed. Use
