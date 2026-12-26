@@ -1706,7 +1706,8 @@ class TheCommandAndFence(unittest.TestCase):
         for start in starts:
             got = pd.needed_files(str(start), str(home / "claude"), home, lambda _: str(node))
             self.assertEqual(got[:3], [pkg, home / "claude", node])
-        self.assertEqual(len(pd.needed_files(str(starts[0]), "x", home, {"node": None}.__getitem__)), 4)
+        self.assertEqual(len(pd.needed_files(str(starts[0]), "x", home, {"node": None}.__getitem__)),
+                         3 + len(pd.python_files()))  # no node; how many files Python needs depends on its build
         with self.assertRaisesRegex(pd.CannotStart, f"^cannot tell which sandbox-runtime package {re.escape(str(other))} starts"):
             pd.needed_files(str(other), "x", home, lambda _: None)
 
