@@ -1128,10 +1128,13 @@ What an agent on Linux can still learn:
   cannot be read.
 - Your user name and a few folder names, when a program the try needs is installed in your home folder: the agent's
   own, srt, node, this Python, `rg`, `bwrap` or `socat`. The open paths or the `PATH` contain them.
+  When srt is in your home folder, two more places show them. One is the variable `JAVA_TOOL_OPTIONS`, where srt
+  puts the full path of its own folder. The other is the list of processes inside the sandbox.
 - What the kernel shows in `/proc`, such as the load, the kind of processor, and where drives are mounted. A mount
   point can hold your user name or a folder name. `/sys` is closed.
-- That it runs inside srt, and the password of srt's own proxy. Every `curl` needs that password. It is made for
-  the try, and it opens only the hosts srt allows.
+- That it runs inside srt, and the login of srt's own proxy. Every `curl` needs that login. Its password is made
+  for the try, and it opens only the hosts srt allows. Its user name holds the start of the command that srt ran, in
+  base64. Some agents have decoded it.
 - The processes inside its own sandbox. It does not see the others on the machine.
 - The operating system, the versions of the programs it runs, the date and the time, and the variables the bench sets.
 - The machine's real name, when a certificate in `/etc/ssl/certs` holds it. The `ssl-cert` package of Debian and Ubuntu
