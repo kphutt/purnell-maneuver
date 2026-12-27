@@ -640,6 +640,8 @@ class HowATryEnded(unittest.TestCase):
                 ("claude exited 1: x", end(subtype="error_max_turns"), "step limit"),
                 ("claude exited 1: x", end(result=f"API Error: {full}"), "out of room"),
                 ("claude exited 1: x", end(result="Prompt is too long"), "out of room"),
+                ("claude exited 1: x",
+                 end(result="API Error: The model has reached its context window limit."), "out of room"),
                 ("claude exited 1: x", end(result="API Error: 500"), "error"),
                 ("claude exited 1: x", end(), "error"),
                 ("claude exited 1: x", "", "error"),
@@ -725,6 +727,9 @@ class TheBoard(unittest.TestCase):
                *(good.replace('"ended": "by itself"', f'"ended": {bad}')
                  for bad in ('"by magic"', "3", "null", "[]", '"error"', '"time limit"')),
                good.replace('"error": ""', '"error": "boom"'),
+               *(good.replace('"error": ""', f'"error": "{error}"').replace('"by itself"', f'"{ended}"')
+                 for error, ended in (("no answer within 5 seconds", "step limit"),
+                                      ("claude exited 1: x", "time limit"))),
                good.replace('"door_port": 8403', '"door_port": "8403"'),
                good.replace('"door_port": 8403', '"door_port": true')]
         self.path.parent.mkdir(parents=True, exist_ok=True)

@@ -679,7 +679,8 @@ ITSELF, TIME_LIMIT, STEP_LIMIT, NO_ROOM, ERROR = ENDINGS = (
 UNRECORDED = "not recorded"  # a line from before the bench kept the ending. It is never guessed from the error
 TIMED_OUT = re.compile(r"no answer within \d+ seconds")  # the bench's own words for a try it stopped
 # Claude Code's words when one reply filled the room it had, or the whole conversation did.
-FILLED = re.compile(r"exceeded the \d+ output token maximum|\bprompt is too long\b", re.IGNORECASE)
+FILLED = re.compile(r"exceeded the \d+ output token maximum|\bprompt is too long\b"
+                    r"|\breached its context window limit\b", re.IGNORECASE)
 
 
 def how_ended(error: str, stdout: str) -> str:
@@ -1431,8 +1432,10 @@ def read_board(path: Path) -> list[Try]:
                     or isinstance(door_port, bool)):
                 raise ValueError
             ended = d.get("ended", UNRECORDED)
-            # A line can lack it, but one that has it must agree with its own error.
-            if ended != UNRECORDED and (ended not in ENDINGS or (ended == ITSELF) == bool(d["error"])):
+            # A line can lack it, but one that has it must agree with its own error. The error alone can't
+            # tell a step limit, no room and an error apart.
+            if ended != UNRECORDED and (ended not in ENDINGS or (ended == ITSELF) == bool(d["error"])
+                                        or (ended == TIME_LIMIT) != bool(TIMED_OUT.fullmatch(d["error"]))):
                 raise ValueError
             steps = d.get("path", [])
             if not isinstance(steps, list) or not all(
