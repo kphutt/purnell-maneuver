@@ -1891,14 +1891,26 @@ class TheCommandAndFence(unittest.TestCase):
         self.assertEqual(env["PATH"], ":".join(dict.fromkeys([*folders, *pd.SYSTEM_PATH])))
 
     @unittest.skipIf(sys.platform == "win32", "a link needs a right that Windows users lack")
-    def test_socat_is_found_by_its_name_when_it_links_to_a_file_with_another(self) -> None:
-        d = Path(os.path.realpath(temp_dir(self)))
-        for folder in ("bin", "Cellar"):
-            (d / folder).mkdir()
-        (d / "Cellar" / "socat1").write_text("", encoding="utf-8")
-        (d / "bin" / "socat").symlink_to(d / "Cellar" / "socat1")
-        env = pd.unnamed_env({}, Path("/t"), Path("/s"), {"socat": str(d / "bin" / "socat")}.get)
-        self.assertEqual(env["PATH"].split(":")[1:3], [str(d / "Cellar"), str(d / "bin")])
+    def test_a_program_is_found_by_its_name_when_it_links_to_a_file_with_another(self) -> None:
+        for name in ("node", "bwrap", "socat", "rg"):
+            with self.subTest(name):
+                d = Path(os.path.realpath(temp_dir(self)))
+                for folder in ("bin", "Cellar"):
+                    (d / folder).mkdir()
+                real, link = d / "Cellar" / f"{name}-1", d / "bin" / name
+                real.write_text("", encoding="utf-8")
+                link.symlink_to(real)
+                env = pd.unnamed_env({}, Path("/t"), Path("/s"), {name: str(link)}.get)
+                self.assertEqual(env["PATH"].split(":")[1:3], [str(real.parent), str(link.parent)])
+                if name in ("node", "socat"):  # these two also run inside, so the link is opened too
+                    pkg = d / "node_modules" / "@anthropic-ai" / "sandbox-runtime"
+                    pkg.mkdir(parents=True)
+                    (pkg / "package.json").write_text("{}", encoding="utf-8")
+                    with unittest.mock.patch.object(pd, "shared_libraries", return_value=[]) as asked:
+                        got = pd.needed_files(str(pkg / "cli.js"), "x", d / "home", {name: str(link)}.get)
+                    self.assertEqual([p for p in got if d in p.parents], [pkg, real, link])
+                    self.assertIn(real, asked.call_args.args[0])
+                    self.assertNotIn(link, asked.call_args.args[0])
 
     def test_srt_on_linux_starts_with_an_empty_folder_over_the_one_every_srt_shares(self) -> None:
         d = temp_dir(self)

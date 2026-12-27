@@ -2025,9 +2025,11 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
         raise CannotStart(f"cannot tell which sandbox-runtime package {srt} starts, and a try must read it."
                           " Install srt with npm (see the README)")
     node, socat = which("node"), which("socat")
-    programs = [*([Path(os.path.realpath(node))] if node else []), Path(os.path.realpath(sys.executable)),
-                *([Path(os.path.abspath(socat))] if socat else [])]
-    return [package(real), package(Path(os.path.realpath(exe))), *programs, *python_files(), *shared_libraries(programs)]
+    programs = [Path(os.path.realpath(p)) for p in (node, sys.executable, socat) if p]
+    # Both run inside by their names, and the file each links to can have another.
+    names = [p for p in (Path(os.path.abspath(p)) for p in (node, socat) if p) if p not in programs]
+    return [package(real), package(Path(os.path.realpath(exe))), *programs, *names, *python_files(),
+            *shared_libraries(programs)]
 
 
 def shared_libraries(programs: list[Path], run: Callable = subprocess.run) -> list[Path]:
@@ -2140,8 +2142,8 @@ def unnamed_env(env: Mapping[str, str], home: Path, sockets: Path, which: Callab
     the environment srt was started with. `home` is a folder of the try's own."""
     found = [which(n) for n in ("node", "bwrap", "socat", "rg")]
     folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, *found) if p]
-    # srt runs socat inside by that name, and the file it links to can have another.
-    folders += [os.path.dirname(os.path.abspath(p)) for p in [which("socat")] if p]
+    # Each is run by its name, and the file it links to can have another.
+    folders += [os.path.dirname(os.path.abspath(p)) for p in found if p]
     return {**env, "HOME": str(home), "USER": "agent", "LOGNAME": "agent", "SHELL": "/bin/bash", "TMPDIR": str(sockets),
             "PATH": ":".join(dict.fromkeys([*folders, *SYSTEM_PATH]))}
 

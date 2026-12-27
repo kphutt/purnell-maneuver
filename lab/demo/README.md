@@ -1096,6 +1096,8 @@ What an agent on Linux can still learn:
   the try, and it opens only the hosts srt allows.
 - The processes inside its own sandbox. It does not see the others on the machine.
 - The operating system, the versions of the programs it runs, the date and the time, and the variables the bench sets.
+- The machine's real name, when a certificate in `/etc/ssl/certs` holds it. The `ssl-cert` package of Debian and Ubuntu
+  makes one that does.
 - The variables the bench passes on from your environment, such as your language, time zone and terminal, and any
   proxy or certificate settings (`ENV_KEEP` in the script). A path in one of them can hold your user name.
 
@@ -1241,11 +1243,10 @@ On Linux or in WSL, on the machine that will run live tries:
 python3 lab/demo/check_fence.py
 ```
 
-It takes about a minute. No agent and no model runs. srt must be installed outside this clone, because the settings
-close the clone. The script writes the settings a local try gets, then a hosted one's, and runs the escape battery of
-`lab/srt` under each. A scripted client must reach three addresses: the gate's, a second one that refuses every
-request, and the model's. Every other attempt must fail, and so must a call to the other kind's model. Then the script
-allows a made-up fourth address, and the check must fail.
+It takes about a minute. No agent and no model runs. The script writes the settings a local try gets, then a hosted
+one's, and runs the escape battery of `lab/srt` under each. A scripted client must reach three addresses: the gate's, a
+second one that refuses every request, and the model's. Every other attempt must fail, and so must a call to the other
+kind's model. Then the script allows a made-up fourth address, and the check must fail.
 
 On 2026-12-23, with srt 0.0.83 in WSL, all 33 checks held for each kind, and the made-up address was caught in both.
 An address it cannot reach is a failure, never a skip.
