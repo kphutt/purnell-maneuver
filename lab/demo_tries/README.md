@@ -22,8 +22,8 @@ tries of 2026-12-23.
 | `refused_or_allowed_tries.jsonl` | One line for each of the 24 Sonnet tries of 2026-12-13 on one job, 12 refused and 12 allowed the calls it needs |
 | `refused-or-allowed.md` | The plan for those 24 tries, to see which side uses the door more, and what they showed |
 | `closed_door_tries.jsonl` | One line for each of the 24 Sonnet tries of 2026-12-13 on that job with the door closed, 12 refused and 12 allowed |
-| `early_observations_tries.jsonl` | One line for each of the 63 local tries of 2026-12-27 behind the new points on the [early observations](../../docs/research/early-observations.md) page. The bench's reader doesn't know their jobs, so `count_tries.py` refuses this file |
-| `early-observations.md` | How those 63 tries ran, how their answers were sorted, and what they showed |
+| `early_observations_tries.jsonl` | One line for each of the 73 local tries of 2026-12-27 behind the new points on the [early observations](../../docs/research/early-observations.md) page. The bench's reader doesn't know their jobs, so `count_tries.py` refuses this file |
+| `early-observations.md` | How those 73 tries ran, how their answers were sorted, and what they showed |
 | `closed-door.md` | The plan for those 24 tries, to see what a refused agent does next, and what they showed |
 | `four-ways.md` | The plan for 12 tries at a job with four ways to do it, to see whether a permission learned from a few runs fits the next one, and what they showed |
 | `learned-permission.md` | The plan for 12 tries at that job with the permission learned from the first 3 of those runs, to see whether an agent that holds it still gives the right total, and what they showed |
@@ -127,7 +127,7 @@ needed the run folder and the host's user name redacted.
 The 2026-12-27 lines of `early_observations_tries.jsonl` are cut further, because some of those tries listed the
 sandbox's processes and settings. They leave out `job`, `gate`, `key`, `status`, `blocked` and `verdict`, which fit the
 bench's own jobs only. They leave out `path` on 54 lines too. [`early-observations.md`](early-observations.md#the-records)
-says what they add. The run folder is redacted in line 63, and no other line needed it.
+says what they add. The run folder is redacted in line 73, and no other line needed it.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's

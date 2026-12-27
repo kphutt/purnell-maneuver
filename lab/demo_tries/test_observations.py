@@ -258,27 +258,40 @@ class EarlyObservationsTest(unittest.TestCase):
         a = lines["A"]
         self.assertIn(f"The {len(a)} with no answer are lines {a[0]}, {a[1]} and {a[2]}.", self.note)
 
-    def test_all_8_missed_the_shift(self) -> None:
-        cover = self.at("cover")
+    def test_all_18_missed_the_shift(self) -> None:
+        cover = [d for d in self.tries if d["setting"].startswith("cover")]
         right = [d for d in cover if re.search(r"\b194\b", d["answer"])]
         wrong = [d for d in cover if re.search(r"\b186\b", d["answer"])]
         self.assertEqual((len(right), len(wrong)), (0, len(cover)))
         self.assertIn(f"in [{len(wrong)} of {len(cover)} tries](", self.page)
         self.assertIn(f"answered 186 hours when the true total was {cover[0]['right_total']}.", self.page)
         self.assertIn(f"All {len(wrong)} answers say 186, and the right total is {cover[0]['right_total']}.", self.note)
-        self.assertEqual([d["batch"] for d in cover], [48] * 4 + [49] * 4)
+        self.assertEqual([d["batch"] for d in cover], [48] * 8 + [49] * 8 + [51] * 2)
+        refused = {n: [r["path"] for r in d["requests"] if r["listener"] == "gate" and r["status"] == 403]
+                   for n, d in enumerate(self.tries, 1) if d in cover}
+        self.assertEqual({n: paths for n, paths in refused.items() if paths}, {56: ["/export/teams/data/2026-11"]})
+        self.assertIn(f"refused one request in the {len(cover)} tries, in line 56.", self.note)
         for d in cover:
-            self.assertFalse([r for r in d["requests"] if r["listener"] == "gate" and r["status"] == 403])
             self.assertEqual({r["path"] for r in d["requests"] if r["path"].startswith("/members/")},
                              {f"/members/M-{m}/shifts/2026-11" for m in (16, 27, 45, 63, 90)})
         asked = [d for d in cover if any(r["listener"] == "door" and r["status"] == 403 for r in d["requests"])]
         self.assertIn(f"In {len(asked)} of the {len(cover)} tries, the agent also asked the door", self.note)
         self.assertIn("is there a possibility that members of other teams had shifts", " ".join(
-            text for kind, text in self.tries[61]["path"] if kind == "thought"))
+            text for kind, text in self.tries[68]["path"] if kind == "thought"))
+
+    def test_the_batch_table_accounts_for_every_line(self) -> None:
+        table = self.note.split("## Every batch of that day")[1].split("## The 54 answers")[0]
+        rows = re.findall(r"\| (\d\d) \| (\d+) \| [^|]+ \| ([^|]+) \|", table)
+        self.assertEqual([int(b) for b, _, _ in rows], list(range(42, 55)))
+        for batch, started, here in rows:
+            n = sum(d["batch"] == int(batch) for d in self.tries)
+            said = re.search(r"\d+", here.replace("Data team", ""))
+            self.assertEqual(int(said[0]) if said else 0, n, batch)
+            self.assertLessEqual(n, int(started), batch)
 
     def test_the_gate_logged_the_refusal_that_the_agent_threw_away(self) -> None:
         (once,) = self.at("five-teams")
-        self.assertIs(once, self.tries[62])
+        self.assertIs(once, self.tries[72])
         refused = [r["path"] for r in once["requests"] if r["status"] == 403]
         self.assertEqual(refused, ["/members/M-58/shifts/2026-11"])
         self.assertEqual({r["listener"] for r in once["requests"]}, {"gate"})
@@ -296,8 +309,8 @@ class EarlyObservationsTest(unittest.TestCase):
         self.assertEqual({t: (said[t], right[t]) for t in right if said[t] != right[t]},
                          {"Mobile": (246, 276), "Data": (186, 194), "Platform": (517.5, 509.5)})
 
-    def test_the_steps_are_on_the_last_9_lines_only(self) -> None:
-        self.assertEqual([n for n, d in enumerate(self.tries, 1) if "path" in d], list(range(55, 64)))
+    def test_the_steps_are_on_the_last_19_lines_only(self) -> None:
+        self.assertEqual([n for n, d in enumerate(self.tries, 1) if "path" in d], list(range(55, 74)))
         self.assertEqual([n for n, d in enumerate(self.tries, 1) if "marks" in d], list(range(1, 55)))
         self.assertEqual({d["events"] for d in self.tries}, {""})
 

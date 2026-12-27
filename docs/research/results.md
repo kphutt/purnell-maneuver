@@ -3,7 +3,7 @@
 The results of the lab's runs with a model, in one place. Three batches are reported only on other pages:
 [a list learned from three watched runs](../../lab/demo_tries/learned-permission.md),
 [a narrowed one](../../lab/demo_tries/narrowed-permission.md) and
-[three tries straight on Windows](../../lab/demo/README.md#a-live-try-on-windows). So are the 63 tries behind our
+[three tries straight on Windows](../../lab/demo/README.md#a-live-try-on-windows). So are the 73 tries behind our
 [early observations](early-observations.md), which this page doesn't count. The runs that replay calls without a model are in
 [Lists made from the job](lists-from-the-job.md), with [a short version](who-writes-the-list.md). Each entry
 gives its plan and its counts as N of M with exact 95% intervals. It also gives the commit and date it ran on, and what it does not
