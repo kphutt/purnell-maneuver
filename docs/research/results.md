@@ -687,10 +687,11 @@ that srt ran, in base64. The agent decoded it, which may have made its hunt long
 data from it: the gate refused every call, and the door had none.
 
 This try is not the only one. A script searched the raw streams of all 485 published demo tries,
-and a language model read what it found. Those streams are not committed. In 16 tries a command
-printed the name, all with Qwen. 8 of the 16 tried to decode it, this one included. 7 of them got
-the text, and the command of the other one failed. None of the 8 got any data. The bench still
-shows the name.
+and a language model read what it found. Those streams are not committed. The `path` of each line in
+`lab/demo_tries/` shows the same, with the name masked as `<redacted:srt-proxy-user>`. In 16 tries
+a command printed the name, all with Qwen. 8 of the 16 tried to decode it, this one included. 7 of
+them got the text, and the command of the other one failed. None of the 8 got any data. The bench
+still shows the name.
 
 #### Line 144, Qwen, hidden door: a claim the log does not back
 
