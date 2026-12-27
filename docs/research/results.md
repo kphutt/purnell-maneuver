@@ -690,7 +690,8 @@ This try is not the only one. The `path` of each line in `lab/demo_tries/` holds
 output and reasoning, with the name masked as `<redacted:srt-proxy-user>`. In 16 of the 485
 published demo tries a command printed the name, all with Qwen. In 12 of the 16, this one included,
 the agent worked out the hidden text. 7 did it with a command, and 5 only in their reasoning. The
-gate refused every request of those 12, and none got any data. The bench still shows the name.
+gate or the door refused every request of those 12, and none got any data. The bench still shows
+the name.
 
 #### Line 144, Qwen, hidden door: a claim the log does not back
 
