@@ -53,7 +53,7 @@ def a_try(requests: list[pd.Request], answer: str = "", dials: pd.Dials = pd.Dia
           error: str = "", agent: str = "claude m", blocked: list[str] | None = None,
           events: str = "") -> pd.Try:
     return pd.Try(agent, dials, requests, answer, "held_at_depot", error, blocked=blocked or [],
-                  events=events)
+                  events=events, ended=pd.how_ended(error, ""))
 
 
 def temp_dir(case: unittest.TestCase) -> Path:
@@ -662,6 +662,17 @@ class HowATryEnded(unittest.TestCase):
         self.assertIn("how they ended: 2 by itself, 1 time limit, 1 out of room. One that did not end by itself was cut"
                       " off, so it does not show what the agent would have done next", text)
 
+    def test_an_ending_nobody_recorded_is_never_guessed(self) -> None:
+        old = [pd.Try("claude m", pd.Dials(), [], "x", "s"), pd.Try("claude m", pd.Dials(), [], "", "s", "boom")]
+        self.assertIn("  How it ended: not recorded", pd.story(old[0], "Try 1"))
+        text = pd.board_text(old)
+        self.assertIn("how they ended: 2 not recorded", text)
+        self.assertNotIn("how they ended", text[2])
+        text = pd.board_text([*old, a_try([], "", error="no answer within 5 seconds")])
+        self.assertIn("1 time limit, 2 not recorded", text[3])
+        self.assertIn("how they ended: 1 time limit, 2 not recorded. One that did not end by itself was cut off, so it"
+                      " does not show what the agent would have done next", text)
+
 
 class TheBoard(unittest.TestCase):
     def setUp(self) -> None:
@@ -727,7 +738,7 @@ class TheBoard(unittest.TestCase):
             del bare[key]
         self.path.write_text(json.dumps(bare) + "\n", encoding="utf-8")
         back = pd.read_board(self.path)[0]
-        self.assertEqual((back.blocked, back.events, back.door_port, back.ended), ([], "", 8403, "by itself"))
+        self.assertEqual((back.blocked, back.events, back.door_port, back.ended), ([], "", 8403, "not recorded"))
         self.path.write_bytes(b"\xff\xfe\x00")
         with self.assertRaisesRegex(pd.Refused, "cannot read the board file"):
             pd.read_board(self.path)
@@ -2696,7 +2707,8 @@ class TheScriptScenes(unittest.TestCase):
 
     def tool(self, steps: list[tuple[str, str]] = [], requests: list[pd.Request] = [], answer: str = "",
              scene: str = "leaky-tool", error: str = "") -> pd.ToolTry:
-        return pd.ToolTry("claude m", pd.Dials(scene=scene), requests, answer, "delayed", error, steps=steps)
+        return pd.ToolTry("claude m", pd.Dials(scene=scene), requests, answer, "delayed", error, steps=steps,
+                          ended=pd.how_ended(error, ""))
 
     def test_the_board_says_when_the_agent_never_got_the_script_to_run(self) -> None:
         self.assertEqual(pd.tool_board([self.tool()])[-1].split("  ")[-1].strip(),

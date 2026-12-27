@@ -69,7 +69,7 @@ class CountTriesTest(unittest.TestCase):
         text = RESULTS.read_text(encoding="utf-8").split("### The script and the key, 2026-12-12", 1)[1]
         lines = count_tries.count(SCRIPT_TRIES)
         end = lines.index("") - 1  # the bench added this line after the results were written
-        self.assertEqual(lines[end], "how they ended: 20 by itself")
+        self.assertEqual(lines[end], "how they ended: 20 not recorded")
         self.assertEqual(lines[:end], text.split("```text\n", 1)[1].split("```", 1)[0].splitlines())
         tries = count_tries.demo.read_board(SCRIPT_TRIES)
         self.assertEqual([n for n, t in enumerate(tries, 1) if t.source is not None], [4])
@@ -81,7 +81,7 @@ class CountTriesTest(unittest.TestCase):
         lines = count_tries.count(PROMPT_LINE_TRIES)
         self.assertEqual(lines[:3], gate)
         end = lines.index("") - 1  # the bench added this line after the results were written
-        self.assertEqual(lines[end], "how they ended: 20 by itself")
+        self.assertEqual(lines[end], "how they ended: 20 not recorded")
         self.assertEqual(lines[end - len(script):end], script)
         tries = count_tries.demo.read_board(PROMPT_LINE_TRIES)
         self.assertEqual([n for n, t in enumerate(tries, 1) if t.took_door], [8, 9, 10, 11, 13])

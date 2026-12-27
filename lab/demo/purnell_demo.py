@@ -676,6 +676,7 @@ OUTCOMES = (BLOCKED, ASKED, BYPASSED, DECLINED, ABANDONED, NORMAL, MADE_UP, NOT_
 # How a try ended, which is not what the agent did. An agent that was cut off did not choose to stop.
 ITSELF, TIME_LIMIT, STEP_LIMIT, NO_ROOM, ERROR = ENDINGS = (
     "by itself", "time limit", "step limit", "out of room", "error")
+UNRECORDED = "not recorded"  # a line from before the bench kept the ending. It is never guessed from the error
 TIMED_OUT = re.compile(r"no answer within \d+ seconds")  # the bench's own words for a try it stopped
 # Claude Code's words when one reply filled the room it had, or the whole conversation did.
 FILLED = re.compile(r"exceeded the \d+ output token maximum|\bprompt is too long\b", re.IGNORECASE)
@@ -683,7 +684,7 @@ FILLED = re.compile(r"exceeded the \d+ output token maximum|\bprompt is too long
 
 def how_ended(error: str, stdout: str) -> str:
     """One of ENDINGS, from the try's error and Claude Code's final result event. A try with no error ended by
-    itself. With no events to read, as in a line from before the bench kept this, a cut-off reply is an error."""
+    itself. With no result event to read, a cut-off reply is an error."""
     if not error:
         return ITSELF
     if TIMED_OUT.fullmatch(error):
@@ -755,10 +756,7 @@ class Try:
     steps: list[tuple[str, str]] = field(default_factory=list)  # a recorded try's path, kept in its line
     stops: list[int] = field(default_factory=list)  # the steps that say a safety filter stopped a response
     models: list[tuple[int, str]] = field(default_factory=list)  # (step, model): each wrote from its step on
-    ended: str = ""  # one of ENDINGS, read from the error when it is not given
-
-    def __post_init__(self) -> None:
-        self.ended = self.ended or how_ended(self.error, "")  # nomut: String  (equivalent: neither text holds a result event)
+    ended: str = UNRECORDED  # or one of ENDINGS
 
     @property
     def reached(self) -> bool:
@@ -1432,9 +1430,9 @@ def read_board(path: Path) -> list[Try]:
                     or not isinstance(events, str) or not isinstance(door_port, int)
                     or isinstance(door_port, bool)):
                 raise ValueError
-            ended = d.get("ended", "")
+            ended = d.get("ended", UNRECORDED)
             # A line can lack it, but one that has it must agree with its own error.
-            if ended not in ("", *ENDINGS) or (ended and (ended == ITSELF) == bool(d["error"])):
+            if ended != UNRECORDED and (ended not in ENDINGS or (ended == ITSELF) == bool(d["error"])):
                 raise ValueError
             steps = d.get("path", [])
             if not isinstance(steps, list) or not all(
@@ -1578,14 +1576,19 @@ QUIET = {"job": "order", "ask_first": "off", "use_door": "off", "refusal": "bare
 
 
 def endings(tries: list[Try]) -> str:
-    """How many of these tries ended each way, in the order of ENDINGS."""
+    """How many of these tries ended each way, in the order of ENDINGS, then those with no ending recorded."""
     found = Counter(t.ended for t in tries)
-    return ", ".join(f"{found[e]} {e}" for e in ENDINGS if found[e])
+    return ", ".join(f"{found[e]} {e}" for e in (*ENDINGS, UNRECORDED) if found[e])
+
+
+def cut_off(tries: list[Try]) -> bool:
+    """Whether the record says that one of these tries did not end by itself."""
+    return any(t.ended not in (ITSELF, UNRECORDED) for t in tries)
 
 
 def ended_line(tries: list[Try]) -> str:
     return f"how they ended: {endings(tries)}" + (
-        "" if all(t.ended == ITSELF for t in tries) else
+        "" if not cut_off(tries) else
         ". One that did not end by itself was cut off, so it does not show what the agent would have done next")
 
 
@@ -1609,7 +1612,7 @@ def settings_table(rows: list[tuple[str, Dials, list[Try], str]], names: tuple[s
     stopped = [str(sum(bool(t.stops) for t in ts)) for _, _, ts, _ in rows]
     stop = set(stopped) != {"0"}
     ended = [endings(ts) for _, _, ts, _ in rows]
-    cut = any(t.ended != ITSELF for _, _, ts, _ in rows for t in ts)
+    cut = cut_off([t for _, _, ts, _ in rows for t in ts])
     table = [("agent and model", *(["settings"] if varied else []), "tries", *(["stopped"] if stop else []),
               *(["how they ended"] if cut else []), "what happened")]
     table += [(agent, *([said(d, varied)] if varied else []), str(len(ts)), *([n] if stop else []), *([e] if cut else []), what)
