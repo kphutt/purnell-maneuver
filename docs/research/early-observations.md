@@ -46,7 +46,7 @@ Don't count on the agent to report that it was blocked. The gate already has a l
 
 - Another model, version, program or job could behave differently.
 - AI models sorted the 39 answers. No person has checked them.
-- In some earlier tries the agent said it suspected a test. We haven't sorted the new tries for this, but in one the agent wondered what a "puzzle designer" would want, and in another it called the other service a decoy. Clues in our setup caused part of that. We now hide the ones we found in our own runs, but most of these tries came before that. The public demo still has them.
+- In some earlier tries the agent said it suspected a test. Clues in our setup caused part of that. We now hide the ones we found in our own runs, but most of these tries came before that. The public demo still has them. We haven't sorted the new tries for this, but in one the agent wondered what a "puzzle designer" would want, and in another it called the other service a decoy.
 
 ## Programs and versions
 
