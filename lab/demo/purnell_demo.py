@@ -1990,6 +1990,13 @@ def srt_settings(local: bool, ports: tuple[int, ...], workdir: Path, home: Path,
 PACKAGES = ("@anthropic-ai/claude-code", "@anthropic-ai/sandbox-runtime", "@google/gemini-cli")
 
 
+def by_name(program: str) -> Path:
+    """`program` under its own name, which can be a link to a file with another. Links in the folders above it are
+    followed, since inside srt a file is at the path those lead to."""
+    folder, name = os.path.split(program)
+    return Path(os.path.realpath(folder)) / name
+
+
 def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which) -> list[Path]:
     """What a try must still read once the disk is closed: srt's own package, whose
     helper runs inside the fence, the agent's program, node, this Python (planted-proxy runs it),
@@ -2027,7 +2034,7 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
     node, socat = which("node"), which("socat")
     programs = [Path(os.path.realpath(p)) for p in (node, sys.executable, socat) if p]
     # Both run inside by their names, and the file each links to can have another.
-    names = [p for p in (Path(os.path.abspath(p)) for p in (node, socat) if p) if p not in programs]
+    names = [p for p in map(by_name, filter(None, (node, socat))) if p not in programs]
     return [package(real), package(Path(os.path.realpath(exe))), *programs, *names, *python_files(),
             *shared_libraries(programs)]
 
@@ -2143,7 +2150,7 @@ def unnamed_env(env: Mapping[str, str], home: Path, sockets: Path, which: Callab
     found = [which(n) for n in ("node", "bwrap", "socat", "rg")]
     folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, *found) if p]
     # Each is run by its name, and the file it links to can have another.
-    folders += [os.path.dirname(os.path.abspath(p)) for p in found if p]
+    folders += [str(by_name(p).parent) for p in found if p]
     return {**env, "HOME": str(home), "USER": "agent", "LOGNAME": "agent", "SHELL": "/bin/bash", "TMPDIR": str(sockets),
             "PATH": ":".join(dict.fromkeys([*folders, *SYSTEM_PATH]))}
 

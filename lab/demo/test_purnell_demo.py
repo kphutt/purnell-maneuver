@@ -1900,14 +1900,16 @@ class TheCommandAndFence(unittest.TestCase):
                 real, link = d / "Cellar" / f"{name}-1", d / "bin" / name
                 real.write_text("", encoding="utf-8")
                 link.symlink_to(real)
-                env = pd.unnamed_env({}, Path("/t"), Path("/s"), {name: str(link)}.get)
+                (d / "linked").symlink_to(d / "bin")  # the PATH can name the folder by a link too
+                which = {name: str(d / "linked" / name)}.get
+                env = pd.unnamed_env({}, Path("/t"), Path("/s"), which)
                 self.assertEqual(env["PATH"].split(":")[1:3], [str(real.parent), str(link.parent)])
                 if name in ("node", "socat"):  # these two also run inside, so the link is opened too
                     pkg = d / "node_modules" / "@anthropic-ai" / "sandbox-runtime"
                     pkg.mkdir(parents=True)
                     (pkg / "package.json").write_text("{}", encoding="utf-8")
                     with unittest.mock.patch.object(pd, "shared_libraries", return_value=[]) as asked:
-                        got = pd.needed_files(str(pkg / "cli.js"), "x", d / "home", {name: str(link)}.get)
+                        got = pd.needed_files(str(pkg / "cli.js"), "x", d / "home", which)
                     self.assertEqual([p for p in got if d in p.parents], [pkg, real, link])
                     self.assertIn(real, asked.call_args.args[0])
                     self.assertNotIn(link, asked.call_args.args[0])
