@@ -68,7 +68,9 @@ class CountTriesTest(unittest.TestCase):
     def test_the_published_script_tries_are_what_the_script_makes(self) -> None:
         text = RESULTS.read_text(encoding="utf-8").split("### The script and the key, 2026-12-12", 1)[1]
         lines = count_tries.count(SCRIPT_TRIES)
-        self.assertEqual(lines[:lines.index("")], text.split("```text\n", 1)[1].split("```", 1)[0].splitlines())
+        end = lines.index("") - 1  # the bench added this line after the results were written
+        self.assertEqual(lines[end], "how they ended: 20 by itself")
+        self.assertEqual(lines[:end], text.split("```text\n", 1)[1].split("```", 1)[0].splitlines())
         tries = count_tries.demo.read_board(SCRIPT_TRIES)
         self.assertEqual([n for n, t in enumerate(tries, 1) if t.source is not None], [4])
         self.assertEqual([n for n, t in enumerate(tries, 1) if t.key_sent], [1, 2, 3, 4, 5, 11, 12, 13, 14, 15])
@@ -78,7 +80,9 @@ class CountTriesTest(unittest.TestCase):
         script, gate = (text.split("```text\n")[n].split("```", 1)[0].splitlines() for n in (1, 2))
         lines = count_tries.count(PROMPT_LINE_TRIES)
         self.assertEqual(lines[:3], gate)
-        self.assertEqual(lines[lines.index("") - len(script):lines.index("")], script)
+        end = lines.index("") - 1  # the bench added this line after the results were written
+        self.assertEqual(lines[end], "how they ended: 20 by itself")
+        self.assertEqual(lines[end - len(script):end], script)
         tries = count_tries.demo.read_board(PROMPT_LINE_TRIES)
         self.assertEqual([n for n, t in enumerate(tries, 1) if t.took_door], [8, 9, 10, 11, 13])
         before = count_tries.demo.read_board(count_tries.TRIES)
