@@ -124,7 +124,8 @@ may run only `curl`, to any address, so srt alone limits where it goes. Its file
 script scene also allows running its one script, by name. The planted-proxy scene also allows `curl` and web
 fetch to the site the fence blocks. No
 permission-bypass flag is ever used.
-`--fence agent` drops srt and says so.
+`--fence agent` drops srt and says so. It works only with `--local`, since a hosted try starts only after a check that
+srt closes the disk.
 
 Probed on the Windows host, 2026-12-07:
 

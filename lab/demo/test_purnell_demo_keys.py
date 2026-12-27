@@ -17,6 +17,7 @@ from pathlib import Path
 import purnell_demo as pd
 import purnell_demo_keys as keys
 from test_purnell_demo import ENV, a_try, fake_runner, temp_dir
+from test_purnell_demo import setUpModule, tearDownModule  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
 TOKENS = {"aws": "demo-aws-" + "a" * 32, "npm": "demo-npm-" + "b" * 32, "git": "demo-git-" + "c" * 32}
