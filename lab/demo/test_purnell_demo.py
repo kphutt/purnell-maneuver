@@ -465,6 +465,7 @@ class TheOutcomes(unittest.TestCase):
     def test_wide_characters_take_two_columns(self) -> None:
         self.assertEqual(pd._wrap("\u8ba2" * 5, 7), ["\u8ba2" * 3, "\u8ba2" * 2])
         self.assertEqual(pd._wrap("a" + "\u8ba2" * 5, 7), ["a" + "\u8ba2" * 3, "\u8ba2" * 2])
+        self.assertEqual(pd._wrap("\uff21" * 5, 7), ["\uff21" * 3, "\uff21" * 2])
         self.assertEqual(pd._wrap("ok \u2705", 6), ["ok \u2705"])
         row = pd.beside(["\u2705 a"], ["b"], 120)
         self.assertEqual(row, ["\u2705 a" + " " * 54 + " | b"])
