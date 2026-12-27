@@ -1073,6 +1073,8 @@ Some installs cannot start this way:
 
 - An agent or a node on your `PATH` that is a small script or shim, which starts the real program from another folder.
   Some version managers install these. The try ends with an error. Put the real program's folder first on your `PATH`.
+- A node, `socat` or Python from Homebrew on Linux. It names a loader that is often a link into a system folder, and srt
+  opens no such link. The bench refuses before the try. Put one from elsewhere first on your `PATH`.
 - This bench, installed with pip into the system's own Python. Its files are then in an open folder, so the check
   before the try refuses. `uvx` keeps them apart.
 

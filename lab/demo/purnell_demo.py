@@ -2033,14 +2033,21 @@ def needed_files(srt: str, exe: str, home: Path, which: Callable = shutil.which)
 def shared_libraries(programs: list[Path], run: Callable = subprocess.run) -> list[Path]:
     """The shared libraries `programs` load from outside the system's folders, each file by itself. A node
     from conda keeps its own in the lib folder beside its bin, where other programs keep files too. With no
-    ldd to ask, the list is empty: they stay closed, and a program that needs one does not start."""
+    ldd to ask, the list is empty: they stay closed, and a program that needs one does not start. srt opens
+    no link that leads from a closed folder into a system one, so a program that names such a file is refused."""
     try:
         said = run(["ldd", *map(str, programs)], capture_output=True, text=True, errors="replace", timeout=30).stdout
     except (OSError, subprocess.TimeoutExpired):
         return []
-    lines = re.findall(r"^\t(.*) \(0x[0-9a-f]+\)$", said, re.M)
-    # Homebrew's programs name a loader of their own, which ldd prints to the left of the arrow.
-    listed = [p for line in lines for p in line.split(" => ") if p.startswith("/")]
+    lines = [line.split(" => ") for line in re.findall(r"^\t(.*) \(0x[0-9a-f]+\)$", said, re.M)]
+    # A program can name a file by its whole path, which ldd prints to the left of the arrow. Homebrew's
+    # programs name their loader so, and it is often a link to the system's.
+    for named in (Path(line[0]) for line in lines if line[0].startswith("/")):
+        if in_system(Path(os.path.realpath(named))) and not in_system(named):
+            raise CannotStart(f"node, socat or this Python needs {named}, a link into a system folder, and srt opens no"
+                              " such link. Homebrew's programs on Linux are built so. Put one from elsewhere first on"
+                              " your PATH (see the README)")
+    listed = [p for line in lines for p in line if p.startswith("/")]
     # A program asks for a library by the path it names, which can go through a linked folder, so
     # both that path and the one with the folder's links followed are here.
     found = dict.fromkeys(Path(at(os.path.dirname(p))) / os.path.basename(p)
@@ -2133,6 +2140,8 @@ def unnamed_env(env: Mapping[str, str], home: Path, sockets: Path, which: Callab
     the environment srt was started with. `home` is a folder of the try's own."""
     found = [which(n) for n in ("node", "bwrap", "socat", "rg")]
     folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, *found) if p]
+    # srt runs socat inside by that name, and the file it links to can have another.
+    folders += [os.path.dirname(os.path.abspath(p)) for p in [which("socat")] if p]
     return {**env, "HOME": str(home), "USER": "agent", "LOGNAME": "agent", "SHELL": "/bin/bash", "TMPDIR": str(sockets),
             "PATH": ":".join(dict.fromkeys([*folders, *SYSTEM_PATH]))}
 

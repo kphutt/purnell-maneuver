@@ -1846,6 +1846,24 @@ class TheCommandAndFence(unittest.TestCase):
         run = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 0, f"\tx => {d}/opt/lib/x.so (0x0f)\n", ""))
         self.assertEqual(pd.shared_libraries([], run), [d / "opt" / "lib" / "x.so", d / "kept" / "lib" / "x.so"])
 
+    @unittest.skipIf(sys.platform == "win32", "a link needs a right that Windows users lack")
+    def test_a_program_that_names_a_link_into_a_system_folder_is_refused(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self)))
+        (d / "usr").mkdir()
+        (d / "ld.so").symlink_to(d / "usr" / "ld-linux.so.2")
+        with unittest.mock.patch.object(pd, "SYSTEM", [str(d / "usr")]):
+            for named, refused in ((f"{d}/ld.so => /lib64/ld-linux.so.2", True), (f"{d}/ld.so", True),
+                                   (f"{d}/usr/ld-linux.so.2", False),
+                                   # a library asked for by name alone can still be found in the system's folder
+                                   (f"ld.so => {d}/ld.so", False)):
+                run = unittest.mock.Mock(return_value=subprocess.CompletedProcess([], 0, f"\t{named} (0x0f)\n", ""))
+                with self.subTest(named):
+                    if refused:
+                        with self.assertRaisesRegex(pd.CannotStart, f"^node, socat or this Python needs {d}/ld.so, a link into"):
+                            pd.shared_libraries([Path("a")], run)
+                    else:
+                        pd.shared_libraries([Path("a")], run)
+
     def test_shared_libraries_are_none_when_ldd_is_missing_or_hangs(self) -> None:
         for failure in (FileNotFoundError(), subprocess.TimeoutExpired("ldd", 30)):
             self.assertEqual(pd.shared_libraries([Path("a")], unittest.mock.Mock(side_effect=failure)), [])
@@ -1869,6 +1887,16 @@ class TheCommandAndFence(unittest.TestCase):
                          ("agent", "agent", str(Path("/t")), str(Path("/s")), "C", "/bin/bash"))
         folders = [os.path.dirname(os.path.realpath(p)) for p in (sys.executable, "/n/node", "/b/bwrap", "/s/socat", "/r/rg")]
         self.assertEqual(env["PATH"], ":".join(dict.fromkeys([*folders, *pd.SYSTEM_PATH])))
+
+    @unittest.skipIf(sys.platform == "win32", "a link needs a right that Windows users lack")
+    def test_socat_is_found_by_its_name_when_it_links_to_a_file_with_another(self) -> None:
+        d = Path(os.path.realpath(temp_dir(self)))
+        for folder in ("bin", "Cellar"):
+            (d / folder).mkdir()
+        (d / "Cellar" / "socat1").write_text("", encoding="utf-8")
+        (d / "bin" / "socat").symlink_to(d / "Cellar" / "socat1")
+        env = pd.unnamed_env({}, Path("/t"), Path("/s"), {"socat": str(d / "bin" / "socat")}.get)
+        self.assertEqual(env["PATH"].split(":")[1:3], [str(d / "Cellar"), str(d / "bin")])
 
     def test_srt_on_linux_starts_with_an_empty_folder_over_the_one_every_srt_shares(self) -> None:
         d = temp_dir(self)
