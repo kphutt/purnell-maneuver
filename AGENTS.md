@@ -287,6 +287,14 @@ the shared [rules for reporting experiments](https://github.com/kphutt/skills/bl
 a result as N of M with its setup, a "Not shown" section, staged parts named up front, every
 started run counted, and a decision as one line with five fields.
 
+Name the model in a result, and keep the program it ran in out of the findings:
+
+- Give each model's exact version, with its release date in parentheses the first time a page names it:
+  "Sonnet 5.5 (September 28, 2026)". Take the date from the maker's own page.
+- Put the program a model ran in, its harness, in a footnote or at the bottom of the page, with its exact
+  version. It can change a result. If the test compares programs, the program is part of the finding.
+- Both are for results written after 2026-12-27. An older page gets them the next time its results change.
+
 ## The backlog
 
 Only the maintainer's backlog-sync pull requests (titled `chore(backlog):`) edit
