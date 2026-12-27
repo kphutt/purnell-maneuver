@@ -1851,6 +1851,8 @@ class TheCommandAndFence(unittest.TestCase):
         d = Path(os.path.realpath(temp_dir(self)))
         (d / "usr").mkdir()
         (d / "ld.so").symlink_to(d / "usr" / "ld-linux.so.2")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(d / "usr")  # a bare name must not be looked up here
         with unittest.mock.patch.object(pd, "SYSTEM", [str(d / "usr")]):
             for named, refused in ((f"{d}/ld.so => /lib64/ld-linux.so.2", True), (f"{d}/ld.so", True),
                                    (f"{d}/usr/ld-linux.so.2", False),
