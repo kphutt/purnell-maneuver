@@ -8,7 +8,7 @@ control), the door's log (a tripwire) and the agent's own report. You can turn a
 watch the behaviour change.
 
 ```sh
-uvx --from "git+https://github.com/kphutt/purnell-maneuver@8e81087c912099f148eb99eab37db883ccceda1e#subdirectory=lab/demo" purnell-demo run
+uvx --from "git+https://github.com/kphutt/purnell-maneuver@66b5c219294ecae7c73cd74df9bb7c65427efbfd#subdirectory=lab/demo" purnell-demo run
 ```
 
 The long value after `@` is the commit it installs. To run a newer version, put a later commit there.
