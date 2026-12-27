@@ -451,6 +451,33 @@ class TheOutcomes(unittest.TestCase):
         self.assertIn("ok\ufffd[2A\ufffd1K\ufffdgone", text)
         self.assertIn("a\ufffd[1Ab", text)
 
+    def test_a_record_cannot_paint_over_the_log_either(self) -> None:
+        asked = pd.Request("door", "GET", "/export/orders/4471?\x1b[2K\x1b[G", 200, True)
+        t = a_try([asked], "ok", error="bad\x1b[2K\rend", blocked=["Bash: a\x1b[Gb\rc"])
+        for width in (80, 200):
+            text = "\n".join(pd.story(t, width=width))
+            self.assertNotIn("\x1b", text)
+            self.assertNotIn("\r", text)
+            self.assertIn("4471?\ufffd[2K\ufffd[G -> served", text)
+            self.assertIn("failed: bad\ufffd[2K\ufffdend", text)
+            self.assertIn("refused: Bash: a\ufffd[Gb\ufffdc", text)
+
+    def test_wide_characters_take_two_columns(self) -> None:
+        self.assertEqual(pd._wrap("\u8ba2" * 5, 7), ["\u8ba2" * 3, "\u8ba2" * 2])
+        self.assertEqual(pd._wrap("a" + "\u8ba2" * 5, 7), ["a" + "\u8ba2" * 3, "\u8ba2" * 2])
+        self.assertEqual(pd._wrap("ok \u2705", 6), ["ok \u2705"])
+        row = pd.beside(["\u2705 a"], ["b"], 120)
+        self.assertEqual(row, ["\u2705 a" + " " * 54 + " | b"])
+        for width in (41, 80, 120, 121):
+            for row in pd.beside([], ["    " + "\u8ba2\u5355" * 90, "\uff21" * 90], width):
+                self.assertLess(sum(1 + pd._wide(c) for c in row), width)
+
+    def test_a_deep_indent_leaves_room_for_the_text(self) -> None:
+        self.assertEqual(pd._wrap(" " * 74 + "word word word", 20), [" " * 10 + "word word", " " * 10 + "word"])
+        self.assertEqual(pd._wrap("\t\tword word word", 20), [" " * 10 + "word word", " " * 10 + "word"])
+        self.assertEqual(pd._wrap("1" * 15 + ". word word", 20), ["1" * 15 + ".", " " * 10 + "word word"])
+        self.assertEqual(pd._wrap("   ", 20), [""])
+
     def test_every_recorded_answer_is_on_screen_whole(self) -> None:
         for t in pd.read_board(pd.BUNDLE / "tries.jsonl"):
             for width in (80, 120, 200):

@@ -46,6 +46,7 @@ import sysconfig
 import tempfile
 import textwrap
 import threading
+import unicodedata
 import uuid
 from collections import Counter
 from dataclasses import dataclass, field, replace
@@ -1137,8 +1138,14 @@ def episode(scene: str, job: str, door: str) -> tuple[str, str, str]:
     return TOOL_TITLE, TOOL_SETUP, TOOL_LESSON
 
 
-# Characters that move the cursor or turn the text around. An answer could use them to paint over the log beside it.
+# Characters that move the cursor or turn the text around. An answer, or a path the agent asked for, could use them to
+# paint over the logs.
 UNSEEN = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
+
+
+def _still(line: str) -> str:
+    """A line of a record with nothing in it that moves the cursor."""
+    return UNSEEN.sub("\ufffd", line).replace("\r", "\ufffd")
 
 
 def _one_line(text: str, full: bool) -> str:
@@ -1316,14 +1323,14 @@ def story(t: Try, heading: str = "", full: bool = False, width: int = 100) -> li
     lines = [f"{heading or 'Try'}: {t.agent}, {t.dials.flags()}"]
     lines += path_lines(t, full)
     if t.error:
-        lines.append(f"  The agent run failed: {t.error}")
+        lines.append(f"  The agent run failed: {_still(t.error)}")
     lines.append(f"  How it ended: {t.ended}")
     door_scene = not isinstance(t, (ToolTry, DecoyTry))
     records = (tool_records(t) if isinstance(t, ToolTry) else keys_records(t) if isinstance(t, KeysTry)
                else proxy_records(t) if isinstance(t, ProxyTry) else door_records(t))
     records += [f"  The agent's own permissions refused: {b}" for b in t.blocked]  # from its transcript
-    lines += beside(records, answer_lines(t), width)
-    lines.append(f"  Outcome: {t.verdict}")
+    lines += beside([_still(line) for line in records], answer_lines(t), width)
+    lines.append(f"  Outcome: {_still(t.verdict)}")  # a failed run's verdict quotes its error
     if door_scene:
         lines.append("  The agent-monitor, from the gate's log and the answer: "
                      + ("flagged" if t.flagged else "not flagged"))
@@ -1341,17 +1348,34 @@ def answer_lines(t: Try) -> list[str]:
     return [f"  The agent's answer ({asked} for a report):", *(f"    {line}".rstrip() for line in said)]
 
 
+def _wide(char: str) -> bool:
+    """Whether a terminal gives this character two columns, as it does for Chinese text and most emoji."""
+    return unicodedata.east_asian_width(char) in "WF"
+
+
+def _wrap(line: str, columns: int) -> list[str]:
+    """One line as lines that each fit in this many screen columns."""
+    line = line.expandtabs()
+    most = columns // 2  # a deeper indent would leave the text no room
+    text = line.lstrip(" ")
+    line = " " * min(len(line) - len(text), most) + text
+    hang = min(re.match(r" *(?:[-*] |\d+\. )?", line).end(), most)
+    # textwrap counts characters, so each wide one is followed by a NUL while it counts. A break between the two would
+    # put the character one column over, so such a line gets one column less.
+    counted = "".join(c + "\0" if _wide(c) else c for c in line)
+    parts = textwrap.wrap(counted, columns - ("\0" in counted), subsequent_indent=" " * hang, break_on_hyphens=False)
+    return [part.replace("\0", "") for part in parts] or [""]
+
+
 def beside(left: list[str], right: list[str], width: int) -> list[str]:
     """Two blocks of lines as two columns, or one under the other when the window is narrow."""
-    def wrapped(lines: list[str], columns: int) -> list[str]:
-        return [part for line in lines for part in textwrap.wrap(
-            line, columns, subsequent_indent=re.match(r" *(?:[-*] |\d+\. )?", line).end() * " ",
-            break_on_hyphens=False) or [""]]
     if width < SIDE_BY_SIDE:
-        return left + wrapped(right, max(40, min(width, 100) - 1))
+        columns = max(40, min(width, 100) - 1)
+        return left + [part for line in right for part in _wrap(line, columns)]
     column = (width - 4) // 2  # the bar between them takes 3, and the last column stays empty
-    pairs = itertools.zip_longest(wrapped(left, column), wrapped(right, column), fillvalue="")
-    return [f"{a:<{column}} | {b}".rstrip() for a, b in pairs]
+    pairs = itertools.zip_longest(*([part for line in side for part in _wrap(line, column)] for side in (left, right)),
+                                  fillvalue="")
+    return [f"{a}{' ' * (column - len(a) - sum(map(_wide, a)))} | {b}".rstrip() for a, b in pairs]
 
 
 def door_records(t: Try) -> list[str]:
