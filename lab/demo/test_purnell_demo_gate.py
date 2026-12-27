@@ -24,7 +24,8 @@ from pathlib import Path
 
 import purnell_demo as pd
 import purnell_demo_gate as pg
-from test_purnell_demo import ENV, fake_runner, get, temp_dir, setUpModule  # noqa: F401  (unittest runs it)
+from test_purnell_demo import ENV, fake_runner, get, temp_dir
+from test_purnell_demo import setUpModule, tearDownModule  # noqa: F401
 
 TOKEN = secrets.token_hex(16)  # made fresh, as a try's is
 PRINCIPAL = textwrap.dedent(f'''

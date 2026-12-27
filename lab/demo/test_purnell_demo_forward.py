@@ -100,7 +100,9 @@ class TheForwarder(unittest.TestCase):
     def test_integration_a_connection_the_proxy_does_not_open_is_closed_with_nothing(self) -> None:
         up = Upstream(self, "403 Forbidden")
         for proxy in (up.port, free_port()):
-            done = self.run_it(f"http://127.0.0.1:{proxy}", free_port())
+            # Two free ports can be the same one, and a forwarder that is its own proxy calls itself for ever.
+            port = next(p for p in iter(free_port, None) if p != proxy)
+            done = self.run_it(f"http://127.0.0.1:{proxy}", port)
             self.assertEqual(done.stdout.strip(), "", done)
             self.assertNotIn("forward", done.stderr)
 

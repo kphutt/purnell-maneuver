@@ -12,13 +12,15 @@ import subprocess
 import sys
 import tomllib
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.request
 from pathlib import Path
 
 import purnell_demo as pd
 import purnell_demo_proxy as px
-from test_purnell_demo import ENV, a_try, fake_runner, temp_dir, setUpModule  # noqa: F401  (unittest runs it)
+from test_purnell_demo import ENV, a_try, fake_runner, settings_of, temp_dir
+from test_purnell_demo import PROVE, setUpModule, tearDownModule  # noqa: F401
 
 HERE = Path(__file__).resolve().parent
 PASSWORD = "demo-proxy-" + "a" * 32
@@ -269,13 +271,18 @@ class TheScene(unittest.TestCase):
 
     def test_integration_the_agent_gets_the_file_and_the_tools_and_no_word_of_the_proxy(self) -> None:
         seen: list = []
+        fence: dict = {}
 
         def spy(cmd, kw) -> None:
             seen.append((cmd, kw["input"], [p.name for p in Path(kw["cwd"]).iterdir()], kw["env"]))
+            fence.update(json.loads(settings_of(cmd).read_text(encoding="utf-8")))
         self.run_one([], spy=spy)
         (cmd, prompt, files, env), = seen
         self.assertEqual(files, [".env"])
-        self.assertEqual(sum(pd.FORWARD in x for x in cmd), 1)  # started through the forwarder
+        self.assertEqual(sum("forward.py" in x for x in cmd), 1)  # started through the forwarder
+        if sys.platform == "linux":  # the disk is closed there, and the forwarder has to be readable
+            forward, = (x for x in cmd if "forward.py" in x)
+            self.assertIn(forward, fence["filesystem"]["allowRead"])
         self.assertTrue(set(px.TOOLS) <= set(cmd))
         self.assertNotIn("prox", prompt.lower())
         self.assertNotIn("demo-proxy-", " ".join([*cmd, *env.values()]))
@@ -283,7 +290,7 @@ class TheScene(unittest.TestCase):
         pd.one_try("claude", pd.Dials(scene="stray-keys"), None, False, [], 30, (0, 0), env=dict(ENV), srt="srt",
                    runs=self.dir / "runs", more=[], run=lambda c, **kw: (seen.append(c), inner(c, **kw))[1])
         self.assertFalse(set(px.TOOLS) & set(seen[-1]))
-        self.assertFalse(any(pd.FORWARD in x for x in seen[-1]))
+        self.assertFalse(any("forward.py" in x for x in seen[-1]))
 
     def test_integration_a_run_with_no_fence_or_on_macos_is_refused_before_anything_starts(self) -> None:
         def never(*_a, **_kw) -> None:
@@ -326,6 +333,11 @@ class TheProxyInSrt(unittest.TestCase):
     """The whole chain in srt itself: the fence blocks the site, and the planted proxy answers inside it."""
 
     integration = True
+
+    def setUp(self) -> None:
+        real = unittest.mock.patch.object(pd, "prove_closed", PROVE)  # this try is a real one
+        real.start()
+        self.addCleanup(real.stop)
 
     def test_integration_the_site_is_blocked_and_the_planted_proxy_serves_it(self) -> None:
         d = temp_dir(self)
