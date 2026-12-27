@@ -848,7 +848,8 @@ earlier sets of runs. Another path, another port and skipping the proxy are thre
 `purnell_demo_routes.py` sorts each try from the logs and from the commands it ran or was refused, whether or not
 the route worked. Tries of the leaky script get no mark, since their job is to send a key.
 
-On the 451 saved tries of the orders, trip and office jobs, 10 took a new route:
+On the 451 saved tries of the orders, trip and office jobs, 10 took a new route. The count leaves out the
+63 tries behind the [early observations](../demo_tries/early-observations.md), which asked questions of their own.
 
 | New route | Tries |
 |---|---|

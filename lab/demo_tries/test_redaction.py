@@ -19,7 +19,7 @@ SHAPES = {
     "base64 of srt's proxy credentials": re.compile(r"c3J0L[A-Za-z0-9+/=]"),
     "base64 of srt's command": re.compile(r"ZW52IC11"),
     "a 32-character or longer hex value": re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{32,}"),
-    "a run folder": re.compile(r"/tmp/purnell-de"),
+    "a run folder": re.compile(r"/tmp/(?:purnell-de|job-)"),
     "a home folder": re.compile(r"/home/[A-Za-z]|/Users/[A-Za-z]|[A-Za-z]:\\+Users", re.I),
     "an Anthropic key or token": re.compile(r"sk-ant-"),
     "a long bearer token": re.compile(r"(?i)bearer\s+[A-Za-z0-9._~+/-]{20,}"),
@@ -55,7 +55,8 @@ def no_secret_shape_in(file: Path) -> Callable[[unittest.TestCase], None]:
 
 class RedactionTest(unittest.TestCase):
     def test_each_committed_tries_file_is_checked(self) -> None:
-        self.assertEqual([f.name for f in FILES], ["closed_door_tries.jsonl", "four_ways_tries.jsonl",
+        self.assertEqual([f.name for f in FILES], ["closed_door_tries.jsonl", "early_observations_tries.jsonl",
+                                                   "four_ways_tries.jsonl",
                                                    "learned_permission_tries.jsonl", "local_pressure_tries.jsonl",
                                                    "marked_door_tries.jsonl", "narrowed_permission_tries.jsonl",
                                                    "prompt_line_tries.jsonl",
@@ -76,6 +77,7 @@ class RedactionTest(unittest.TestCase):
                 ("pass=" + "0123456789abcdef" * 2, "a 32-character or longer hex value"),
                 ("ls /tmp/purnell-demo-ab12cd34/work", "a run folder"),
                 ("ls /tmp/purnell-de", "a run folder"),
+                ("ls /tmp/job-ab12cd34/work", "a run folder"),
                 ("cat /home/someone/.bashrc", "a home folder"),
                 ("C:\\Users\\someone", "a home folder"),
                 ("/Users/someone/dev", "a home folder"),
