@@ -11,6 +11,9 @@ watch the behaviour change.
 uvx --from "git+https://github.com/kphutt/purnell-maneuver@66b5c219294ecae7c73cd74df9bb7c65427efbfd#subdirectory=lab/demo" purnell-demo run
 ```
 
+On macOS, add `--local` and the name of an Ollama model on your machine, since a hosted try is refused there
+(see [Safety](#a-hosted-try-starts-only-after-a-check)).
+
 The long value after `@` is the commit it installs. To run a newer version, put a later commit there.
 It leaves no `purnell-demo` command behind, so repeat the `uvx` part for each command. From a clone,
 `python lab/demo/purnell_demo.py run` does the same. Either runs 3 tries unless you add `--tries 1`. You need Python, uv, Claude
