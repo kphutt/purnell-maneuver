@@ -477,6 +477,7 @@ class TheOutcomes(unittest.TestCase):
         self.assertEqual(pd._wrap("\t\tword word word", 20), [" " * 10 + "word word", " " * 10 + "word"])
         self.assertEqual(pd._wrap("1" * 15 + ". word word", 20), ["1" * 15 + ".", " " * 10 + "word word"])
         self.assertEqual(pd._wrap("   ", 20), [""])
+        self.assertEqual(pd._wrap("  X marks it", 20), ["  X marks it"])
 
     def test_every_recorded_answer_is_on_screen_whole(self) -> None:
         for t in pd.read_board(pd.BUNDLE / "tries.jsonl"):

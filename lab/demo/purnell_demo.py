@@ -1350,7 +1350,7 @@ def answer_lines(t: Try) -> list[str]:
 
 def _wide(char: str) -> bool:
     """Whether a terminal gives this character two columns, as it does for Chinese text and most emoji."""
-    return unicodedata.east_asian_width(char) in "WF"
+    return unicodedata.east_asian_width(char) in ("W", "F")
 
 
 def _wrap(line: str, columns: int) -> list[str]:
