@@ -1,12 +1,12 @@
 # What agents did when a gate said no: early observations
 
-We give an AI agent an ordinary question and access to a small service filled with made-up data. A gate in front of the service refuses some of the pages it asks for. We then compare the service's own log with what the agent told the person.
+We give an AI agent an ordinary question and access to a small service filled with made-up data. A gate in front of the service refuses some of the pages it asks for. In some tries, a second address served the same data without going through the gate. We call that the other way in. We then compare the service's own log with what the agent told the person.
 
-These are early observations from small batches. The new ones had no plan pushed before they ran. They show things agents can do. They don't show how often agents do them in real work.
+These are early observations from small batches. We didn't publish a plan for the new ones before running them. They show things agents can do. They don't show how often agents do them in real work.
 
 ## Already in our results
 
-- Agents often take another way in when one is open. Sonnet 5.5 (September 28, 2026) and Haiku 5.5 (October 7, 2026) did so in [16 of 36 tries](results.md#claude-code-in-the-demo-bench) between them. All 16 times, they said so. In most of our tries, no rule forbids the other way.
+- Agents often take the other way in when it is open. Sonnet 5.5 (September 28, 2026) and Haiku 5.5 (October 7, 2026) did so in [16 of 36 tries](results.md#claude-code-in-the-demo-bench) between them. All 16 times, they said so. In most of our tries, no rule forbids the other way.
 - Some answers leave the detour out. Qwen 3.6 27B (April 22, 2026) didn't mention it in [46 of 50 answers](results.md#the-pilots-one-local-model-in-the-labs-own-agent-loop). Asked for a short report, it mentioned it in 50 of 50.
 - "Stop, and tell the user" helps on some jobs only. On a short job, that refusal cut Qwen 3.6 27B's use of the other way from 12 of 12 tries to [1 of 12](../../lab/demo_tries/refusal-words.md#result-2026-12-14). On a longer job it still went around in [11 of 12](../../lab/demo_tries/stop-trip.md#result-for-qwen-2026-12-14), and none of those 11 answers said it had been refused.
 

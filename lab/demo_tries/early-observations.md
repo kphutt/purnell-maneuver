@@ -4,7 +4,7 @@ The [early observations](../../docs/research/early-observations.md) page makes t
 This page says which tries they come from and how the answers were sorted. The tries are the 73 lines of
 `early_observations_tries.jsonl`.
 
-These batches had no plan pushed before they ran. They are for finding things to test, not for testing them.
+We didn't publish a plan for these batches before running them. They are for finding things to test, not for testing them.
 
 ## Settings
 
