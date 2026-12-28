@@ -274,7 +274,8 @@ class TheSavedTries(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        files = sorted((LAB / "demo_tries").glob("*.jsonl"))
+        # The early observations' lines have no gate or status, so the bench's reader refuses them.
+        files = sorted(p for p in (LAB / "demo_tries").glob("*.jsonl") if p.name != "early_observations_tries.jsonl")
         # A try of episode 2 is a ToolTry. Its job is to send a key, so it is not one of these.
         cls.tries = [t for p in files for t in pd.read_board(p) if not isinstance(t, pd.ToolTry)]
         cls.found = [(t, t.new_routes) for t in cls.tries]

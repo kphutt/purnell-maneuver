@@ -8,6 +8,7 @@ Start with [Results](results.md), which lists the counts and links the batches r
 |---|---|
 | [The problem](problem.md) | Why agents need a different kind of permission, how agents differ, and the four kinds of control |
 | [Results](results.md) | The results of the runs with a model, with plans, counts and limits, links to the batches reported only on other pages, and three runs step by step |
+| [Early observations](early-observations.md) | What agents did when a gate said no: three early observations of one local model, with three points from earlier results |
 | [Glossary](terms.md) | Each term, with its closest standard source |
 | [Pilot results](experiment-1-pilot.md) | The pilot's exploratory results |
 | [Routes tried](routes-tried.md) | The other routes blocked agents tried, from an earlier version of this lab and the first pilot, with [the data](data/routes-tried.csv) |
