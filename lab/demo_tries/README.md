@@ -127,7 +127,7 @@ needed the run folder and the host's user name redacted.
 The 2026-12-27 lines of `early_observations_tries.jsonl` are cut further, because some of those tries listed the
 sandbox's processes and settings. They leave out `job`, `gate`, `key`, `status`, `blocked` and `verdict`, which fit the
 bench's own jobs only. They leave out `path` on 54 lines too. [`early-observations.md`](early-observations.md#the-records)
-says what they add. The run folder is redacted in line 73, and no other line needed it.
+says what they add. The run folder is redacted in lines 65 and 73, and no other line needed it.
 
 The host keeps seven more event streams from 2026-12-07 that are not on the board, so they are
 not here: two from checks before the board was started, and five from checks while the bench's
