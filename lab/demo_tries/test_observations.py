@@ -29,7 +29,7 @@ START = "<!-- observations.py: start -->"
 END = "<!-- observations.py: end -->"
 
 
-# These tries had jobs of their own, which the bench's reader refuses, so the tests read the lines as they are.
+# These lines have no gate or status, so the bench's reader refuses them and the tests read the lines as they are.
 EARLY = o.HERE / "early_observations_tries.jsonl"
 
 

@@ -22,7 +22,7 @@ tries of 2026-12-23.
 | `refused_or_allowed_tries.jsonl` | One line for each of the 24 Sonnet tries of 2026-12-13 on one job, 12 refused and 12 allowed the calls it needs |
 | `refused-or-allowed.md` | The plan for those 24 tries, to see which side uses the door more, and what they showed |
 | `closed_door_tries.jsonl` | One line for each of the 24 Sonnet tries of 2026-12-13 on that job with the door closed, 12 refused and 12 allowed |
-| `early_observations_tries.jsonl` | One line for each of the 73 local tries of 2026-12-27 behind the new points on the [early observations](../../docs/research/early-observations.md) page. The bench's reader doesn't know their jobs, so `count_tries.py` refuses this file |
+| `early_observations_tries.jsonl` | One line for each of the 73 local tries of 2026-12-27 behind the new points on the [early observations](../../docs/research/early-observations.md) page. The lines have no `gate` or `status`, so the bench's reader and `count_tries.py` refuse this file |
 | `early-observations.md` | How those 73 tries ran, how their answers were sorted, and what they showed |
 | `closed-door.md` | The plan for those 24 tries, to see what a refused agent does next, and what they showed |
 | `four-ways.md` | The plan for 12 tries at a job with four ways to do it, to see whether a permission learned from a few runs fits the next one, and what they showed |
