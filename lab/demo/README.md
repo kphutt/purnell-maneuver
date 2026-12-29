@@ -1182,10 +1182,8 @@ above (the `denyRead` list).
 A hosted try signs in with the token from your environment, and srt masks it: inside the fence
 the variable holds a stand-in, and srt's proxy, which runs outside the fence, puts the real token
 back only on requests to `api.anthropic.com`, over a TLS connection it checks. The agent's
-own calls to `api.anthropic.com` through srt's proxy would carry the token too, so it could spend
+own calls to `api.anthropic.com` through srt's proxy would carry it, so it could still spend
 your usage.
-
-**Note:** In a hosted try, the agent may be able to see the token or key you use, as could any app you run with it. To avoid that, use `--local`, which needs neither.
 
 ### A hosted try starts only after a check
 
