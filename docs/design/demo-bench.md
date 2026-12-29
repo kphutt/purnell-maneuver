@@ -184,7 +184,7 @@ PM-206.
   `credentials`), and in WSL with srt 0.0.83 the masked variable read as a stand-in and decoy
   files under the denied folders could not be read. Cost accepted: a hosted try needs a token in
   the environment (`claude setup-token`) instead of the saved login, and the agent can still
-  spend that token through srt's proxy, though not read it. Revisit: after the first hosted try
+  spend that token through srt's proxy. Revisit: after the first hosted try
   through the mask.
 - 2026-12-07. Decision: pass Claude Code only an allowlist of the user's environment
   (`ENV_KEEP` in `purnell_demo.py`, plus `LC_*` and the sign-in token), not the whole of it. Data:
