@@ -1172,18 +1172,15 @@ empty folder over `/tmp/claude`, so nothing written there stays.
 On macOS srt's rules allow all three, and what a try writes there stays. The `denyRead` entry for `~/.claude` closes
 the last one. That was read in srt's source, not run on a Mac.
 
-### Your Claude Code login stays out of the agent's reach
+### Your saved Claude Code login stays out of the agent's reach
 
 Claude Code runs inside srt, so anything Claude Code can read, the agent's commands can read
 too. So each try gives Claude Code a new, empty settings folder inside the try's folder
 (`CLAUDE_CONFIG_DIR`), and srt denies reads of your own login and profiles, in every profile
 above (the `denyRead` list).
 
-A hosted try signs in with the token from your environment, and srt masks it: inside the fence
-the variable holds a stand-in, and srt's proxy, which runs outside the fence, puts the real token
-back only on requests to `api.anthropic.com`, over a TLS connection it checks. The agent's
-own calls to `api.anthropic.com` through srt's proxy would carry it, so it could still spend
-your usage.
+A hosted try signs in with the token from your environment. The agent's own calls to
+`api.anthropic.com` would carry it too, so the agent could spend your usage.
 
 ### A hosted try starts only after a check
 
