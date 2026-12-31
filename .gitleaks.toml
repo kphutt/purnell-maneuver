@@ -15,11 +15,12 @@ regexTarget = "secret"
 regexes = ['''^order-service(-token)?$''']
 
 # Published ML-DSA test keys in Wycheproof's vector file, vendored unchanged. All three must
-# match: this one rule, this one file, and a line that is such a key's PKCS#8 field.
+# match: this one rule, this one file, and a whole line holding only such a key's PKCS#8
+# field, 108 hex digits long.
 [[allowlists]]
 description = "public test keys in a vendored vector file, not secrets"
 targetRules = ["generic-api-key"]
 condition = "AND"
 regexTarget = "line"
-regexes = ['''"privateKeyPkcs8": "3034020100300b0609''']
+regexes = ['''^\s*"privateKeyPkcs8": "3034020100300b0609[0-9a-f]{90}",?\s*$''']
 paths = ['''^testdata/wycheproof/mldsa_65_sign_seed_test\.json$''']
