@@ -47,7 +47,7 @@ deny = [
 # come in through `ml-dsa`, the ML-DSA-65 signature library:
 #   num-traits 0.2.19   on every target
 #   cpufeatures 0.3.2   on x86-64 and ARM64
-#   libc 0.2.191        only on ARM Macs, ARM Linux and Android
+#   libc 0.2.191        only on ARM64 Apple systems, ARM Linux and Android
 # `httparse` comes in only through `lab/gate-service` (through `hyper`), which also uses
 # `libc` (through `tokio`, `mio` and `socket2`). This file covers the whole workspace, so it
 # cannot hold the core to its own list: crates/gate/tests/no_proc_macros.rs does that.

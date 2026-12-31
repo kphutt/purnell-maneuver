@@ -63,8 +63,8 @@ transitive dependency of one) runs arbitrary code on every `cargo build` or `car
 with the full privileges of whoever runs the command. **The core crates (`token`, `seal`,
 `gate`) have no proc-macro and only three approved build scripts**, which come in through
 `ml-dsa`, the ML-DSA-65 signature library: `num-traits` 0.2.19, `cpufeatures` 0.3.2 and
-`libc` 0.2.191 (the core needs `libc` only on ARM Macs, ARM Linux and Android). Their tests
-add none.
+`libc` 0.2.191 (the core needs `libc` only on ARM64 Apple systems, ARM Linux and
+Android). Their tests add none.
 
 Two checks enforce this, and neither replaces the other. `deny.toml`'s `[bans.build]` table
 lists, by name and exact version, the only crates that may have a build script anywhere in
