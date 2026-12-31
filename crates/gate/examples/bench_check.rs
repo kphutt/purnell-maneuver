@@ -36,12 +36,12 @@ const DEFAULT_LIMIT: f64 = 5.0;
 /// Each row's median in nanoseconds, rounded, on an AMD Ryzen 7 7800X3D
 /// under Windows 11, built with Rust 1.100.0.
 const BASELINES: [(&str, f64); 6] = [
-    ("present, short list", 37_000.0),
+    ("present, short list", 80_000.0),
     ("check allowed, short list", 700.0),
     ("check denied, short list", 700.0),
-    ("present, full list", 49_000.0),
-    ("check allowed, full list", 97_000.0),
-    ("check denied, full list", 97_000.0),
+    ("present, full list", 84_000.0),
+    ("check allowed, full list", 51_000.0),
+    ("check denied, full list", 55_000.0),
 ];
 
 type Failure = Box<dyn std::error::Error>;
