@@ -21,13 +21,14 @@ signing key for each run, from a random seed (the secret the key is made from) t
 
 In the three crates on `main`:
 
-- Signed `v3` tokens, using Ed25519 from `ed25519-compact` pinned to one exact version
+- Signed `v4` tokens, using ML-DSA-65 from `ml-dsa` pinned to one exact version
   ([token signing](design/token-signing.md)).
 - The check that allows a request only if a valid token lists it. Every other answer is one of the
   [refusals listed in What it does](what-it-does.md#every-refusal-it-can-name).
 - The [signed tokens demo](signed-tokens-demo.md), whose commands a test reruns, failing if the output drifts
   (`crates/gate/tests/signed_tokens_demo.rs`).
-- Shared test vectors in `testdata/vectors/`, and the Wycheproof Ed25519 vectors in `testdata/wycheproof/`.
+- Shared test vectors in `testdata/vectors/`.
+- Published ML-DSA vectors from Wycheproof and from NIST, also under `testdata/`.
 - A toolchain pinned to Rust 1.100, and a Cargo that waits 7 days before using a new crate version
   (`.cargo/config.toml`).
 - The [design rules](#design-rules) below, which hold in all three crates.
@@ -41,24 +42,33 @@ With Rust installed, run these from the root of a clone. In Git Bash on Windows,
 
 ```console
 $ cargo run --quiet --example try -- seal GET https example.com /orders
-token: v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207
+token: v4;test-only-try;4102444800;try;http GET https example.com /orders;SbgLGzKCim1M7yKu...(cut here)
 learned caveats:
   GET https example.com /orders
+```
 
-$ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /orders
+The real token line is much longer: its signature alone is 4,412 characters. In the next three commands, put the
+whole token from your own run where they say `TOKEN`.
+
+```console
+$ cargo run --quiet --example try -- check 'TOKEN' GET https example.com /orders
 Allowed
 
-$ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /orders;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /admin
+$ cargo run --quiet --example try -- check 'TOKEN' GET https example.com /admin
 Denied: NotListed
+```
 
-$ cargo run --quiet --example try -- check 'v3;test-only-try;4102444800;try;http GET https example.com /admin;b72adb12bd611f32b47692e5761ede0c95c3b48869f053a778e86260c42e99673f07a02afb3f08d8acab88e223e0801d870d7b7b05a117e917262f2ccd505207' GET https example.com /admin
+For the last one, edit the token too. Change the path it lists from `/orders` to `/admin`:
+
+```console
+$ cargo run --quiet --example try -- check 'TOKEN_WITH_ADMIN' GET https example.com /admin
 Denied: BadSignature
 ```
 
-The token starts with its format version, `v3`. It then names its key, its latest-valid time, the run it was sealed
+The token starts with its format version, `v4`. It then names its key, its latest-valid time, the run it was sealed
 for and the destinations, and ends in a signature. The time is in Unix seconds (seconds since 1 January 1970, UTC).
 
-The third command checks `/admin`, which the token does not list. The fourth edits the token to list `/admin`,
+The second check asks for `/admin`, which the token does not list. The third edits the token to list `/admin`,
 which breaks the signature.
 
 The example's signing seed is in its source, so its tokens prove nothing outside the example. A real
@@ -79,9 +89,10 @@ observe a request -> learn a set of destinations -> seal it into a signed token 
 | `seal` | Learning and sealing |
 | `gate` | Observing and checking |
 
-The sealing side signs with an Ed25519 key it builds from a 32-byte seed. A gate stores only the public halves of the
+The sealing side signs with an ML-DSA-65 key it builds from a 32-byte seed. A gate stores only the public halves of the
 keys it trusts, so it can check tokens but cannot make them. The caller passes in the current time, and a token past
-its latest-valid time is denied. Old unsigned `v1` tokens are denied by name. So are `v2` tokens.
+its latest-valid time is denied. Tokens of older versions are denied by name, unsigned or signed with the algorithm
+used before.
 
 An HTTP caveat matches the method, scheme, host, port and path. The default port for the scheme is never written out,
 in a token or a request, so an HTTPS request to `example.com:443` is denied. Two MCP tools can share one HTTP
@@ -101,16 +112,16 @@ EXAMPLE.com    denied: uppercase host
 
 A gate takes two steps for each request. `present` checks the token's signature and expiry, and `check` compares the
 request with the token's list. These are median times on one desktop computer (AMD Ryzen 7 7800X3D, Windows 11, Rust
-1.100.0):
+1.100.0), measured on 2026-12-31 with `v4` tokens:
 
-| Step | A list of 1 call | A list of 200 calls |
+| Step | A list of 1 call | A list of 88 calls |
 |---|---|---|
-| `present` | about 37 µs | about 49 µs |
-| `check`, allowed or refused | about 0.7 µs | about 97 µs |
+| `present` | about 79 µs | about 83 µs |
+| `check`, allowed or refused | about 0.7 µs | about 41 µs |
 
-`check` reads the whole list again for every request, so its time grows with the list. With 200 calls, the most
-of this example's length that fit in a token, it takes longer than the signature. Both steps together took about
-0.15 milliseconds.
+`check` reads the whole list again for every request, so its time grows with the list. 88 calls is the most of this
+example's length that fit in a token, which may be 8,000 bytes. Both steps together then took about 0.12
+milliseconds.
 
 `cargo run --release --locked --example bench_check` times them on your machine. It fails if a median is over five
 times the baseline written in its source. These times leave out your own code that reads the request, and the network.

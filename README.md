@@ -109,7 +109,7 @@ Each linked page states what its staged setup can and cannot tell us.
 The gate library is the control itself, a small Rust library in this repo. A call passes only if a valid, unexpired
 token lists its HTTP or Model Context Protocol (MCP) destination. The rest are refused with a named reason. In the lab,
 the token's list comes from the run's permission-slip. The library can also build the list from the
-destinations a caller passes in from a run it trusts. It seals them into a token signed with Ed25519.
+destinations a caller passes in from a run it trusts. It seals them into a token signed with ML-DSA-65.
 
 ### Design rules
 
@@ -155,5 +155,6 @@ can answer, on the maintainer's call. The [overview](docs/overview.md#what-is-ne
 ## License
 
 Apache-2.0, in [LICENSE](LICENSE). The WHATWG URL test data in `testdata/wpt/` keeps its own license, in
-[testdata/wpt/LICENSE.md](testdata/wpt/LICENSE.md). The Wycheproof Ed25519 vectors in `testdata/wycheproof/` keep theirs
-too (Apache-2.0, in [testdata/wycheproof/LICENSE](testdata/wycheproof/LICENSE)).
+[testdata/wpt/LICENSE.md](testdata/wpt/LICENSE.md). The Wycheproof ML-DSA-65 vectors in `testdata/wycheproof/`
+keep theirs too (Apache-2.0, in [testdata/wycheproof/LICENSE](testdata/wycheproof/LICENSE)). NIST's vectors in
+`testdata/acvp/` keep their notice, in [testdata/acvp/LICENSE.md](testdata/acvp/LICENSE.md).
