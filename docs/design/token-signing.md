@@ -48,8 +48,8 @@ What got worse:
 - Three crates the core is built with now run a build script, which runs with the full rights of whoever builds.
   They are `num-traits`, `cpufeatures` and `libc`.
 - On some ARM systems, `libc` is also asked which features the processor has.
-- The core has more outside code. It was built with 2 outside crates, and is now built with 16, plus `libc` on
-  those ARM systems.
+- The core has more outside code. It was built with 2 outside crates, and is now built with 17, plus `libc` on
+  those ARM systems. One of the 17, `autocfg`, only helps build `num-traits`.
 - The signing key is no longer wiped from memory when it is dropped.
 - `present` takes longer: about 79 µs for a one-call list, up from about 37 µs, on the desktop computer the
   [gate library page](../gate-library.md#what-a-check-costs) names.

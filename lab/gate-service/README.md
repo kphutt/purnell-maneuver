@@ -148,8 +148,8 @@ and a span with the status the agent got.
 
 hyper serves and forwards, on tokio's current-thread runtime. `http-body-util` reads bodies
 with a size limit. `sha2` makes the hash, `fastrand` makes the ids and `lexopt` reads the
-command line. None of them has a proc-macro. `sha2` brings in `cpufeatures`, which has a build script and is on the
-approved list in `deny.toml`. The OTLP lines come from a small encoder in
+command line. None of them has a proc-macro. Some crates they bring in have a build script, such as `httparse`,
+`libc` and `cpufeatures`. Each one is approved by name in `deny.toml`. The OTLP lines come from a small encoder in
 `src/otlp.rs`, as the run-record format decided: the OpenTelemetry crates' OTLP types use
 `prost` derive macros, which are proc-macros.
 
