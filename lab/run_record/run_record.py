@@ -148,8 +148,8 @@ def _check_allow(allow: list, where: str) -> None:
 
 def _check_token(token: str, run_id: str, where: str) -> None:
     parts = token.split(";")
-    if len(parts) < 5 or parts[0] != "v3":
-        raise Refused(f"{where}: not a v3 token")
+    if len(parts) < 5 or parts[0] not in ("v3", "v4"):  # v3 so that old records still open
+        raise Refused(f"{where}: not a v3 or v4 token")
     if parts[3] != run_id:
         raise Refused(f"{where}: the token names run {parts[3]!r}, not {run_id}")
 
