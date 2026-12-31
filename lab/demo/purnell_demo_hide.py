@@ -39,19 +39,24 @@ CALLS = re.compile("(?:{}|{})*".format(_calls(" ", rf"(?:[!#-:<-~]|{QUOTE})+"),
 # line break since the version. Read in one pass, so a line full of version marks stays fast.
 HEX = re.compile(r'(v\d+;)|(["\n])|;([0-9a-f]{128})(?![0-9a-f])')
 
-ESCAPE = re.compile(r'%([0-9A-Fa-f]{2})|\\u([0-9A-Fa-f]{4})|\\(["\\/bfnrt])')
+# A JSON string holds the escapes of the text in it, so its own come off first.
+JSON_ESCAPE = re.compile(r'\\(?:u([0-9A-Fa-f]{4})|(["\\/bfnrt]))')
+PERCENT = re.compile(r"%([0-9A-Fa-f]{2})")
 LETTERS = dict(zip('"\\/bfnrt', '"\\/\b\f\n\r\t'))
 # What follows a call's kind word. After `MARK`, it means a kind word was taken for the signature.
 REST_OF_CALL = re.compile(r"[ +][!-~]+[ +]https?[ +][!-~]+[ +]/")
 SIGNATURE_TEXT = re.compile(r"[A-Za-z0-9_-]")
+# More of a token in the same string: a `;` in a call's value can end the reading before the signature.
+MORE = re.compile(r'[^"\n]*?;[A-Za-z0-9_-]')
 
 
 def _decode(text: str, starts: list[int]) -> tuple[str, list[int]]:
     """The text with one layer of escapes off, and where each of its characters began in the first text."""
     pieces, places, end = [], [], 0
-    for m in ESCAPE.finditer(text):
-        code = m[1] or m[2]
-        pieces += [text[end:m.start()], chr(int(code, 16)) if code else LETTERS[m[3]]]
+    escape = JSON_ESCAPE if JSON_ESCAPE.search(text) else PERCENT
+    for m in escape.finditer(text):
+        code = m[1]
+        pieces += [text[end:m.start()], chr(int(code, 16)) if code else LETTERS[m[2]]]
         places += starts[end:m.start() + 1]
         end = m.end()
     return "".join(pieces) + text[end:], places + starts[end:]
@@ -114,11 +119,13 @@ def unsafe(text: str) -> bool:
     for view, starts in _views(text):
         if view is None:
             return True
-        for header, at in _tokens(view):
-            hit = False
+        tokens = list(_tokens(view))
+        ends = [header.start() for header, _ in tokens[1:]] + [len(view)]
+        for (header, at), end in zip(tokens, ends):
+            hit = MORE.match(view, at, max(at, end)) is not None
             if view.startswith(MARK, at):
                 at += len(MARK)
-                hit = REST_OF_CALL.match(view, at) is not None
+                hit = hit or REST_OF_CALL.match(view, at) is not None
             hit = hit or bool(SIGNATURE_TEXT.match(view, at)) and not HEADER.match(view, at)
             # As in `hide`: judge each token where its calls are read furthest, as an escape in a call's
             # value can end the reading early in another view.

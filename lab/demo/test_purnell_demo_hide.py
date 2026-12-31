@@ -3,6 +3,7 @@ Every token here is made up."""
 
 from __future__ import annotations
 
+import itertools
 import json
 import random
 import re
@@ -225,6 +226,22 @@ class CutAnywhere(unittest.TestCase):
 
     def test_then_a_json_escape(self) -> None:
         self.check("\\n done")
+
+
+class SemicolonInAValue(unittest.TestCase):
+    def test_no_short_signature_gets_past_both_rules(self) -> None:
+        escapes = (str, quote, lambda t: t.replace(";", "%3B"), lambda t: t.replace(";", "\\u003b"))
+        for value in ("a;b", "a+b;c", "a;b c", "a; b", "a;"):
+            for inner in (quote, lambda t: quote(quote(t)), lambda t: t.replace(";", "%3B").replace(" ", "%20")):
+                for space, outer in itertools.product(" +", escapes):
+                    call = f"mcp POST https h /m tools/call {inner(value)};".replace(" ", space)
+                    text = h.hide(outer(f"v4;k;1;r;{call}Qz7"))
+                    with self.subTest(text=text):
+                        self.assertTrue("Qz7" not in text or h.unsafe(text))
+
+    def test_a_value_with_an_escaped_semicolon_in_a_json_string_is_read_whole(self) -> None:
+        text = r"v4\u003bk\u003b1\u003br\u003bmcp POST https h /m tools/call a%3Bb\u003b"
+        self.assertEqual(h.hide(text + "Qz7"), text + MARK)
 
 
 class After(unittest.TestCase):
