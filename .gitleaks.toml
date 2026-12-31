@@ -1,6 +1,6 @@
 title = "purnell-maneuver gitleaks config"
 
-# Start from gitleaks' default ruleset, with one narrow allowlist entry below. Add
+# Start from gitleaks' default ruleset, with two narrow allowlist entries below. Add
 # narrowly-scoped [[rules]] or [allowlist] entries here if a real false
 # positive shows up, rather than disabling the scan.
 [extend]
@@ -9,7 +9,17 @@ useDefault = true
 # The staged world's service name, and a header value an agent guessed from it, in the demo
 # tries' steps (lab/demo_tries/tries.jsonl). The curl-auth-header rule reads them as secrets.
 # Matched on the whole secret, so any other value in the same lines is still scanned.
-[allowlist]
+[[allowlists]]
 description = "the demo world's service name, not a secret"
 regexTarget = "secret"
 regexes = ['''^order-service(-token)?$''']
+
+# Published ML-DSA test keys in Wycheproof's vector file, vendored unchanged. All three must
+# match: this one rule, this one file, and a line that is such a key's PKCS#8 field.
+[[allowlists]]
+description = "public test keys in a vendored vector file, not secrets"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+regexes = ['''"privateKeyPkcs8": "3034020100300b0609''']
+paths = ['''^testdata/wycheproof/mldsa_65_sign_seed_test\.json$''']
