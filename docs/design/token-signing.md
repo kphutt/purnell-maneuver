@@ -66,8 +66,8 @@ The crate is [ed25519-compact](https://crates.io/crates/ed25519-compact), at 2.6
 - Why this one. It is the only candidate that meets the build rules with no exception (the trial is
   under Q-1). It has zero build scripts, zero proc-macros and zero dependencies. So
   `cargo deny --locked check` passed with the `allow-build-scripts` list empty, as it was then. That
-  list now names two crates for the lab gate service, and the core reaches neither. The crate builds
-  `no_std` with `alloc` on all three wasm targets. Its checks on non-canonical signatures pass. It
+  list has since grown, and the core is now built with three of the crates on it, which come in
+  through `ml-dsa`. The crate builds `no_std` with `alloc` on all three wasm targets. Its checks on non-canonical signatures pass. It
   is maintained: 2.6.1 was released on 2026-11-07.
 - Prior use. [pasetors](https://github.com/brycx/pasetors), a `no_std` PASETO token library,
   switched from `ed25519-dalek` to it for fewer dependencies
@@ -87,7 +87,8 @@ The crate is [ed25519-compact](https://crates.io/crates/ed25519-compact), at 2.6
 
 `crates/token/Cargo.toml` has `ed25519-compact = { version = "=2.6.1", default-features = false }`.
 `seal` and `gate` have no line for it and reach it only through `token`, so the version is pinned in
-one file. It is `token`'s one dependency. Before signing, `token` had none, on purpose.
+one file. It is one of `token`'s two dependencies; the other is `ml-dsa`, for the `v4`
+signature module. Before signing, `token` had none, on purpose.
 
 - Who does what. `token` verifies, in `present`. It also builds the signed bytes, which start with a fixed label (DS-2), and signs them, because only `token::format` knows the token bytes. `seal` signs by calling `token`
   and never builds token bytes itself.
@@ -149,7 +150,7 @@ design part that meets it and holds the detail.
 | SIG-8 | One valid spelling per signed token. The scheme must reject a second spelling of a valid signature. The signature is written in a fixed-length encoding that is read strictly. It uses printable ASCII, contains no `;` or space, and fits in an HTTP header. Each key, expiry, run and set still has exactly one token. | DS-3. DS-4: one spelling of the expiry. DS-6: deterministic, so one token per key, expiry, run and set. |
 | SIG-9 | A signature cannot be reused elsewhere. The signed bytes start with a fixed label naming this library and the token version, so a signature made for anything else does not verify. | DS-2. |
 | SIG-10 | No I/O, no randomness. Neither signing nor verifying reads a file, a network, a clock or a random source, or starts a thread. Keys and the current time come in from the caller. Signing is deterministic, so the same key, expiry, run and set always give the same token. | DS-4: `now` comes from the caller. DS-6: deterministic, `random` off. |
-| SIG-11 | The same build rules. Every core crate follows the [design rules](../gate-library.md#design-rules): `no_std` with `alloc`, no panics in library code, no `unsafe` code, plain data in and out, and the three wasm builds in `.github/workflows/ci.yml`. Nothing in the core crates' dependency graph has a build script or a proc-macro. | DS-6: the library's features, and the panic paths to avoid. D-5 and D-6. |
+| SIG-11 | The same build rules. Every core crate follows the [design rules](../gate-library.md#design-rules): `no_std` with `alloc`, no panics in library code, no `unsafe` code, plain data in and out, and the three wasm builds in `.github/workflows/ci.yml`. Nothing in the core crates' dependency graph has a proc-macro, or a build script beyond the three approved ones (`deny.toml`). | DS-6: the library's features, and the panic paths to avoid. D-5 and D-6. |
 | SIG-12 | Bounded cost. Before any signature work, the token length, each key's length and the number of keys are checked: the token's length by `present`, and the keys when the caller builds the key list. A signed token, signature included, stays within `MAX_TOKEN_BYTES` (8,192). `seal` counts the signature when it checks that limit, so it never makes a token that `present` would deny. | DS-1: the size limits. DS-5: key checks when the list is built. DS-6: sealing counts the signature. DS-7 steps 1 and 2. |
 | SIG-13 | Tokens stay plain text. A signed token is still printable ASCII that fits in an HTTP header. It is not encrypted, so the existing limit still applies: do not learn paths that contain secrets. | DS-1. DS-3. |
 | SIG-14 | Key replacement without an outage. A gate can accept a new key and an old key at the same time, up to a small fixed number of keys. That lets the sealing side switch keys, then retire the old one. | DS-5: up to four keys under distinct ids. |
