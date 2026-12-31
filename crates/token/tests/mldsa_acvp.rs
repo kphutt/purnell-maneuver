@@ -21,7 +21,7 @@
 mod support;
 
 use ml_dsa::{ExpandedSigningKey, ExpandedSigningKeyBytes, MlDsa65, Signature, VerifyingKey};
-use support::{array, list, number, obj, parse, text, unhex, Object};
+use support::{array, choice, list, number, obj, parse, text, unhex, Object};
 use tinyjson::JsonValue;
 
 macro_rules! vectors {
@@ -53,8 +53,10 @@ fn groups<'a>(prompt: &'a JsonValue, expected: &'a JsonValue) -> Vec<Group<'a>> 
     let mut found = Vec::new();
     for group in list(obj(prompt), "testGroups") {
         let settings = obj(group);
-        if text(settings, "parameterSet") != "ML-DSA-65" {
-            continue;
+        match text(settings, "parameterSet") {
+            "ML-DSA-65" => {}
+            "ML-DSA-44" | "ML-DSA-87" => continue,
+            other => panic!("unknown parameter set {other}"),
         }
         let id = number(settings, "tgId");
         let answer = answers
@@ -120,8 +122,8 @@ fn signing_cases() {
     for group in groups(&prompt, &expected) {
         let settings = group.settings;
         let deterministic = flag(settings, "deterministic");
-        let external = text(settings, "signatureInterface") == "external";
-        let pre_hash = external && text(settings, "preHash") != "pure";
+        let external = choice(settings, "signatureInterface", "external", "internal");
+        let pre_hash = external && choice(settings, "preHash", "preHash", "pure");
         let external_mu = !external && flag(settings, "externalMu");
         if pre_hash || (external_mu && !deterministic) {
             not_run.push((group.id, group.cases.len()));
@@ -170,8 +172,8 @@ fn verify_cases() {
     let mut passed = 0;
     for group in groups(&prompt, &expected) {
         let settings = group.settings;
-        let external = text(settings, "signatureInterface") == "external";
-        if external && text(settings, "preHash") != "pure" {
+        let external = choice(settings, "signatureInterface", "external", "internal");
+        if external && choice(settings, "preHash", "preHash", "pure") {
             not_run.push((group.id, group.cases.len()));
             continue;
         }

@@ -16,7 +16,7 @@
 mod support;
 
 use ml_dsa::{EncodedVerifyingKey, ExpandedSigningKey, MlDsa65, Signature, VerifyingKey};
-use support::{array, list, number, obj, parse, text, unhex};
+use support::{array, choice, list, number, obj, parse, text, unhex};
 
 const VERIFY: &str = include_str!("../../../testdata/wycheproof/mldsa_65_verify_test.json");
 const SIGN: &str = include_str!("../../../testdata/wycheproof/mldsa_65_sign_seed_test.json");
@@ -50,11 +50,7 @@ fn verify_cases() {
                     )
                 })
             });
-            let expected = match text(case, "result") {
-                "valid" => true,
-                "invalid" => false,
-                other => panic!("tcId {}: unknown result {other}", number(case, "tcId")),
-            };
+            let expected = choice(case, "result", "valid", "invalid");
             assert_eq!(accepted, expected, "tcId {}", number(case, "tcId"));
             valid += usize::from(expected);
             invalid += usize::from(!expected);
@@ -82,7 +78,7 @@ fn sign_from_seed_cases() {
         for case in list(group, "tests") {
             let case = obj(case);
             let id = number(case, "tcId");
-            let valid = text(case, "result") == "valid";
+            let valid = choice(case, "result", "valid", "invalid");
             let Some(key) = &key else {
                 assert!(
                     !valid,
@@ -137,4 +133,37 @@ fn sign_from_seed_cases() {
         "{from_message} from a message, {from_mu} from mu, {randomized} randomized, \
          {bad_seed} bad seeds, {bad_context} bad contexts"
     );
+}
+
+// --- the readers both ML-DSA test binaries use ---------------------------------------
+
+#[test]
+#[should_panic(expected = "not a whole number")]
+fn a_fraction_is_refused() {
+    number(obj(&parse(r#"{"n": 1.5}"#)), "n");
+}
+
+#[test]
+#[should_panic(expected = "not a whole number")]
+fn a_negative_number_is_refused() {
+    number(obj(&parse(r#"{"n": -1}"#)), "n");
+}
+
+#[test]
+#[should_panic(expected = "not a whole number")]
+fn a_number_out_of_range_is_refused() {
+    number(obj(&parse(r#"{"n": 1e300}"#)), "n");
+}
+
+#[test]
+#[should_panic(expected = "not hex")]
+fn a_sign_among_the_hex_digits_is_refused() {
+    unhex("+f");
+}
+
+#[test]
+#[should_panic(expected = "unknown value")]
+fn a_result_that_is_neither_valid_nor_invalid_is_refused() {
+    let case = parse(r#"{"result": "acceptable"}"#);
+    choice(obj(&case), "result", "valid", "invalid");
 }

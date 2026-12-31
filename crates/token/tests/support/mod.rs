@@ -23,11 +23,24 @@ pub fn text<'a>(object: &'a Object, key: &str) -> &'a str {
 
 pub fn number(object: &Object, key: &str) -> usize {
     let number = *object[key].get::<f64>().expect("not a number");
+    assert!(
+        number.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&number),
+        "{key}: {number} is not a whole number in range"
+    );
     number as usize
+}
+
+/// A text field that may hold only `yes` or `no`: `true` for `yes`.
+pub fn choice(object: &Object, key: &str, yes: &str, no: &str) -> bool {
+    let value = text(object, key);
+    assert!(value == yes || value == no, "{key}: unknown value {value}");
+    value == yes
 }
 
 pub fn unhex(hex: &str) -> Vec<u8> {
     assert!(hex.len().is_multiple_of(2), "odd number of hex digits");
+    // `from_str_radix` alone would take a sign, as in `+f`.
+    assert!(hex.bytes().all(|b| b.is_ascii_hexdigit()), "not hex");
     (0..hex.len())
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("not hex"))
