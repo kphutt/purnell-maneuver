@@ -229,6 +229,37 @@ mod tests {
         assert!(!library.verify_with_context(b"message", b"context", &decoded));
     }
 
+    fn unhex(hex: &str) -> Vec<u8> {
+        assert!(hex.len().is_multiple_of(2) && hex.bytes().all(|b| b.is_ascii_hexdigit()));
+        (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect()
+    }
+
+    /// A seed with 32 different bytes, so their order matters, and what another
+    /// implementation makes of it (`testdata/ml-dsa/README.md`).
+    #[test]
+    fn the_wrapper_gives_the_known_answer() {
+        let file: tinyjson::JsonValue = include_str!("../../../testdata/ml-dsa/known_answer.json")
+            .parse()
+            .unwrap();
+        let file: &std::collections::HashMap<String, tinyjson::JsonValue> = file.get().unwrap();
+        let field = |name: &str| file[name].get::<String>().unwrap().as_str();
+        let message = field("message").as_bytes();
+        let public = unhex(field("public"));
+
+        let key = Secret::from_seed(&unhex(field("seed"))).unwrap();
+        assert_eq!(key.public_key().as_slice(), public);
+        let signature = key.sign(message).unwrap();
+        assert_eq!(spelled(&signature), field("signature"));
+        let read = read_signature(field("signature").as_bytes()).unwrap();
+        assert_eq!(read, signature);
+        assert!(Verifier::from_bytes(&public)
+            .unwrap()
+            .verify(message, &read));
+    }
+
     // --- the public key ----------------------------------------------------------
 
     #[test]
@@ -336,6 +367,24 @@ mod tests {
         let mut all_ones = String::from("v4;");
         write_signature(&mut all_ones, &[0xff; SIGNATURE_BYTES]);
         assert_eq!(all_ones, format!("v4;{}", "_".repeat(SIGNATURE_CHARS)));
+    }
+
+    /// The 48 bytes that spell each of the 64 characters once, in value order: Python's
+    /// `base64.urlsafe_b64decode` of the alphabet.
+    #[test]
+    fn all_64_characters_are_written_and_read_in_value_order() {
+        let start: [u8; 48] = [
+            0x00, 0x10, 0x83, 0x10, 0x51, 0x87, 0x20, 0x92, 0x8b, 0x30, 0xd3, 0x8f, 0x41, 0x14,
+            0x93, 0x51, 0x55, 0x97, 0x61, 0x96, 0x9b, 0x71, 0xd7, 0x9f, 0x82, 0x18, 0xa3, 0x92,
+            0x59, 0xa7, 0xa2, 0x9a, 0xab, 0xb2, 0xdb, 0xaf, 0xc3, 0x1c, 0xb3, 0xd3, 0x5d, 0xb7,
+            0xe3, 0x9e, 0xbb, 0xf3, 0xdf, 0xbf,
+        ];
+        let expected = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+        let mut signature = [0u8; SIGNATURE_BYTES];
+        signature[..48].copy_from_slice(&start);
+        let text = format!("{expected}{}", "A".repeat(SIGNATURE_CHARS - 64));
+        assert_eq!(spelled(&signature), text);
+        assert_eq!(read_signature(text.as_bytes()), Some(signature));
     }
 
     #[test]
