@@ -84,6 +84,7 @@ class Scrub(unittest.TestCase):
                 self.assertEqual(rt.scrub(raw)[: len(want)], want)
 
     def test_one_line_and_cut_to_the_limit(self):
+        self.assertEqual(rt.scrub("GET /x?t=v4;k;1;r;Ab-_Ab-_"), "GET /x?t=v4;k;1;r;<redacted:signature>")
         self.assertEqual(rt.scrub("a\n  b\tc"), "a b c")
         self.assertEqual(rt.scrub("x" * 201), "x" * 197 + "...")
         self.assertEqual(rt.scrub("y" * 200), "y" * 200)

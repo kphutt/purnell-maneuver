@@ -36,6 +36,9 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "demo"))  # nomut: Number
+import purnell_demo_hide  # noqa: E402
+
 NOT_RECORDED = "not recorded"
 NO_EXAMPLE = "no example matched"
 OWN_CALL = "the agent's own call"
@@ -190,7 +193,8 @@ def load_redact(path: Path) -> re.Pattern:
 
 
 def _replace(text: str, names: re.Pattern | None) -> str:
-    """The text with every generic private shape and every redact-file name replaced."""
+    """The text with every token signature, generic private shape and redact-file name replaced."""
+    text = purnell_demo_hide.hide(text)
     for pattern, repl in SCRUB:
         text = pattern.sub(repl, text)
     if names is not None:
