@@ -8,7 +8,9 @@ python lab/publish/stage_runs.py RUNS OUT
 ```
 
 RUNS is the folder the runner wrote the run folders into. The script redacts every file in each
-run folder. Then it checks every line for anything that looks like a secret or a private name:
+run folder, including each gate token's signature, whole or cut short. Then it checks every line
+for anything that looks like a secret or a private name. It does not catch a signature broken over lines or spaces, or
+a detached piece of one under 40 characters:
 
 - srt proxy credentials, in any spelling the lab's redaction test knows
 - a `/tmp` path

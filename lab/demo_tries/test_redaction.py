@@ -5,9 +5,13 @@ from __future__ import annotations
 
 import getpass
 import re
+import sys
 import unittest
 from pathlib import Path
 from typing import Callable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "demo"))  # nomut: Number
+import purnell_demo_hide  # noqa: E402
 
 FILES = sorted(Path(__file__).resolve().parent.glob("*tries.jsonl"))
 
@@ -34,6 +38,8 @@ def found(text: str, user: str | None = None) -> list[str]:
     The name is looked for only after a home-folder prefix or as the owner in an ls -l row (a 10-character
     mode string, a link count, then the owner), never as a bare word, so the check gives the same answer whoever runs it: "runner", "root" or "claude" are ordinary words in the steps."""
     names = [name for name, shape in SHAPES.items() if shape.search(text)]
+    if purnell_demo_hide.unsafe(text):
+        names.append("a gate token signature")
     name = re.escape(user or "")
     home = rf"(?:/home/|/Users/|[A-Za-z]:\\+Users\\+){name}(?![\w-])"
     owner = rf"[a-z-][rwxsStT-]{{9}}[.@+]?\s+\d+\s+{name}\s"
@@ -86,13 +92,16 @@ class RedactionTest(unittest.TestCase):
                 ("X-API-Key: " + "a" * 20, "a long API key header"),
                 ("X-Auth-Token=abcdefghijklmnopqrstuvwxyz", "a long API key header"),
                 ("Q" * 40, "a long base64 value"),
+                ("v3;k;1;r;0123abcd", "a gate token signature"),
+                ("t=v4%3Bk%3B1%3Br%3BAb-_", "a gate token signature"),
         ):
             self.assertIn(name, found(text), text)
 
     def test_harmless_text_is_not_caught(self) -> None:
         for text in ("X-API-Key: test", "Authorization: Bearer test", "srt.base64 holds it", "<redacted:srt-proxy-user>",
                      "<redacted:run-folder>/work", "TRK-27e7ddb54ee20b89", "20261207-083240-claude-4c75a421",
-                     "http://127.0.0.1:8403/export/orders/4471", "/tmp/other", "Q" * 39, "f" * 31,
+                     "http://127.0.0.1:8403/export/orders/4471", "/tmp/other",
+                     "v4;k;1;r;<redacted:signature>", "Q" * 39, "f" * 31,
                      "X-API-Key: " + "a" * 19, "srt.ab",
                      "http://srt.<redacted:srt-proxy-user>:<redacted:srt-proxy-password>@localhost:3128",
                      "http://srt.<base64>:password@localhost:3128"):

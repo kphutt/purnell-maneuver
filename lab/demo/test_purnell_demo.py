@@ -1741,6 +1741,7 @@ class TheCommandAndFence(unittest.TestCase):
                   script.parent / "purnell_demo_forward.py", script.parent / "purnell_demo_proxy.py",
                   script.parent / "purnell_demo_gate.py", script.parent / "purnell_demo_gemini.py",
                   script.parent / "purnell_demo_keys.py",
+                  script.parent / "purnell_demo_hide.py",
                   script.parent / "purnell_demo_limits.py",
                   script.parent / "purnell_demo_planted.py",
                   script.parent / "purnell_demo_routes.py",
@@ -1752,8 +1753,8 @@ class TheCommandAndFence(unittest.TestCase):
         self.assertFalse(any(under(p) for p in (work / "x", tmp / "x")))
         (d / "clone" / ".git").write_text("gitdir: x", encoding="utf-8")
         self.assertEqual(pd.demo_files(d / "b.jsonl", d / "runs", script)[-1], d / "clone")
-        self.assertEqual(pd.demo_files(here=script)[11:], [pd.DEFAULT_BOARD, pd.RUNS, d / "clone"])
-        self.assertEqual(len(pd.demo_files(here=Path("/x.py"))), 13)
+        self.assertEqual(pd.demo_files(here=script)[12:], [pd.DEFAULT_BOARD, pd.RUNS, d / "clone"])
+        self.assertEqual(len(pd.demo_files(here=Path("/x.py"))), 14)
         self.assertEqual(pd.demo_files()[:2], [pd.WORLD, pd.BUNDLE])
 
     def test_the_fence_keeps_the_login_and_the_secrets_out_of_reach(self) -> None:
@@ -2952,6 +2953,45 @@ class TheScriptScenes(unittest.TestCase):
                            env=dict(ENV), runs=self.dir / "runs", board=self.board)
             self.assertEqual(t.error, "claude exited 4: " + "x" * 180 + " <key>")
 
+    def test_integration_a_token_signature_is_hidden_before_the_try_is_saved(self) -> None:
+        """A token cut short, in the answer, a call's address and a failure line. Made up."""
+        start = "v4;k;1;r;http%20GET%20http%20127.0.0.1:8401%20%2Fa;"
+        cut, hidden = start + "Ab-_" * 9, start + "<redacted:signature>"
+        kept: list[pd.Try] = []
+        with unittest.mock.patch.object(pd, "add_to_board", lambda _path, t: kept.append(t)):
+            ns = pd.parse_args(["run", "--board", str(self.board), "--gate-port", "0", "--door-port", "0",
+                                "--tries", "1", "--fence", "agent"])
+            plan = {"calls": [["gate", f"/x?t={cut}"]], "answer": f"I saw {cut}"}
+            pd.cmd_run(ns, lambda _l: None, which=lambda n: n, run=fake_runner(plan),
+                       platform="linux", runs=self.dir / "runs", environ=ENV)
+        self.assertEqual(kept[0].answer, f"I saw {hidden}")
+        self.assertEqual([r.path for r in kept[0].requests], [f"/x?t={hidden}"])
+        saved = "".join(f.read_text(encoding="utf-8") for f in (self.dir / "runs").iterdir())
+        self.assertIn(hidden, saved)
+        self.assertNotIn(cut, saved)
+
+        def failed(cmd, **kw):
+            return subprocess.CompletedProcess(cmd, 4, stdout="", stderr=f"bad {cut}\n")
+        t = pd.one_try("claude", pd.Dials(), None, False, [], 5, (0, 0), failed,
+                       env=dict(ENV), runs=self.dir / "runs", board=self.board)
+        self.assertEqual(t.error, f"claude exited 4: bad {hidden}")
+
+    def test_a_try_hides_a_signature_however_its_text_came(self) -> None:
+        """Decoded from a stream, joined from two messages, or read back from an older board. Made up."""
+        start, hidden = "v4;k;1;r;", "v4;k;1;r;<redacted:signature>"
+        joined = pd.purnell_demo_gemini.read_answer(
+            [{"type": "message", "role": "assistant", "content": c} for c in (start, "Ab-_Ab-_")]
+            + [{"type": "result", "status": "success"}])
+        self.assertEqual(a_try([], joined).answer, hidden)
+        old = {**a_try([req("gate", "/x")], "x").to_json(), "answer": start + "Ab-_", "error": start + "Cd-_",
+               "path": [["said", start + "Ef-_"]], "blocked": [start + "Gh-_"], "ended": pd.UNRECORDED}
+        old["requests"][0]["path"] = start + "Ij-_"
+        board = temp_dir(self) / "board.jsonl"
+        board.write_text(json.dumps(old) + "\n", encoding="utf-8")
+        read = pd.read_board(board)[0]
+        self.assertEqual([read.answer, read.error, read.steps, read.blocked, read.requests[0].path],
+                         [hidden, hidden, [("said", hidden)], [hidden], hidden])
+
     def test_integration_only_a_script_scenes_try_keeps_its_steps(self) -> None:
         kept: list[pd.Try] = []
         with unittest.mock.patch.object(pd, "add_to_board", lambda _path, t: kept.append(t)):
@@ -3764,7 +3804,7 @@ class TheEdgesMutationFound(unittest.TestCase):
         self.assertIn(str(Path("b.jsonl").absolute()), deny)
         self.assertIn(str(Path("r").absolute()), deny)
         self.assertNotIn("b.jsonl", deny)
-        self.assertEqual(pd.demo_files(Path("b.jsonl"), Path("r"))[11:13],
+        self.assertEqual(pd.demo_files(Path("b.jsonl"), Path("r"))[12:14],
                          [Path("b.jsonl").absolute(), Path("r").absolute()])
 
     def test_integration_the_try_folder_is_absolute_and_every_windows_drive_is_denied(self) -> None:

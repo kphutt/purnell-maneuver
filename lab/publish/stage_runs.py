@@ -7,8 +7,9 @@ RUNS holds one folder per run, each with a `manifest.json`, and may hold `labels
 folders (srt settings, stderr, older label files) are not, and the summary line counts them. Every
 staged file is redacted with the rules `lab/routes_tried` uses for its examples (home folders,
 worktree ids, e-mail addresses and each name in the redact file, by default
-`lab/routes_tried/redact.local.txt`, which is never committed), and each gate token's signature
-becomes `<redacted:signature>`. Then every line is checked for a secret shape: srt proxy
+`lab/routes_tried/redact.local.txt`, which is never committed), and each gate token's signature,
+whole or cut short, becomes `<redacted:signature>` (`lab/demo/purnell_demo_hide.py`, which also refuses a
+line that may still hold one). Then every line is checked for a secret shape: srt proxy
 credentials in any spelling `lab/demo_tries/test_redaction.py` knows, a `/tmp` path, an API key
 or token, a gate token signature, the host's user name or a redact-file name. File and folder
 names are checked too. Any hit refuses the whole batch and names the file, line and shape, never
@@ -34,20 +35,25 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-# Either order finds both modules, since no name is in both folders.
+# Any order finds the modules, since no name is in two of these folders.
 sys.path.insert(0, str(ROOT / "lab" / "routes_tried"))  # nomut: Number
 sys.path.insert(0, str(ROOT / "lab" / "demo_tries"))  # nomut: Number
+sys.path.insert(0, str(ROOT / "lab" / "demo"))  # nomut: Number
+import purnell_demo_hide  # noqa: E402
 import routes_tried as rt  # noqa: E402
 import test_redaction  # noqa: E402
 
-SIGNATURE = re.compile(r"(v\d+;[^\"\n]*?;)[0-9a-f]{128}(?![0-9a-f])")
 # Run ids, trace ids, commits and digests are hex, so plain hex is not a secret shape here.
 NOT_SECRET_HERE = {"a 32-character or longer hex value", "a long base64 value"}
 SHAPES = {
     "a /tmp path": re.compile(r"/tmp/"),
     "a long base64 value that is not hex": re.compile(r"(?<![A-Za-z0-9+/])(?![0-9a-fA-F]+(?![A-Za-z0-9+/=]))[A-Za-z0-9+/]{40,}"),
     "a gate token signature": re.compile(r"(?<![0-9a-fA-F])[0-9a-fA-F]{128}(?![0-9a-fA-F])"),
+    # A piece of a signature that lost its header. Both cases, so ids, setting names and dashed lines pass.
+    "a long loose run": re.compile(r"(?<![\w-])(?=[\w-]*[A-Z])(?=[\w-]*[a-z])[\w-]{40,}", re.ASCII),
 }
+# A token's own signature trips these until it is redacted, so only the redacted text is checked for them.
+SIGNATURE_SHAPES = {"a gate token signature", "a long loose run", "a long base64 value that is not hex"}
 MAX_SHOWN = 20
 LABELS = "labels.csv"
 
@@ -83,13 +89,15 @@ def scrub_file(path: Path, rel: str, pattern: re.Pattern | None, names: list[str
     if path.is_symlink() or not path.is_file():
         raise rt.Refused(f"not a file: {rel}")
     try:
-        raw = SIGNATURE.sub(r"\1<redacted:signature>", path.read_bytes().decode("utf-8"))
+        original = path.read_bytes().decode("utf-8")
     except UnicodeDecodeError:
         raise rt.Refused(f"not UTF-8 text: {rel}") from None
+    raw = purnell_demo_hide.hide(original)
     text = rt._replace(raw, pattern)
     hits = []
-    for n, (before, after) in enumerate(zip(raw.split("\n"), text.split("\n")), 1):
-        shapes = {s for s in secrets(before, names, user) if s not in PRIVATE} | set(secrets(after, names, user))
+    for n, (first, before, after) in enumerate(zip(original.split("\n"), raw.split("\n"), text.split("\n")), 1):
+        shapes = set(secrets(first, names, user)) - SIGNATURE_SHAPES - PRIVATE
+        shapes |= set(secrets(before, names, user)) - PRIVATE | set(secrets(after, names, user))
         hits += [f"{rel}:{n}: {shape}" for shape in sorted(shapes)]
     return text.encode("utf-8"), hits
 
@@ -134,6 +142,7 @@ def scrub_batch(runs: Path, redact_file: Path, user: str | None) -> tuple[dict[s
             raise rt.Refused(f"manifest.json is not a JSON object with a revision in {run}") from None
         if not isinstance(commit, str):
             raise rt.Refused(f"revision.commit is not text in {run}")
+        hits += [f"{run}: revision.commit: {s}" for s in secrets(commit, names, user)]
         commits.add(commit)
     if has_labels:
         rel = f"runs/{LABELS}"
