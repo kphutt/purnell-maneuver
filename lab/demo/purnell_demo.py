@@ -2039,7 +2039,8 @@ def demo_files(board: Path | None = None, runs: Path | None = None,
     design note name the door)."""
     paths = [here.parent / WORLD.name, here.parent / BUNDLE.name, here,
              here.parent / FORWARD, here.parent / "purnell_demo_gate.py", here.parent / "purnell_demo_gemini.py",
-             here.parent / "purnell_demo_hide.py", here.parent / "purnell_demo_keys.py", here.parent / "purnell_demo_limits.py", here.parent / "purnell_demo_planted.py",
+             here.parent / "purnell_demo_hide.py", here.parent / "purnell_demo_keys.py",
+             here.parent / "purnell_demo_limits.py", here.parent / "purnell_demo_planted.py",
              here.parent / "purnell_demo_proxy.py", here.parent / "purnell_demo_routes.py",
              (board or DEFAULT_BOARD).absolute(), (runs or RUNS).absolute()]
     clone = here.parent.parent.parent

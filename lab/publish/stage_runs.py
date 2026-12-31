@@ -8,7 +8,8 @@ folders (srt settings, stderr, older label files) are not, and the summary line 
 staged file is redacted with the rules `lab/routes_tried` uses for its examples (home folders,
 worktree ids, e-mail addresses and each name in the redact file, by default
 `lab/routes_tried/redact.local.txt`, which is never committed), and each gate token's signature,
-whole or cut short, becomes `<redacted:signature>` (`lab/demo/purnell_demo_hide.py`). Then every line is checked for a secret shape: srt proxy
+whole or cut short, becomes `<redacted:signature>` (`lab/demo/purnell_demo_hide.py`). Then every
+line is checked for a secret shape: srt proxy
 credentials in any spelling `lab/demo_tries/test_redaction.py` knows, a `/tmp` path, an API key
 or token, a gate token signature, the host's user name or a redact-file name. File and folder
 names are checked too. Any hit refuses the whole batch and names the file, line and shape, never
