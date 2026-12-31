@@ -47,3 +47,12 @@ debug = 0
 # way, and it costs a little compile time.
 [profile.test]
 opt-level = 1
+
+# The lab runs the principal and the gate from a plain `cargo build`. ML-DSA is slow with no
+# optimization, so the signature library, its dependencies and `token` are built at level 1 there
+# too, with the same checks as above.
+[profile.dev.package."*"]
+opt-level = 1
+
+[profile.dev.package.token]
+opt-level = 1
