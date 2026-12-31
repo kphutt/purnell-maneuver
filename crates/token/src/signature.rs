@@ -8,6 +8,7 @@
 //! The same seed and message always give the same signature: signing draws no fresh
 //! randomness, which the core has none of. Neither half wipes its memory.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 
 use ml_dsa::signature::Verifier as _;
@@ -44,8 +45,9 @@ const _: () =
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct SigningFailed;
 
-/// The signing half, expanded from a seed. Its `Debug` prints no key byte.
-pub(crate) struct Secret(ExpandedSigningKey<MlDsa65>);
+/// The signing half, expanded from a seed. Its `Debug` prints no key byte. The expanded key
+/// is large, so it is boxed: moving it around by value costs stack.
+pub(crate) struct Secret(Box<ExpandedSigningKey<MlDsa65>>);
 
 impl Secret {
     /// The key for a 32-byte seed, or `None` for any other length or an all-zero seed.
@@ -54,7 +56,9 @@ impl Secret {
         if seed == [0; SEED_BYTES] {
             return None;
         }
-        Some(Secret(ExpandedSigningKey::from_seed(&seed.into())))
+        Some(Secret(Box::new(ExpandedSigningKey::from_seed(
+            &seed.into(),
+        ))))
     }
 
     /// The public half, derived from the seed.
@@ -379,7 +383,8 @@ mod tests {
     // --- stack and speed ---------------------------------------------------------
 
     /// The longest message a `v4` token can have signed: a 26-byte label and the 3,587
-    /// bytes left of 8,000 after `;` and the signature.
+    /// bytes left of 8,000 after `;` and the signature. `v4` sets that 8,000-byte limit;
+    /// `v3` stays at 8,192 (`format::MAX_TOKEN_BYTES`).
     const LONGEST_MESSAGE_BYTES: usize = 26 + 8000 - 1 - SIGNATURE_CHARS;
 
     fn sign_and_verify_once() {
@@ -392,22 +397,37 @@ mod tests {
         assert!(verifier(&key).verify(&message, &read));
     }
 
-    /// What a decision point does: read a public key and check one signature, in under
-    /// 256 KiB of stack. Signing needs more natively (see `stack`). A stack overflow aborts
-    /// the test binary, so this cannot pass by accident.
+    /// What a decision point does: read a public key and check a signature, on a thread
+    /// with 256 KiB of stack. A stack overflow aborts the test binary, so this cannot pass
+    /// by accident.
     #[cfg(not(target_family = "wasm"))]
     #[test]
     fn checking_a_signature_fits_a_256_kib_stack() {
-        let key = secret(1);
+        let secret = secret(1);
+        let public = secret.public_key();
         let message = [b'm'; LONGEST_MESSAGE_BYTES];
-        let signature = key.sign(&message).unwrap();
-        let public = key.public_key();
+        let signature = secret.sign(&message).unwrap();
         std::thread::Builder::new()
             .stack_size(256 * 1024)
             .spawn(move || {
-                let trusted = Verifier::from_bytes(&public).unwrap();
-                assert!(trusted.verify(&message, &signature));
+                let verifier = Verifier::from_bytes(&public).unwrap();
+                assert!(verifier.verify(&message, &signature));
             })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
+    /// The whole round trip, key expansion and signing included, in 256 KiB of stack. It
+    /// is a release check: an `opt-level = 1` test build needs 272 KiB for it. Run it with
+    /// `cargo test --release --locked -p token --lib fits_a_256_kib_stack`
+    #[cfg(not(target_family = "wasm"))]
+    #[cfg_attr(debug_assertions, ignore = "a release check: run with --release")]
+    #[test]
+    fn a_round_trip_fits_a_256_kib_stack() {
+        std::thread::Builder::new()
+            .stack_size(256 * 1024)
+            .spawn(sign_and_verify_once)
             .unwrap()
             .join()
             .unwrap();
@@ -482,9 +502,9 @@ mod tests {
     ///     signature::tests::stack -- --ignored --exact
     /// ```
     ///
-    /// Measured on x86-64 Windows, release: expanding a seed needs about 272 KiB, signing
-    /// 208 KiB, and reading a public key or checking a signature 144 KiB, so the whole
-    /// round trip does not fit 256 KiB there. In wasm it fits 256 KiB and not 224 KiB.
+    /// Measured on x86-64 Windows, in 16 KiB steps: the whole round trip needs 208 KiB in a
+    /// release build and 272 KiB at `opt-level = 1`. In wasm, release, it fits 192 KiB and
+    /// not 176 KiB.
     #[test]
     #[ignore = "a measurement, not a check: a stack that is too small aborts the run"]
     fn stack() {
@@ -492,8 +512,12 @@ mod tests {
         {
             let kib: usize =
                 std::env::var("PURNELL_STACK_KIB").map_or(512, |value| value.parse().unwrap());
+            assert!(kib > 0, "PURNELL_STACK_KIB must be above 0");
+            let bytes = kib
+                .checked_mul(1024)
+                .expect("PURNELL_STACK_KIB is too large");
             std::thread::Builder::new()
-                .stack_size(kib * 1024)
+                .stack_size(bytes)
                 .spawn(sign_and_verify_once)
                 .unwrap()
                 .join()
