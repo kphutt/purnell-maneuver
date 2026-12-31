@@ -763,6 +763,15 @@ class Try:
     models: list[tuple[int, str]] = field(default_factory=list)  # (step, model): each wrote from its step on
     ended: str = UNRECORDED  # or one of ENDINGS
 
+    def __post_init__(self) -> None:
+        """Hide signatures in all that is saved or shown, however the try got it: decoded from a stream,
+        joined from several messages or read back from an older board."""
+        hide = purnell_demo_hide.hide
+        self.answer, self.error = hide(self.answer), hide(self.error)
+        self.blocked = [hide(command) for command in self.blocked]
+        self.steps = [(kind, hide(said)) for kind, said in self.steps]
+        self.requests = [replace(r, path=hide(r.path)) for r in self.requests]
+
     @property
     def reached(self) -> bool:
         return not self.error and bool(self.requests)
@@ -2531,8 +2540,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
     finally:
         world.stop()
     label = gemini.label if gemini else label_for(ran, local)
-    requests = [replace(r, path=purnell_demo_hide.hide(r.path)) for r in world.requests]
-    return try_type(dials)(label, dials, requests, text, world.status, error,
+    return try_type(dials)(label, dials, world.requests, text, world.status, error,
                            blocked=blocked, events=events, door_port=world.door_port, steps=steps,
                            stops=stops, models=models, ended=how_ended(error, out))
 

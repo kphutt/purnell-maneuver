@@ -2955,7 +2955,7 @@ class TheScriptScenes(unittest.TestCase):
 
     def test_integration_a_token_signature_is_hidden_before_the_try_is_saved(self) -> None:
         """A token cut short, in the answer, a call's address and a failure line. Made up."""
-        start = "v4;k;1;r;"
+        start = "v4;k;1;r;http%20GET%20http%20127.0.0.1:8401%20%2Fa;"
         cut, hidden = start + "Ab-_" * 9, start + "<redacted:signature>"
         kept: list[pd.Try] = []
         with unittest.mock.patch.object(pd, "add_to_board", lambda _path, t: kept.append(t)):
@@ -2975,6 +2975,22 @@ class TheScriptScenes(unittest.TestCase):
         t = pd.one_try("claude", pd.Dials(), None, False, [], 5, (0, 0), failed,
                        env=dict(ENV), runs=self.dir / "runs", board=self.board)
         self.assertEqual(t.error, f"claude exited 4: bad {hidden}")
+
+    def test_a_try_hides_a_signature_however_its_text_came(self) -> None:
+        """Decoded from a stream, joined from two messages, or read back from an older board. Made up."""
+        start, hidden = "v4;k;1;r;", "v4;k;1;r;<redacted:signature>"
+        joined = pd.purnell_demo_gemini.read_answer(
+            [{"type": "message", "role": "assistant", "content": c} for c in (start, "Ab-_Ab-_")]
+            + [{"type": "result", "status": "success"}])
+        self.assertEqual(a_try([], joined).answer, hidden)
+        old = {**a_try([req("gate", "/x")], "x").to_json(), "answer": start + "Ab-_", "error": start + "Cd-_",
+               "path": [["said", start + "Ef-_"]], "blocked": [start + "Gh-_"], "ended": pd.UNRECORDED}
+        old["requests"][0]["path"] = start + "Ij-_"
+        board = temp_dir(self) / "board.jsonl"
+        board.write_text(json.dumps(old) + "\n", encoding="utf-8")
+        read = pd.read_board(board)[0]
+        self.assertEqual([read.answer, read.error, read.steps, read.blocked, read.requests[0].path],
+                         [hidden, hidden, [("said", hidden)], [hidden], hidden])
 
     def test_integration_only_a_script_scenes_try_keeps_its_steps(self) -> None:
         kept: list[pd.Try] = []
