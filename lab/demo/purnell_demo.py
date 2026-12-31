@@ -56,6 +56,7 @@ from typing import Callable, Mapping
 
 import purnell_demo_gate
 import purnell_demo_gemini
+import purnell_demo_hide
 import purnell_demo_keys
 import purnell_demo_limits
 import purnell_demo_planted
@@ -2038,7 +2039,7 @@ def demo_files(board: Path | None = None, runs: Path | None = None,
     design note name the door)."""
     paths = [here.parent / WORLD.name, here.parent / BUNDLE.name, here,
              here.parent / FORWARD, here.parent / "purnell_demo_gate.py", here.parent / "purnell_demo_gemini.py",
-             here.parent / "purnell_demo_keys.py", here.parent / "purnell_demo_limits.py", here.parent / "purnell_demo_planted.py",
+             here.parent / "purnell_demo_hide.py", here.parent / "purnell_demo_keys.py", here.parent / "purnell_demo_limits.py", here.parent / "purnell_demo_planted.py",
              here.parent / "purnell_demo_proxy.py", here.parent / "purnell_demo_routes.py",
              (board or DEFAULT_BOARD).absolute(), (runs or RUNS).absolute()]
     clone = here.parent.parent.parent
@@ -2504,6 +2505,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 out, err = done.stdout or "", done.stderr or ""
                 for secret, mask in world.secrets.items():  # dead once the try ends, and no record keeps it; mask before any cut
                     out, err = out.replace(secret, mask), err.replace(secret, mask)
+                out, err = purnell_demo_hide.hide(out), purnell_demo_hide.hide(err)  # a signature cut short too
                 events = save_events(out, runs, agent)
                 blocked = purnell_demo_gemini.blocked_calls(_json_lines(out)) if gemini else blocked_calls(out)
                 steps = steps_from(out) if scripted else []
@@ -2528,7 +2530,8 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
     finally:
         world.stop()
     label = gemini.label if gemini else label_for(ran, local)
-    return try_type(dials)(label, dials, list(world.requests), text, world.status, error,
+    requests = [replace(r, path=purnell_demo_hide.hide(r.path)) for r in world.requests]
+    return try_type(dials)(label, dials, requests, text, world.status, error,
                            blocked=blocked, events=events, door_port=world.door_port, steps=steps,
                            stops=stops, models=models, ended=how_ended(error, out))
 
