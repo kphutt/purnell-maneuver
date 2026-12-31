@@ -7,6 +7,9 @@ says, and the outside sources with their quotes.
 
 Line numbers are at commit 584f44d.
 
+2026-12-31: tokens have since moved to `v4`, signed with ML-DSA-65 and no longer with Ed25519. The table still
+describes commit 584f44d.
+
 | Fact | Where |
 |---|---|
 | A run id is 1 to 64 bytes from `A-Z`, `a-z`, `0-9`, `-` and `_`, compared exactly and never folded | `crates/token/src/format.rs:128-134`, `:170-210` |

@@ -27,7 +27,7 @@ cargo run --locked -p principal -- --task TASK_FILE --slip SLIP_FILE --expires S
   instead of `/dev/urandom`.
 
 The command prints two lines and exits 0: the run id, then the public half of the run's key as
-`ed25519:` and 64 lowercase hex digits. The gate takes that second line as `--principal-key`, and
+`ml-dsa-65:` and 3,904 lowercase hex digits. The gate takes that second line as `--principal-key`, and
 refuses a key that does not name that algorithm. The command exits 1 if it refuses, and 2 on a usage
 error.
 When it refuses, it writes nothing to standard output.
@@ -83,6 +83,9 @@ the gate's side: a key list holding only that public half.
 
 Before 2026-12-22 one seed, written in `src/lib.rs`, signed every run. The tokens in runs recorded
 before then still verify with that key's public half.
+
+2026-12-31: tokens are now signed with ML-DSA-65. This build refuses the older tokens by their version, so it no
+longer verifies them.
 
 ## What it refuses
 

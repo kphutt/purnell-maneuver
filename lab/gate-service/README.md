@@ -34,7 +34,7 @@ run's signing key. `--authority` is the authority the permission-slip names for 
 reason, and exits 2 if:
 
 - the run id is not 32 lowercase hex digits, or is all zero
-- the principal key is not `ed25519:` and 64 lowercase hex digits
+- the principal key is not `ml-dsa-65:` and 3,904 lowercase hex digits
 - the run folder does not exist, or is not named for the run id
 - a flag is missing, repeated or unknown, or an address does not parse
 - the listen address is not on `127.0.0.1`, or its port is taken
@@ -148,8 +148,8 @@ and a span with the status the agent got.
 
 hyper serves and forwards, on tokio's current-thread runtime. `http-body-util` reads bodies
 with a size limit. `sha2` makes the hash, `fastrand` makes the ids and `lexopt` reads the
-command line. None has a build script or a proc-macro (`cargo deny --locked check`, and
-`crates/gate/tests/no_proc_macros.rs`). The OTLP lines come from a small encoder in
+command line. None of them has a proc-macro. `sha2` brings in `cpufeatures`, which has a build script and is on the
+approved list in `deny.toml`. The OTLP lines come from a small encoder in
 `src/otlp.rs`, as the run-record format decided: the OpenTelemetry crates' OTLP types use
 `prost` derive macros, which are proc-macros.
 
