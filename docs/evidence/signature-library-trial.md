@@ -3,6 +3,9 @@
 This page holds the trial behind decision D-5 in [Token signing](../design/token-signing.md): which
 Ed25519 library the `token` crate uses. The SIG ids are that page's requirements.
 
+2026-12-31: tokens are now signed with ML-DSA-65, using the `ml-dsa` crate, and the Ed25519 library is gone. This
+page stays as the record of the trial. [Token signing](../design/token-signing.md#why-we-moved) says why.
+
 A library had to pass nine tests:
 
 | Test | What it checks | From |
