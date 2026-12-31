@@ -30,8 +30,9 @@
 //! Most callers use `gate` (observe, check) and `seal` (learn, seal) instead of this
 //! crate directly.
 //!
-//! `no_std` + `alloc`, no `unsafe`, no panics, and one dependency (the Ed25519
-//! signature library, `ed25519-compact`): see the README's "Design rules".
+//! `no_std` + `alloc`, no `unsafe`, no panics, and two dependencies, both signature
+//! libraries: `ed25519-compact` for `v3` tokens, and `ml-dsa` for the next version, which
+//! nothing outside its module calls yet. See the README's "Design rules".
 #![no_std]
 
 extern crate alloc;
@@ -41,6 +42,9 @@ mod caveat;
 mod denial;
 mod format;
 mod key;
+// The next token version signs with it. Until then only its tests call it.
+#[cfg_attr(not(test), allow(dead_code))]
+mod signature;
 mod target;
 
 pub use canonical::{
