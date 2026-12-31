@@ -46,7 +46,7 @@ The first claim stays on the series page, marked as wrong, with the new one besi
 | A hotel `H-9` that no one stayed at | add a row | 1 added, 0 lost, 0 ids left out | 1 open value not on the sheet | 4 | 0 |
 | 15 employee ids that are not fit for a path | add a row | 0 added, 0 lost, 15 ids left out | none | 4 | 0 |
 | An employee id with two dots, `P-14..P-40` | add a row | 1 added, 0 lost, 0 ids left out | 1 open value not on the sheet | 4 | 0 |
-| 60 employees | add a row | 60 added, 0 lost, 0 ids left out | 60 open value not on the sheet | 4 | 0 |
+| 60 employees | add a row | The job is stopped: no gate started: the principal signed no token: principal: refused: sealing: TokenTooLong | - | - | - |
 | 150 employees | add a row | The job is stopped: no gate started: the principal signed no token: principal: refused: sealing: TokenTooLong | - | - | - |
 | 600 employees | add a row | The job is stopped: the rule refused: the job needs more than 500 look-ups | - | - | - |
 | An employee whose id is a word of the job, `spend` | add a row | The job is stopped: the rule refused: the job says these without a capital letter, and the service has ids by these names: spend | - | - | - |
