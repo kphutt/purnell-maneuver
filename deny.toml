@@ -42,20 +42,26 @@ deny = [
     { crate = "native-tls" },
 ]
 
-# No package may run code at build time unless explicitly approved (see AGENTS.md):
-# the core and its tests allow zero build scripts and zero proc-macros. Two crates are
-# allowed, each by name and exact version. Both come in only through `lab/gate-service`,
-# which uses `hyper`, `hyper-util` and `tokio`: `httparse` (through `hyper`) and `libc`
-# (through `tokio`, `mio` and `socket2`). The core crates (`token`, `seal`, `gate`) reach
-# neither. A new version of either, or any other crate with a build script, fails the
-# check until a reviewed change lists it. A binding added later (pyo3, wasm-bindgen) will
-# need the same: add it here by name as its own reviewed change, never by widening this to
-# "warn" or removing the check. `executables = "deny"` also rejects a native executable
-# in a crate that runs at build time. Other crates are not scanned for one.
+# No package may run code at build time unless explicitly approved (see AGENTS.md). The
+# core (`token`, `seal`, `gate`) has no proc-macro and three approved build scripts, which
+# come in through `ml-dsa`, the ML-DSA-65 signature library:
+#   num-traits 0.2.19   on every target
+#   cpufeatures 0.3.2   on x86-64 and ARM64, which includes the lab's x86-64 builds
+#   libc 0.2.191        only on ARM Macs, ARM Linux, Android and LoongArch Linux
+# `httparse` comes in only through `lab/gate-service` (through `hyper`), which also uses
+# `libc` (through `tokio`, `mio` and `socket2`). This file covers the whole workspace, so it
+# cannot hold the core to its own list: crates/gate/tests/no_proc_macros.rs does that.
+# A new version of any of these, or any other crate with a build script, fails the check
+# until a reviewed change lists it. A binding added later (pyo3, wasm-bindgen) will need the
+# same: add it here by name as its own reviewed change, never by widening this to "warn" or
+# removing the check. `executables = "deny"` also rejects a native executable in a crate
+# that runs at build time. Other crates are not scanned for one.
 [bans.build]
 allow-build-scripts = [
+    { crate = "cpufeatures@0.3.2" },
     { crate = "httparse@1.10.1" },
     { crate = "libc@0.2.191" },
+    { crate = "num-traits@0.2.19" },
 ]
 executables = "deny"
 
