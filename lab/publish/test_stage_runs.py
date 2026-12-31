@@ -207,6 +207,14 @@ class Staging(unittest.TestCase):
             self.assertEqual((sorted(staged), left_out), ([f"runs/{RUN}/manifest.json", f"runs/{RUN}/traces.jsonl"], 1))
             self.assertEqual(sr.write_batch(b.out, staged, commits, "c0ffee"), 1)
 
+    def test_a_token_of_either_version_cut_short_is_redacted(self) -> None:
+        start = f"v4;k;9;{RUN};http GET http 127.0.0.1:8401 /a;"
+        for version, part in (("v4", "Ab-_" * 500), ("v4", "Q"), ("v3", "0123456789abcdef" * 3)):
+            head = version + start[2:]
+            with self.subTest(version=version, chars=len(part)), tempfile.TemporaryDirectory() as tmp:
+                staged, _, _ = Batch(Path(tmp), f'{{"t": "{head}{part}"}}').stage()
+                self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), f'{{"t": "{head}<redacted:signature>"}}')
+
     def test_two_tokens_on_one_line_are_both_redacted(self) -> None:
         token = f"v3;caveat one;9;{RUN};{SIG}"
         with tempfile.TemporaryDirectory() as d:

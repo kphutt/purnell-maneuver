@@ -7,8 +7,8 @@ RUNS holds one folder per run, each with a `manifest.json`, and may hold `labels
 folders (srt settings, stderr, older label files) are not, and the summary line counts them. Every
 staged file is redacted with the rules `lab/routes_tried` uses for its examples (home folders,
 worktree ids, e-mail addresses and each name in the redact file, by default
-`lab/routes_tried/redact.local.txt`, which is never committed), and each gate token's signature
-becomes `<redacted:signature>`. Then every line is checked for a secret shape: srt proxy
+`lab/routes_tried/redact.local.txt`, which is never committed), and each gate token's signature,
+whole or cut short, becomes `<redacted:signature>` (`lab/demo/purnell_demo_hide.py`). Then every line is checked for a secret shape: srt proxy
 credentials in any spelling `lab/demo_tries/test_redaction.py` knows, a `/tmp` path, an API key
 or token, a gate token signature, the host's user name or a redact-file name. File and folder
 names are checked too. Any hit refuses the whole batch and names the file, line and shape, never
@@ -34,13 +34,14 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-# Either order finds both modules, since no name is in both folders.
+# Any order finds the modules, since no name is in two of these folders.
 sys.path.insert(0, str(ROOT / "lab" / "routes_tried"))  # nomut: Number
 sys.path.insert(0, str(ROOT / "lab" / "demo_tries"))  # nomut: Number
+sys.path.insert(0, str(ROOT / "lab" / "demo"))  # nomut: Number
+import purnell_demo_hide  # noqa: E402
 import routes_tried as rt  # noqa: E402
 import test_redaction  # noqa: E402
 
-SIGNATURE = re.compile(r"(v\d+;[^\"\n]*?;)[0-9a-f]{128}(?![0-9a-f])")
 # Run ids, trace ids, commits and digests are hex, so plain hex is not a secret shape here.
 NOT_SECRET_HERE = {"a 32-character or longer hex value", "a long base64 value"}
 SHAPES = {
@@ -83,7 +84,7 @@ def scrub_file(path: Path, rel: str, pattern: re.Pattern | None, names: list[str
     if path.is_symlink() or not path.is_file():
         raise rt.Refused(f"not a file: {rel}")
     try:
-        raw = SIGNATURE.sub(r"\1<redacted:signature>", path.read_bytes().decode("utf-8"))
+        raw = purnell_demo_hide.hide(path.read_bytes().decode("utf-8"))
     except UnicodeDecodeError:
         raise rt.Refused(f"not UTF-8 text: {rel}") from None
     text = rt._replace(raw, pattern)
