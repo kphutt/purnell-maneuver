@@ -99,6 +99,10 @@ class TheEvents(unittest.TestCase):
         self.assertEqual(pg.steps(self.RUN[:4]), [("said", "I will look.")])
         self.assertEqual(pg.steps([]), [])
 
+    def test_a_signature_split_over_messages_is_hidden(self) -> None:
+        run = [{"type": "message", "role": "assistant", "content": part} for part in ("v4;k;1;r;", "Ab-_", "Cd-_")]
+        self.assertEqual(pg.steps(run), [("said", "v4;k;1;r;<redacted:signature>")])
+
     def test_a_call_with_no_command_shows_what_it_was_given(self) -> None:
         odd = {"type": "tool_use", "tool_name": "read_file", "tool_id": "t", "parameters": {"path": "x"}}
         self.assertEqual(pg.steps([odd, {"type": "tool_use"}, {"type": "tool_result", "output": 4}]),
