@@ -237,6 +237,11 @@ class Staging(unittest.TestCase):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
                 self.assertIn("a gate token signature", refusal(Batch(Path(d), trace=text).stage))
 
+    def test_a_whole_signature_is_redacted_and_not_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            staged = Batch(Path(d), trace="v4;k;9;r;" + "Az" * 2206).stage()[0]
+        self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), "v4;k;9;r;<redacted:signature>")
+
     def test_a_token_in_a_url_is_redacted(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             staged = Batch(Path(d), trace="/x?t=v4%3Bk%3B1%3Br%3BAb-_").stage()[0]

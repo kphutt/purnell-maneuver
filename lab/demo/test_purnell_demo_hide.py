@@ -76,7 +76,7 @@ class Hidden(unittest.TestCase):
             with self.subTest(start=start):
                 self.assertEqual(h.hide(start + V3), start + MARK)
         self.assertEqual(h.hide(f"v1;x;{V3};{V3}"), f"v1;x;{MARK};{MARK}")
-        for text in (f'v1;x" ;{V3}', f"v1;x\n;{V3}"):  # no marker on this line, or since the last quote
+        for text in (f";{V3}", f'v1;x" ;{V3}', f"v1;x\n;{V3}"):  # no marker on this line, or since the last quote
             with self.subTest(text=text):
                 self.assertEqual(h.hide(text), text)
 
@@ -174,7 +174,8 @@ class Unsafe(unittest.TestCase):
         for text in (token, urlencode({"t": token}), quote(quote(token, safe=""), safe=""),
                      r"v4\u003bk\u003b1\u003br\u003bAb-_", json.dumps(json.dumps(token)),
                      "v4;k;1;r;grpc POST https h /p;Ab-_", f"v4;k;1;r;{MARK}-_", f"v4;k;1;r;{MARK}%2D_",
-                     f"v4;k;1;r;{MARK} POST https h /p;Ab-_", f"v3;k;9;r;{V3[:126]}.txt"):
+                     f"v4;k;1;r;{MARK} POST https h /p;Ab-_", f"v3;k;9;r;{V3[:126]}.txt",
+                     f"{token} {head('v4')}{MARK}"):
             with self.subTest(text=text[:80]):
                 self.assertTrue(h.unsafe(text))
                 self.assertTrue(h.unsafe(h.hide(text)) or MARK in h.hide(text))
@@ -190,8 +191,8 @@ class Unsafe(unittest.TestCase):
     def test_text_still_changing_after_the_last_round_is_a_hit(self) -> None:
         def nested(layers: int) -> str:
             return "%" + "25" * (layers - 1) + "41"
-        self.assertFalse(h.unsafe(nested(h.ROUNDS)))
-        self.assertTrue(h.unsafe(nested(h.ROUNDS + 1)))
+        self.assertFalse(h.unsafe(nested(8)))
+        self.assertTrue(h.unsafe(nested(9)))
 
 
 class CutAnywhere(unittest.TestCase):
