@@ -56,6 +56,9 @@ The first claim stays on the series page, marked as wrong, with the new one besi
 | A record for an employee `lisbon`, in the month `2026` | add a record | 5 added, 10 lost, 0 ids left out | 5 changed fixed value | 1 | 0 |
 | A second office, spelled `Lisbon` | add an office | 2 added, 10 lost, 0 ids left out | 1 changed fixed value, 1 open value not on the sheet | 2 | 0 |
 
+The row for 60 employees changed on 2026-12-31. With the shorter `v3` signature that list still fit in a token: 60
+added, 0 lost, 60 open values not on the sheet, 4 whole ways. The other rows are as first published.
+
 Odd spellings: 26 sent for each list. Let through under at least one list:
 - `/offices/lisbon/trips#/../../oslo/trips`
 - `/offices/lisbon/trips?/../oslo`
