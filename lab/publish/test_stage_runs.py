@@ -232,6 +232,14 @@ class Staging(unittest.TestCase):
                     message = refusal(Batch(Path(d), trace=f"{start}{before}{'z' * 20}").stage)
                     self.assertIn(f"traces.jsonl:1: {shape}", message)
 
+    def test_a_secret_written_with_escapes_is_refused(self) -> None:
+        for text, shape in (
+                ("v3;k;1;r;mcp+POST+https+h+/m+tools/call+a%2Bb%253Bc%3B" + SIG, "a gate token signature"),
+                ("X-API-Key\\u003a " + "z" * 20, "a long API key header"),
+                ("Bearer%20" + "z" * 20, "a long bearer token")):
+            with self.subTest(text=text[:20]), tempfile.TemporaryDirectory() as d:
+                self.assertIn(shape, refusal(Batch(Path(d), trace=text).stage))
+
     def test_a_token_that_redaction_cannot_place_refuses_the_batch(self) -> None:
         for text in ("v4;k;1;r;grpc POST https h /p;Ab-_", "v4;k;1;r;Ab-_%2525252525252525252541"):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as d:

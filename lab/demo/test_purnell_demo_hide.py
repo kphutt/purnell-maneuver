@@ -227,6 +227,12 @@ class CutAnywhere(unittest.TestCase):
         self.check("\\n done")
 
 
+class After(unittest.TestCase):
+    def test_words_after_a_hidden_signature_are_not_the_rest_of_a_call(self) -> None:
+        self.assertFalse(h.unsafe(f"v4;k;1;r;{MARK} from http logs."))
+        self.assertTrue(h.unsafe(f"v4;k;1;r;{MARK} GET http h /a;Ab"))
+
+
 class Shipped(unittest.TestCase):
     def test_the_package_holds_the_module_and_the_fence_denies_it(self) -> None:
         build = tomllib.loads((HERE / "pyproject.toml").read_text(encoding="utf-8"))["tool"]["hatch"]["build"]

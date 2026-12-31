@@ -42,7 +42,7 @@ HEX = re.compile(r'(v\d+;)|(["\n])|;([0-9a-f]{128})(?![0-9a-f])')
 ESCAPE = re.compile(r'%([0-9A-Fa-f]{2})|\\u([0-9A-Fa-f]{4})|\\(["\\/bfnrt])')
 LETTERS = dict(zip('"\\/bfnrt', '"\\/\b\f\n\r\t'))
 # What follows a call's kind word. After `MARK`, it means a kind word was taken for the signature.
-REST_OF_CALL = re.compile(r"[ +][!-~]+[ +]https?[ +]")
+REST_OF_CALL = re.compile(r"[ +][!-~]+[ +]https?[ +][!-~]+[ +]/")
 SIGNATURE_TEXT = re.compile(r"[A-Za-z0-9_-]")
 
 
@@ -68,6 +68,11 @@ def _views(text: str) -> Iterator[tuple[str | None, list[int]]]:
             return
         text, starts = decoded, places
     yield None, starts
+
+
+def decoded(text: str) -> list[str]:
+    """The text, and the text with each further layer of escapes off, for a check to read them all."""
+    return [view for view, _ in _views(text) if view is not None]
 
 
 def _tokens(view: str) -> Iterator[tuple[re.Match, int]]:

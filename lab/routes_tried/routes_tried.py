@@ -172,7 +172,9 @@ SCRUB = [
     (re.compile(r"/(?:home|Users)/[^/\"'\s]+"), "<home>"),
     (re.compile(r"nl-[A-Za-z0-9_]{8}"), "<workdir>"),
     (re.compile(r"agent-[0-9a-f]{12,}"), "<worktree>"),
-    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "<email>"),
+    # From the start of a run only, since trying each place in a long run takes seconds. Addresses joined
+    # to the first one go with it.
+    (re.compile(r"(?<![\w.+-])(?:[\w.+-]+@[\w-]+\.[\w.]+)+"), "<email>"),
 ]
 
 

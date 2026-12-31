@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -121,6 +122,14 @@ class Scrub(unittest.TestCase):
         names = re.compile(r"\b(zorblax)\b", re.I)
         text = "x zorblax y"
         self.assertEqual(rt.scrub(text, text.index("blax"), names), "x <redacted> y")
+
+
+class Speed(unittest.TestCase):
+    def test_a_long_run_with_no_address_is_fast_and_joined_addresses_all_go(self) -> None:
+        start = time.perf_counter()
+        self.assertEqual(rt._replace("_" * 50_000, None), "_" * 50_000)
+        self.assertLess(time.perf_counter() - start, 2)
+        self.assertEqual(rt._replace("a@b.cc+x@d.ee-y@f.gg z", None), "<email> z")
 
 
 class Loopback(unittest.TestCase):
