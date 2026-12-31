@@ -14,8 +14,9 @@
 //! target (no `--filter-platform`) and every feature, so a package that only another
 //! operating system or an optional feature pulls in is found too. `cargo metadata` lists a
 //! package only if it is in the resolved graph. The core walk follows normal and build
-//! dependencies, not dev-dependencies, which only its tests use. The JSON is read with
-//! `tinyjson`, as in `vectors.rs`.
+//! dependencies, and the core crates' own dev-dependencies, whose build code runs when the
+//! core is tested. It does not follow any other package's dev-dependencies. The JSON is
+//! read with `tinyjson`, as in `vectors.rs`.
 //!
 //! This test finds such a package only after it has run: `cargo clippy` and the test build
 //! compile it first, so it stops a merge, not the first run on the machine or CI runner that
@@ -106,8 +107,8 @@ fn proc_macro_packages(metadata_json: &str) -> Vec<String> {
     found
 }
 
-/// The `name version` of every package the core is built from, on any platform, that has a
-/// build script or a proc-macro target and is not in `approved`. Sorted.
+/// The `name version` of every package the core or its tests are built from, on any
+/// platform, that has a build script or a proc-macro target and is not in `approved`. Sorted.
 fn unapproved_in_core(metadata_json: &str, approved: &[&str]) -> Vec<String> {
     let root: JsonValue = metadata_json
         .parse()
@@ -127,6 +128,7 @@ fn unapproved_in_core(metadata_json: &str, approved: &[&str]) -> Vec<String> {
         .filter(|id| CORE.contains(&string(packages[id], "name")))
         .collect();
     assert_eq!(pending.len(), CORE.len(), "not every core crate was found");
+    let core: HashSet<&str> = pending.iter().copied().collect();
     let mut seen = HashSet::new();
     let mut found = Vec::new();
     while let Some(id) = pending.pop() {
@@ -146,11 +148,11 @@ fn unapproved_in_core(metadata_json: &str, approved: &[&str]) -> Vec<String> {
         }
         for dependency in list(nodes[id], "deps") {
             let dependency = object(dependency);
-            // A normal dependency's kind is null; a build dependency's is "build".
+            // A normal dependency's kind is null; the others are "build" and "dev".
             let built_from = list(dependency, "dep_kinds").iter().any(|kind| {
                 object(kind)["kind"]
                     .get::<String>()
-                    .is_none_or(|kind| kind == "build")
+                    .is_none_or(|kind| kind == "build" || (kind == "dev" && core.contains(id)))
             });
             if built_from {
                 pending.push(string(dependency, "pkg"));
@@ -225,36 +227,58 @@ fn taking_an_approval_away_fails_the_core_check() {
 }
 
 #[test]
-fn the_core_walk_follows_normal_and_build_dependencies_only() {
+fn the_core_walk_follows_dev_dependencies_of_core_crates_only() {
     let package = |name: &str, kind: &str| {
         format!(
             r#"{{"id":"{name}","name":"{name}","version":"1.0.0","targets":[{{"kind":["{kind}"]}}]}}"#
         )
     };
-    let json = format!(
-        r#"{{"workspace_members":["token","seal","gate","lab"],
-        "packages":[{},{},{},{},{},{},{},{}],
-        "resolve":{{"nodes":[
-            {{"id":"token","deps":[
-                {{"pkg":"normal","dep_kinds":[{{"kind":null,"target":"cfg(unix)"}}]}},
-                {{"pkg":"dev","dep_kinds":[{{"kind":"dev","target":null}}]}}]}},
-            {{"id":"seal","deps":[{{"pkg":"build","dep_kinds":[{{"kind":"build","target":null}}]}}]}},
-            {{"id":"gate","deps":[]}},
-            {{"id":"lab","deps":[{{"pkg":"lab-only","dep_kinds":[{{"kind":null,"target":null}}]}}]}},
-            {{"id":"normal","deps":[]}},{{"id":"dev","deps":[]}},
-            {{"id":"build","deps":[]}},{{"id":"lab-only","deps":[]}}]}}}}"#,
+    let edge = |to: &str, kind: &str| {
+        format!(r#"{{"pkg":"{to}","dep_kinds":[{{"kind":{kind},"target":null}}]}}"#)
+    };
+    let node =
+        |id: &str, deps: &[String]| format!(r#"{{"id":"{id}","deps":[{}]}}"#, deps.join(","));
+    let (normal, build, dev) = ("null", r#""build""#, r#""dev""#);
+    let packages = [
         package("token", "lib"),
         package("seal", "lib"),
         package("gate", "lib"),
         package("lab", "lib"),
         package("normal", "custom-build"),
-        package("dev", "custom-build"),
         package("build", "proc-macro"),
+        package("dev", "custom-build"),
+        package("under-dev", "custom-build"),
+        package("dev-of-dev", "custom-build"),
+        package("dev-of-normal", "custom-build"),
         package("lab-only", "custom-build"),
+    ];
+    let nodes = [
+        node("token", &[edge("normal", normal), edge("dev", dev)]),
+        node("seal", &[edge("build", build)]),
+        node("gate", &[]),
+        node("lab", &[edge("lab-only", normal), edge("lab-only", dev)]),
+        node("normal", &[edge("dev-of-normal", dev)]),
+        node("build", &[]),
+        node("dev", &[edge("under-dev", normal), edge("dev-of-dev", dev)]),
+        node("under-dev", &[]),
+        node("dev-of-dev", &[]),
+        node("dev-of-normal", &[]),
+        node("lab-only", &[]),
+    ];
+    let json = format!(
+        r#"{{"workspace_members":["token","seal","gate","lab"],
+        "packages":[{}],"resolve":{{"nodes":[{}]}}}}"#,
+        packages.join(","),
+        nodes.join(",")
     );
     assert_eq!(
         unapproved_in_core(&json, &[]),
-        ["build 1.0.0", "normal 1.0.0"]
+        [
+            "build 1.0.0",
+            "dev 1.0.0",
+            "normal 1.0.0",
+            "under-dev 1.0.0"
+        ]
     );
 }
 
