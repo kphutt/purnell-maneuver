@@ -241,7 +241,7 @@ mod tests {
     /// SIG-2. This test pinned a known gap until signing landed: a token written by hand,
     /// never sealed from an observation, allowed the target it listed. Now it is denied
     /// in every form a person without the signing key can write: as an unsigned `v1` or
-    /// `v2` token, as a `v3` token with a made-up signature, and as a `v3` token signed
+    /// `v2` token, as a `v4` token with a made-up signature, and as a `v4` token signed
     /// by a key the gate does not list.
     #[test]
     fn a_hand_written_canonical_token_is_denied() {
@@ -262,8 +262,8 @@ mod tests {
             Err(Denial::UnsignedToken)
         );
         let made_up = std::format!(
-            "v3;test-only-gate;{EXPIRES};r-1;http DELETE https example.com /admin;{}",
-            "0".repeat(128)
+            "v4;test-only-gate;{EXPIRES};r-1;http DELETE https example.com /admin;{}",
+            "A".repeat(4412)
         );
         assert_eq!(
             check_token(made_up.as_bytes(), &delete_admin),
@@ -293,13 +293,17 @@ mod tests {
             check_token(b"v2;r-1", &get("/")),
             Err(Denial::UnsignedToken)
         );
-        assert_eq!(check_token(b"v3", &get("/")), Err(Denial::MalformedKeyId));
         assert_eq!(
-            check_token(b"v3;test-only-other;", &get("/")),
+            check_token(b"v3;test-only-gate;0;r-1", &get("/")),
+            Err(Denial::RetiredVersion)
+        );
+        assert_eq!(check_token(b"v4", &get("/")), Err(Denial::MalformedKeyId));
+        assert_eq!(
+            check_token(b"v4;test-only-other;", &get("/")),
             Err(Denial::UnknownKey)
         );
         assert_eq!(
-            check_token(b"v3;test-only-gate;0;r-1", &get("/")),
+            check_token(b"v4;test-only-gate;0;r-1", &get("/")),
             Err(Denial::MalformedSignature)
         );
         let token = sealed(&["/"], "r-1");

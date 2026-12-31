@@ -3,13 +3,14 @@
 //! this test makes.
 //!
 //! Every good token is written by the library itself (`learn`, then `encode_signed`) with a
-//! test-only key whose seed is published in the file. Ed25519 signing is deterministic
-//! (RFC 8032), so each token is exact, and a reader in another language can check the
-//! signature bytes with any RFC 8032 library. Every bad case differs from a good case in
-//! exactly one thing: its token (edited in a single way), its `now`, or its trusted list, so
-//! that one difference is the only thing that can be the reason it is denied. There are
-//! two exceptions: the token signed without the label, which is made straight through
-//! `ed25519_compact`, and the token over the size limit, which is only letters.
+//! test-only key whose seed is published in the file. ML-DSA-65 signing here is deterministic,
+//! so each token is exact, and a reader in another language can check the signature bytes with
+//! any FIPS 204 library. Every bad case differs from a good case in exactly one thing: its
+//! token (edited in a single way), its `now`, or its trusted list, so that one difference is
+//! the only thing that can be the reason it is denied. The exceptions are the tokens signed
+//! with no label or the old one, which are made straight through `ml_dsa`, the token over the
+//! size limit, which is only letters, and the `v3` token, which is kept from the last build
+//! that signed with Ed25519.
 //!
 //! The expected answers are written here by hand, not read back from the library, so a change
 //! in what the library answers shows up as a failing `gate` test (`vectors.rs` reads the
@@ -28,10 +29,14 @@
     clippy::arithmetic_side_effects
 )]
 
-use ed25519_compact::{KeyPair, Seed};
+#[path = "support/tokens.rs"]
+mod tokens;
+
 use token::{
     canonicalize, encode_signed, learn, KeyId, McpFacts, RequestFacts, RunId, SigningKey, Target,
+    PUBLIC_KEY_BYTES,
 };
+use tokens::{base64url, Signer, LABEL};
 
 const FILE: &str = include_str!("../../../testdata/vectors/signed_tokens.json");
 const FILE_PATH: &str = concat!(
@@ -39,17 +44,20 @@ const FILE_PATH: &str = concat!(
     "/../../testdata/vectors/signed_tokens.json"
 );
 
-/// RFC 8032 section 7.1, test 1: this seed gives this public key and, for the empty
-/// message, `RFC_TEST_1_SIGNATURE_OF_NOTHING`.
+/// Two published seeds: the secret keys of RFC 8032 section 7.1, tests 1 and 2.
 const SEED_A: &str = "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60";
-const PUBLIC_A: &str = "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a";
-const RFC_TEST_1_SIGNATURE_OF_NOTHING: &str = concat!(
-    "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155",
-    "5fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
-);
-/// RFC 8032 section 7.1, test 2.
 const SEED_B: &str = "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb";
-const PUBLIC_B: &str = "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c";
+
+/// A `v3` token the last build with Ed25519 sealed, and its signature, valid then.
+const V3_SIGNED_PART: &str =
+    "v3;test-only-signed-a;4102444800;run-1;http GET https api.example.com /orders";
+const V3_SIGNATURE: &str = concat!(
+    "1d00e2555e2052f4956c674a5fa8e2381a36d8f8c5b2e2cda9325066f6f2f4f4",
+    "fcd6cd82ad17d5a32233ac87854da81a7930d53e3bcfb56815196f6f23e0eb0f"
+);
+
+/// The characters a signature takes: 3,309 bytes as unpadded base64url.
+const SIGNATURE_CHARS: usize = 4412;
 
 const ID_A: &str = "test-only-signed-a";
 /// The same key as `ID_A`, listed under a second id.
@@ -58,17 +66,6 @@ const ID_B: &str = "test-only-signed-b";
 
 const EXPIRES: u64 = 4_102_444_800;
 const NOW: u64 = 1_798_761_600;
-
-/// The group order `L` of Ed25519, little endian.
-const GROUP_ORDER: [u8; 32] = [
-    0xed, 0xd3, 0xf5, 0x5c, 0x1a, 0x63, 0x12, 0x58, 0xd6, 0x9c, 0xf7, 0xa2, 0xde, 0xf9, 0xde, 0x14,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x10,
-];
-
-/// The identity point, and the point of order two: two of the eight small-order points.
-const SMALL_ORDER_IDENTITY: &str =
-    "0100000000000000000000000000000000000000000000000000000000000000";
-const SMALL_ORDER_TWO: &str = "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f";
 
 fn unhex(text: &str) -> Vec<u8> {
     (0..text.len() / 2)
@@ -116,33 +113,33 @@ fn seal(seed: &str, id: &str, expires: u64, targets: &[Target]) -> String {
     .unwrap()
 }
 
-/// The token without its signature (ending in the last `;`), and the 128 signature digits.
+/// The token without its signature (ending in the last `;`), and the signature's characters.
 fn split_signature(token: &str) -> (&str, &str) {
-    let at = token.len() - 128;
-    (&token[..at], &token[at..])
+    token.split_at(token.len() - SIGNATURE_CHARS)
 }
 
-/// Flips the lowest bit of signature byte `index`, and changes nothing else.
-fn flip_signature_bit(token: &str, index: usize) -> String {
+/// Swaps the character at `index` of the signature for another of the alphabet.
+fn change_signature_character(token: &str, index: usize) -> String {
     let (head, signature) = split_signature(token);
-    let mut bytes = unhex(signature);
-    bytes[index] ^= 1;
-    format!("{head}{}", hex(&bytes))
+    let other = if &signature[index..=index] == "A" {
+        "B"
+    } else {
+        "A"
+    };
+    format!(
+        "{head}{}{other}{}",
+        &signature[..index],
+        &signature[index + 1..]
+    )
 }
 
-/// Replaces `S` (the last 32 signature bytes) with `S + L`: a second spelling of one
-/// signature, which a strict verifier refuses.
-fn add_group_order_to_s(token: &str) -> String {
-    let (head, signature) = split_signature(token);
-    let mut bytes = unhex(signature);
-    let mut carry = 0u16;
-    for (at, order) in GROUP_ORDER.iter().enumerate() {
-        let sum = u16::from(bytes[32 + at]) + u16::from(*order) + carry;
-        bytes[32 + at] = sum as u8;
-        carry = sum >> 8;
-    }
-    assert_eq!(carry, 0, "S + L must still fit in 32 bytes");
-    format!("{head}{}", hex(&bytes))
+/// A trusted key with these 32 bytes first and zeros in the 1,920 after them.
+fn blank_key(first: u8) -> String {
+    format!(
+        "{}{}",
+        hex(&[first; 32]),
+        "00".repeat(PUBLIC_KEY_BYTES - 32)
+    )
 }
 
 fn json_string(text: &str) -> String {
@@ -162,7 +159,6 @@ struct Case {
     token: Token,
     request: &'static str,
     expected: &'static str,
-    outside_contract: bool,
 }
 
 enum Token {
@@ -205,10 +201,11 @@ fn case(
         token: Token::Exact(token),
         request: "orders",
         expected,
-        outside_contract: false,
     }
 }
 
+// One push per case keeps each case next to the values only it uses.
+#[allow(clippy::vec_init_then_push)]
 fn cases() -> Vec<Case> {
     let orders = http_target("/orders");
     let both = [orders.clone(), mcp_target("get_document")];
@@ -228,7 +225,7 @@ fn cases() -> Vec<Case> {
     ));
     cases.push(case(
         "good_one_destination",
-        "The exact token the library writes for one listed destination. Its signature is the RFC 8032 signature of the label and the signed part, so another library can recompute it.",
+        "The exact token the library writes for one listed destination. Its signature is the deterministic ML-DSA-65 signature of the label and the signed part, so another library can recompute it.",
         "a",
         good.clone(),
         "allowed",
@@ -302,31 +299,56 @@ fn cases() -> Vec<Case> {
         )
     });
     cases.push(case(
-        "bad_signature_first_byte_edited",
-        "One bit of the first signature byte (part of R) is flipped.",
+        "bad_signature_first_character_edited",
+        "The first character of the signature is another one of the alphabet.",
         "a",
-        flip_signature_bit(&good, 0),
+        change_signature_character(&good, 0),
         "bad_signature",
     ));
     cases.push(case(
-        "bad_signature_last_byte_edited",
-        "One bit of the last signature byte (part of S) is flipped.",
+        "bad_signature_last_character_edited",
+        "The last character of the signature is another one of the alphabet.",
         "a",
-        flip_signature_bit(&good, 63),
+        change_signature_character(&good, SIGNATURE_CHARS - 1),
         "bad_signature",
     ));
+    for (name, note, last) in [
+        (
+            "bad_signature_ends_in_padding",
+            "The last character of the signature is '=', which unpadded base64url never writes.",
+            '=',
+        ),
+        (
+            "bad_signature_with_a_plus",
+            "The last character of the signature is '+', from plain base64 and not base64url.",
+            '+',
+        ),
+        (
+            "bad_signature_with_a_slash",
+            "The last character of the signature is '/', from plain base64 and not base64url.",
+            '/',
+        ),
+    ] {
+        cases.push(case(
+            name,
+            note,
+            "a",
+            format!("{}{last}", &good[..good.len() - 1]),
+            "malformed_signature",
+        ));
+    }
     cases.push(case(
-        "bad_signature_in_uppercase",
-        "The right signature spelled in uppercase hex: a second spelling of the encoding, refused before any signature work.",
+        "bad_signature_one_character_short",
+        "The last character of the signature is gone.",
         "a",
-        format!("{good_head}{}", good_signature.to_ascii_uppercase()),
+        good[..good.len() - 1].to_string(),
         "malformed_signature",
     ));
     cases.push(case(
-        "bad_signature_s_plus_group_order",
-        "S is replaced by S plus the group order L. The same point equation holds, so a loose verifier accepts it; this one refuses a second spelling of a valid signature.",
+        "bad_extra_separator_before_the_signature",
+        "A second ';' before the signature. It counts as part of what was signed, so the signature no longer passes.",
         "a",
-        add_group_order_to_s(&good),
+        format!("{good_head};{good_signature}"),
         "bad_signature",
     ));
     cases.push(case(
@@ -364,66 +386,98 @@ fn cases() -> Vec<Case> {
         seal(SEED_B, ID_B, EXPIRES, std::slice::from_ref(&orders)),
         "unknown_key",
     ));
-    let pair = KeyPair::from_seed(Seed::from_slice(&unhex(SEED_A)).unwrap());
-    let unlabelled = pair.sk.sign(good_head.as_bytes(), None);
+    let signer = Signer::new(&unhex(SEED_A));
+    let good_part = good_head.strip_suffix(';').unwrap();
+    assert_eq!(
+        signer.token(LABEL, good_part),
+        good,
+        "the library signs the same bytes"
+    );
     cases.push(case(
         "bad_signature_made_without_the_label",
-        "The signature covers the signed part but not the label that starts every v3 signature, so it cannot be reused from another protocol.",
+        "The signature covers the signed part but not the label that starts every v4 signature, so it cannot be reused from another protocol.",
         "a",
-        format!("{good_head}{}", hex(&unlabelled[..])),
+        signer.token(b"", good_part),
         "bad_signature",
     ));
+    cases.push(case(
+        "bad_signature_made_with_the_v3_label",
+        "The signature covers the label of the version before, 'purnell-maneuver token v3' and a zero byte.",
+        "a",
+        signer.token(b"purnell-maneuver token v3\x00", good_part),
+        "bad_signature",
+    ));
+    let mut padded = unhex(V3_SIGNATURE);
+    padded.resize(SIGNATURE_CHARS / 4 * 3, 0);
+    cases.push(case(
+        "bad_ed25519_signature_padded_to_the_length",
+        "An Ed25519 signature with zero bytes after it, up to the length of an ML-DSA-65 one.",
+        "a",
+        format!("{good_head}{}", base64url(&padded)),
+        "bad_signature",
+    ));
+    cases.push(case(
+        "bad_retired_v3_token",
+        "A v3 token, signed with Ed25519 by the build before this version and accepted by it. The version alone refuses it.",
+        "a",
+        format!("{V3_SIGNED_PART};{V3_SIGNATURE}"),
+        "retired_version",
+    ));
+    cases.push(case(
+        "bad_v4_token_renamed_to_v3",
+        "The version changes from v4 to v3 and nothing else does.",
+        "a",
+        good.replacen("v4", "v3", 1),
+        "retired_version",
+    ));
     cases.push(Case {
-        token: Token::Repeat(8193),
+        token: Token::Repeat(8001),
         ..case(
             "bad_token_one_byte_over_the_limit",
-            "8,193 bytes of the letter a: over the 8,192 limit, so denied before anything is read.",
+            "8,001 bytes of the letter a: over the 8,000 limit, so denied before anything is read.",
             "a",
             String::new(),
             "token_too_long",
         )
     });
 
-    // Keys outside the contract (SIG-7). The observed result is kept; a binding may skip these
-    // or report them without failing.
+    // Trusted keys the gate refuses when the list is built: with these, anyone could make a
+    // signature that passes.
     for (name, note, trusted) in [
         (
-            "outside_contract_small_order_key_identity",
-            "The identity point as a trusted key. SIG-7 puts small-order keys outside the contract. This library refuses them when the key list is built.",
-            "small_order_identity",
+            "bad_trusted_key_is_blank",
+            "A trusted key of 1,952 zero bytes.",
+            "blank_key",
         ),
         (
-            "outside_contract_small_order_key_order_two",
-            "A point of order 2 as a trusted key; refused when the key list is built.",
-            "small_order_two",
+            "bad_trusted_key_is_blank_after_32_bytes",
+            "A trusted key whose last 1,920 bytes are zero and whose first 32 are not.",
+            "blank_after_32_bytes",
         ),
     ] {
-        cases.push(Case {
-            outside_contract: true,
-            ..case(name, note, trusted, good.clone(), "error_malformed_key")
-        });
+        cases.push(case(
+            name,
+            note,
+            trusted,
+            good.clone(),
+            "error_malformed_key",
+        ));
     }
     cases
 }
 
 fn render() -> String {
-    // The signing library has to agree with RFC 8032 before any file is written from it.
-    let pair = KeyPair::from_seed(Seed::from_slice(&unhex(SEED_A)).unwrap());
-    assert_eq!(hex(&pair.pk[..]), PUBLIC_A, "RFC 8032 test 1 public key");
-    assert_eq!(
-        hex(&pair.sk.sign(b"", None)[..]),
-        RFC_TEST_1_SIGNATURE_OF_NOTHING,
-        "RFC 8032 test 1 signature"
-    );
-    let pair_b = KeyPair::from_seed(Seed::from_slice(&unhex(SEED_B)).unwrap());
-    assert_eq!(hex(&pair_b.pk[..]), PUBLIC_B, "RFC 8032 test 2 public key");
+    // `tests/mldsa_wycheproof.rs` and `tests/mldsa_acvp.rs` hold the signing library to
+    // published answers.
+    let public_a = hex(&Signer::new(&unhex(SEED_A)).public_key());
+    let public_b = hex(&Signer::new(&unhex(SEED_B)).public_key());
 
     let mut out = String::new();
     out.push_str("{\n  \"format\": 1,\n");
     out.push_str(&format!(
         "  \"about\": {},\n",
         json_string(
-            "Signed v3 tokens. Each case presents 'token' to a gate that trusts the keys in its 'trusted' list at time 'now', then checks 'request' against the caveats. 'expected' is 'allowed', the snake_case of a Denial, or, for a key list that cannot be built, 'error_' and the snake_case of the KeyListError. Every good token is exact: signing is deterministic Ed25519 (RFC 8032), so a reader can recompute each signature over the 26-byte label 'purnell-maneuver token v3' plus a zero byte, then the signed part (every byte before the last ';'). Every bad case differs from a good case in exactly one thing: the token (one edit to its signature, signed part or key id), 'now', or the trusted list. There are two exceptions: the token signed without the label, which has a new signature over different bytes, and the over-the-limit token, which is 'token_repeat' letters and no edit of any token. 'token_repeat' stands for that many letter a. Every key here is for tests only, its seed is published, and its id starts with 'test-only-'. A case with 'outside_contract' true uses a key SIG-7 puts outside the contract: it keeps the result this library gives, and a binding may skip or report it without failing. The denials that need no valid signature are in flow.json."
+            "Signed v4 tokens. Each case presents 'token' to a gate that trusts the keys in its 'trusted' list at time 'now', then checks 'request' against the caveats. 'expected' is 'allowed', the snake_case of a Denial, or, for a key list that cannot be built, 'error_' and the snake_case of the KeyListError. Every good token is exact: signing is deterministic ML-DSA-65 (FIPS 204) with an empty context string, written as unpadded base64url, so a reader can recompute each signature over the 26-byte label 'purnell-maneuver token v4' plus a zero byte, then the signed part (every byte before the last ';'). Every bad case differs from a good case in exactly one thing: the token (one edit to its signature, signed part or key id), 'now', or the trusted list. The exceptions are the tokens signed without the label or with the old one, which have new signatures over different bytes, the over-the-limit token, which is 'token_repeat' letters, and the retired v3 token, which an earlier build signed. 'token_repeat' stands for that many letter a. Every key here is for tests only, its seed is published, and its id starts with 'test-only-'. The denials that need no valid signature are in flow.json."
         )
     ));
     out.push_str("  \"keys\": [\n");
@@ -431,20 +485,20 @@ fn render() -> String {
         (
             ID_A,
             SEED_A,
-            PUBLIC_A,
-            "RFC 8032 section 7.1 test 1. The seed is published.",
+            &public_a,
+            "The seed is published: the secret key of RFC 8032 section 7.1 test 1.",
         ),
         (
             ID_A2,
             SEED_A,
-            PUBLIC_A,
+            &public_a,
             "The same key as the one above, under a second id.",
         ),
         (
             ID_B,
             SEED_B,
-            PUBLIC_B,
-            "RFC 8032 section 7.1 test 2. The seed is published.",
+            &public_b,
+            "The seed is published: the secret key of RFC 8032 section 7.1 test 2.",
         ),
     ];
     let rendered: Vec<String> = keys
@@ -470,20 +524,17 @@ fn render() -> String {
         )
     };
     let lists = [
-        ("a", vec![entry(ID_A, PUBLIC_A)]),
+        ("a", vec![entry(ID_A, &public_a)]),
         (
             "a_twice",
-            vec![entry(ID_A, PUBLIC_A), entry(ID_A2, PUBLIC_A)],
+            vec![entry(ID_A, &public_a), entry(ID_A2, &public_a)],
         ),
         (
             "a_and_b",
-            vec![entry(ID_A, PUBLIC_A), entry(ID_B, PUBLIC_B)],
+            vec![entry(ID_A, &public_a), entry(ID_B, &public_b)],
         ),
-        (
-            "small_order_identity",
-            vec![entry(ID_A, SMALL_ORDER_IDENTITY)],
-        ),
-        ("small_order_two", vec![entry(ID_A, SMALL_ORDER_TWO)]),
+        ("blank_key", vec![entry(ID_A, &blank_key(0))]),
+        ("blank_after_32_bytes", vec![entry(ID_A, &blank_key(0xff))]),
     ];
     let rendered: Vec<String> = lists
         .iter()
@@ -498,13 +549,8 @@ fn render() -> String {
                 Token::Exact(token) => format!("\"token\": {}", json_string(token)),
                 Token::Repeat(len) => format!("\"token_repeat\": {len}"),
             };
-            let flag = if case.outside_contract {
-                ", \"outside_contract\": true"
-            } else {
-                ""
-            };
             format!(
-                "    {{\"name\": {}, \"note\": {}, \"trusted\": {}, \"now\": {}, {token}, \"request\": {}, \"expected\": {}{flag}}}",
+                "    {{\"name\": {}, \"note\": {}, \"trusted\": {}, \"now\": {}, {token}, \"request\": {}, \"expected\": {}}}",
                 json_string(case.name),
                 json_string(case.note),
                 json_string(case.trusted),

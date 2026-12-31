@@ -14,11 +14,15 @@ pub enum Denial {
     EmptyToken,
     /// The token was longer than [`crate::MAX_TOKEN_BYTES`]. Checked before reading it.
     TokenTooLong,
-    /// The token did not start with a version this build knows. `v3` is the only one.
+    /// The token did not start with a version this build knows. `v4` is the only one it
+    /// accepts.
     UnknownVersion,
     /// The token is a `v1` or `v2` token: the unsigned versions of earlier builds, which
     /// prove nothing about who wrote them. Nothing after the version is read.
     UnsignedToken,
+    /// The token is a `v3` token: a version of earlier builds, signed with Ed25519, that no
+    /// key vouches for any more. Nothing after the version is read.
+    RetiredVersion,
     /// The token's run id is missing, empty, longer than [`crate::MAX_RUN_ID_BYTES`], or
     /// carries a byte outside `A-Z`, `a-z`, `0-9`, `-` and `_`. Read only after the
     /// signature passes. The same rule refuses a run id offered to
@@ -31,12 +35,12 @@ pub enum Denial {
     /// The token's key id is well formed but is not in the caller's
     /// [`TrustedKeys`](crate::TrustedKeys). Checked before any signature work.
     UnknownKey,
-    /// The token does not end in a `;` and exactly 128 lowercase hex digits, starting
-    /// after the key id's `;`. An uppercase digit is refused, not folded. Checked before
-    /// any signature work.
+    /// The token does not end in a `;` and exactly 4,412 characters from `A-Z`, `a-z`,
+    /// `0-9`, `-` and `_`, starting after the key id's `;`. Checked before any signature
+    /// work.
     MalformedSignature,
     /// The signature is well formed but does not verify, with the named key, over the
-    /// signed bytes. Every edit to a signed token that gets this far ends here.
+    /// signed bytes, or its bytes are not a signature at all. Every edit to a signed token that gets this far ends here.
     BadSignature,
     /// The token's latest-valid time is before the time the caller passed in. A token is
     /// still valid during the second its latest-valid time names. Read only after the
@@ -106,6 +110,7 @@ impl Denial {
             Denial::TokenTooLong => "token_too_long",
             Denial::UnknownVersion => "unknown_version",
             Denial::UnsignedToken => "unsigned_token",
+            Denial::RetiredVersion => "retired_version",
             Denial::MalformedRunId => "malformed_run_id",
             Denial::MalformedKeyId => "malformed_key_id",
             Denial::UnknownKey => "unknown_key",
@@ -141,6 +146,7 @@ mod tests {
         Denial::TokenTooLong,
         Denial::UnknownVersion,
         Denial::UnsignedToken,
+        Denial::RetiredVersion,
         Denial::MalformedRunId,
         Denial::MalformedKeyId,
         Denial::UnknownKey,
@@ -170,6 +176,7 @@ mod tests {
             | Denial::TokenTooLong
             | Denial::UnknownVersion
             | Denial::UnsignedToken
+            | Denial::RetiredVersion
             | Denial::MalformedRunId
             | Denial::MalformedKeyId
             | Denial::UnknownKey

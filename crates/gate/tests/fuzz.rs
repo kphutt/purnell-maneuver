@@ -202,6 +202,7 @@ fn is_named(denial: Denial) -> bool {
             | Denial::TokenTooLong
             | Denial::UnknownVersion
             | Denial::UnsignedToken
+            | Denial::RetiredVersion
             | Denial::MalformedKeyId
             | Denial::UnknownKey
             | Denial::MalformedSignature
@@ -245,14 +246,15 @@ fn random_input_never_panics_and_always_gets_a_named_answer() {
                 // Give it a version, and sometimes the trusted key's id and the fields
                 // after it, so every step of presenting gets fuzzed. Without the key's
                 // signature none of it may allow anything.
-                let prefixes: [&[u8]; 8] = [
+                let prefixes: [&[u8]; 9] = [
                     b"v1;",
                     b"v1;http ",
                     b"v2;r-1;http ",
                     b"v3;",
-                    b"v3;test-only-fuzz;",
-                    b"v3;test-only-fuzz;4102444800;r-1;http ",
-                    b"v3;test-only-fuzz;4102444800;r-1;http GET https example.com /;",
+                    b"v4;",
+                    b"v4;test-only-fuzz;",
+                    b"v4;test-only-fuzz;4102444800;r-1;http ",
+                    b"v4;test-only-fuzz;4102444800;r-1;http GET https example.com /;",
                     b"",
                 ];
                 let prefix = *rng.pick(&prefixes);

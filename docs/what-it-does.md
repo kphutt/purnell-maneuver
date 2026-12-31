@@ -114,6 +114,7 @@ empty_token
 token_too_long
 unknown_version
 unsigned_token
+retired_version
 malformed_run_id
 malformed_key_id
 unknown_key

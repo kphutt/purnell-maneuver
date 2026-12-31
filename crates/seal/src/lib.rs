@@ -4,7 +4,7 @@
 //! - [`learn`] turns targets that `gate::observe` produced into a [`CaveatSet`]. It is
 //!   the only public way to get a caveat set. That shows its targets passed the
 //!   canonicalizer, not that a real request happened.
-//! - [`seal_signed`] writes a caveat set as a signed `v3` token, with a [`SigningKey`]
+//! - [`seal_signed`] writes a caveat set as a signed `v4` token, with a [`SigningKey`]
 //!   the caller builds from a seed, a latest-valid time and the run it was sealed for.
 //!   A gate accepts it only if it lists the key's public half
 //!   ([`SigningKey::public_key`]) under the key's id, and only until that time.
@@ -22,10 +22,10 @@ use alloc::string::String;
 
 pub use token::{
     learn, Caveat, CaveatSet, HttpTarget, KeyId, RunId, SealError, SigningKey, SigningKeyError,
-    Target, MAX_KEY_ID_BYTES, MAX_RUN_ID_BYTES, MAX_TOKEN_BYTES,
+    Target, ALGORITHM_NAME, MAX_KEY_ID_BYTES, MAX_RUN_ID_BYTES, MAX_TOKEN_BYTES, PUBLIC_KEY_BYTES,
 };
 
-/// Seals a caveat set into a signed `v3` token, naming the key that signed it, the
+/// Seals a caveat set into a signed `v4` token, naming the key that signed it, the
 /// latest-valid time and the run.
 ///
 /// `expires` is the latest-valid time in whole seconds of Unix time, and it is
@@ -35,8 +35,8 @@ pub use token::{
 /// run and set always give the same token. This function writes no record: `seal` does
 /// no I/O.
 ///
-/// Fails only if the token, signature included, would be longer than
-/// [`MAX_TOKEN_BYTES`], which `gate` would deny anyway.
+/// Fails if the token, signature included, would be longer than [`MAX_TOKEN_BYTES`], which
+/// `gate` would deny anyway, or if no signature could be made. There is then no token.
 pub fn seal_signed(
     key: &SigningKey<'_>,
     expires: u64,

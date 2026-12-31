@@ -319,7 +319,13 @@ fn flow_vectors_pass() {
             expected, "allowed",
             "bad token {name:?}: a hand-written token may never be expected to allow"
         );
-        let actual = outcome(string(bad, "token").as_bytes(), &keys, now, &request);
+        let mut token = string(bad, "token").to_owned();
+        if let Some(letters) = bad.get("made_up_signature") {
+            let letters = *letters.get::<f64>().expect("a number of letters");
+            token.push(';');
+            token.push_str(&"A".repeat(letters as usize));
+        }
+        let actual = outcome(token.as_bytes(), &keys, now, &request);
         if actual != expected {
             failures.push(format!(
                 "bad token {name:?}: expected {expected}, got {actual}"

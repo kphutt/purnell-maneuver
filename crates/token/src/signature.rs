@@ -2,9 +2,6 @@
 //! keys and how a signature is written as text. The rest of the crate uses these names and
 //! never the library.
 //!
-//! `v3` tokens are still signed with Ed25519 (`key.rs`), so only this module's tests make an
-//! ML-DSA signature until the token version changes.
-//!
 //! The same seed and message always give the same signature: signing draws no fresh
 //! randomness, which the core has none of. Neither half wipes its memory.
 
@@ -82,8 +79,19 @@ impl core::fmt::Debug for Secret {
     }
 }
 
-/// The public half, ready to check signatures.
+/// The public half, ready to check signatures. Its `Debug` leaves the key out: the library's
+/// prints the whole expanded key.
+#[derive(Clone, PartialEq)]
 pub(crate) struct Verifier(VerifyingKey<MlDsa65>);
+
+/// Two keys are equal when their parts, all of them integers, are.
+impl Eq for Verifier {}
+
+impl core::fmt::Debug for Verifier {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.debug_struct("Verifier").finish_non_exhaustive()
+    }
+}
 
 impl Verifier {
     /// The key for 1,952 public key bytes, or `None` for any other length or for a key
@@ -100,10 +108,36 @@ impl Verifier {
     /// True when `signature` is this key's signature over `message` with an empty context.
     /// Signature bytes that do not decode are `false`, like a wrong signature.
     pub(crate) fn verify(&self, message: &[u8], signature: &[u8; SIGNATURE_BYTES]) -> bool {
+        #[cfg(test)]
+        checks::add_one();
         let Ok(signature) = Signature::<MlDsa65>::try_from(signature.as_slice()) else {
             return false;
         };
         self.0.verify(message, &signature).is_ok()
+    }
+}
+
+/// Counts the signature checks this thread has started, so a test can show how many a token
+/// costs. Not in any build but the test one.
+#[cfg(test)]
+pub(crate) mod checks {
+    extern crate std;
+
+    use core::cell::Cell;
+
+    std::thread_local! {
+        static STARTED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn add_one() {
+        STARTED.with(|started| started.set(started.get().saturating_add(1)));
+    }
+
+    /// The checks `work` starts on this thread, and what it returns.
+    pub(crate) fn during<T>(work: impl FnOnce() -> T) -> (usize, T) {
+        STARTED.with(|started| started.set(0));
+        let result = work();
+        (STARTED.with(Cell::get), result)
     }
 }
 
@@ -289,6 +323,13 @@ mod tests {
         }
     }
 
+    #[test]
+    fn two_public_keys_are_equal_when_their_bytes_are() {
+        assert_eq!(verifier(&secret(1)), verifier(&secret(1)).clone());
+        assert_ne!(verifier(&secret(1)), verifier(&secret(2)));
+        assert_eq!(format!("{:?}", verifier(&secret(1))), "Verifier { .. }");
+    }
+
     // --- checking ----------------------------------------------------------------
 
     #[test]
@@ -431,10 +472,9 @@ mod tests {
 
     // --- stack and speed ---------------------------------------------------------
 
-    /// The longest message a `v4` token can have signed: a 26-byte label and the 3,587
-    /// bytes left of 8,000 after `;` and the signature. `v4` sets that 8,000-byte limit;
-    /// `v3` stays at 8,192 (`format::MAX_TOKEN_BYTES`).
-    const LONGEST_MESSAGE_BYTES: usize = 26 + 8000 - 1 - SIGNATURE_CHARS;
+    /// The longest message a token can have signed: a 26-byte label and the 3,587 bytes
+    /// left of a full token after `;` and the signature.
+    const LONGEST_MESSAGE_BYTES: usize = 26 + crate::MAX_TOKEN_BYTES - 1 - SIGNATURE_CHARS;
 
     fn sign_and_verify_once() {
         let key = secret(1);

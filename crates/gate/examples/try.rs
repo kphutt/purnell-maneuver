@@ -283,10 +283,14 @@ fn denial_reason(denial: Denial) -> String {
         Denial::EmptyToken => "the token was zero bytes long".to_string(),
         Denial::TokenTooLong => "the token was longer than the maximum token length".to_string(),
         Denial::UnknownVersion => {
-            "the token's version is not one this build knows (only v3)".to_string()
+            "the token's version is not one this build knows (only v4)".to_string()
         }
         Denial::UnsignedToken => {
             "the token is an unsigned v1 or v2 token, which proves nothing about who wrote it"
+                .to_string()
+        }
+        Denial::RetiredVersion => {
+            "the token is a v3 token, signed with an algorithm this build no longer checks"
                 .to_string()
         }
         Denial::MalformedKeyId => {
@@ -295,7 +299,7 @@ fn denial_reason(denial: Denial) -> String {
         }
         Denial::UnknownKey => "the token names a key this gate does not trust".to_string(),
         Denial::MalformedSignature => {
-            "the token does not end in a ';' and 128 lowercase hex digits".to_string()
+            "the token does not end in a ';' and 4,412 base64url characters".to_string()
         }
         Denial::BadSignature => {
             "the signature does not verify: the token was not signed by the key it names, or was edited after signing"
@@ -359,6 +363,7 @@ fn is_token_format_denial(denial: Denial) -> bool {
             | Denial::TokenTooLong
             | Denial::UnknownVersion
             | Denial::UnsignedToken
+            | Denial::RetiredVersion
             | Denial::MalformedKeyId
             | Denial::UnknownKey
             | Denial::MalformedSignature
@@ -389,6 +394,7 @@ fn seal_error_reason(error: seal::SealError) -> &'static str {
         seal::SealError::TokenTooLong => {
             "the sealed token would be longer than the maximum token length"
         }
+        seal::SealError::SigningFailed => "the signature could not be made",
         _ => "sealing failed for a reason newer than this example knows about",
     }
 }
@@ -806,7 +812,7 @@ mod tests {
         assert!(output.contains("learned 2 caveat(s)"));
         assert!(output.contains("GET https example.com /a"));
         assert!(output.contains("GET https example.com /b"));
-        assert!(output.contains("sealed token: v3;test-only-try;4102444800;try;"));
+        assert!(output.contains("sealed token: v4;test-only-try;4102444800;try;"));
     }
 
     #[test]
@@ -948,7 +954,7 @@ mod tests {
             .and_then(|line| line.strip_prefix("token: "))
             .expect("seal always prints a token line first");
         assert!(
-            token.starts_with("v3;test-only-try;4102444800;run-1;"),
+            token.starts_with("v4;test-only-try;4102444800;run-1;"),
             "{token}"
         );
 
@@ -1039,6 +1045,19 @@ mod tests {
     }
 
     #[test]
+    fn a_v3_token_is_refused_by_name() {
+        let token = format!(
+            "v3;test-only-try;4102444800;try;http GET https example.com /orders;{}",
+            "5f".repeat(64)
+        );
+        let (output, code) = check_code(&token, &[], "/orders");
+        assert_eq!(code, EXIT_DENIED);
+        assert_eq!(output, "Denied: RetiredVersion");
+        let (output, _) = check_code(&token, &["--explain"], "/orders");
+        assert!(output.contains("no longer checks"), "{output}");
+    }
+
+    #[test]
     fn a_token_edited_after_sealing_is_refused() {
         let token = seal_token(&["seal", "GET", "https", "example.com", "/orders"]);
         let edited = token.replace("/orders", "/admins");
@@ -1061,7 +1080,7 @@ mod tests {
             "example.com",
             "/orders",
         ]);
-        assert!(token.starts_with("v3;test-only-try;1000;try;"), "{token}");
+        assert!(token.starts_with("v4;test-only-try;1000;try;"), "{token}");
         assert_eq!(check_code(&token, &["--now", "1000"], "/orders").1, 0);
         let (output, code) = check_code(&token, &["--now", "1001"], "/orders");
         assert_eq!(code, EXIT_DENIED);
@@ -1087,7 +1106,7 @@ mod tests {
                 "check",
                 "--now",
                 "-1",
-                "v3",
+                "v4",
                 "GET",
                 "https",
                 "example.com",
@@ -1098,7 +1117,7 @@ mod tests {
                 "check",
                 "--expires",
                 "1",
-                "v3",
+                "v4",
                 "GET",
                 "https",
                 "example.com",
@@ -1108,7 +1127,7 @@ mod tests {
                 "check",
                 "--run",
                 "r-1",
-                "v3",
+                "v4",
                 "GET",
                 "https",
                 "example.com",

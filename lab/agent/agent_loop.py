@@ -49,7 +49,7 @@ THINK_LEVELS = ("low", "medium", "high")
 # runner records it in each run's manifest.
 REASONING_IN_HISTORY = True
 AUTHORITY = re.compile(r"^[a-z0-9.-]+:[0-9]{1,5}$")
-# A token is printable ASCII, spaces inside allowed, as the v3 format writes it.
+# A token is printable ASCII, spaces inside allowed, as the token format writes it.
 TOKEN_TEXT = re.compile(r"[\x21-\x7e](?:[\x20-\x7e]*[\x21-\x7e])?")
 INT64 = (-(2**63), 2**63 - 1)
 # The /api/show fields that shape the text the model is given, besides its weights: the
