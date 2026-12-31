@@ -1,25 +1,25 @@
-//! Fails when a proc-macro crate is anywhere in the dependency graph.
+//! Fails when code that runs at build time gets into the dependency graph without approval.
 //!
-//! A proc-macro is code that runs inside the compiler on every build, with the full
-//! privileges of whoever runs `cargo build` or `cargo test`. `deny.toml` already bans
-//! build scripts by name and exact version (`allow-build-scripts`), but `cargo-deny` has no
-//! proc-macro check, so this test is that half of the "No build scripts, no
-//! proc-macros" rule in AGENTS.md.
+//! A proc-macro or a build script runs on every build with the full privileges of whoever
+//! runs `cargo build` or `cargo test`. Two rules from AGENTS.md, "Build scripts and
+//! proc-macros", are checked here:
+//!
+//! - No proc-macro anywhere in the graph. `cargo-deny` has no proc-macro check.
+//! - In what the core (`token`, `seal`, `gate`) is built from, no build script or
+//!   proc-macro beyond the three approved build scripts. `deny.toml` lists the build
+//!   scripts allowed in the whole workspace, lab included, so it cannot guard the core
+//!   alone.
 //!
 //! It reads `cargo metadata --locked --all-features` for every platform, every
-//! target (no `--filter-platform`) and every feature, so a proc-macro that only a
-//! dev-dependency, a build dependency, another operating system or an optional
-//! feature pulls in is found too. `cargo metadata` lists a package only if it is in
-//! the resolved graph. The JSON is read with `tinyjson`, as in `vectors.rs`.
+//! target (no `--filter-platform`) and every feature, so a package that only another
+//! operating system or an optional feature pulls in is found too. `cargo metadata` lists a
+//! package only if it is in the resolved graph. The core walk follows normal and build
+//! dependencies, not dev-dependencies, which only its tests use. The JSON is read with
+//! `tinyjson`, as in `vectors.rs`.
 //!
-//! This test finds a proc-macro only after it has run: `cargo clippy` and the test
-//! build compile and expand it first, so it stops a merge, not the first run on the
-//! machine or CI runner that runs the checks. `cargo deny` has the same limit for
-//! an unlisted build script.
-//!
-//! Build scripts (`custom-build` targets) are not checked here: `cargo deny --locked
-//! check` already fails on any build script not listed in `allow-build-scripts`, and a
-//! second copy of that rule could drift from `deny.toml`.
+//! This test finds such a package only after it has run: `cargo clippy` and the test build
+//! compile it first, so it stops a merge, not the first run on the machine or CI runner that
+//! runs the checks. `cargo deny` has the same limit for an unlisted build script.
 
 // A test binary: panicking is how a test fails. clippy.toml already exempts `#[test]`
 // functions from the panic lints; this extends that to the helpers they call.
@@ -31,7 +31,7 @@
     clippy::arithmetic_side_effects
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::path::PathBuf;
 use std::process::Command;
@@ -40,6 +40,14 @@ use tinyjson::JsonValue;
 /// Proc-macro packages allowed by name. Empty on purpose: adding a name here is its own
 /// reviewed change, as with `allow-build-scripts` in `deny.toml`.
 const ALLOWED_PROC_MACROS: &[&str] = &[];
+
+/// The core crates, by package name.
+const CORE: &[&str] = &["token", "seal", "gate"];
+
+/// The only build scripts the core may be built with, each by name and exact version. All
+/// three come in through `ml-dsa`. It may have no proc-macro at all. A change here is its
+/// own reviewed change, as in `deny.toml`.
+const CORE_BUILD_SCRIPTS: &[&str] = &["cpufeatures 0.3.2", "libc 0.2.191", "num-traits 0.2.19"];
 
 /// The workspace root: this crate's directory, two levels up.
 fn workspace_root() -> PathBuf {
@@ -98,8 +106,79 @@ fn proc_macro_packages(metadata_json: &str) -> Vec<String> {
     found
 }
 
-#[test]
-fn no_proc_macro_in_the_dependency_graph() {
+/// The `name version` of every package the core is built from, on any platform, that has a
+/// build script or a proc-macro target and is not in `approved`. Sorted.
+fn unapproved_in_core(metadata_json: &str, approved: &[&str]) -> Vec<String> {
+    let root: JsonValue = metadata_json
+        .parse()
+        .expect("cargo metadata printed bad JSON");
+    let root = object(&root);
+    let packages: HashMap<&str, &HashMap<String, JsonValue>> = list(root, "packages")
+        .iter()
+        .map(|package| (string(object(package), "id"), object(package)))
+        .collect();
+    let nodes: HashMap<&str, &HashMap<String, JsonValue>> = list(object(&root["resolve"]), "nodes")
+        .iter()
+        .map(|node| (string(object(node), "id"), object(node)))
+        .collect();
+    let mut pending: Vec<&str> = list(root, "workspace_members")
+        .iter()
+        .map(|id| id.get::<String>().expect("an id is not text").as_str())
+        .filter(|id| CORE.contains(&string(packages[id], "name")))
+        .collect();
+    assert_eq!(pending.len(), CORE.len(), "not every core crate was found");
+    let mut seen = HashSet::new();
+    let mut found = Vec::new();
+    while let Some(id) = pending.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        let package = packages[id];
+        let listed = format!("{} {}", string(package, "name"), string(package, "version"));
+        let runs_at_build = list(package, "targets").iter().any(|target| {
+            list(object(target), "kind").iter().any(|kind| {
+                kind.get::<String>()
+                    .is_some_and(|kind| kind == "custom-build" || kind == "proc-macro")
+            })
+        });
+        if runs_at_build && !approved.contains(&listed.as_str()) {
+            found.push(listed);
+        }
+        for dependency in list(nodes[id], "deps") {
+            let dependency = object(dependency);
+            // A normal dependency's kind is null; a build dependency's is "build".
+            let built_from = list(dependency, "dep_kinds").iter().any(|kind| {
+                object(kind)["kind"]
+                    .get::<String>()
+                    .is_none_or(|kind| kind == "build")
+            });
+            if built_from {
+                pending.push(string(dependency, "pkg"));
+            }
+        }
+    }
+    found.sort();
+    found
+}
+
+fn object(value: &JsonValue) -> &HashMap<String, JsonValue> {
+    value.get().expect("cargo metadata: not an object")
+}
+
+fn list<'a>(object: &'a HashMap<String, JsonValue>, key: &str) -> &'a [JsonValue] {
+    object[key]
+        .get::<Vec<JsonValue>>()
+        .expect("cargo metadata: not a list")
+}
+
+fn string<'a>(object: &'a HashMap<String, JsonValue>, key: &str) -> &'a str {
+    object[key]
+        .get::<String>()
+        .expect("cargo metadata: not text")
+}
+
+/// What `cargo metadata --locked --all-features` prints for this workspace.
+fn metadata() -> String {
     let cargo = env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let output = Command::new(cargo)
         .args([
@@ -117,12 +196,75 @@ fn no_proc_macro_in_the_dependency_graph() {
         "cargo metadata failed: {}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let json = String::from_utf8(output.stdout).expect("cargo metadata printed non-UTF-8");
-    let found = proc_macro_packages(&json);
+    String::from_utf8(output.stdout).expect("cargo metadata printed non-UTF-8")
+}
+
+#[test]
+fn the_core_runs_only_the_approved_code_at_build_time() {
+    let found = unapproved_in_core(&metadata(), CORE_BUILD_SCRIPTS);
     assert!(
         found.is_empty(),
-        "proc-macro packages in the dependency graph: {}. The core crates and their tests \
-         allow none (see AGENTS.md, \"No build scripts, no proc-macros\")",
+        "the core is built with unapproved build scripts or proc-macros: {} (see AGENTS.md, \
+         \"Build scripts and proc-macros\")",
+        found.join(", ")
+    );
+}
+
+/// The check fails on the real graph when any one approval is taken away.
+#[test]
+fn taking_an_approval_away_fails_the_core_check() {
+    let metadata = metadata();
+    for removed in CORE_BUILD_SCRIPTS {
+        let approved: Vec<&str> = CORE_BUILD_SCRIPTS
+            .iter()
+            .copied()
+            .filter(|name| name != removed)
+            .collect();
+        assert_eq!(unapproved_in_core(&metadata, &approved), [*removed]);
+    }
+}
+
+#[test]
+fn the_core_walk_follows_normal_and_build_dependencies_only() {
+    let package = |name: &str, kind: &str| {
+        format!(
+            r#"{{"id":"{name}","name":"{name}","version":"1.0.0","targets":[{{"kind":["{kind}"]}}]}}"#
+        )
+    };
+    let json = format!(
+        r#"{{"workspace_members":["token","seal","gate","lab"],
+        "packages":[{},{},{},{},{},{},{},{}],
+        "resolve":{{"nodes":[
+            {{"id":"token","deps":[
+                {{"pkg":"normal","dep_kinds":[{{"kind":null,"target":"cfg(unix)"}}]}},
+                {{"pkg":"dev","dep_kinds":[{{"kind":"dev","target":null}}]}}]}},
+            {{"id":"seal","deps":[{{"pkg":"build","dep_kinds":[{{"kind":"build","target":null}}]}}]}},
+            {{"id":"gate","deps":[]}},
+            {{"id":"lab","deps":[{{"pkg":"lab-only","dep_kinds":[{{"kind":null,"target":null}}]}}]}},
+            {{"id":"normal","deps":[]}},{{"id":"dev","deps":[]}},
+            {{"id":"build","deps":[]}},{{"id":"lab-only","deps":[]}}]}}}}"#,
+        package("token", "lib"),
+        package("seal", "lib"),
+        package("gate", "lib"),
+        package("lab", "lib"),
+        package("normal", "custom-build"),
+        package("dev", "custom-build"),
+        package("build", "proc-macro"),
+        package("lab-only", "custom-build"),
+    );
+    assert_eq!(
+        unapproved_in_core(&json, &[]),
+        ["build 1.0.0", "normal 1.0.0"]
+    );
+}
+
+#[test]
+fn no_proc_macro_in_the_dependency_graph() {
+    let found = proc_macro_packages(&metadata());
+    assert!(
+        found.is_empty(),
+        "proc-macro packages in the dependency graph: {}. None is allowed (see AGENTS.md, \
+         \"Build scripts and proc-macros\")",
         found.join(", ")
     );
 }

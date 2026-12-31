@@ -40,39 +40,41 @@ the pull request.
 - **Use an established framework or tool first** (testing, mutation, parsing, HTTP,
   tracing). Write bespoke code only when one was tried and failed, or none fits, and record
   the reason in the pull request. The core crates' rules (one hand-written canonicalizer, no
-  build scripts or proc-macros, a minimal dependency graph) are a standing recorded
-  exception.
+  proc-macros, only the approved build scripts, a minimal dependency graph) are a standing
+  recorded exception.
 - **No containers or cluster tools.** Everything runs as plain programs.
   Experiments will run inside srt, Anthropic's open-source sandbox, on Linux or WSL.
 - **Before a session's first real local model run, and again before each batch, run `lab/relay/check_relay.py`.**
 - **The decision core stays tiny and pure.** `token`, `seal` and `gate` do no I/O (no
-  files, network, clock or threads) and no random work, and nothing in them runs code at
-  build time.
+  files, network, clock or threads) and no random work. The only code that runs while they
+  are built is the three approved build scripts below.
 - **Anything outside the core may reuse libraries.** A library that runs build-time code
-  gets added by name, as its own reviewed change (see "No build scripts, no proc-macros"
+  gets added by name, as its own reviewed change (see "Build scripts and proc-macros"
   below).
 - **Every external setting the gate depends on must be committed and tested.** The first will
   be srt's settings for the sandbox around the agent. If a setting is missing or changed, the
   part of the lab that reads it refuses rather than guesses.
 - **Don't build for problems we don't have yet.**
 
-## No build scripts, no proc-macros
+## Build scripts and proc-macros
 
 Cargo has no `--ignore-scripts` switch: any dependency with a `build.rs` (or any
 transitive dependency of one) runs arbitrary code on every `cargo build` or `cargo test`,
 with the full privileges of whoever runs the command. **The core crates (`token`, `seal`,
-`gate`) and their tests allow zero build scripts and zero proc-macros.** The build-script
-half is enforced by `deny.toml`'s `[bans.build]` table: `allow-build-scripts` lists, by
-name and exact version, the only crates that may have a build script (today `httparse`
-and `libc`, which only `lab/gate-service` reaches, so the core crates' graph has none),
-and `executables = "deny"`. Repo-wide `cargo clippy` and `cargo test` do compile and run those
-two build scripts, because the service is in the same workspace. `-p token -p seal -p gate`
-runs neither. `cargo deny --locked check` (part of the pre-push hook) fails the
-moment an unlisted build-script dependency, or one that pulls one in transitively, is added.
-Proc-macros are not covered by that check, so `crates/gate/tests/no_proc_macros.rs` reads
-`cargo metadata --locked --all-features` and fails on any proc-macro in the graph, for
-every platform, target and feature. It runs under `cargo test --locked`, in the manual hooks and
-in CI.
+`gate`) have no proc-macro and only three approved build scripts**, which come in through
+`ml-dsa`, the ML-DSA-65 signature library: `num-traits` 0.2.19, `cpufeatures` 0.3.2 and
+`libc` 0.2.191 (the core needs `libc` only on ARM Macs, ARM Linux and Android). Their tests
+add none.
+
+Two checks enforce this, and neither replaces the other. `deny.toml`'s `[bans.build]` table
+lists, by name and exact version, the only crates that may have a build script anywhere in
+the workspace (those three and `httparse`, which only `lab/gate-service` reaches), with
+`executables = "deny"`; `cargo deny --locked check` (part of the pre-push hook) fails the
+moment an unlisted one is added. It covers the lab too, so
+`crates/gate/tests/no_proc_macros.rs` holds the core to its own list: it reads
+`cargo metadata --locked --all-features` for every platform and fails on any other build
+script or proc-macro the core is built from. The same test fails on any proc-macro anywhere
+in the graph. It runs under `cargo test --locked`, in the manual hooks and in CI.
 
 This is why the shared test vectors are read with `tinyjson` (a JSON parser chosen
 because it has no build script, is not a proc-macro, and pulls in no non-dev
