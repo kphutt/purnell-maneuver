@@ -81,11 +81,8 @@ list the agent signs itself is refused, even if it has read this repo. The end-t
 Every run's key goes by the id `test-only-principal`. `principal::trusted_keys(&public_key)` gives
 the gate's side: a key list holding only that public half.
 
-Before 2026-12-22 one seed, written in `src/lib.rs`, signed every run. The tokens in runs recorded
-before then still verify with that key's public half.
-
-2026-12-31: tokens are now signed with ML-DSA-65. This build refuses the older tokens by their version, so it no
-longer verifies them.
+Before 2026-12-22 one seed, written in `src/lib.rs`, signed every run. The tokens in runs recorded before then are
+`v3` tokens. Since 2026-12-31 tokens are signed with ML-DSA-65, and this build refuses a `v3` token by its version.
 
 ## What it refuses
 
