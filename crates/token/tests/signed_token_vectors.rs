@@ -455,6 +455,11 @@ fn cases() -> Vec<Case> {
             "A trusted key whose last 1,920 bytes are zero and whose first 32 are not.",
             "blank_after_32_bytes",
         ),
+        (
+            "bad_trusted_key_is_all_ff",
+            "A trusted key of 1,952 bytes, every one 0xff.",
+            "all_ff_key",
+        ),
     ] {
         cases.push(case(
             name,
@@ -536,6 +541,10 @@ fn render() -> String {
         ),
         ("blank_key", vec![entry(ID_A, &blank_key(0))]),
         ("blank_after_32_bytes", vec![entry(ID_A, &blank_key(0xff))]),
+        (
+            "all_ff_key",
+            vec![entry(ID_A, &"ff".repeat(PUBLIC_KEY_BYTES))],
+        ),
     ];
     let rendered: Vec<String> = lists
         .iter()

@@ -91,8 +91,9 @@ pub enum KeyListError {
     /// Two entries share one key id, so a lookup could find two keys. One key listed
     /// under two ids is allowed: the signature covers the id.
     DuplicateKeyId,
-    /// A key is not 1,952 bytes, or its last 1,920 bytes are all zero. Anyone could make
-    /// a signature that passes under such a blank key.
+    /// A key is not 1,952 bytes, or its last 1,920 bytes are all one value. That is a
+    /// buffer never filled in, and anyone could sign for it when the value is `0x00` or
+    /// `0xff`.
     MalformedKey,
 }
 
@@ -110,8 +111,9 @@ struct TrustedKey {
 /// So `present`, which takes only a built list, never repeats them, and an unchecked
 /// list cannot be passed at all.
 ///
-/// Any other 1,952 bytes are accepted as a key, so a built list says nothing about who
-/// made its keys: list only keys that came from the sealing side.
+/// Any other 1,952 bytes are accepted as a key, some that anyone can sign for among them.
+/// So a built list says nothing about who made its keys: list only keys that came from the
+/// sealing side.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrustedKeys {
     keys: Vec<TrustedKey>,
@@ -279,6 +281,7 @@ mod tests {
             [good, good].concat(),
             vec![0; PUBLIC_KEY_BYTES],
             blank_end.to_vec(),
+            vec![0xff; PUBLIC_KEY_BYTES],
         ];
         for key in &bad {
             assert_eq!(
