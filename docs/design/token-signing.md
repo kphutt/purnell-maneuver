@@ -147,7 +147,7 @@ Turned down:
   tried.
 - Ed25519 and ML-DSA together. It would guard against a flaw in the newer algorithm. It also keeps Ed25519 past the
   date above and adds a second check to every request.
-- Ed25519's larger relative, P-384. NIST's page marks it deprecated after 2028, so we would move twice.
+- P-384, a larger elliptic curve used with ECDSA. NIST's page marks it deprecated after 2028, so we would move twice.
 - ML-DSA-44. It is smaller and would leave room for more calls. We did not need the room, so we took NIST's default.
 - SLH-DSA. Its smallest signature is 7,856 bytes, too long for a token that must fit in one request header.
 
@@ -533,7 +533,7 @@ When `v1` and `v2` were retired:
   denied as `UnsignedToken`. `token::encode`, `token::encode_for`, `seal::seal` and `seal::seal_for`
   were removed, so nothing writes an unsigned token. The test
   `known_gap_until_signing_a_hand_written_canonical_token_is_allowed`
-  (`crates/gate/src/lib.rs:213`) flipped to expect a denial, under its new name (SIG-2). No build
+  (`crates/gate/src/lib.rs`) flipped to expect a denial, under its new name (SIG-2). No build
   accepts both an unsigned and a signed token.
 
 When `v3` was retired (2026-12-31): `present` moved to `v4` and refuses `v3` as `RetiredVersion`, before any
