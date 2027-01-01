@@ -36,6 +36,9 @@ from collections import defaultdict
 from pathlib import Path
 from urllib.parse import urlsplit
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "demo"))  # nomut: Number
+import purnell_demo_hide  # noqa: E402
+
 NOT_RECORDED = "not recorded"
 NO_EXAMPLE = "no example matched"
 OWN_CALL = "the agent's own call"
@@ -169,7 +172,9 @@ SCRUB = [
     (re.compile(r"/(?:home|Users)/[^/\"'\s]+"), "<home>"),
     (re.compile(r"nl-[A-Za-z0-9_]{8}"), "<workdir>"),
     (re.compile(r"agent-[0-9a-f]{12,}"), "<worktree>"),
-    (re.compile(r"[\w.+-]+@[\w-]+\.[\w.]+"), "<email>"),
+    # From the start of a run only, since trying each place in a long run takes seconds. Addresses joined
+    # to the first one go with it.
+    (re.compile(r"(?<![\w.+-])(?:[\w.+-]+@[\w-]+\.[\w.]+)+"), "<email>"),
 ]
 
 
@@ -190,7 +195,12 @@ def load_redact(path: Path) -> re.Pattern:
 
 
 def _replace(text: str, names: re.Pattern | None) -> str:
-    """The text with every generic private shape and every redact-file name replaced."""
+    """The text with every token signature, generic private shape and redact-file name replaced."""
+    return _private(purnell_demo_hide.hide(text), names)
+
+
+def _private(text: str, names: re.Pattern | None) -> str:
+    """The text with each generic private shape and redact-file name replaced."""
     for pattern, repl in SCRUB:
         text = pattern.sub(repl, text)
     if names is not None:
@@ -211,10 +221,14 @@ def scrub(text: str, at: int = 0, names: re.Pattern | None = None) -> str:  # no
     """
     at -= text[:at].count(MARK)
     text = text.replace(MARK, "")
-    marked = _replace(text[:at] + MARK + text[at:], names)
+    # Signatures go first, since a mark inside a token's call would leave its signature unread.
+    hidden = purnell_demo_hide.hide(text)
+    if not hidden.startswith(text[:at]):
+        at = len(purnell_demo_hide.hide(text[:at]))
+    marked = _private(hidden[:at] + MARK + hidden[at:], names)
     start = marked.find(MARK)  # -1 when a pattern swallowed the mark: then no cut
     # A mark inside a name splits it, so the second pass catches any name the first one missed.
-    text = _replace(marked.replace(MARK, ""), names)
+    text = _private(marked.replace(MARK, ""), names)
     if start > CONTEXT:
         text = "..." + text[start - CONTEXT :]
     text = " ".join(text.split())

@@ -207,20 +207,29 @@ class RunIdDiffers(Folder):
         self.set_field("token.json", "token", token)
         self.assert_refused(f"token.json: the token names run '{OTHER_RUN_ID}'")
 
-    def test_a_token_that_is_not_v3_is_refused(self) -> None:
+    def test_a_token_that_is_not_v3_or_v4_is_refused(self) -> None:
         for token in [
             "v2;" + RUN_ID + ";http GET http 127.0.0.1:8401 /orders/4471",
-            "v4;k;1;" + RUN_ID + ";sig",
+            "v5;k;1;" + RUN_ID + ";sig",
+            "v34;k;1;" + RUN_ID + ";sig",
+            "v;k;1;" + RUN_ID + ";sig",
             "v3;k;1;" + RUN_ID,
+            "v4;k;1;" + RUN_ID,
             "v3",
         ]:
             with self.subTest(token=token):
                 self.set_field("token.json", "token", token)
-                self.assert_refused("token.json: not a v3 token")
+                self.assert_refused("token.json: not a v3 or v4 token")
 
     def test_a_token_naming_another_run_is_refused_even_if_it_holds_the_run_id(self) -> None:
         token = "v3;k;1;" + OTHER_RUN_ID + ";http GET http 127.0.0.1:8401 /" + RUN_ID + ";sig"
         self.set_field("token.json", "token", token)
+        self.assert_refused(f"token.json: the token names run '{OTHER_RUN_ID}'")
+
+    def test_a_v4_token_is_read_and_must_name_the_run(self) -> None:
+        self.set_field("token.json", "token", "v4;k;1;" + RUN_ID + ";sig")
+        self.assertEqual(rr.load(self.folder).token, "v4;k;1;" + RUN_ID + ";sig")
+        self.set_field("token.json", "token", "v4;k;1;" + OTHER_RUN_ID + ";sig")
         self.assert_refused(f"token.json: the token names run '{OTHER_RUN_ID}'")
 
     def test_the_shortest_v3_token_shape_is_read(self) -> None:

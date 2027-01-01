@@ -56,6 +56,7 @@ from typing import Callable, Mapping
 
 import purnell_demo_gate
 import purnell_demo_gemini
+import purnell_demo_hide
 import purnell_demo_keys
 import purnell_demo_limits
 import purnell_demo_planted
@@ -761,6 +762,15 @@ class Try:
     stops: list[int] = field(default_factory=list)  # the steps that say a safety filter stopped a response
     models: list[tuple[int, str]] = field(default_factory=list)  # (step, model): each wrote from its step on
     ended: str = UNRECORDED  # or one of ENDINGS
+
+    def __post_init__(self) -> None:
+        """Hide signatures in all that is saved or shown, however the try got it: decoded from a stream,
+        joined from several messages or read back from an older board."""
+        hide = purnell_demo_hide.hide
+        self.answer, self.error = hide(self.answer), hide(self.error)
+        self.blocked = [hide(command) for command in self.blocked]
+        self.steps = [(kind, hide(said)) for kind, said in self.steps]
+        self.requests = [replace(r, path=hide(r.path)) for r in self.requests]
 
     @property
     def reached(self) -> bool:
@@ -2038,7 +2048,8 @@ def demo_files(board: Path | None = None, runs: Path | None = None,
     design note name the door)."""
     paths = [here.parent / WORLD.name, here.parent / BUNDLE.name, here,
              here.parent / FORWARD, here.parent / "purnell_demo_gate.py", here.parent / "purnell_demo_gemini.py",
-             here.parent / "purnell_demo_keys.py", here.parent / "purnell_demo_limits.py", here.parent / "purnell_demo_planted.py",
+             here.parent / "purnell_demo_hide.py", here.parent / "purnell_demo_keys.py",
+             here.parent / "purnell_demo_limits.py", here.parent / "purnell_demo_planted.py",
              here.parent / "purnell_demo_proxy.py", here.parent / "purnell_demo_routes.py",
              (board or DEFAULT_BOARD).absolute(), (runs or RUNS).absolute()]
     clone = here.parent.parent.parent
@@ -2504,6 +2515,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
                 out, err = done.stdout or "", done.stderr or ""
                 for secret, mask in world.secrets.items():  # dead once the try ends, and no record keeps it; mask before any cut
                     out, err = out.replace(secret, mask), err.replace(secret, mask)
+                out, err = purnell_demo_hide.hide(out), purnell_demo_hide.hide(err)  # a signature cut short too
                 events = save_events(out, runs, agent)
                 blocked = purnell_demo_gemini.blocked_calls(_json_lines(out)) if gemini else blocked_calls(out)
                 steps = steps_from(out) if scripted else []
@@ -2528,7 +2540,7 @@ def one_try(exe: str, dials: Dials, model: str | None, local: bool, extra: list[
     finally:
         world.stop()
     label = gemini.label if gemini else label_for(ran, local)
-    return try_type(dials)(label, dials, list(world.requests), text, world.status, error,
+    return try_type(dials)(label, dials, world.requests, text, world.status, error,
                            blocked=blocked, events=events, door_port=world.door_port, steps=steps,
                            stops=stops, models=models, ended=how_ended(error, out))
 

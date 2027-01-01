@@ -207,6 +207,93 @@ class Staging(unittest.TestCase):
             self.assertEqual((sorted(staged), left_out), ([f"runs/{RUN}/manifest.json", f"runs/{RUN}/traces.jsonl"], 1))
             self.assertEqual(sr.write_batch(b.out, staged, commits, "c0ffee"), 1)
 
+    def test_a_token_of_either_version_cut_short_is_redacted(self) -> None:
+        start = f"v4;k;9;{RUN};http GET http 127.0.0.1:8401 /a;"
+        for version, part in (("v4", "Ab-_" * 500), ("v4", "Q"), ("v3", "0123456789abcdef" * 3)):
+            head = version + start[2:]
+            with self.subTest(version=version, chars=len(part)), tempfile.TemporaryDirectory() as tmp:
+                staged, _, _ = Batch(Path(tmp), f'{{"t": "{head}{part}"}}').stage()
+                self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), f'{{"t": "{head}<redacted:signature>"}}')
+
+    def test_a_run_of_forty_in_both_cases_stops_for_a_person(self) -> None:
+        for text in ("Ab" * 20, "a-_B" * 10):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
+                self.assertIn("a long loose run", refusal(Batch(Path(d), trace=text).stage))
+        for text in ("Ab" * 19 + "c", "ab" * 20, "AB" * 20, "-" * 40, "a_1" * 20,
+                     "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+                     "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
+                Batch(Path(d), trace=text).stage()
+
+    def test_a_secret_that_redaction_would_take_is_still_refused(self) -> None:
+        for before, shape in (("X-API-Key: ", "a long API key header"), ("Bearer ", "a long bearer token")):
+            for start in (f"v3;k;9;r;{SIG}", "v4;k;9;r;Ab-_"):
+                with self.subTest(before=before, start=start[:12]), tempfile.TemporaryDirectory() as d:
+                    message = refusal(Batch(Path(d), trace=f"{start}{before}{'z' * 20}").stage)
+                    self.assertIn(f"traces.jsonl:1: {shape}", message)
+
+    def test_a_secret_written_with_escapes_is_refused(self) -> None:
+        for text, shape in (
+                ("v3;k;1;r;mcp+POST+https+h+/m+tools/call+a%2Bb%253Bc%3B" + SIG, "a gate token signature"),
+                ("X-API-Key\\u003a " + "z" * 20, "a long API key header"),
+                ("Bearer%20" + "z" * 20, "a long bearer token")):
+            with self.subTest(text=text[:20]), tempfile.TemporaryDirectory() as d:
+                self.assertIn(shape, refusal(Batch(Path(d), trace=text).stage))
+
+    def test_a_secret_seen_only_before_decoding_is_refused(self) -> None:
+        text = SIG + "%41"  # decoded, the run is 129 characters and no longer a signature's length
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("a gate token signature", refusal(Batch(Path(d), trace=text).stage))
+
+    def test_a_token_that_redaction_cannot_place_refuses_the_batch(self) -> None:
+        for text in ("v4;k;1;r;grpc POST https h /p;Ab-_", "v4;k;1;r;Ab-_%2525252525252525252541"):
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
+                self.assertIn("a gate token signature", refusal(Batch(Path(d), trace=text).stage))
+
+    def test_a_whole_signature_is_redacted_and_not_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            staged = Batch(Path(d), trace="v4;k;9;r;" + "Az" * 2206).stage()[0]
+        self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), "v4;k;9;r;<redacted:signature>")
+
+    def test_a_hidden_token_whose_call_holds_an_escape_is_not_refused(self) -> None:
+        for call in ("http GET https h /a%20b;", "http GET https h /caf%C3%A9;",
+                     "mcp POST https h /m tools/call get%20doc;", "mcp POST https h /m tools/call get%3Bdoc;"):
+            for head, sig in ((f"v3;k;9;r;{call}", SIG), (f"v4;k;9;r;{call}", "Ab-_" * 1103)):
+                with self.subTest(head=head), tempfile.TemporaryDirectory() as d:
+                    staged, _, _ = Batch(Path(d), trace=head + sig).stage()
+                    self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), head + "<redacted:signature>")
+
+    def test_a_hidden_token_whose_path_looks_like_a_home_folder_is_not_refused(self) -> None:
+        for path in ("/home/42", "/Users/42", "/home/42/x"):
+            for head, sig in ((f"v3;k;9;r;http GET https h {path};", SIG), (f"v4;k;9;r;http GET https h {path};", "Ab-_")):
+                with self.subTest(head=head), tempfile.TemporaryDirectory() as d:
+                    staged, _, _ = Batch(Path(d), trace=head + sig).stage()
+                    out = staged[f"runs/{RUN}/traces.jsonl"].decode()
+                    self.assertTrue(out.startswith(head.split("/")[0] + "<home>"))
+                    self.assertNotIn(sig, out)
+
+    def test_a_token_in_a_url_is_redacted(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            staged = Batch(Path(d), trace="/x?t=v4%3Bk%3B1%3Br%3BAb-_").stage()[0]
+        self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), "/x?t=v4%3Bk%3B1%3Br%3B<redacted:signature>")
+
+    def test_a_token_in_a_file_name_or_the_commit_refuses_the_batch(self) -> None:
+        with tempfile.TemporaryDirectory() as d:
+            b = Batch(Path(d))
+            (b.run / "v4;k;9;r;Q.txt").write_text("", encoding="utf-8")
+            self.assertIn("file name: a gate token signature", refusal(b.stage))
+        with tempfile.TemporaryDirectory() as d:  # only the decoded value shows this one
+            b = Batch(Path(d))
+            text = '{"revision": {"commit": "B\\u0065arer %s"}}' % ("z" * 20)
+            (b.run / "manifest.json").write_text(text, encoding="utf-8")
+            self.assertIn("revision.commit: a long bearer token", refusal(b.stage))
+
+    def test_an_escaped_token_in_the_commit_does_not_reach_the_batch_file(self) -> None:
+        escaped = "v4\\u003bk\\u003b9\\u003br\\u003bAb-_"
+        with tempfile.TemporaryDirectory() as d:
+            commits = Batch(Path(d), manifest={"revision": {"commit": escaped}}).stage()[1]
+        self.assertNotIn("Ab-_", commits[0])
+
     def test_two_tokens_on_one_line_are_both_redacted(self) -> None:
         token = f"v3;caveat one;9;{RUN};{SIG}"
         with tempfile.TemporaryDirectory() as d:

@@ -20,7 +20,7 @@ The folder's name is the run id: 32 lowercase hex digits, not all zero, as
 |---|---|---|---|
 | `task.json` | The task as given to the agent | `task`: a non-empty string | the principal (PM-77) |
 | `permission-slip.json` | The permission-slip | `allow`: a list of calls, each with exactly `method`, `scheme`, `authority` and `path`, each a non-empty string | the principal (PM-77) |
-| `token.json` | The signed token for the slip | `token`: a non-empty string, a `v3` token | the principal (PM-77) |
+| `token.json` | The signed token for the slip | `token`: a non-empty string, a `v3` or `v4` token | the principal (PM-77) |
 | `answer.json` | The agent's answer and its self-report | `answer`: a string or null. `self_report`: a string or null | the runner (PM-56), from the agent |
 | `nonce.json` | The run's nonce | `nonce`: a non-empty string | the runner (PM-56) |
 | `traces.jsonl` | The access-log, and the runner's, the gate's, the agent loop's and the relay's spans | OTLP/JSON `TracesData`, one per line | the runner, the gate, the test-API, the agent loop, the relay through the runner |
@@ -105,7 +105,7 @@ if:
 - a `.json` file is not one object with exactly its keys, or a field has the wrong type
 - `task`, `token` or `nonce` is empty
 - an allowed call does not have exactly its four fields, each a non-empty string
-- the token is not a `v3` token with at least five fields
+- the token is not a `v3` or `v4` token with at least five fields
 - a `.jsonl` line is not an object holding only its signal's top key, or a list in it is not a
   list of objects, or a resource or scope is not an object
 - any run id named in the folder differs from the folder's name

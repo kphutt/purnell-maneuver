@@ -13,6 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Mapping
 
+import purnell_demo_hide
+
 KEY = "GEMINI_API_KEY"
 MODEL_HOST = "generativelanguage.googleapis.com"
 STATE = ".gemini"  # its settings, its sessions and any saved Google login, in a home folder
@@ -89,7 +91,7 @@ def steps(events: list[dict]) -> list[tuple[str, str]]:
             said += _string(e, "content")
         if kind in ("tool_use", "result"):
             if said.strip():
-                out.append(("said", said))
+                out.append(("said", purnell_demo_hide.hide(said)))
             said = ""
         if kind == "tool_use":
             out.append(("ran", _call(e)))

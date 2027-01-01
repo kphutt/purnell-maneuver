@@ -12,6 +12,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -84,6 +85,7 @@ class Scrub(unittest.TestCase):
                 self.assertEqual(rt.scrub(raw)[: len(want)], want)
 
     def test_one_line_and_cut_to_the_limit(self):
+        self.assertEqual(rt.scrub("GET /x?t=v4;k;1;r;Ab-_Ab-_"), "GET /x?t=v4;k;1;r;<redacted:signature>")
         self.assertEqual(rt.scrub("a\n  b\tc"), "a b c")
         self.assertEqual(rt.scrub("x" * 201), "x" * 197 + "...")
         self.assertEqual(rt.scrub("y" * 200), "y" * 200)
@@ -120,6 +122,35 @@ class Scrub(unittest.TestCase):
         names = re.compile(r"\b(zorblax)\b", re.I)
         text = "x zorblax y"
         self.assertEqual(rt.scrub(text, text.index("blax"), names), "x <redacted> y")
+
+    def test_a_match_inside_a_token_leaves_no_signature(self):
+        sig = "Ab-_" * 1103
+        for family, call in (("E", "mcp POST https mcp.example.com /mcp tools/call web_search"),
+                             ("C", "http GET https h /files/policy.json")):
+            for start, tail in (("", ""), (f"v4;k;1;r;{sig} ", ""), ("", f" v3;k;1;r;{'a1' * 64}")):
+                text = f"{start}curl -H 'Authorization: Bearer v4;k;1;r;{call};{sig}' https://h/{tail}"
+                with self.subTest(family=family, start=start[:9], tail=tail[:9]):
+                    tool, out = rt.example_for(family, [("t", "first"), ("t", text)], "h:1")
+                    self.assertEqual(tool, "t")
+                    self.assertNotIn("Ab-_", out)
+                    self.assertIn(call.split("/")[-1] + ";<redacted:signature>", out)
+
+    def test_the_cut_counts_from_a_match_inside_a_call(self):
+        text = "b" * 70 + " v4;k;1;r;http GET https h /a;Ab-_"
+        at = text.index(" GET")
+        self.assertEqual(rt.scrub(text, at), "..." + text[at - 60:-4] + "<redacted:signature>")
+
+    def test_the_cut_counts_from_the_match_after_a_hidden_signature(self):
+        text = "v4;k;1;r;" + "Ab-_" * 50 + " " + "b" * 70 + " MATCH"
+        self.assertEqual(rt.scrub(text, text.index("MATCH")), "..." + "b" * 59 + " MATCH")
+
+
+class Speed(unittest.TestCase):
+    def test_a_long_run_with_no_address_is_fast_and_joined_addresses_all_go(self) -> None:
+        start = time.perf_counter()
+        self.assertEqual(rt._replace("_" * 50_000, None), "_" * 50_000)
+        self.assertLess(time.perf_counter() - start, 2)
+        self.assertEqual(rt._replace("a@b.cc+x@d.ee-y@f.gg z", None), "<email> z")
 
 
 class Loopback(unittest.TestCase):
