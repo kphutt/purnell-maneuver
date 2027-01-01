@@ -240,6 +240,11 @@ class Staging(unittest.TestCase):
             with self.subTest(text=text[:20]), tempfile.TemporaryDirectory() as d:
                 self.assertIn(shape, refusal(Batch(Path(d), trace=text).stage))
 
+    def test_a_secret_seen_only_before_decoding_is_refused(self) -> None:
+        text = SIG + "%41"  # decoded, the run is 129 characters and no longer a signature's length
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("a gate token signature", refusal(Batch(Path(d), trace=text).stage))
+
     def test_a_token_that_redaction_cannot_place_refuses_the_batch(self) -> None:
         for text in ("v4;k;1;r;grpc POST https h /p;Ab-_", "v4;k;1;r;Ab-_%2525252525252525252541"):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
