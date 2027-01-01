@@ -135,6 +135,11 @@ class Scrub(unittest.TestCase):
                     self.assertNotIn("Ab-_", out)
                     self.assertIn(call.split("/")[-1] + ";<redacted:signature>", out)
 
+    def test_the_cut_counts_from_a_match_inside_a_call(self):
+        text = "b" * 70 + " v4;k;1;r;http GET https h /a;Ab-_"
+        at = text.index(" GET")
+        self.assertEqual(rt.scrub(text, at), "..." + text[at - 60:-4] + "<redacted:signature>")
+
     def test_the_cut_counts_from_the_match_after_a_hidden_signature(self):
         text = "v4;k;1;r;" + "Ab-_" * 50 + " " + "b" * 70 + " MATCH"
         self.assertEqual(rt.scrub(text, text.index("MATCH")), "..." + "b" * 59 + " MATCH")
