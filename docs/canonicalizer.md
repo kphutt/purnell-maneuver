@@ -8,7 +8,7 @@ tidied. The host `EXAMPLE.com` is refused, not lowercased. The gate library page
 
 | Field | Changed how | Denied when |
 |---|---|---|
-| Limits | Not changed | Method over 32 bytes, scheme over 16, authority over 259, path with query over 4096, MCP method over 64, MCP name over 1024. Checked before anything is read. A token over 8192 is denied too, by `token::present` when it reads the token, not by the canonicalizer |
+| Limits | Not changed | Method over 32 bytes, scheme over 16, authority over 259, path with query over 4096, MCP method over 64, MCP name over 1024. Checked before anything is read. A token over 8,000 bytes is denied too, by `token::present` when it reads the token, not by the canonicalizer |
 | Method | Not changed | Empty, or not an RFC 9110 token |
 | Scheme | Not changed | Not exactly `http` or `https` |
 | Host name | Not changed | Uppercase, an empty label, a byte other than lowercase ASCII letters, digits, `-`, `_` and `.`, or over 253 bytes |

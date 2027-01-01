@@ -179,7 +179,7 @@ fn the_page_shows_the_outcomes_it_promises() {
     assert!(
         outputs
             .iter()
-            .any(|output| output.starts_with("token: v3;")),
+            .any(|output| output.starts_with("token: v4;")),
         "{PAGE} shows no sealed token"
     );
 }

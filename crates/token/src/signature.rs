@@ -2,9 +2,6 @@
 //! keys and how a signature is written as text. The rest of the crate uses these names and
 //! never the library.
 //!
-//! `v3` tokens are still signed with Ed25519 (`key.rs`), so only this module's tests make an
-//! ML-DSA signature until the token version changes.
-//!
 //! The same seed and message always give the same signature: signing draws no fresh
 //! randomness, which the core has none of. Neither half wipes its memory. The library can
 //! wipe its own copy of the key, but the caller's seed, which makes the same key, would stay.
@@ -30,9 +27,8 @@ pub const SIGNATURE_CHARS: usize = 4412;
 /// The bytes in a seed, the only form a signing key is built from.
 const SEED_BYTES: usize = 32;
 
-/// The bytes at the start of a public key that may be zero when the rest is not. The rest
-/// is the part a signature is checked against: with all of it zero, anyone can make a
-/// signature that passes.
+/// The bytes at the start of a public key that only seed its public matrix. The rest is the
+/// part a signature is checked against.
 const PUBLIC_KEY_PREFIX_BYTES: usize = 32;
 
 /// The base64url alphabet, in value order.
@@ -83,16 +79,32 @@ impl core::fmt::Debug for Secret {
     }
 }
 
-/// The public half, ready to check signatures.
+/// The public half, ready to check signatures. Its `Debug` leaves the key out: the library's
+/// prints the whole expanded key.
+#[derive(Clone, PartialEq)]
 pub(crate) struct Verifier(VerifyingKey<MlDsa65>);
+
+/// Two keys are equal when their parts, all of them integers, are.
+impl Eq for Verifier {}
+
+impl core::fmt::Debug for Verifier {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter.debug_struct("Verifier").finish_non_exhaustive()
+    }
+}
 
 impl Verifier {
     /// The key for 1,952 public key bytes, or `None` for any other length or for a key
-    /// whose last 1,920 bytes are all zero. Every other string of that length decodes, so
-    /// this does not tell whether a key came from someone the caller trusts.
+    /// whose last 1,920 bytes are all one value, as a buffer never filled in has. Anyone can
+    /// make a signature that passes when that value is `0x00` or `0xff`.
+    ///
+    /// This catches that accident only. Every other string of that length is taken, and
+    /// some of those are also keys anyone can sign for, such as zeros with a single `0x01`.
     pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Verifier> {
         let encoded = EncodedVerifyingKey::<MlDsa65>::try_from(bytes).ok()?;
-        if bytes.iter().skip(PUBLIC_KEY_PREFIX_BYTES).all(|&b| b == 0) {
+        let mut rest = bytes.iter().skip(PUBLIC_KEY_PREFIX_BYTES);
+        let first = rest.next();
+        if rest.all(|byte| Some(byte) == first) {
             return None;
         }
         Some(Verifier(VerifyingKey::decode(&encoded)))
@@ -101,10 +113,36 @@ impl Verifier {
     /// True when `signature` is this key's signature over `message` with an empty context.
     /// Signature bytes that do not decode are `false`, like a wrong signature.
     pub(crate) fn verify(&self, message: &[u8], signature: &[u8; SIGNATURE_BYTES]) -> bool {
+        #[cfg(test)]
+        checks::add_one();
         let Ok(signature) = Signature::<MlDsa65>::try_from(signature.as_slice()) else {
             return false;
         };
         self.0.verify(message, &signature).is_ok()
+    }
+}
+
+/// Counts the signature checks this thread has started, so a test can show how many a token
+/// costs. Not in any build but the test one.
+#[cfg(test)]
+pub(crate) mod checks {
+    extern crate std;
+
+    use core::cell::Cell;
+
+    std::thread_local! {
+        static STARTED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn add_one() {
+        STARTED.with(|started| started.set(started.get().saturating_add(1)));
+    }
+
+    /// The checks `work` starts on this thread, and what it returns.
+    pub(crate) fn during<T>(work: impl FnOnce() -> T) -> (usize, T) {
+        STARTED.with(|started| started.set(0));
+        let result = work();
+        (STARTED.with(Cell::get), result)
     }
 }
 
@@ -274,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn a_public_key_with_blank_last_1920_bytes_is_refused() {
+    fn a_public_key_whose_last_1920_bytes_are_one_value_is_refused() {
         assert!(Verifier::from_bytes(&[0; PUBLIC_KEY_BYTES]).is_none());
         let mut key = [0u8; PUBLIC_KEY_BYTES];
         key[..32].fill(0xff);
@@ -282,12 +320,26 @@ mod tests {
         key[..32].fill(0);
         key[31] = 1;
         assert!(Verifier::from_bytes(&key).is_none());
-        // One nonzero byte among the last 1,920 is a key of the right format.
+        for value in [1, 0x7f, 0xff] {
+            assert!(Verifier::from_bytes(&[value; PUBLIC_KEY_BYTES]).is_none());
+            let mut key = [value; PUBLIC_KEY_BYTES];
+            key[..32].fill(0);
+            assert!(Verifier::from_bytes(&key).is_none(), "{value}");
+        }
+        // The check's limit: one other byte is enough to be taken as a key, though anyone can
+        // make a signature that passes under this one too.
         for position in [32, PUBLIC_KEY_BYTES - 1] {
             let mut key = [0u8; PUBLIC_KEY_BYTES];
             key[position] = 1;
             assert!(Verifier::from_bytes(&key).is_some(), "{position}");
         }
+    }
+
+    #[test]
+    fn two_public_keys_are_equal_when_their_bytes_are() {
+        assert_eq!(verifier(&secret(1)), verifier(&secret(1)).clone());
+        assert_ne!(verifier(&secret(1)), verifier(&secret(2)));
+        assert_eq!(format!("{:?}", verifier(&secret(1))), "Verifier { .. }");
     }
 
     // --- checking ----------------------------------------------------------------
@@ -432,10 +484,9 @@ mod tests {
 
     // --- stack and speed ---------------------------------------------------------
 
-    /// The longest message a `v4` token can have signed: a 26-byte label and the 3,587
-    /// bytes left of 8,000 after `;` and the signature. `v4` sets that 8,000-byte limit;
-    /// `v3` stays at 8,192 (`format::MAX_TOKEN_BYTES`).
-    const LONGEST_MESSAGE_BYTES: usize = 26 + 8000 - 1 - SIGNATURE_CHARS;
+    /// The longest message a token can have signed: a 26-byte label and the 3,587 bytes
+    /// left of a full token after `;` and the signature.
+    const LONGEST_MESSAGE_BYTES: usize = 26 + crate::MAX_TOKEN_BYTES - 1 - SIGNATURE_CHARS;
 
     fn sign_and_verify_once() {
         let key = secret(1);

@@ -20,7 +20,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use gate::{observe, RequestFacts, TrustedKeys};
-use seal::{learn, seal_signed, KeyId, RunId, SigningKey};
+use seal::{learn, seal_signed, KeyId, RunId, SigningKey, ALGORITHM_NAME};
+
+/// How many bytes the key's public half has.
+pub use seal::PUBLIC_KEY_BYTES;
 
 /// The id every run's key goes by. It starts with `test-only-`, so every token says it came
 /// from a lab.
@@ -28,9 +31,6 @@ pub const KEY_ID: &str = "test-only-principal";
 
 /// How many random bytes make a run's signing key.
 pub const KEY_SEED_BYTES: usize = 32;
-
-/// How many bytes the key's public half has.
-pub const PUBLIC_KEY_BYTES: usize = 32;
 
 /// The most bytes the principal reads from the task file or the slip file.
 pub const MAX_INPUT_BYTES: u64 = 65_536;
@@ -92,19 +92,19 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// What a written public key starts with. The algorithm is named where the key is handed over, so
-/// whoever starts the gate picks it, and a later algorithm's key cannot be read as this one's.
-const PUBLIC_KEY_PREFIX: &str = "ed25519:";
-
-/// The public half as the principal prints it and the gate takes it: `ed25519:`, then 64 lowercase
-/// hex digits.
+/// The public half as the principal prints it and the gate takes it: `ml-dsa-65:`, then 3,904
+/// lowercase hex digits. The algorithm is named where the key is handed over, so whoever starts
+/// the gate picks it, and another algorithm's key cannot be read as this one's.
 pub fn public_key_text(public_key: &[u8; PUBLIC_KEY_BYTES]) -> String {
-    format!("{PUBLIC_KEY_PREFIX}{}", hex(public_key))
+    format!("{ALGORITHM_NAME}:{}", hex(public_key))
 }
 
 /// Reads what [`public_key_text`] writes, and nothing else.
 pub fn parse_public_key(text: &str) -> Option<[u8; PUBLIC_KEY_BYTES]> {
-    let digits = text.strip_prefix(PUBLIC_KEY_PREFIX)?.as_bytes();
+    let digits = text
+        .strip_prefix(ALGORITHM_NAME)?
+        .strip_prefix(':')?
+        .as_bytes();
     let lowercase_hex = |b: &u8| b.is_ascii_digit() || (b'a'..=b'f').contains(b);
     // The length is checked here because `chunks` below would read a lone last digit as a byte.
     if digits.len() != 2 * PUBLIC_KEY_BYTES || !digits.iter().all(lowercase_hex) {
@@ -562,8 +562,8 @@ USAGE:
                        /dev/urandom; for Windows, and for the lab only, since whoever
                        writes them could make the signing key
 
-Prints two lines: the run id, then the public half of the run's signing key as `ed25519:`
-and 64 hex digits, for the gate's --principal-key. The secret half is never written or printed.
+Prints two lines: the run id, then the public half of the run's signing key as `ml-dsa-65:`
+and 3,904 hex digits, for the gate's --principal-key. The secret half is never written or printed.
 Exit code 0 on success, 1 if refused, 2 on a usage error.";
 
 /// Reads the command line into [`Inputs`], reading the task and slip files.

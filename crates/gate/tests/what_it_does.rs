@@ -119,7 +119,7 @@ fn the_page_lists_exactly_the_refusals_the_code_can_name() {
             Some(after.split('"').next()?.to_owned())
         })
         .collect();
-    assert_eq!(listed.len(), 21, "found {listed:?}");
+    assert_eq!(listed.len(), 22, "found {listed:?}");
 
     let documented: BTreeSet<String> = block_after(&page(), "### Every refusal it can name")
         .into_iter()
@@ -127,6 +127,10 @@ fn the_page_lists_exactly_the_refusals_the_code_can_name() {
     assert_eq!(
         documented, listed,
         "docs/what-it-does.md and Denial::name disagree about the refusal names"
+    );
+    assert!(
+        page().contains("| Names every refusal | Twenty-two cases,"),
+        "the \"Names every refusal\" row must give the count above"
     );
 }
 

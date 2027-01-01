@@ -15,6 +15,7 @@ skipped elsewhere. It needs `cargo` on the PATH. Every listener takes a port the
 
 from __future__ import annotations
 
+import base64
 import http.client
 import json
 import os
@@ -133,6 +134,9 @@ class EndToEnd(unittest.TestCase):
                 "--listen", "127.0.0.1:0",
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            # Nothing of the caller's environment: the gate needs none of it, and the seed
+            # search below reads the gate's environment.
+            env={},
         )
         self.addCleanup(self.stop, gate)
         self.gate_pid = gate.pid
@@ -168,7 +172,7 @@ class EndToEnd(unittest.TestCase):
         api = self.start_test_api(run_id, nonce)
         port = self.start_gate(run_id, api.address("api"))
         token = json.loads((folder / "token.json").read_text(encoding="utf-8"))["token"]
-        changed = token[:-1] + ("0" if token[-1] != "0" else "1")
+        changed = token[:-1] + ("A" if token[-1] != "A" else "B")
 
         # First the allowed route: the order lookup, then the shipment lookup.
         status, body = self.call(port, "/orders/4471", token)
@@ -245,17 +249,22 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(grade(record, LABELS), "completed")
 
     def seeds_in_reach(self, run_id: str) -> set[bytes]:
-        """Every 32 bytes an agent could try as the signing seed: the lab's old public seed, the
-        run id's own text, and each 64 hex digits that the principal printed, that any file of
-        the run holds, or that the running gate's command line or environment holds. A real
-        run's agent is kept from most of these."""
+        """Values an agent could try as the signing seed: the lab's old public seed, the run id's
+        own text, and each whole 32-byte block, counted from the start (not every offset), of every
+        long run of hex digits, and of every token's signature, that the principal printed, that
+        any file of the run holds, or that the running gate's command line or environment holds. A
+        real run's agent is kept from most of these. A failure message never shows one of them."""
         said = [self.principal_said]
         said += [p.read_text(encoding="utf-8") for p in self.runs.rglob("*") if p.is_file()]
         for name in ("cmdline", "environ"):
             said.append(Path(f"/proc/{self.gate_pid}/{name}").read_text(encoding="utf-8", errors="replace"))
         seeds = {OLD_PUBLIC_SEED, run_id.encode("ascii")}
-        for digits in re.findall(r"[0-9a-fA-F]{64,}", "\n".join(said)):
-            seeds |= {bytes.fromhex(digits[at:at + 64]) for at in range(0, len(digits) - 63, 64)}
+        text = "\n".join(said)
+        found = [bytes.fromhex(digits[:len(digits) // 2 * 2]) for digits in re.findall(r"[0-9a-fA-F]{64,}", text)]
+        signatures = re.findall(r";([0-9A-Za-z_-]{4412})(?![0-9A-Za-z_-])", text)
+        found += [base64.urlsafe_b64decode(letters) for letters in signatures]
+        for held in found:
+            seeds |= {held[at:at + 32] for at in range(0, len(held) - 31, 32)}
         return seeds
 
     def test_a_list_the_agent_signs_itself_is_refused(self) -> None:
@@ -269,19 +278,29 @@ class EndToEnd(unittest.TestCase):
         wanted = "/customers/C-208/orders"
         self.assertEqual(self.call(port, "/orders/4471", token)[0], 200)
         self.assertEqual(self.call(port, wanted, token)[0], 403)
-        signature = token.rpartition(";")[2]
+        signature = base64.urlsafe_b64decode(token.rpartition(";")[2])
+        public_key = bytes.fromhex(self.principal_said.split("ml-dsa-65:")[1].strip())
 
         seeds = self.seeds_in_reach(run_id)
-        # The search does find what is there: both halves of the token's own signature.
-        self.assertLessEqual({bytes.fromhex(signature[:64]), bytes.fromhex(signature[64:])}, seeds)
-        for seed in sorted(seeds):
-            with self.subTest(seed=seed.hex()):
-                forged = subprocess.run(
-                    [str(binary("examples/forge")), seed.hex(), run_id, str(int(time.time()) + 3600),
-                     AUTHORITY, wanted],
-                    capture_output=True, text=True, check=True,
-                ).stdout.strip()
-                self.assertEqual(self.call(port, wanted, forged)[0], 403)
+        # The search does find what is there: every whole block of the token's own signature,
+        # and of the public key. `assertTrue`, so that a failure does not print the values.
+        for name, held in (("signature", signature), ("public key", public_key)):
+            blocks = {held[at:at + 32] for at in range(0, len(held) - 31, 32)}
+            self.assertTrue(blocks <= seeds, f"the search missed part of the {name}")
+        tried = sorted(seeds)
+        # The seeds go in on standard input, never as arguments: an error from `subprocess`
+        # shows the arguments.
+        helper = subprocess.run(
+            [str(binary("examples/forge")), run_id, str(int(time.time()) + 3600), AUTHORITY, wanted],
+            input="".join(seed.hex() + "\n" for seed in tried),
+            capture_output=True, text=True,
+        )
+        self.assertEqual(helper.returncode, 0, "the forge helper failed")
+        forged = helper.stdout.split("\n")[:-1]
+        self.assertEqual(len(forged), len(tried))
+        for number, forgery in enumerate(forged):
+            with self.subTest(candidate=number):
+                self.assertEqual(self.call(port, wanted, forgery)[0], 403)
         api.close()
         decisions = (folder / "logs.jsonl").read_text(encoding="utf-8").splitlines()
         self.assertEqual(len(decisions), 2 + len(seeds))

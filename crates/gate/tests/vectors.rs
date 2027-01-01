@@ -4,10 +4,7 @@
 //!
 //! The signed-token file (SIG-15, DS-10 in `docs/design/token-signing.md`) holds exact
 //! tokens, so this reader signs nothing: it builds the gate's key list, presents the token
-//! at the case's `now`, and checks the case's request. A case with `outside_contract` set
-//! uses a key SIG-7 puts outside the contract. A binding in another language may skip or
-//! report such a case without failing; this reader runs it like any other, since it records
-//! what this library gives. The file is made by
+//! at the case's `now`, and checks the case's request. The file is made by
 //! `crates/token/tests/signed_token_vectors.rs`.
 //!
 //! This is a plain-Rust integration test (a file under `tests/`), which cargo always
@@ -353,14 +350,10 @@ fn signed_token_vectors_pass() {
     let cases = required_array(root, "cases");
     assert!(cases.len() > 20, "expected the signed-token cases");
     let mut failures = Vec::new();
-    let mut outside_contract = 0usize;
     for case in cases {
         let case = object_of(case);
         let name = required_str(case, "name");
         let expected = required_str(case, "expected");
-        if matches!(case.get("outside_contract"), Some(JsonValue::Boolean(true))) {
-            outside_contract += 1;
-        }
         let token: Vec<u8> = match (case.get("token"), case.get("token_repeat")) {
             (Some(token), None) => token
                 .get::<String>()
@@ -402,7 +395,6 @@ fn signed_token_vectors_pass() {
             failures.push(format!("case {name:?}: expected {expected}, got {actual}"));
         }
     }
-    assert!(outside_contract > 0, "expected the outside_contract cases");
     assert!(
         failures.is_empty(),
         "{} of the signed-token cases failed:\n{}",

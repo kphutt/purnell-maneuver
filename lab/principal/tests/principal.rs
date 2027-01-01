@@ -18,7 +18,7 @@ use gate::{check, present, Denial, RequestFacts, TrustedKeys};
 use principal::{
     is_run_id, parse_args, parse_public_key, parse_slip, parse_task, public_key_text, random_from,
     read_input, run_id_from_bytes, seal_slip, signing_key, start_run, trusted_keys, Call, Error,
-    Inputs, KEY_ID, MAX_INPUT_BYTES,
+    Inputs, KEY_ID, MAX_INPUT_BYTES, PUBLIC_KEY_BYTES,
 };
 use seal::SigningKey;
 use tinyjson::JsonValue;
@@ -302,7 +302,7 @@ fn each_run_gets_its_own_run_id_key_and_token() {
     assert_ne!(first.run_id, second.run_id);
     assert_ne!(first.public_key, second.public_key);
     let token = |id: &str| string(&read_json(&runs.join(id).join("token.json"))["token"]);
-    let read = |run: &str, public: &[u8; 32]| {
+    let read = |run: &str, public: &[u8; PUBLIC_KEY_BYTES]| {
         present(token(run).as_bytes(), &trusted_keys(public).unwrap(), NOW).map(|_| ())
     };
     assert_eq!(read(&first.run_id, &first.public_key), Ok(()));
@@ -325,7 +325,7 @@ fn the_secret_half_of_the_key_is_in_no_record_and_not_in_what_is_handed_back() {
     }
     let started = start_run(&inputs(&runs), &mut random(RANDOM, seed), NOW).unwrap();
     let hex: String = seed.iter().map(|b| format!("{b:02x}")).collect();
-    assert_ne!(started.public_key, seed);
+    assert!(!started.public_key.windows(32).any(|part| part == seed));
     let folder = runs.join(&started.run_id);
     let names = files_in(&folder);
     assert_eq!(names.len(), 3);
@@ -348,43 +348,50 @@ fn an_all_zero_key_is_refused_and_writes_no_folder() {
 }
 
 #[test]
-fn the_public_key_is_read_back_from_its_algorithm_and_64_lowercase_hex_digits_and_nothing_else() {
+fn the_public_key_is_read_back_from_its_algorithm_and_3904_lowercase_hex_digits_and_nothing_else() {
     let public = key().public_key();
     let text = public_key_text(&public);
-    assert_eq!(text.len(), 8 + 64);
+    assert_eq!(text.len(), 10 + 3904);
     assert_eq!(parse_public_key(&text), Some(public));
-    let good = "0f".repeat(32);
-    assert_eq!(parse_public_key(&format!("ed25519:{good}")), Some([15; 32]));
+    let good = "0f".repeat(1952);
+    assert_eq!(
+        parse_public_key(&format!("ml-dsa-65:{good}")),
+        Some([15; 1952])
+    );
     for bad in [
         String::new(),
-        "0f".repeat(31),
-        "0f".repeat(33),
-        format!("{}0", "0f".repeat(31)),
-        "0F".repeat(32),
-        "0g".repeat(32),
-        "+f".repeat(32),
-        "é".repeat(32),
+        "0f".repeat(1951),
+        // As long as the key of an earlier build.
+        "0f".repeat(32),
+        "0f".repeat(1953),
+        format!("{}0", "0f".repeat(1951)),
+        "0F".repeat(1952),
+        "0g".repeat(1952),
+        "+f".repeat(1952),
+        "é".repeat(1952),
     ] {
-        assert_eq!(parse_public_key(&format!("ed25519:{bad}")), None, "{bad}");
+        assert_eq!(parse_public_key(&format!("ml-dsa-65:{bad}")), None, "{bad}");
     }
     // No algorithm, another algorithm, or the name spelled another way.
     for name in [
         "",
-        "ed25519",
-        "ED25519:",
-        "ed448:",
-        "ml-dsa-65:",
-        " ed25519:",
-        "ed25519:ed25519:",
+        "ml-dsa-65",
+        "ML-DSA-65:",
+        "ml-dsa-87:",
+        "ed25519:",
+        " ml-dsa-65:",
+        "ml-dsa-65:ml-dsa-65:",
     ] {
         assert_eq!(parse_public_key(&format!("{name}{good}")), None, "{name}");
     }
 }
 
-/// Runs recorded before 2026-12-22 were all signed with one seed that this repo published. Their
-/// tokens still read as they did, with that key's public half.
+/// Runs recorded before 2026-12-22 were all signed with one seed that this repo published. A
+/// token sealed today from that seed verifies with that seed's public half and not with another
+/// run's key. The tokens recorded then are `v3`, which is refused as `RetiredVersion`: the
+/// `bad_retired_v3_token` case in `testdata/vectors/signed_tokens.json` holds one to that.
 #[test]
-fn a_token_from_before_each_run_had_its_own_key_still_verifies_with_the_old_key() {
+fn a_token_sealed_from_the_old_published_seed_verifies_only_with_that_seeds_key() {
     let old = signing_key(b"test-only principal seed: public").unwrap();
     let token = seal_slip(&old, &slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
     let old_gate = trusted_keys(&old.public_key()).unwrap();

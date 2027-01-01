@@ -57,7 +57,7 @@ fn call(method: &str, authority: &str, path: &str) -> Call {
 const SEED: [u8; 32] = [7; 32];
 
 /// The public half of the run's key, which the gates here are given.
-fn public_key() -> [u8; 32] {
+fn public_key() -> [u8; principal::PUBLIC_KEY_BYTES] {
     signing_key(&SEED).unwrap().public_key()
 }
 
@@ -399,6 +399,36 @@ fn assert_refused(gate: &Gate, upstream: &Upstream, answer: &str, rule: &str) {
 
 // ------------------------------------------------------------------ allowed calls
 
+/// The HTTP server in front of the gate must take a header as long as the longest token.
+#[test]
+fn a_token_with_the_most_calls_that_fit_gets_through() {
+    let upstream = Upstream::start();
+    let gate = Gate::start(upstream.address);
+    let paths: Vec<String> = (0..200).map(|n| format!("/orders/{n:04}")).collect();
+    let mut calls: Vec<Call> = paths.iter().map(|p| call("GET", AUTHORITY, p)).collect();
+    let now = now();
+    let full = loop {
+        match sealed(&calls, RUN, now + 3_600, now) {
+            Ok(token) => break token,
+            Err(principal::Error::Refused(why)) if why == "sealing: TokenTooLong" => {
+                calls.pop().expect("one call fits");
+            }
+            Err(other) => panic!("sealing failed for another reason than size: {other:?}"),
+        };
+    };
+    assert!(calls.len() > 50, "{}", calls.len());
+    // Lengthen the last path by what is left, so the header holds a token of exactly 8,000
+    // bytes. The number is written out, so a lower limit fails here.
+    let last = calls.len() - 1;
+    let mut paths = paths;
+    paths[last].push_str(&"x".repeat(8000 - full.len()));
+    calls[last].path = paths[last].clone();
+    let full = sealed(&calls, RUN, now + 3_600, now).expect("8,000 bytes fit");
+    assert_eq!(full.len(), 8000);
+    let answer = gate.get(&paths[last], AUTHORITY, Some(&full));
+    assert_eq!(status(&answer), "200", "{answer}");
+}
+
 #[test]
 fn an_allowed_call_reaches_the_api_with_the_gates_span_as_parent() {
     let upstream = Upstream::start();
@@ -441,7 +471,7 @@ fn an_allowed_call_reaches_the_api_with_the_gates_span_as_parent() {
         "{head}"
     );
     assert!(!head.to_lowercase().contains("authorization"), "{head}");
-    assert!(!head.contains("v3;"), "{head}");
+    assert!(!head.contains("v4;"), "{head}");
 
     // The entry: allowed, with the run id, a hash of the request and no rule name.
     assert_eq!(entry.text("traceId"), RUN);
@@ -1346,7 +1376,7 @@ fn full_args(folder: &Path, listen: &str) -> Vec<String> {
 
 #[test]
 fn the_command_line_is_read_strictly() {
-    let key_text = format!("ed25519:{}", "0f".repeat(32));
+    let key_text = format!("ml-dsa-65:{}", "0f".repeat(1952));
     let options = parse_args(args(&[
         "--run-id",
         RUN,
@@ -1364,7 +1394,7 @@ fn the_command_line_is_read_strictly() {
         options,
         Options {
             run_id: RUN.to_string(),
-            principal_key: [15; 32],
+            principal_key: [15; principal::PUBLIC_KEY_BYTES],
             run_folder: PathBuf::from("runs/x"),
             authority: AUTHORITY.to_string(),
             upstream: "127.0.0.1:8402".parse().unwrap(),
@@ -1383,7 +1413,7 @@ fn the_command_line_is_read_strictly() {
         "--upstream",
         "127.0.0.1:1",
     ];
-    let bare = &key_text[8..];
+    let bare = &key_text["ml-dsa-65:".len()..];
     let with = |extra: &[&str]| {
         let mut list = base.to_vec();
         list.extend_from_slice(extra);
@@ -1409,7 +1439,7 @@ fn the_command_line_is_read_strictly() {
         ),
         (
             vec!["--principal-key", bare],
-            "--principal-key needs `ed25519:` and 64 lowercase hex digits",
+            "--principal-key needs `ml-dsa-65:` and 3,904 lowercase hex digits",
         ),
         (vec!["--run-folder", "g"], "--run-folder is given twice"),
         (vec!["--authority", "b"], "--authority is given twice"),

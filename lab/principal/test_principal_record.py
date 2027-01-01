@@ -85,7 +85,7 @@ class PrincipalRecords(unittest.TestCase):
         self.assertEqual(record.run_id, run_id)
         self.assertEqual(record.task, task)
         self.assertEqual(record.allow, SLIP["allow"])
-        self.assertTrue(record.token.startswith("v3;test-only-principal;"))
+        self.assertTrue(record.token.startswith("v4;test-only-principal;"))
 
     def test_a_task_with_quotes_and_control_characters_loads_unchanged(self) -> None:
         task = 'Say "hi" \\ then\ttab\nline \x01 \x7f é  '

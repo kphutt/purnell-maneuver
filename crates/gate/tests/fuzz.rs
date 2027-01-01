@@ -51,6 +51,9 @@ impl Rng {
     }
 }
 
+/// The characters a signature is written in.
+const BASE64URL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+
 /// Bytes that matter to the canonicalizer or the token format, so random input hits
 /// the interesting branches far more often than uniform bytes would.
 const INTERESTING: &[u8] = b"%/.;: ?#@[]\\vV1GETgethps0123456789aAcCfFxXzZ-_~!\t\x00\x7f\x80\xff";
@@ -202,6 +205,7 @@ fn is_named(denial: Denial) -> bool {
             | Denial::TokenTooLong
             | Denial::UnknownVersion
             | Denial::UnsignedToken
+            | Denial::RetiredVersion
             | Denial::MalformedKeyId
             | Denial::UnknownKey
             | Denial::MalformedSignature
@@ -227,6 +231,7 @@ fn random_input_never_panics_and_always_gets_a_named_answer() {
     let keys = TrustedKeys::new(&[(key.id(), &key.public_key()[..])]).unwrap();
     let mut allow_hits = 0u32;
     let mut mutated = 0u32;
+    let mut reached_signature = 0u32;
     for round in 0..20_000 {
         let request: [Vec<u8>; 4] = if rng.below(2) == 0 {
             plausible(&mut rng)
@@ -242,24 +247,36 @@ fn random_input_never_panics_and_always_gets_a_named_answer() {
             // Random bytes as the token: never allowed.
             0 => {
                 let mut token = random_bytes(&mut rng, gate::MAX_TOKEN_BYTES);
-                // Give it a version, and sometimes the trusted key's id and the fields
-                // after it, so every step of presenting gets fuzzed. Without the key's
-                // signature none of it may allow anything.
-                let prefixes: [&[u8]; 8] = [
+                // Give it a version, sometimes the trusted key's id and the fields after it,
+                // and sometimes a made-up signature at the end, so each step of presenting
+                // up to the signature check gets fuzzed. The steps after it need a good
+                // signature, which nothing here has. None of it may allow anything.
+                let prefixes: [&[u8]; 9] = [
                     b"v1;",
                     b"v1;http ",
                     b"v2;r-1;http ",
                     b"v3;",
-                    b"v3;test-only-fuzz;",
-                    b"v3;test-only-fuzz;4102444800;r-1;http ",
-                    b"v3;test-only-fuzz;4102444800;r-1;http GET https example.com /;",
+                    b"v4;",
+                    b"v4;test-only-fuzz;",
+                    b"v4;test-only-fuzz;4102444800;r-1;http ",
+                    b"v4;test-only-fuzz;4102444800;r-1;http GET https example.com /;",
                     b"",
                 ];
                 let prefix = *rng.pick(&prefixes);
                 drop(token.splice(0..0, prefix.iter().copied()));
+                if rng.below(2) == 0 {
+                    // ';' and 4,412 base64url characters: the shape of a v4 signature.
+                    token.push(b';');
+                    token.extend((0..4412).map(|_| *rng.pick(BASE64URL)));
+                }
                 match check_token(&keys, &token, &facts(&request)) {
                     Ok(_) => panic!("round {round}: random token {token:?} allowed a request"),
-                    Err(denial) => assert!(is_named(denial), "round {round}: {denial:?}"),
+                    Err(denial) => {
+                        assert!(is_named(denial), "round {round}: {denial:?}");
+                        if denial == Denial::BadSignature {
+                            reached_signature += 1;
+                        }
+                    }
                 }
             }
             // A real sealed token: allowed exactly when the request was observed.
@@ -366,6 +383,10 @@ fn random_input_never_panics_and_always_gets_a_named_answer() {
     assert!(
         allow_hits > 100,
         "the real-token branch must reach Ok(Allowed) often, not almost never"
+    );
+    assert!(
+        reached_signature > 100,
+        "the random-token branch must reach the signature check: {reached_signature}"
     );
     assert!(
         mutated > 1_000,
