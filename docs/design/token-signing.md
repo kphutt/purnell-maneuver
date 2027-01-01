@@ -133,6 +133,24 @@ as an unknown key, before any signature work.
   ([libmacaroons](https://github.com/rescrv/libmacaroons/blob/master/README)). Timings are in the
   [notes](../../purnell-maneuver-notes.md).
 
+### D-8. Use `ml-dsa` for the signature that `v4` tokens will carry
+
+2026-12-31. This replaces the choice, made on 2026-12-22, to stay on Ed25519 and look again in December 2027. `v3`
+tokens keep D-5 until the token version changes.
+
+- Why now. [NIST's timeline](https://csrc.nist.gov/projects/crypto-transitions/timelines) marks Ed25519 deprecated
+  today and disallows new signatures with it after 2027, except as one part of a dual signature. Nobody outside this lab
+  depends on these tokens yet, so the move needs no overlap.
+- Why ML-DSA-65. It is the signature NIST recommends by default.
+- Why this crate. [ml-dsa](https://crates.io/crates/ml-dsa), pinned at 0.1.3, builds `no_std` with `alloc`. The `fips204`
+  and `libcrux-ml-dsa` crates each need more code run at build time.
+- Accepted risks. Its own README says it has never been independently audited. It brings in other crates, three with
+  build scripts. It does not wipe the signing key in the build we use.
+- Why three build scripts and not two. Holding `keccak` at 0.2.2 and `cpufeatures` at 0.3.1 in `Cargo.lock` would avoid
+  the script in `cpufeatures`. It would cover only builds from this repo's own lockfile, and hold both crates back from
+  later fixes. That script asks the compiler for its target features and writes one file. The approval names the exact
+  version, so a new one stops the build check until somebody reads it.
+
 ## Requirements
 
 Each requirement has an id, so tests and the design can point at it. The last column names the

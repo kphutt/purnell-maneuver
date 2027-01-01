@@ -105,7 +105,7 @@ Everything else the crates export is a type, a method on a type, a named error c
 | Limits every input | Checks every input against a byte limit before reading it, and never counts characters. | every entry point |
 | Always answers | Random bytes as the token and as the four HTTP request fields give a destination or a named refusal, with no panic in the tested paths. A random token never allows anything, and neither does a signed token with random edits. Allocation failure is left to the host. | `gate::check` |
 | Compares secrets | Compares two secrets as raw bytes in constant time, up to 4096 bytes. It answers with a named case, not a bare yes or no, and does not hide the lengths of its inputs. | `gate::compare_secrets` |
-| Builds with no standard library | No `unsafe` in the three crates, no panics, no files, no network, no clock, no threads, and two runtime dependencies (`subtle` in `gate`, `ed25519-compact` in `token`). It builds for three wasm targets, including one with no standard library at all. | none |
+| Builds with no standard library | No `unsafe` in the three crates, no panics, no files, no network, no clock, no threads, and three direct runtime dependencies (`subtle` in `gate`, `ed25519-compact` and `ml-dsa` in `token`). It builds for three wasm targets, including one with no standard library at all. | none |
 
 ### Every refusal it can name
 

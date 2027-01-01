@@ -18,5 +18,9 @@ timeout_multiplier = 5
 minimum_test_timeout = 45
 
 # Each skipped equivalent mutant gets its own line here, an exact name regex, with a
-# one-line reason above it. No blanket skips. There are none yet.
-exclude_re = []
+# one-line reason above it. No blanket skips.
+exclude_re = [
+    # The shift leaves the low six bits zero and the new value fits in six bits, so `|` and
+    # `^` give the same result.
+    '^crates/token/src/signature\.rs:\d+:\d+: replace \| with \^ in read_signature$',
+]
