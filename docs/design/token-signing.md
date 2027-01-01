@@ -146,6 +146,9 @@ tokens keep D-5 until the token version changes.
   and `libcrux-ml-dsa` crates each need more code run at build time.
 - Accepted risks. Its own README says it has never been independently audited. It brings in other crates, three with
   build scripts. It does not wipe the signing key in the build we use.
+- The cost in size. Size was the reason given on 2026-12-22 for staying on Ed25519. A signature grows from 128
+  characters to 4,412. A `v4` token may be 8,000 bytes long, down from 8,192, so that it fits in a request header. That
+  leaves 3,587 bytes for everything before the signature, so a token has room for fewer calls.
 - Why three build scripts and not two. Holding `keccak` at 0.2.2 and `cpufeatures` at 0.3.1 in `Cargo.lock` would avoid
   the script in `cpufeatures`. It would cover only builds from this repo's own lockfile, and hold both crates back from
   later fixes. That script asks the compiler for its target features and writes one file. The approval names the exact
@@ -211,8 +214,7 @@ These are accepted for this version:
   who copies one from a log or a hop can use it until its latest-valid time.
 - Retiring a key stops every token signed with it. It is the only way to stop a token early.
 - A token works at any gate that trusts the same key. Nothing ties a token to one deployment.
-- Post-quantum signatures are much larger. If one is added later, the 8,192-byte limit may need to
-  grow.
+- Post-quantum signatures are much larger. `v4` tokens will have room for fewer calls (D-8).
 
 ## The questions behind the decisions
 
