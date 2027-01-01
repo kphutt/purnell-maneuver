@@ -37,9 +37,6 @@ def head(version: str, calls: str = CALL) -> str:
 
 
 class ADecodedText(unittest.TestCase):
-    """Runs first, as unittest goes by class name. A decoder that repeats text fails here on a few letters,
-    before the long texts below make it fill the memory."""
-
     def test_each_view_has_one_more_layer_off(self) -> None:
         self.assertEqual(h.decoded("g%2525h%41i%42j"), ["g%2525h%41i%42j", "g%25hAiBj", "g%hAiBj"])
         self.assertEqual(h.decoded(r"a\u0041b\nc%41"), [r"a\u0041b\nc%41", "aAb\nc%41", "aAb\ncA"])

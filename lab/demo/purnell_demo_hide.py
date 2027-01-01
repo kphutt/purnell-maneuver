@@ -10,6 +10,7 @@ Both also read the text with percent and JSON escapes taken off, one layer at a 
 
 from __future__ import annotations
 
+import itertools
 import re
 from typing import Iterator
 
@@ -52,14 +53,14 @@ MORE = re.compile(r'[^"\n]*?;[A-Za-z0-9_-]')
 
 def _decode(text: str, starts: list[int]) -> tuple[str, list[int]]:
     """The text with one layer of escapes off, and where each of its characters began in the first text."""
-    pieces, places, end = [], [], 0
     escape = JSON_ESCAPE if JSON_ESCAPE.search(text) else PERCENT
-    for m in escape.finditer(text):
-        code = m[1]
-        pieces += [text[end:m.start()], chr(int(code, 16)) if code else LETTERS[m[2]]]
-        places += starts[end:m.start() + 1]
-        end = m.end()
-    return "".join(pieces) + text[end:], places + starts[end:]
+    kept = bytearray(b"\1" * len(starts))  # one flag for each place, 0 for all but the first place of an escape
+
+    def character(m: re.Match[str]) -> str:
+        kept[m.start() + 1:m.end()] = bytes(len(m[0]) - 1)
+        return chr(int(m[1], 16)) if m[1] else LETTERS[m[2]]
+
+    return escape.sub(character, text), list(itertools.compress(starts, kept))
 
 
 def _views(text: str) -> Iterator[tuple[str | None, list[int]]]:
