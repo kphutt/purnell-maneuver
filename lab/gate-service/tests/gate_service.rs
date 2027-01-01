@@ -410,12 +410,22 @@ fn a_token_with_the_most_calls_that_fit_gets_through() {
     let full = loop {
         match sealed(&calls, RUN, now + 3_600, now) {
             Ok(token) => break token,
-            Err(_) => calls.pop().expect("one call fits"),
+            Err(principal::Error::Refused(why)) if why == "sealing: TokenTooLong" => {
+                calls.pop().expect("one call fits");
+            }
+            Err(other) => panic!("sealing failed for another reason than size: {other:?}"),
         };
     };
     assert!(calls.len() > 50, "{}", calls.len());
-    assert!(full.len() > gate::MAX_TOKEN_BYTES - 100, "{}", full.len());
-    let answer = gate.get(&paths[calls.len() - 1], AUTHORITY, Some(&full));
+    // Lengthen the last path by what is left, so the header holds a token of exactly 8,000
+    // bytes. The number is written out, so a lower limit fails here.
+    let last = calls.len() - 1;
+    let mut paths = paths;
+    paths[last].push_str(&"x".repeat(8000 - full.len()));
+    calls[last].path = paths[last].clone();
+    let full = sealed(&calls, RUN, now + 3_600, now).expect("8,000 bytes fit");
+    assert_eq!(full.len(), 8000);
+    let answer = gate.get(&paths[last], AUTHORITY, Some(&full));
     assert_eq!(status(&answer), "200", "{answer}");
 }
 

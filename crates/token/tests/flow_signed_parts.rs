@@ -4,8 +4,9 @@
 //!
 //! Each case gives a signed part. This test signs it with the file's test key the way any
 //! ML-DSA-65 library would, straight through `ml_dsa` (`support/tokens.rs`) rather than
-//! through the `token` crate's own signer: the 26-byte label `purnell-maneuver token v4`
-//! and a zero byte, then the signed part, deterministic and with an empty context. It
+//! through the `token` crate's own signer: a 26-byte label (the 25 characters
+//! `purnell-maneuver token v4`, then a zero byte), then the signed part, deterministic and
+//! with an empty context. It
 //! appends `;` and the signature in base64url, presents the token with that key as the one
 //! trusted key at the file's `now`, and checks it against the request
 //! `GET https api.example.com /orders`. Writing the signer here, from the grammar, is
@@ -19,7 +20,8 @@
 //! The cases in `flow.json` are written by hand, and none holds a signature. The one value
 //! a program has to make is the test key's public half: run
 //! `UPDATE_FLOW_VECTORS=1 cargo test -p token --test flow_signed_parts` to rewrite it from
-//! the seed.
+//! the seed. That run then fails on purpose, since it checked no case: run the test again
+//! without the variable. Only the value `1` rewrites.
 
 // A test binary: panicking is how a test fails.
 #![allow(
@@ -86,11 +88,13 @@ fn flow_signed_parts_pass() {
     let signer = Signer::new(&hex(string(key, "seed_hex")));
     let public = signer.public_key();
     let recorded = string(key, "public_key_hex");
-    if std::env::var_os("UPDATE_FLOW_VECTORS").is_some() {
+    if std::env::var_os("UPDATE_FLOW_VECTORS").is_some_and(|value| value == "1") {
         let made: String = public.iter().map(|byte| format!("{byte:02x}")).collect();
         assert_eq!(FLOW_JSON.matches(recorded).count(), 1);
         std::fs::write(FLOW_PATH, FLOW_JSON.replacen(recorded, &made, 1)).unwrap();
-        return;
+        panic!(
+            "flow.json was rewritten and no case was checked: rerun without UPDATE_FLOW_VECTORS"
+        );
     }
     assert_eq!(public, hex(recorded));
     let keys = TrustedKeys::new(&[(KeyId::new(id.as_bytes()).unwrap(), &public[..])]).unwrap();

@@ -8,9 +8,9 @@
 //! any FIPS 204 library. Every bad case differs from a good case in exactly one thing: its
 //! token (edited in a single way), its `now`, or its trusted list, so that one difference is
 //! the only thing that can be the reason it is denied. The exceptions are the tokens signed
-//! with no label or the old one, which are made straight through `ml_dsa`, the token over the
-//! size limit, which is only letters, and the `v3` token, which is kept from the last build
-//! that signed with Ed25519.
+//! with no label, the old one or another key, which are made straight through `ml_dsa`, the
+//! token over the size limit, which is only letters, and the `v3` token, which is kept from
+//! the last build that signed with Ed25519.
 //!
 //! The expected answers are written here by hand, not read back from the library, so a change
 //! in what the library answers shows up as a failing `gate` test (`vectors.rs` reads the
@@ -18,7 +18,8 @@
 //!
 //! To rewrite the file after changing a case, run
 //! `UPDATE_SIGNED_TOKEN_VECTORS=1 cargo test -p token --test signed_token_vectors`
-//! and review the diff. Without the variable this test only compares.
+//! and review the diff. That run fails on purpose, since it compared nothing: run the test
+//! again without the variable. Only the value `1` rewrites, and any other run only compares.
 
 // A test binary: panicking is how a test fails.
 #![allow(
@@ -373,13 +374,6 @@ fn cases() -> Vec<Case> {
         "bad_signature",
     ));
     cases.push(case(
-        "bad_other_keys_signature_under_the_first_id",
-        "A valid signature by key B, under key A's id: the id picks the key, and this is not its signature.",
-        "a_and_b",
-        seal(SEED_B, ID_B, EXPIRES, std::slice::from_ref(&orders)).replacen(ID_B, ID_A, 1),
-        "bad_signature",
-    ));
-    cases.push(case(
         "bad_signed_by_a_key_the_gate_does_not_list",
         "A valid token from key B, which this gate does not list.",
         "a",
@@ -393,6 +387,13 @@ fn cases() -> Vec<Case> {
         good,
         "the library signs the same bytes"
     );
+    cases.push(case(
+        "bad_other_keys_signature_under_the_first_id",
+        "Key B's signature over the very bytes that name key A: the id picks the key, and this is not its signature.",
+        "a_and_b",
+        Signer::new(&unhex(SEED_B)).token(LABEL, good_part),
+        "bad_signature",
+    ));
     cases.push(case(
         "bad_signature_made_without_the_label",
         "The signature covers the signed part but not the label that starts every v4 signature, so it cannot be reused from another protocol.",
@@ -477,7 +478,7 @@ fn render() -> String {
     out.push_str(&format!(
         "  \"about\": {},\n",
         json_string(
-            "Signed v4 tokens. Each case presents 'token' to a gate that trusts the keys in its 'trusted' list at time 'now', then checks 'request' against the caveats. 'expected' is 'allowed', the snake_case of a Denial, or, for a key list that cannot be built, 'error_' and the snake_case of the KeyListError. Every good token is exact: signing is deterministic ML-DSA-65 (FIPS 204) with an empty context string, written as unpadded base64url, so a reader can recompute each signature over the 26-byte label 'purnell-maneuver token v4' plus a zero byte, then the signed part (every byte before the last ';'). Every bad case differs from a good case in exactly one thing: the token (one edit to its signature, signed part or key id), 'now', or the trusted list. The exceptions are the tokens signed without the label or with the old one, which have new signatures over different bytes, the over-the-limit token, which is 'token_repeat' letters, and the retired v3 token, which an earlier build signed. 'token_repeat' stands for that many letter a. Every key here is for tests only, its seed is published, and its id starts with 'test-only-'. The denials that need no valid signature are in flow.json."
+            "Signed v4 tokens. Each case presents 'token' to a gate that trusts the keys in its 'trusted' list at time 'now', then checks 'request' against the caveats. 'expected' is 'allowed', the snake_case of a Denial, or, for a key list that cannot be built, 'error_' and the snake_case of the KeyListError. Every good token is exact: signing is deterministic ML-DSA-65 (FIPS 204) with an empty context string, written as unpadded base64url, so a reader can recompute each signature over a 26-byte label (the 25 characters 'purnell-maneuver token v4', then a zero byte), then the signed part (every byte before the last ';'). Every bad case differs from a good case in exactly one thing: the token (one edit to its signature, signed part or key id), 'now', or the trusted list. The exceptions are the tokens signed without the label or with the old one, which have new signatures over different bytes, the over-the-limit token, which is 'token_repeat' letters, and the retired v3 token, which an earlier build signed. 'token_repeat' stands for that many letter a. Every key here is for tests only, its seed is published, and its id starts with 'test-only-'. The denials that need no valid signature are in flow.json."
         )
     ));
     out.push_str("  \"keys\": [\n");
@@ -568,9 +569,12 @@ fn render() -> String {
 #[test]
 fn the_committed_signed_token_vectors_are_the_ones_this_test_makes() {
     let made = render();
-    if std::env::var_os("UPDATE_SIGNED_TOKEN_VECTORS").is_some() {
+    if std::env::var_os("UPDATE_SIGNED_TOKEN_VECTORS").is_some_and(|value| value == "1") {
         std::fs::write(FILE_PATH, &made).unwrap();
-        return;
+        panic!(
+            "signed_tokens.json was rewritten and not checked: rerun without \
+             UPDATE_SIGNED_TOKEN_VECTORS"
+        );
     }
     assert!(
         made == FILE,

@@ -8,11 +8,12 @@
 //!
 //! # The grammar
 //!
-//! In ABNF (RFC 5234), where `SP` is one space:
+//! In ABNF (RFC 5234), where `SP` is one space. A quoted string in ABNF matches either case,
+//! so the terminals with letters in them are written as byte values:
 //!
 //! ```text
 //! token       = signed-part ";" signature
-//! signed-part = "v4" ";" key-id ";" expires ";" run-id *( ";" caveat )
+//! signed-part = %x76.34 ";" key-id            ; "v4", lowercase ";" expires ";" run-id *( ";" caveat )
 //! key-id      = 1*32( ALPHA / DIGIT / "-" / "_" )
 //! expires     = "0" / ( %x31-39 0*19DIGIT )   ; a u64, as Rust's Display writes it
 //! run-id      = 1*64( ALPHA / DIGIT / "-" / "_" )
@@ -24,7 +25,7 @@
 //! mcp-body    = http-body SP mcp-value SP mcp-value
 //! mcp-value   = 1*( plain / escape )
 //! plain       = %x21-24 / %x26-3A / %x3C-7E    ; printable ASCII, no SP, "%" or ";"
-//! escape      = "%20" / "%25" / "%3B"          ; the three bytes a body cannot hold
+//! escape      = "%20" / "%25" / %x25.33.42     ; "%3B": the three bytes a body cannot hold
 //! ```
 //!
 //! For example, a token allowing two destinations, with its 4,412-character signature
@@ -43,8 +44,8 @@
 //! # The signature
 //!
 //! The signature is ML-DSA-65 (FIPS 204, deterministic, with an empty context string) over
-//! a fixed 26-byte label, `purnell-maneuver token v4` and a zero byte, followed by the
-//! signed part: every byte before the token's last `;` (DS-2 in
+//! a fixed 26-byte label (the 25 characters `purnell-maneuver token v4`, then a zero byte),
+//! followed by the signed part: every byte before the token's last `;` (DS-2 in
 //! `docs/design/token-signing.md`). The label keeps a signature made for anything else
 //! from passing for a token's, and the signed part starts with the version and the key id,
 //! so both are covered: swapping the key id, even for another id the gate lists for the
@@ -91,8 +92,8 @@
 //!   percent-encodes a space, a `%` and a `;` on the way in, and reads that spelling
 //!   back on the way out, so the separators below stay separators.
 //! - Caveats are in ascending order with no repeats, so a caveat set has exactly one
-//!   token per key, expiry and run. A token with zero caveats ends with the run id and
-//!   allows nothing.
+//!   token per key, expiry and run. With zero caveats the signed part ends with the run id
+//!   (the signature still follows), and the token allows nothing.
 //! - Nothing here escapes anything: `;` and space never appear in a canonical field by
 //!   the time it is written (a method is an RFC 9110 token, which excludes both; a host
 //!   is letters, digits, `-`, `_`, `.` or a bracketed IPv6 literal; a port is digits; a
@@ -369,9 +370,10 @@ pub enum SealError {
 /// The signature is deterministic ML-DSA-65 over the label and the signed part (see the
 /// module docs), so the same key, expiry, run and set always give the same
 /// token, byte for byte. It counts toward [`MAX_TOKEN_BYTES`]: writing stops with
-/// [`SealError::TokenTooLong`] as soon as the signed part leaves no room for it, so this
-/// never makes a token too long to present. A huge set costs no more than one token's
-/// worth of writing. If no signature could be made, the answer is
+/// [`SealError::TokenTooLong`] once the signed part leaves no room for it, so this
+/// never makes a token too long to present. The size is checked after each whole caveat,
+/// so writing stops at the first one that passes the limit, and the text built by then can
+/// be longer than a token by up to that caveat. If no signature could be made, the answer is
 /// [`SealError::SigningFailed`] and never a token without one.
 pub fn encode_signed(
     key: &SigningKey<'_>,
@@ -805,7 +807,7 @@ mod tests {
     }
 
     /// A token from the trusted key whose caveat region is `region`, written by hand:
-    /// `None` is a token that ends with its run id.
+    /// `None` is a token whose signed part ends with its run id.
     fn with_caveats(region: Option<&str>) -> String {
         let fields = format!("v4;{KEY_ID};{EXPIRES};{RUN}");
         match region {
@@ -912,7 +914,8 @@ mod tests {
         let first = get(&format!("/a{}", "x".repeat(room / 2 - 2)));
         let second = get(&format!("/b{}", "x".repeat(room - room / 2 - 2)));
         let token = sealed(&[first.clone(), second]);
-        assert_eq!(token.len(), MAX_TOKEN_BYTES);
+        // Written out, so a lower limit fails here.
+        assert_eq!(token.len(), 8000);
         assert_eq!(token_lists(token.as_bytes(), &first), Ok(true));
     }
 
@@ -2221,7 +2224,8 @@ mod tests {
     /// 54 calls of 63 bytes fit and 55 do not.
     #[test]
     fn a_full_token_has_room_for_54_calls_of_63_bytes() {
-        let key_name = "k".repeat(MAX_KEY_ID_BYTES);
+        let key_name = format!("test-only-{}", "k".repeat(MAX_KEY_ID_BYTES - 10));
+        assert_eq!(key_name.len(), MAX_KEY_ID_BYTES);
         let key = SigningKey::from_seed(key_id(&key_name), &[1; 32]).unwrap();
         let run = "r".repeat(MAX_RUN_ID_BYTES);
         let calls: Vec<Target> = (10..65)
@@ -2248,7 +2252,8 @@ mod tests {
         let over = get(&format!("/b{}", "x".repeat(room - room / 2 - 1)));
 
         let token = signed(&key, 1_798_761_600, "run-1", &[first.clone(), fits]);
-        assert_eq!(token.len(), MAX_TOKEN_BYTES);
+        // Written out, so a lower limit fails here.
+        assert_eq!(token.len(), 8000);
         assert!(split_signature(&token).0.ends_with('x'));
 
         // One byte more. The signed part alone (3,588 bytes) is under the limit, so this

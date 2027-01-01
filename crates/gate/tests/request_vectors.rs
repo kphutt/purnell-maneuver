@@ -43,6 +43,10 @@ type Object = HashMap<String, JsonValue>;
 /// not implemented the kind.
 const KNOWN_FORMAT: f64 = 1.0;
 
+/// `flow.json` has its own number. Format 2 added `made_up_signature` to the bad tokens,
+/// and a reader that skips it presents a different token.
+const FLOW_KNOWN_FORMAT: f64 = 2.0;
+
 const CANONICAL_JSON: &str = include_str!("../../../testdata/vectors/canonical_target.json");
 const FLOW_JSON: &str = include_str!("../../../testdata/vectors/flow.json");
 
@@ -54,7 +58,7 @@ fn denial_name(denial: Denial) -> &'static str {
 }
 
 /// Parses a vector file and checks its `"format"`.
-fn load(json: &str, file: &str) -> Object {
+fn load(json: &str, file: &str, known: f64) -> Object {
     let value: JsonValue = json
         .parse()
         .unwrap_or_else(|e| panic!("{file}: not valid JSON: {e}"));
@@ -67,7 +71,7 @@ fn load(json: &str, file: &str) -> Object {
         .and_then(JsonValue::get::<f64>)
         .unwrap_or_else(|| panic!("{file}: missing numeric \"format\""));
     assert_eq!(
-        *format, KNOWN_FORMAT,
+        *format, known,
         "{file}: unknown format; update this reader first"
     );
     root
@@ -139,7 +143,7 @@ impl RawRequest {
 
 #[test]
 fn canonical_target_vectors_pass() {
-    let root = load(CANONICAL_JSON, "canonical_target.json");
+    let root = load(CANONICAL_JSON, "canonical_target.json", KNOWN_FORMAT);
     let cases = array(&root, "cases");
     assert!(!cases.is_empty());
 
@@ -264,7 +268,7 @@ fn outcome(token: &[u8], keys: &TrustedKeys, now: u64, request: &RawRequest) -> 
 
 #[test]
 fn flow_vectors_pass() {
-    let root = load(FLOW_JSON, "flow.json");
+    let root = load(FLOW_JSON, "flow.json", FLOW_KNOWN_FORMAT);
     let cases = array(&root, "cases");
     assert!(!cases.is_empty());
     let (key, keys, expires, now) = test_key(&root);
