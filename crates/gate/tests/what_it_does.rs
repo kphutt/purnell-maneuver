@@ -128,6 +128,10 @@ fn the_page_lists_exactly_the_refusals_the_code_can_name() {
         documented, listed,
         "docs/what-it-does.md and Denial::name disagree about the refusal names"
     );
+    assert!(
+        page().contains("| Names every refusal | Twenty-two cases,"),
+        "the \"Names every refusal\" row must give the count above"
+    );
 }
 
 #[test]
