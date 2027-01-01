@@ -28,7 +28,7 @@ Code comments cite these ids, so they stay stable. What was decided for `v3` is 
 
 ## Why we moved
 
-Before 2026-12-31, tokens were signed with Ed25519. NIST (the US National Institute of Standards and Technology)
+Tokens used to be signed with Ed25519. NIST (the US National Institute of Standards and Technology)
 publishes [timelines for moving to new algorithms](https://csrc.nist.gov/projects/crypto-transitions/timelines).
 As read on 2026-12-31, the page says:
 
@@ -38,6 +38,10 @@ As read on 2026-12-31, the page says:
 
 The same page plans to retire quantum-vulnerable algorithms, the kind a large quantum computer could break. ML-DSA
 is one of its replacements. Tokens had one signature algorithm, so we changed it, with a new version, `v4`.
+
+This fixes no known attack. Ed25519 is not broken today, and a token expires, so breaking Ed25519 later would not help
+anyone use an old one. We moved now to follow the dates above, and to learn what the move costs while nobody depends
+on the format.
 
 What got worse:
 
@@ -122,9 +126,23 @@ The crate is [ml-dsa](https://crates.io/crates/ml-dsa), pinned at 0.1.3, with on
 - It builds `no_std` with `alloc`, and its random source and key file formats stay off.
 - Accepted risks. Its own README says it has never been independently audited. It brings in other crates, three
   with build scripts. It does not wipe the signing key in the build we use.
+- Why wiping is off. The crate can wipe its own copy of the key, with one more crate. Other copies, such as the
+  caller's seed, would stay in memory. In this lab a key lasts one run.
 - What covers them, in part. The committed `Cargo.lock` with `--locked`. The list of approved build scripts in
   `deny.toml`, pinned by exact version. Published test vectors from NIST and Wycheproof (SIG-15). None of these is
   an audit.
+
+Turned down:
+
+- The `fips204` and `libcrux-ml-dsa` crates. Each needs more code run at build time than `ml-dsa` does. They were
+  checked against that rule only, not run through the tests.
+- Three newer crates, `qum`, `cryptokit` and `fast-ml-dsa`. Each had its first release in December 2026. They were not
+  tried.
+- Ed25519 and ML-DSA together. It would guard against a flaw in the newer algorithm. It also keeps Ed25519 past the
+  date above and adds a second check to every request.
+- Ed25519's larger relative, P-384. NIST's page marks it deprecated after 2028, so we would move twice.
+- ML-DSA-44. It is smaller and would leave room for more calls. We did not need the room, so we took NIST's default.
+- SLH-DSA. Its smallest signature is 7,856 bytes, too long for a token that must fit in one request header.
 
 ### D-6. The signature library goes in `token`, and only there
 
@@ -207,9 +225,9 @@ These are accepted for this version:
 - Retiring a key stops every token signed with it. It is the only way to stop a token early.
 - A token works at any gate that trusts the same key. Nothing ties a token to one deployment.
 - Signing uses no fresh randomness.
-  [FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf), section 3.6, says deterministic signing
-  needs extra care against side-channel and fault attacks (reading or disturbing the machine as it signs). This
-  library adds no countermeasure of its own.
+  [FIPS 204](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf), section 3.4, says not to sign this way where
+  side-channel attacks (reading or disturbing the machine as it signs) are a concern and nothing else prevents them.
+  This library adds no countermeasure of its own.
 - Neither the signing key nor the public key is wiped from memory.
 - A token may be up to 8,000 bytes. Some servers and proxies limit one header to less than 8 KiB, so a deployment
   should check the limit of every hop.
