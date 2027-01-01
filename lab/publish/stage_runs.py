@@ -66,9 +66,11 @@ PRIVATE = {"a home folder", "the host's user name", "a name from the redact file
 def secrets(text: str, names: list[str], user: str | None) -> list[str]:
     """The secret shapes in one line of scrubbed text, as written and with its escapes taken off. A
     redact-file name counts even inside a word."""
-    found = set()
+    # `unsafe` takes the escapes off itself. A single view has lost the ones that hold a call together.
+    token = {"a gate token signature"}
+    found = token if purnell_demo_hide.unsafe(text) else set()
     for view in purnell_demo_hide.decoded(text):
-        found |= set(test_redaction.found(view, user)) - NOT_SECRET_HERE
+        found = found | set(test_redaction.found(view, user)) - NOT_SECRET_HERE - token
         found |= {name for name, shape in SHAPES.items() if shape.search(view)}
         if any(n.lower() in view.lower() for n in names):
             found.add("a name from the redact file")
