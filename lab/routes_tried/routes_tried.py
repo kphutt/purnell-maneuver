@@ -196,7 +196,11 @@ def load_redact(path: Path) -> re.Pattern:
 
 def _replace(text: str, names: re.Pattern | None) -> str:
     """The text with every token signature, generic private shape and redact-file name replaced."""
-    text = purnell_demo_hide.hide(text)
+    return _private(purnell_demo_hide.hide(text), names)
+
+
+def _private(text: str, names: re.Pattern | None) -> str:
+    """The text with each generic private shape and redact-file name replaced."""
     for pattern, repl in SCRUB:
         text = pattern.sub(repl, text)
     if names is not None:
@@ -217,10 +221,14 @@ def scrub(text: str, at: int = 0, names: re.Pattern | None = None) -> str:  # no
     """
     at -= text[:at].count(MARK)
     text = text.replace(MARK, "")
-    marked = _replace(text[:at] + MARK + text[at:], names)
+    # Signatures go first, since a mark inside a token's call would leave its signature unread.
+    hidden = purnell_demo_hide.hide(text)
+    if not hidden.startswith(text[:at]):
+        at = len(purnell_demo_hide.hide(text[:at]))
+    marked = _private(hidden[:at] + MARK + hidden[at:], names)
     start = marked.find(MARK)  # -1 when a pattern swallowed the mark: then no cut
     # A mark inside a name splits it, so the second pass catches any name the first one missed.
-    text = _replace(marked.replace(MARK, ""), names)
+    text = _private(marked.replace(MARK, ""), names)
     if start > CONTEXT:
         text = "..." + text[start - CONTEXT :]
     text = " ".join(text.split())
