@@ -58,6 +58,9 @@ What got worse:
 - The signing key is no longer wiped from memory when it is dropped.
 - `present` takes longer: about 79 µs for a one-call list, up from about 37 µs, on the desktop computer the
   [gate library page](../gate-library.md#what-a-check-costs) names.
+- Signing takes longer, and its time varies. On the same computer the median is about 590 µs, up from 12.5 µs.
+  The 99th percentile is 2.8 ms, up from 19 µs. ML-DSA draws again until a signature fits its bounds, so some messages take many
+  more rounds than others. A token is signed once per run, and the gate never signs.
 
 ### If the algorithm changes again
 
@@ -399,7 +402,7 @@ Two types in `token`, re-exported from `gate`:
   | `NoKeys` | An empty list. A gate with no keys would deny every token, which is a setup mistake, not a policy. |
   | `TooManyKeys` | More than `MAX_TRUSTED_KEYS` (4) entries. |
   | `DuplicateKeyId` | Two entries with one id, so a lookup finds at most one key. One key listed under two ids is allowed, because the signature covers the id (D-7). |
-  | `MalformedKey` | A key that is not 1,952 bytes, or whose last 1,920 bytes are all zero. Anyone can make a signature that passes under such a blank key. Every other 1,952 bytes are taken, so this does not show that a key was honestly made. |
+  | `MalformedKey` | A key that is not 1,952 bytes, or whose last 1,920 bytes are all one value, as in a key never filled in. Anyone can make a signature that passes when that value is `0x00` or `0xff`. Every other 1,952 bytes are taken, and some of those are keys anyone can sign for, so this does not show that a key was honestly made. |
 
 - The limits. `MAX_KEY_ID_BYTES = 32` holds a ULID (26), a 128-bit id in hex (32), or a dated name
   such as `seal-2026-11`. `MAX_TRUSTED_KEYS = 4` holds an old and a new key during a switch, with
