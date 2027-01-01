@@ -40,8 +40,8 @@ const BASELINES: [(&str, f64); 6] = [
     ("check allowed, short list", 700.0),
     ("check denied, short list", 700.0),
     ("present, full list", 84_000.0),
-    ("check allowed, full list", 51_000.0),
-    ("check denied, full list", 55_000.0),
+    ("check allowed, full list", 42_000.0),
+    ("check denied, full list", 42_000.0),
 ];
 
 type Failure = Box<dyn std::error::Error>;

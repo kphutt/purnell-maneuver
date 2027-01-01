@@ -116,12 +116,12 @@ request with the token's list. These are median times on one desktop computer (A
 
 | Step | A list of 1 call | A list of 88 calls |
 |---|---|---|
-| `present` | about 79 µs | about 83 µs |
-| `check`, allowed or refused | about 0.7 µs | about 41 µs |
+| `present` | about 79 µs | about 84 µs |
+| `check`, allowed or refused | about 0.7 µs | about 42 µs |
 
 `check` reads the whole list again for every request, so its time grows with the list. Each call adds 40 bytes to this
 example's token. With its key id, expiry and run id, 88 calls fit in the 8,000 bytes a token may have, and 89 do not.
-Both steps together then took about 0.12 milliseconds. Other work on the computer makes these times longer, and the
+Both steps together then took about 0.13 milliseconds. Other work on the computer makes these times longer, and the
 example does not correct for it.
 
 `cargo run --release --locked --example bench_check` times them on your machine. It fails if a median is over five
