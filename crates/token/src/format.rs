@@ -13,7 +13,7 @@
 //!
 //! ```text
 //! token       = signed-part ";" signature
-//! signed-part = %x76.34 ";" key-id            ; "v4", lowercase ";" expires ";" run-id *( ";" caveat )
+//! signed-part = %x76.34 ";" key-id ";" expires ";" run-id *( ";" caveat )  ; "v4", lowercase
 //! key-id      = 1*32( ALPHA / DIGIT / "-" / "_" )
 //! expires     = "0" / ( %x31-39 0*19DIGIT )   ; a u64, as Rust's Display writes it
 //! run-id      = 1*64( ALPHA / DIGIT / "-" / "_" )
