@@ -119,9 +119,9 @@ request with the token's list. These are median times on one desktop computer (A
 | `present` | about 79 µs | about 83 µs |
 | `check`, allowed or refused | about 0.7 µs | about 41 µs |
 
-`check` reads the whole list again for every request, so its time grows with the list. 88 calls is the most of this
-example's length that fit in a token, which may be 8,000 bytes. Both steps together then took about 0.12
-milliseconds.
+`check` reads the whole list again for every request, so its time grows with the list. Each call in this
+example takes 40 bytes, and 88 is the most that fit in a token, which may be 8,000 bytes. Both steps together then took
+about 0.12 milliseconds. A busy computer is slower: later runs on the same one took up to about twice as long.
 
 `cargo run --release --locked --example bench_check` times them on your machine. It fails if a median is over five
 times the baseline written in its source. These times leave out your own code that reads the request, and the network.

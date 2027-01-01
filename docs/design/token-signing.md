@@ -33,7 +33,8 @@ publishes [timelines for moving to new algorithms](https://csrc.nist.gov/project
 As read on 2026-12-31, the page says:
 
 - Ed25519, with other elliptic curves smaller than 384 bits, is deprecated now. After December 31, 2027 it is
-  disallowed, except for checking signatures on information that is already protected.
+  disallowed, with two exceptions: checking signatures on information that is already protected, and serving as one
+  part of a dual signature beside an approved algorithm.
 - ML-DSA is acceptable, with no end date. NIST recommends ML-DSA-65 as the default size.
 
 The same page plans to retire quantum-vulnerable algorithms, the kind a large quantum computer could break. ML-DSA
@@ -200,7 +201,7 @@ design part that meets it and holds the detail.
 | SIG-9 | A signature cannot be reused elsewhere. The signed bytes start with a fixed label naming this library and the token version, so a signature made for anything else does not verify. | DS-2. |
 | SIG-10 | No I/O, no randomness. Neither signing nor verifying reads a file, a network, a clock or a random source, or starts a thread. Keys and the current time come in from the caller. Signing is deterministic, so the same key, expiry, run and set always give the same token. | DS-4: `now` comes from the caller. DS-6: deterministic, the library's random source off. |
 | SIG-11 | The same build rules. Every core crate follows the [design rules](../gate-library.md#design-rules): `no_std` with `alloc`, no panics in library code, no `unsafe` code, plain data in and out, and the three wasm builds in `.github/workflows/ci.yml`. Nothing in the core crates' dependency graph has a proc-macro, or a build script beyond the three approved ones (`deny.toml`). | DS-6: the library's features, and the panic paths to avoid. D-5 and D-6. |
-| SIG-12 | Bounded cost. Before any signature work, the token length, each key's length and the number of keys are checked: the token's length by `present`, and the keys when the caller builds the key list. A signed token, signature included, stays within `MAX_TOKEN_BYTES` (8,000). `seal` counts the signature when it checks that limit, so it never makes a token that `present` would deny. | DS-1: the size limits. DS-5: key checks when the list is built. DS-6: sealing counts the signature. DS-7 steps 1 and 2. |
+| SIG-12 | Bounded cost. Before any signature work, the token length, each key's length and the number of keys are checked: the token's length by `present`, and the keys when the caller builds the key list. A signed token, signature included, stays within `MAX_TOKEN_BYTES` (8,000). `seal` counts the signature when it checks that limit, so it never makes a token that `present` would deny as too long. | DS-1: the size limits. DS-5: key checks when the list is built. DS-6: sealing counts the signature. DS-7 steps 1 and 2. |
 | SIG-13 | Tokens stay plain text. A signed token is still printable ASCII that fits in an HTTP header. It is not encrypted, so the existing limit still applies: do not learn paths that contain secrets. | DS-1. DS-3. |
 | SIG-14 | Key replacement without an outage. A gate can accept a new key and an old key at the same time, up to a small fixed number of keys. That lets the sealing side switch keys, then retire the old one. | DS-5: up to four keys under distinct ids. |
 | SIG-15 | Shared test vectors. Signed tokens have vectors in `testdata/vectors/`, made with test keys that are marked as test-only. They include bad cases, such as an edited signature and a second spelling of one. A binding in another language can then check that it gives the same answers. Published ML-DSA-65 vectors are vendored from Wycheproof (`testdata/wycheproof/`) and NIST (`testdata/acvp/`). | DS-6: deterministic signing. DS-10. |
