@@ -1,6 +1,6 @@
 {
-  "format": 1,
-  "about": "End-to-end cases: each case observes some raw requests, learns a caveat set from them, seals it into a signed v4 token with 'test_key', then checks more raw requests against that token, presented with 'test_key' as the one trusted key at time 'test_key.now'. Every case is run twice, with the token sealed for two different runs: a run id may change no answer anywhere in this file, so one expectation covers both. No caveat or valid token is ever written here: the only way to a valid token is observe, learn, seal. 'bad_tokens' are hand-written tokens, used exactly as written, each checked against the request 'GET https api.example.com /orders'. A bad token with 'made_up_signature' has a ';' and that many letters A added after 'token'. None may ever be allowed, and no hand-written token can be without the signing key. 'test_key.public_key_hex' is derived from the seed by crates/token/tests/flow_signed_parts.rs, which says how to remake it. 'signed_parts' give a signed part that a reader signs with 'test_key' (deterministic ML-DSA-65 with an empty context string over the 26-byte label 'purnell-maneuver token v4' plus a zero byte, then the signed part), appending ';' and the signature as 4,412 characters of unpadded base64url; each is checked against the same request, so a case whose answer comes from after the signature check (the expiry, the run id, the caveats) can be written out. The key in 'test_key' is for tests only, and its id says so. Expected values are 'allowed' or the snake_case of a gate::Denial variant. A request may also carry an optional 'mcp' object with 'method' and 'name', the two mirrored MCP header values; a request that carries it has an mcp target and one that does not has an http target, and the two never stand in for each other.",
+  "format": 2,
+  "about": "End-to-end cases: each case observes some raw requests, learns a caveat set from them, seals it into a signed v4 token with 'test_key', then checks more raw requests against that token, presented with 'test_key' as the one trusted key at time 'test_key.now'. Every case is run twice, with the token sealed for two different runs: a run id may change no answer anywhere in this file, so one expectation covers both. No caveat or valid token is ever written here: the only way to a valid token is observe, learn, seal. 'bad_tokens' are hand-written tokens, used exactly as written, each checked against the request 'GET https api.example.com /orders'. A bad token with 'made_up_signature' (a number, new in format 2) has a ';' and that many letters A added after 'token'; a reader that skips the field presents the wrong token. None may ever be allowed, and no hand-written token can be without the signing key. 'test_key.public_key_hex' is derived from the seed by crates/token/tests/flow_signed_parts.rs, which says how to remake it. 'signed_parts' give a signed part that a reader signs with 'test_key' (deterministic ML-DSA-65 with an empty context string over a 26-byte label (the 25 characters 'purnell-maneuver token v4', then a zero byte), then the signed part), appending ';' and the signature as 4,412 characters of unpadded base64url; each is checked against the same request, so a case whose answer comes from after the signature check (the expiry, the run id, the caveats) can be written out. The key in 'test_key' is for tests only, and its id says so. Expected values are 'allowed' or the snake_case of a gate::Denial variant. A request may also carry an optional 'mcp' object with 'method' and 'name', the two mirrored MCP header values; a request that carries it has an mcp target and one that does not has an http target, and the two never stand in for each other.",
   "test_key": {
     "note": "A test-only key: its seed is published here, so a token signed with it proves nothing outside tests.",
     "id": "test-only-flow",
@@ -1257,8 +1257,14 @@
       "expected": "unknown_version"
     },
     {
-      "name": "uppercase_v4",
+      "name": "uppercase_v3",
       "token": "V3;test-only-flow;4102444800;r-1;http GET https api.example.com /orders",
+      "made_up_signature": 4412,
+      "expected": "unknown_version"
+    },
+    {
+      "name": "uppercase_v4",
+      "token": "V4;test-only-flow;4102444800;r-1;http GET https api.example.com /orders",
       "made_up_signature": 4412,
       "expected": "unknown_version"
     },
