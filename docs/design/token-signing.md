@@ -76,6 +76,7 @@ Change these files:
 - The tests and pages that spell out the version or the sizes. `git grep` for the old version and algorithm name
   finds them.
 
+
 ## Problem
 
 Before signing, anyone who could set the token header could write a valid token. The grammar is
@@ -186,6 +187,7 @@ as an unknown key, before any signature work.
   ([libmacaroons](https://github.com/rescrv/libmacaroons/blob/master/README)). Timings are in the
   [notes](../../purnell-maneuver-notes.md).
 
+
 ## Requirements
 
 Each requirement has an id, so tests and the design can point at it. The last column names the
@@ -235,6 +237,7 @@ These are accepted for this version:
 - Neither the signing key nor the public key is wiped from memory.
 - A token may be up to 8,000 bytes. Some servers and proxies limit one header to less than 8 KiB, so a deployment
   should check the limit of every hop.
+
 
 ## The questions behind the decisions
 
