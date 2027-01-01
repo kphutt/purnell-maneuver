@@ -49,8 +49,8 @@ debug = 0
 opt-level = 1
 
 # The lab runs the principal and the gate from a plain `cargo build`. ML-DSA is slow with no
-# optimization, so the signature library, its dependencies and `token` are built at level 1 there
-# too, with the same checks as above.
+# optimization, so `token` and every external dependency (the signature library, and also the
+# lab's own, such as the HTTP server) are built at level 1 there too, with the same checks as above.
 [profile.dev.package."*"]
 opt-level = 1
 
