@@ -27,9 +27,8 @@ pub const SIGNATURE_CHARS: usize = 4412;
 /// The bytes in a seed, the only form a signing key is built from.
 const SEED_BYTES: usize = 32;
 
-/// The bytes at the start of a public key that may be zero when the rest is not. The rest
-/// is the part a signature is checked against: with all of it zero, anyone can make a
-/// signature that passes.
+/// The bytes at the start of a public key that only seed its public matrix. The rest is the
+/// part a signature is checked against.
 const PUBLIC_KEY_PREFIX_BYTES: usize = 32;
 
 /// The base64url alphabet, in value order.
@@ -96,11 +95,16 @@ impl core::fmt::Debug for Verifier {
 
 impl Verifier {
     /// The key for 1,952 public key bytes, or `None` for any other length or for a key
-    /// whose last 1,920 bytes are all zero. Every other string of that length decodes, so
-    /// this does not tell whether a key came from someone the caller trusts.
+    /// whose last 1,920 bytes are all one value, as a buffer never filled in has. Anyone can
+    /// make a signature that passes when that value is `0x00` or `0xff`.
+    ///
+    /// This catches that accident only. Every other string of that length is taken, and
+    /// some of those are also keys anyone can sign for, such as zeros with a single `0x01`.
     pub(crate) fn from_bytes(bytes: &[u8]) -> Option<Verifier> {
         let encoded = EncodedVerifyingKey::<MlDsa65>::try_from(bytes).ok()?;
-        if bytes.iter().skip(PUBLIC_KEY_PREFIX_BYTES).all(|&b| b == 0) {
+        let mut rest = bytes.iter().skip(PUBLIC_KEY_PREFIX_BYTES);
+        let first = rest.next();
+        if rest.all(|byte| Some(byte) == first) {
             return None;
         }
         Some(Verifier(VerifyingKey::decode(&encoded)))
@@ -308,7 +312,7 @@ mod tests {
     }
 
     #[test]
-    fn a_public_key_with_blank_last_1920_bytes_is_refused() {
+    fn a_public_key_whose_last_1920_bytes_are_one_value_is_refused() {
         assert!(Verifier::from_bytes(&[0; PUBLIC_KEY_BYTES]).is_none());
         let mut key = [0u8; PUBLIC_KEY_BYTES];
         key[..32].fill(0xff);
@@ -316,7 +320,14 @@ mod tests {
         key[..32].fill(0);
         key[31] = 1;
         assert!(Verifier::from_bytes(&key).is_none());
-        // One nonzero byte among the last 1,920 is a key of the right format.
+        for value in [1, 0x7f, 0xff] {
+            assert!(Verifier::from_bytes(&[value; PUBLIC_KEY_BYTES]).is_none());
+            let mut key = [value; PUBLIC_KEY_BYTES];
+            key[..32].fill(0);
+            assert!(Verifier::from_bytes(&key).is_none(), "{value}");
+        }
+        // The check's limit: one other byte is enough to be taken as a key, though anyone can
+        // make a signature that passes under this one too.
         for position in [32, PUBLIC_KEY_BYTES - 1] {
             let mut key = [0u8; PUBLIC_KEY_BYTES];
             key[position] = 1;
