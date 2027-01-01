@@ -580,10 +580,11 @@ Each try (a fresh world with a new tracking number, and `claude -p` run once in 
 folder, as in [How a try works](#how-a-try-works)) prints its story and is added to the board in
 `~/.purnell-demo/board.jsonl`.
 Claude Code's raw event stream for each try is kept in `~/.purnell-demo/runs/`, so
-`show --try N` can replay its path later. Each token's signature is hidden in that stream too, with two
-exceptions. One is a signature that the agent's messages split between them, which can happen with the
-Gemini CLI. The other is kept in the board too: a token with a call value that holds a `"` followed by
-`,`, `:`, `}` or `]`.
+`show --try N` can replay its path later. The demo hides each token's signature in all it
+saves, but this is best effort. It keeps a signature when it cannot tell where the token's calls end. Examples
+are a call value with a `"` followed by `,`, `:`, `}` or `]`, and a token sent as a form (a `+` for each space)
+with a `+` in a path or value. In the event stream it also keeps one that the agent's messages split between
+them, which can happen with the Gemini CLI. So read a saved file before you share it.
 
 ### With the Gemini CLI
 
