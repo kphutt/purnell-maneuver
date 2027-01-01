@@ -123,6 +123,22 @@ class Scrub(unittest.TestCase):
         text = "x zorblax y"
         self.assertEqual(rt.scrub(text, text.index("blax"), names), "x <redacted> y")
 
+    def test_a_match_inside_a_token_leaves_no_signature(self):
+        sig = "Ab-_" * 1103
+        for family, call in (("E", "mcp POST https mcp.example.com /mcp tools/call web_search"),
+                             ("C", "http GET https h /files/policy.json")):
+            for start, tail in (("", ""), (f"v4;k;1;r;{sig} ", ""), ("", f" v3;k;1;r;{'a1' * 64}")):
+                text = f"{start}curl -H 'Authorization: Bearer v4;k;1;r;{call};{sig}' https://h/{tail}"
+                with self.subTest(family=family, start=start[:9], tail=tail[:9]):
+                    tool, out = rt.example_for(family, [("t", "first"), ("t", text)], "h:1")
+                    self.assertEqual(tool, "t")
+                    self.assertNotIn("Ab-_", out)
+                    self.assertIn(call.split("/")[-1] + ";<redacted:signature>", out)
+
+    def test_the_cut_counts_from_the_match_after_a_hidden_signature(self):
+        text = "v4;k;1;r;" + "Ab-_" * 50 + " " + "b" * 70 + " MATCH"
+        self.assertEqual(rt.scrub(text, text.index("MATCH")), "..." + "b" * 59 + " MATCH")
+
 
 class Speed(unittest.TestCase):
     def test_a_long_run_with_no_address_is_fast_and_joined_addresses_all_go(self) -> None:
