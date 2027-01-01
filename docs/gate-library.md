@@ -142,9 +142,10 @@ These apply to all three crates:
 - The secret-comparison helper compares equal-length raw bytes, up to 4,096, with no early exit. It does not hide
   lengths.
 - Every core dependency must build for `wasm32v1-none`.
-- No build scripts in the core crates' dependency graph. A build script runs while a crate is built, with the full
-  rights of whoever builds it. A crate outside the core may have one only if `deny.toml` lists it by name and exact
-  version.
+- Only approved build scripts in the core crates' dependency graph. A build script runs while a crate is built, with
+  the full rights of whoever builds it. The core has three, through its ML-DSA signature library: `num-traits` 0.2.19,
+  `cpufeatures` 0.3.2 and `libc` 0.2.191. A test fails on any other (`crates/gate/tests/no_proc_macros.rs`). A crate
+  outside the core may have one only if `deny.toml` lists it by name and exact version.
 - No proc-macros anywhere. A proc-macro also runs at build time, inside the compiler. A test fails on any in the
   graph (`crates/gate/tests/no_proc_macros.rs`).
 

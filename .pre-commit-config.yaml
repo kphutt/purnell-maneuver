@@ -108,6 +108,15 @@ repos:
         pass_filenames: false
         stages: [manual]
 
+      # A test build needs more stack than a release build, so this check runs on a release build.
+      - id: stack-test
+        name: cargo test --release --locked -p token --lib
+        entry: cargo test --release --locked -p token --lib
+        language: system
+        always_run: true
+        pass_filenames: false
+        stages: [manual]
+
       # Every Python test under lab/, from one script that CI runs too. The gate's end-to-end
       # test is one of them: its principal reads /dev/urandom, so on Windows it skips itself.
       # Tests that need WSL, Linux or srt skip themselves where those are missing.

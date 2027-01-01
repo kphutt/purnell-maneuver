@@ -155,5 +155,6 @@ can answer, on the maintainer's call. The [overview](docs/overview.md#what-is-ne
 ## License
 
 Apache-2.0, in [LICENSE](LICENSE). The WHATWG URL test data in `testdata/wpt/` keeps its own license, in
-[testdata/wpt/LICENSE.md](testdata/wpt/LICENSE.md). The Wycheproof Ed25519 vectors in `testdata/wycheproof/` keep theirs
-too (Apache-2.0, in [testdata/wycheproof/LICENSE](testdata/wycheproof/LICENSE)).
+[testdata/wpt/LICENSE.md](testdata/wpt/LICENSE.md). The Wycheproof vectors in `testdata/wycheproof/` keep theirs
+too (Apache-2.0, in [testdata/wycheproof/LICENSE](testdata/wycheproof/LICENSE)). NIST's vectors in `testdata/acvp/`
+keep their notice, in [testdata/acvp/LICENSE.md](testdata/acvp/LICENSE.md).
