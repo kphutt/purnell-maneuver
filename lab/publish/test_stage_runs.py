@@ -263,6 +263,15 @@ class Staging(unittest.TestCase):
                     staged, _, _ = Batch(Path(d), trace=head + sig).stage()
                     self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), head + "<redacted:signature>")
 
+    def test_a_hidden_token_whose_path_looks_like_a_home_folder_is_not_refused(self) -> None:
+        for path in ("/home/42", "/Users/42", "/home/42/x"):
+            for head, sig in ((f"v3;k;9;r;http GET https h {path};", SIG), (f"v4;k;9;r;http GET https h {path};", "Ab-_")):
+                with self.subTest(head=head), tempfile.TemporaryDirectory() as d:
+                    staged, _, _ = Batch(Path(d), trace=head + sig).stage()
+                    out = staged[f"runs/{RUN}/traces.jsonl"].decode()
+                    self.assertTrue(out.startswith(head.split("/")[0] + "<home>"))
+                    self.assertNotIn(sig, out)
+
     def test_a_token_in_a_url_is_redacted(self) -> None:
         with tempfile.TemporaryDirectory() as d:
             staged = Batch(Path(d), trace="/x?t=v4%3Bk%3B1%3Br%3BAb-_").stage()[0]

@@ -102,7 +102,9 @@ def scrub_file(path: Path, rel: str, pattern: re.Pattern | None, names: list[str
     hits = []
     for n, (first, before, after) in enumerate(zip(original.split("\n"), raw.split("\n"), text.split("\n")), 1):
         shapes = set(secrets(first, names, user)) - SIGNATURE_SHAPES - PRIVATE
-        shapes |= set(secrets(before, names, user)) - PRIVATE | set(secrets(after, names, user))
+        shapes |= set(secrets(before, names, user)) - PRIVATE
+        # `before` has had this check. A replaced home folder can leave a call in `after` unreadable.
+        shapes |= set(secrets(after, names, user)) - {"a gate token signature"}
         hits += [f"{rel}:{n}: {shape}" for shape in sorted(shapes)]
     return text.encode("utf-8"), hits
 
