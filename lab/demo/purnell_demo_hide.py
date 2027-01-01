@@ -10,6 +10,7 @@ Both also read the text with percent and JSON escapes taken off, one layer at a 
 
 from __future__ import annotations
 
+import itertools
 import re
 from typing import Iterator
 
@@ -52,20 +53,20 @@ MORE = re.compile(r'[^"\n]*?;[A-Za-z0-9_-]')
 
 def _decode(text: str, starts: list[int]) -> tuple[str, list[int]]:
     """The text with one layer of escapes off, and where each of its characters began in the first text."""
-    pieces, places, end = [], [], 0
     escape = JSON_ESCAPE if JSON_ESCAPE.search(text) else PERCENT
-    for m in escape.finditer(text):
-        code = m[1]
-        pieces += [text[end:m.start()], chr(int(code, 16)) if code else LETTERS[m[2]]]
-        places += starts[end:m.start() + 1]
-        end = m.end()
-    return "".join(pieces) + text[end:], places + starts[end:]
+    kept = bytearray(b"\1" * len(starts))  # one flag for each place, 0 for all but the first place of an escape
+
+    def character(m: re.Match[str]) -> str:
+        kept[m.start() + 1:m.end()] = bytes(len(m[0]) - 1)
+        return chr(int(m[1], 16)) if m[1] else LETTERS[m[2]]
+
+    return escape.sub(character, text), list(itertools.compress(starts, kept))
 
 
 def _views(text: str) -> Iterator[tuple[str | None, list[int]]]:
     """The text, then the text with each further layer of escapes off, until it stops changing. A last view
     of None says it was still changing after `ROUNDS` layers."""
-    starts = list(range(len(text) + 1))
+    starts = [*range(len(text)), len(text)]
     for _ in range(ROUNDS + 1):
         yield text, starts
         decoded, places = _decode(text, starts)
@@ -91,7 +92,7 @@ def hide(text: str) -> str:
     found: dict[int, tuple[int, int]] = {}  # by where the token starts
     for view, starts in _views(text):
         if view is None:
-            break
+            break  # nomut: Keyword  (equivalent: a view of None is always the last)
         for header, start in _tokens(view):
             end = SIGNATURE[header[1]].match(view, start).end()
             if HEADER.match(view, end - 2):  # the next token starts right after this one
@@ -107,7 +108,8 @@ def hide(text: str) -> str:
             spans.append(m.span(3))
     kept, end = [], 0
     for start, stop in sorted((start, stop) for start, stop in spans if stop > start):
-        if start >= end:  # two rules can find the same signature
+        # Two rules can find the same signature.
+        if start >= end:  # nomut: Compare  (equivalent: a `;` always stands between two signatures)
             kept += [text[end:start], MARK]
         end = max(end, stop)
     return "".join(kept) + text[end:]

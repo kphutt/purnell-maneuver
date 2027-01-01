@@ -36,6 +36,16 @@ def head(version: str, calls: str = CALL) -> str:
     return f"{version};test-only-p;4102444800;{RUN};{calls}"
 
 
+class ADecodedText(unittest.TestCase):
+    def test_each_view_has_one_more_layer_off(self) -> None:
+        self.assertEqual(h.decoded("g%2525h%41i%42j"), ["g%2525h%41i%42j", "g%25hAiBj", "g%hAiBj"])
+        self.assertEqual(h.decoded(r"a\u0041b\nc%41"), [r"a\u0041b\nc%41", "aAb\nc%41", "aAb\ncA"])
+
+    def test_text_still_changing_after_the_last_round_gives_only_texts(self) -> None:
+        views = h.decoded("%" + "25" * 8 + "41")
+        self.assertEqual((len(views), views[-1]), (h.ROUNDS + 1, "%41"))
+
+
 class Hidden(unittest.TestCase):
     def test_a_whole_token_of_each_version(self) -> None:
         for version, sig in (("v3", V3), ("v4", V4)):
@@ -248,6 +258,11 @@ class After(unittest.TestCase):
     def test_words_after_a_hidden_signature_are_not_the_rest_of_a_call(self) -> None:
         self.assertFalse(h.unsafe(f"v4;k;1;r;{MARK} from http logs."))
         self.assertTrue(h.unsafe(f"v4;k;1;r;{MARK} GET http h /a;Ab"))
+
+    def test_the_rest_of_a_call_is_a_hit_with_nothing_after_it(self) -> None:
+        for rest in (" GET http h /a", " POST https h /p", "+GET+http+h+/a"):
+            with self.subTest(rest=rest):
+                self.assertTrue(h.unsafe(f"v4;k;1;r;{MARK}{rest}"))
 
 
 class Shipped(unittest.TestCase):
