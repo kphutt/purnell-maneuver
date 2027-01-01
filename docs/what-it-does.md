@@ -1,8 +1,8 @@
 # What purnell-maneuver does, and what it does not
 
 `purnell-maneuver` includes a small Rust library that checks whether a client may call an HTTP or MCP destination.
-Your code sends it each request and enforces its answer. It records the requests of a run you trust as a list and
-signs the list into a token. Later it allows a request only if a valid token lists it.
+Your code sends it each request and enforces its answer. You also give it the destinations of a run you trust, and it
+signs the list of them into a token. Later it allows a request only if a valid token lists it.
 
 Say the trusted run made one request, `GET https example.com /orders`, written as its method,
 scheme, authority and path. The gate is
@@ -102,7 +102,7 @@ Everything else the crates export is a type, a method on a type, a named error c
 
 | Capability | What it does | The call |
 |---|---|---|
-| Limits what it reads | Checks each token, key and request field against a byte limit before reading it, and never counts characters. `learn` takes a list of any length, and sealing refuses one that is too long for a token. | `gate::check`, `gate::present`, `seal::seal_signed` |
+| Limits what it reads | Checks the length in bytes of each token and request field before reading it, and of each key when it is built. `learn` takes any number of destinations and keeps one of each. Sealing refuses a list that would make the token longer than 8,000 bytes. | `gate::check`, `gate::present`, `gate::observe`, `TrustedKeys::new`, `seal::learn`, `seal::seal_signed` |
 | Always answers | Random bytes as the token and as the four HTTP request fields give a destination or a named refusal, with no panic in the tested paths. A random token never allows anything, and neither does a signed token with random edits. Allocation failure is left to the host. | `gate::check` |
 | Compares secrets | Compares two secrets as raw bytes in constant time, up to 4096 bytes. It answers with a named case, not a bare yes or no, and does not hide the lengths of its inputs. | `gate::compare_secrets` |
 | Builds with no standard library | No `unsafe` in the three crates, no panics, no files, no network, no clock, no threads, and two direct runtime dependencies (`subtle` in `gate`, `ml-dsa` in `token`). `ml-dsa` brings in more crates of its own, three of them with build scripts. It builds for three wasm targets, including one with no standard library at all. | none |
