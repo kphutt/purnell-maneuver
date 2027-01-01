@@ -249,6 +249,14 @@ class SemicolonInAValue(unittest.TestCase):
                     with self.subTest(text=text):
                         self.assertTrue("Qz7" not in text or h.unsafe(text))
 
+    def test_a_value_with_a_semicolon_and_then_a_quote_is_a_hit(self) -> None:
+        for after in ",:}]":
+            token = f"v4;k;9;r;mcp POST https h /m tools/call a%3Bb\"{after}c;Qz7"
+            for text in (token, json.dumps({"t": token}), quote(token), token + "x" * 4409):
+                with self.subTest(text=text[:70]):
+                    self.assertTrue(h.unsafe(text))
+                    self.assertTrue(h.unsafe(h.hide(text)))
+
     def test_a_value_with_an_escaped_semicolon_in_a_json_string_is_read_whole(self) -> None:
         text = r"v4\u003bk\u003b1\u003br\u003bmcp POST https h /m tools/call a%3Bb\u003b"
         self.assertEqual(h.hide(text + "Qz7"), text + MARK)

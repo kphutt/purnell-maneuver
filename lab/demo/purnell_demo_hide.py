@@ -125,10 +125,13 @@ def unsafe(text: str) -> bool:
         ends = [header.start() for header, _ in tokens[1:]] + [len(view)]
         for (header, at), end in zip(tokens, ends):
             hit = MORE.match(view, at, max(at, end)) is not None
+            ends_at = starts[at] - starts[at - 1]  # how long the last `;` read is in the text as written
             if view.startswith(MARK, at):
                 at += len(MARK)
                 hit = hit or REST_OF_CALL.match(view, at) is not None
             hit = hit or bool(SIGNATURE_TEXT.match(view, at)) and not HEADER.match(view, at)
+            # A `;` spelled unlike the header's own is part of a call's value, so the calls go on after it.
+            hit = hit or ends_at != starts[header.end()] - starts[header.end() - 1]
             # As in `hide`: judge each token where its calls are read furthest, as an escape in a call's
             # value can end the reading early in another view.
             token, read = starts[header.start()], (starts[at], hit)
