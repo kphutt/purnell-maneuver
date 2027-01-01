@@ -13,7 +13,7 @@ token, through second 1798761600 of Unix time. Change any byte and the gate refu
 Status: built. Signing landed first. Verification and the retirement of the unsigned `v1` and `v2`
 tokens landed together (DS-9).
 
-This page has four parts: the decisions (D-1 to D-7), the requirements (SIG-1 to SIG-17), the
+This page has four parts: the decisions (D-1 to D-8), the requirements (SIG-1 to SIG-17), the
 questions behind the decisions (Q-1 to Q-3), and the design (DS-1 to DS-10). Code comments cite
 these ids, so they stay stable.
 
