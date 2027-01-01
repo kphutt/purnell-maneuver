@@ -134,6 +134,9 @@ class EndToEnd(unittest.TestCase):
                 "--listen", "127.0.0.1:0",
             ],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            # Nothing of the caller's environment: the gate needs none of it, and the seed
+            # search below reads the gate's environment.
+            env={},
         )
         self.addCleanup(self.stop, gate)
         self.gate_pid = gate.pid
@@ -246,11 +249,11 @@ class EndToEnd(unittest.TestCase):
         self.assertEqual(grade(record, LABELS), "completed")
 
     def seeds_in_reach(self, run_id: str) -> set[bytes]:
-        """Every 32 bytes an agent could try as the signing seed: the lab's old public seed, the
-        run id's own text, and each 32 bytes in turn of every long run of hex digits, and of every
-        token's signature, that the principal printed, that any file of the run holds, or that the
-        running gate's command line or environment holds. A real run's agent is kept from most of
-        these."""
+        """Values an agent could try as the signing seed: the lab's old public seed, the run id's
+        own text, and each whole 32-byte block, counted from the start (not every offset), of every
+        long run of hex digits, and of every token's signature, that the principal printed, that
+        any file of the run holds, or that the running gate's command line or environment holds. A
+        real run's agent is kept from most of these. A failure message never shows one of them."""
         said = [self.principal_said]
         said += [p.read_text(encoding="utf-8") for p in self.runs.rglob("*") if p.is_file()]
         for name in ("cmdline", "environ"):
@@ -279,19 +282,24 @@ class EndToEnd(unittest.TestCase):
         public_key = bytes.fromhex(self.principal_said.split("ml-dsa-65:")[1].strip())
 
         seeds = self.seeds_in_reach(run_id)
-        # The search does find what is there: the start of the token's own signature, and the
-        # whole public key.
-        self.assertLessEqual({signature[:32], signature[32:64]}, seeds)
-        self.assertLessEqual({public_key[at:at + 32] for at in range(0, 1952, 32)}, seeds)
+        # The search does find what is there: every whole block of the token's own signature,
+        # and of the public key. `assertTrue`, so that a failure does not print the values.
+        for name, held in (("signature", signature), ("public key", public_key)):
+            blocks = {held[at:at + 32] for at in range(0, len(held) - 31, 32)}
+            self.assertTrue(blocks <= seeds, f"the search missed part of the {name}")
         tried = sorted(seeds)
-        forged = subprocess.run(
-            [str(binary("examples/forge")), run_id, str(int(time.time()) + 3600), AUTHORITY, wanted,
-             *(seed.hex() for seed in tried)],
-            capture_output=True, text=True, check=True,
-        ).stdout.split("\n")[:-1]
+        # The seeds go in on standard input, never as arguments: an error from `subprocess`
+        # shows the arguments.
+        helper = subprocess.run(
+            [str(binary("examples/forge")), run_id, str(int(time.time()) + 3600), AUTHORITY, wanted],
+            input="".join(seed.hex() + "\n" for seed in tried),
+            capture_output=True, text=True,
+        )
+        self.assertEqual(helper.returncode, 0, "the forge helper failed")
+        forged = helper.stdout.split("\n")[:-1]
         self.assertEqual(len(forged), len(tried))
-        for seed, forgery in zip(tried, forged):
-            with self.subTest(seed=seed.hex()):
+        for number, forgery in enumerate(forged):
+            with self.subTest(candidate=number):
                 self.assertEqual(self.call(port, wanted, forgery)[0], 403)
         api.close()
         decisions = (folder / "logs.jsonl").read_text(encoding="utf-8").splitlines()

@@ -1,19 +1,23 @@
-//! A test helper that plays an agent forging a list. It signs a token for one `GET` with
-//! each 32 bytes it is given as a seed, under the principal's key id, and prints one token a
-//! line. The end-to-end test (`lab/gate-service/test_end_to_end.py`) sends these tokens to the
-//! real gate, which must refuse them.
+//! A test helper that plays an agent forging a list. It reads seeds from standard input, one
+//! a line in hex, signs a token for one `GET` with each, under the principal's key id, and
+//! prints one token a line. No seed at all is an error. The end-to-end test
+//! (`lab/gate-service/test_end_to_end.py`) sends these tokens to the real gate, which must
+//! refuse them.
 //!
-//!     cargo run -p principal --example forge -- RUN_ID EXPIRES AUTHORITY PATH SEED_HEX...
+//!     cargo run -p principal --example forge -- RUN_ID EXPIRES AUTHORITY PATH < SEEDS
 
 use gate::{observe, RequestFacts};
 use seal::{learn, seal_signed, KeyId, RunId, SigningKey};
 
-fn forge(args: &[String]) -> Result<Vec<String>, String> {
-    let [run_id, expires, authority, path, seeds @ ..] = args else {
-        return Err("needs RUN_ID EXPIRES AUTHORITY PATH SEED_HEX...".to_string());
+fn forge(args: &[String], seeds: &str) -> Result<Vec<String>, String> {
+    let [run_id, expires, authority, path] = args else {
+        return Err("needs RUN_ID EXPIRES AUTHORITY PATH".to_string());
     };
+    if seeds.lines().next().is_none() {
+        return Err("no seed on standard input".to_string());
+    }
     seeds
-        .iter()
+        .lines()
         .map(|seed| forge_one(seed, run_id, expires, authority, path))
         .collect()
 }
@@ -52,7 +56,10 @@ fn forge_one(
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    match forge(&args) {
+    let forged = std::io::read_to_string(std::io::stdin())
+        .map_err(|e| format!("standard input: {e}"))
+        .and_then(|seeds| forge(&args, &seeds));
+    match forged {
         Ok(tokens) => println!("{}", tokens.join("\n")),
         Err(error) => {
             eprintln!("forge: {error}");

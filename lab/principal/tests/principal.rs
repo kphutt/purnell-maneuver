@@ -386,10 +386,12 @@ fn the_public_key_is_read_back_from_its_algorithm_and_3904_lowercase_hex_digits_
     }
 }
 
-/// Runs recorded before 2026-12-22 were all signed with one seed that this repo published. Their
-/// tokens still read as they did, with that key's public half.
+/// Runs recorded before 2026-12-22 were all signed with one seed that this repo published. A
+/// token sealed today from that seed verifies with that seed's public half and not with another
+/// run's key. The tokens recorded then are `v3`, which is refused as `RetiredVersion`: the
+/// `bad_retired_v3_token` case in `testdata/vectors/signed_tokens.json` holds one to that.
 #[test]
-fn a_token_from_before_each_run_had_its_own_key_still_verifies_with_the_old_key() {
+fn a_token_sealed_from_the_old_published_seed_verifies_only_with_that_seeds_key() {
     let old = signing_key(b"test-only principal seed: public").unwrap();
     let token = seal_slip(&old, &slip_calls(), RANDOM_HEX, EXPIRES, NOW).unwrap();
     let old_gate = trusted_keys(&old.public_key()).unwrap();
