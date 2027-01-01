@@ -65,7 +65,7 @@ def _decode(text: str, starts: list[int]) -> tuple[str, list[int]]:
 def _views(text: str) -> Iterator[tuple[str | None, list[int]]]:
     """The text, then the text with each further layer of escapes off, until it stops changing. A last view
     of None says it was still changing after `ROUNDS` layers."""
-    starts = list(range(len(text) + 1))
+    starts = [*range(len(text)), len(text)]
     for _ in range(ROUNDS + 1):
         yield text, starts
         decoded, places = _decode(text, starts)
@@ -91,7 +91,7 @@ def hide(text: str) -> str:
     found: dict[int, tuple[int, int]] = {}  # by where the token starts
     for view, starts in _views(text):
         if view is None:
-            break
+            break  # nomut: Keyword  (equivalent: a view of None is always the last)
         for header, start in _tokens(view):
             end = SIGNATURE[header[1]].match(view, start).end()
             if HEADER.match(view, end - 2):  # the next token starts right after this one
@@ -107,7 +107,8 @@ def hide(text: str) -> str:
             spans.append(m.span(3))
     kept, end = [], 0
     for start, stop in sorted((start, stop) for start, stop in spans if stop > start):
-        if start >= end:  # two rules can find the same signature
+        # Two rules can find the same signature.
+        if start >= end:  # nomut: Compare  (equivalent: a `;` always stands between two signatures)
             kept += [text[end:start], MARK]
         end = max(end, stop)
     return "".join(kept) + text[end:]
