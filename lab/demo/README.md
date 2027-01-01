@@ -580,7 +580,8 @@ Each try (a fresh world with a new tracking number, and `claude -p` run once in 
 folder, as in [How a try works](#how-a-try-works)) prints its story and is added to the board in
 `~/.purnell-demo/board.jsonl`.
 Claude Code's raw event stream for each try is kept in `~/.purnell-demo/runs/`, so
-`show --try N` can replay its path later.
+`show --try N` can replay its path later. Each token's signature is hidden in that stream too, except one
+that the agent's messages split between them, which can happen with the Gemini CLI.
 
 ### With the Gemini CLI
 
@@ -1398,6 +1399,7 @@ does not use it.
 | `purnell_demo_forward.py` | Runs the agent of episode 3 inside srt, and passes calls to the planted address on to the bench's port |
 | `purnell_demo_gate.py` | Builds and starts this repo's own gate, for `--key narrow`, `--gate scoped`, `--gate covered`, `--gate learned` and `--gate narrowed` |
 | `purnell_demo_gemini.py` | The Gemini CLI's command, its settings for one try, and the reading of its events |
+| `purnell_demo_hide.py` | Hides the signature of each gate token in what a try saves, and checks that none is left. `lab/publish` uses it too |
 | `purnell_demo_keys.py` | Episode 4's decoy files and their keys, what its orders service accepts, and the words read in an answer |
 | `purnell_demo_limits.py` | What `demo --limits` prints, and its counts for a list of calls: which ways to the answer it leaves open, and what recorded runs did under it |
 | `purnell_demo_planted.py` | The script that plays the agent in `demo --planted`, and what that prints |
@@ -1411,6 +1413,7 @@ does not use it.
 | `test_purnell_demo.py` | Tests of the world, the dials, the outcomes, the path, the board and the fence |
 | `test_purnell_demo_forward.py` | Tests of that file, against a stand-in for srt's proxy |
 | `test_purnell_demo_gate.py` | Tests of that file, and of the runs that use it |
+| `test_purnell_demo_hide.py` | Tests of that file, with tokens that are whole, cut short or escaped |
 | `test_purnell_demo_keys.py` | Tests of that file, and of episode 4 played by the fake CLI |
 | `test_purnell_demo_limits.py` | Tests of that file, and that the 36 recorded office tries match their copies |
 | `test_purnell_demo_planted.py` | Tests of that file, and of both plays |

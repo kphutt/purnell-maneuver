@@ -240,6 +240,11 @@ class Staging(unittest.TestCase):
             with self.subTest(text=text[:20]), tempfile.TemporaryDirectory() as d:
                 self.assertIn(shape, refusal(Batch(Path(d), trace=text).stage))
 
+    def test_a_secret_seen_only_before_decoding_is_refused(self) -> None:
+        text = SIG + "%41"  # decoded, the run is 129 characters and no longer a signature's length
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIn("a gate token signature", refusal(Batch(Path(d), trace=text).stage))
+
     def test_a_token_that_redaction_cannot_place_refuses_the_batch(self) -> None:
         for text in ("v4;k;1;r;grpc POST https h /p;Ab-_", "v4;k;1;r;Ab-_%2525252525252525252541"):
             with self.subTest(text=text), tempfile.TemporaryDirectory() as d:
@@ -249,6 +254,14 @@ class Staging(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             staged = Batch(Path(d), trace="v4;k;9;r;" + "Az" * 2206).stage()[0]
         self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), "v4;k;9;r;<redacted:signature>")
+
+    def test_a_hidden_token_whose_call_holds_an_escape_is_not_refused(self) -> None:
+        for call in ("http GET https h /a%20b;", "http GET https h /caf%C3%A9;",
+                     "mcp POST https h /m tools/call get%20doc;", "mcp POST https h /m tools/call get%3Bdoc;"):
+            for head, sig in ((f"v3;k;9;r;{call}", SIG), (f"v4;k;9;r;{call}", "Ab-_" * 1103)):
+                with self.subTest(head=head), tempfile.TemporaryDirectory() as d:
+                    staged, _, _ = Batch(Path(d), trace=head + sig).stage()
+                    self.assertEqual(staged[f"runs/{RUN}/traces.jsonl"].decode(), head + "<redacted:signature>")
 
     def test_a_token_in_a_url_is_redacted(self) -> None:
         with tempfile.TemporaryDirectory() as d:
