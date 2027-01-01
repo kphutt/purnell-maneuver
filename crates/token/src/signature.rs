@@ -6,7 +6,8 @@
 //! ML-DSA signature until the token version changes.
 //!
 //! The same seed and message always give the same signature: signing draws no fresh
-//! randomness, which the core has none of. Neither half wipes its memory.
+//! randomness, which the core has none of. Neither half wipes its memory. The library can
+//! wipe its own copy of the key, but the caller's seed, which makes the same key, would stay.
 
 use alloc::boxed::Box;
 use alloc::string::String;
