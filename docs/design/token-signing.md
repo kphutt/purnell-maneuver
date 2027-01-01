@@ -127,6 +127,9 @@ The crate is [ml-dsa](https://crates.io/crates/ml-dsa), pinned at 0.1.3, with on
 - It builds `no_std` with `alloc`, and its random source and key file formats stay off.
 - Accepted risks. Its own README says it has never been independently audited. It brings in other crates, three
   with build scripts. It does not wipe the signing key in the build we use.
+- Why three build scripts and not two. Holding `keccak` at 0.2.2 and `cpufeatures` at 0.3.1 in `Cargo.lock` would avoid
+  the script in `cpufeatures`. It would cover only builds from this repo's own lockfile, and hold both crates back from
+  later fixes. That script asks the compiler for its target features and writes one file.
 - Why wiping is off. The crate can wipe its own copy of the key, with one more crate. Other copies, such as the
   caller's seed, would stay in memory. In this lab a key lasts one run.
 - What covers them, in part. The committed `Cargo.lock` with `--locked`. The list of approved build scripts in
